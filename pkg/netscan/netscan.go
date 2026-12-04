@@ -1,0 +1,489 @@
+// Package netscan inventories cryptography on network endpoints: TLS
+// servers (protocol versions, cipher suites, key exchange including hybrid
+// post-quantum groups, certificates) and SSH servers (key exchange, host
+// keys, ciphers offered in KEXINIT).
+//
+// Network traffic is the main "harvest now, decrypt later" target, so the
+// key question per endpoint is whether it can negotiate a post-quantum key
+// exchange.
+package netscan
+
+import (
+	"bufio"
+	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/scan"
+)
+
+// Formats reported.
+const (
+	FormatTLS = "TLS endpoint"
+	FormatSSH = "SSH endpoint"
+)
+
+// Timeout bounds each connection.
+var Timeout = 8 * time.Second
+
+// Target is one endpoint.
+type Target struct {
+	Scheme string // "tls" or "ssh"
+	Host   string
+	Port   string
+}
+
+func (t Target) String() string { return t.Scheme + "://" + net.JoinHostPort(t.Host, t.Port) }
+
+// ParseTarget accepts tls://host[:port], ssh://host[:port], https://host and
+// host:port (TLS).
+func ParseTarget(s string) (Target, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return Target{}, errors.New("netscan: empty target")
+	}
+	if !strings.Contains(s, "://") {
+		s = "tls://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return Target{}, err
+	}
+	t := Target{Host: u.Hostname(), Port: u.Port()}
+	switch u.Scheme {
+	case "tls", "https":
+		t.Scheme = "tls"
+		if t.Port == "" {
+			t.Port = "443"
+		}
+	case "ssh":
+		t.Scheme = "ssh"
+		if t.Port == "" {
+			t.Port = "22"
+		}
+	default:
+		return Target{}, fmt.Errorf("netscan: unsupported scheme %q (tls://, ssh://)", u.Scheme)
+	}
+	if t.Host == "" {
+		return Target{}, fmt.Errorf("netscan: no host in %q", s)
+	}
+	return t, nil
+}
+
+// IsTarget reports whether a scan location is a network endpoint.
+func IsTarget(loc string) bool {
+	return strings.HasPrefix(loc, "tls://") || strings.HasPrefix(loc, "ssh://") || strings.HasPrefix(loc, "https://")
+}
+
+// Probe inspects one endpoint.
+func Probe(ctx context.Context, t Target, o scan.Options) (*scan.Finding, error) {
+	switch t.Scheme {
+	case "tls":
+		return probeTLS(ctx, t, o)
+	case "ssh":
+		return probeSSH(ctx, t, o)
+	}
+	return nil, fmt.Errorf("netscan: unsupported scheme %q", t.Scheme)
+}
+
+// Scan probes targets concurrently and returns a scan result.
+func Scan(ctx context.Context, targets []string, o scan.Options, workers int) *scan.Result {
+	if workers <= 0 {
+		workers = 8
+	}
+	res := scan.NewResult(strings.Join(targets, ", "), o)
+	if len(targets) > 3 {
+		res.Source = fmt.Sprintf("%d network endpoints", len(targets))
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, workers)
+	for _, s := range targets {
+		res.Summary.Objects++
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(s string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			t, err := ParseTarget(s)
+			var f *scan.Finding
+			if err == nil {
+				f, err = Probe(ctx, t, o)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				res.AddError(fmt.Sprintf("%s: %v", s, err))
+				return
+			}
+			res.Add(*f, algo.RiskNone)
+		}(s)
+	}
+	wg.Wait()
+	res.Finish()
+	return res
+}
+
+// ---------------------------------------------------------------- TLS
+
+var pqGroups = []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024}
+
+func isPQ(c tls.CurveID) bool {
+	for _, g := range pqGroups {
+		if c == g {
+			return true
+		}
+	}
+	return false
+}
+
+func groupName(c tls.CurveID) string {
+	switch c {
+	case tls.CurveP256:
+		return "ECDH-P256"
+	case tls.CurveP384:
+		return "ECDH-P384"
+	case tls.CurveP521:
+		return "ECDH-P521"
+	case tls.SecP256r1MLKEM768:
+		return "SecP256r1MLKEM768"
+	case tls.SecP384r1MLKEM1024:
+		return "SecP384r1MLKEM1024"
+	case 0:
+		return ""
+	}
+	return c.String()
+}
+
+// symmetricOf turns "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256" into "AES-128-GCM".
+func symmetricOf(suite string) string {
+	s := suite
+	if _, after, ok := strings.Cut(s, "_WITH_"); ok {
+		s = after
+	} else {
+		s = strings.TrimPrefix(s, "TLS_")
+	}
+	for _, h := range []string{"_SHA384", "_SHA256", "_SHA"} {
+		s = strings.TrimSuffix(s, h)
+	}
+	return strings.NewReplacer("3DES_EDE_CBC", "3DES-CBC", "_", "-").Replace(s)
+}
+
+func versionName(v uint16) string {
+	switch v {
+	case tls.VersionTLS10:
+		return "TLS 1.0"
+	case tls.VersionTLS11:
+		return "TLS 1.1"
+	case tls.VersionTLS12:
+		return "TLS 1.2"
+	case tls.VersionTLS13:
+		return "TLS 1.3"
+	}
+	return fmt.Sprintf("0x%04x", v)
+}
+
+func handshake(ctx context.Context, t Target, cfg *tls.Config) (*tls.ConnectionState, error) {
+	d := net.Dialer{Timeout: Timeout}
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	raw, err := d.DialContext(ctx, "tcp", net.JoinHostPort(t.Host, t.Port))
+	if err != nil {
+		return nil, err
+	}
+	defer raw.Close()
+	raw.SetDeadline(time.Now().Add(Timeout))
+	c := tls.Client(raw, cfg)
+	if err := c.HandshakeContext(ctx); err != nil {
+		return nil, err
+	}
+	st := c.ConnectionState()
+	return &st, nil
+}
+
+func baseConfig(t Target) *tls.Config {
+	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} // inventory, not trust: verification is reported separately
+	if net.ParseIP(t.Host) == nil {
+		cfg.ServerName = t.Host
+	}
+	return cfg
+}
+
+func certKey(c *x509.Certificate) string {
+	switch k := c.PublicKey.(type) {
+	case *rsa.PublicKey:
+		return fmt.Sprintf("RSA-%d signature", k.N.BitLen())
+	case *ecdsa.PublicKey:
+		return "ECDSA-" + k.Curve.Params().Name
+	case ed25519.PublicKey:
+		return "Ed25519"
+	}
+	return c.PublicKeyAlgorithm.String() + " signature"
+}
+
+func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, error) {
+	st, err := handshake(ctx, t, baseConfig(t))
+	if err != nil {
+		return nil, fmt.Errorf("tls handshake: %w", err)
+	}
+	f := &scan.Finding{Location: t.String(), Format: FormatTLS, Migrate: scan.MigrateManual, Labels: map[string]string{}}
+	add := func(i algo.Info) { f.Algorithms = append(f.Algorithms, i) }
+	var notes []string
+
+	f.Labels["version"] = versionName(st.Version)
+	f.Labels["cipher"] = tls.CipherSuiteName(st.CipherSuite)
+	add(algo.Classify(versionName(st.Version)))
+	add(algo.Classify(symmetricOf(tls.CipherSuiteName(st.CipherSuite))))
+
+	pq := isPQ(st.CurveID)
+	if !pq {
+		pqCfg := baseConfig(t)
+		pqCfg.MinVersion, pqCfg.CurvePreferences = tls.VersionTLS13, pqGroups
+		if pst, err := handshake(ctx, t, pqCfg); err == nil && isPQ(pst.CurveID) {
+			pq = true
+			notes = append(notes, fmt.Sprintf("supports %s but prefers %s", groupName(pst.CurveID), groupName(st.CurveID)))
+		}
+	}
+	kex := groupName(st.CurveID)
+	if kex == "" {
+		kex = "RSA key transport"
+		notes = append(notes, "RSA key exchange: no forward secrecy")
+	}
+	f.Labels["key_exchange"] = kex
+	if pq {
+		f.Labels["pq_key_exchange"] = "yes"
+		if !isPQ(st.CurveID) {
+			kex = "X25519MLKEM768"
+		}
+		add(algo.Classify(kex))
+	} else {
+		f.Labels["pq_key_exchange"] = "no"
+		k := algo.Classify(kex)
+		k.Advice = "Key exchange is quantum-vulnerable: recorded traffic can be decrypted later. Enable the hybrid group X25519MLKEM768 (OpenSSL 3.5+, BoringSSL, Go 1.24+, recent nginx/Caddy/Envoy builds, most CDNs)."
+		add(k)
+	}
+
+	f.Labels["legacy_versions"] = "no"
+	for _, v := range []uint16{tls.VersionTLS10, tls.VersionTLS11} {
+		legacy := baseConfig(t)
+		legacy.MinVersion, legacy.MaxVersion = v, v
+		if _, err := handshake(ctx, t, legacy); err == nil {
+			f.Labels["legacy_versions"] = "yes"
+			add(algo.Classify(versionName(v)))
+			notes = append(notes, versionName(v)+" still accepted")
+		}
+	}
+
+	if len(st.PeerCertificates) > 0 {
+		leaf := st.PeerCertificates[0]
+		add(algo.Classify(certKey(leaf)))
+		if strings.Contains(leaf.SignatureAlgorithm.String(), "SHA1") {
+			add(algo.Classify("SHA-1"))
+		}
+		f.Labels["subject"] = leaf.Subject.String()
+		f.Labels["issuer"] = leaf.Issuer.String()
+		f.Labels["not_after"] = leaf.NotAfter.UTC().Format(time.RFC3339)
+		opts := x509.VerifyOptions{Intermediates: x509.NewCertPool()}
+		if net.ParseIP(t.Host) == nil {
+			opts.DNSName = t.Host
+		}
+		for _, c := range st.PeerCertificates[1:] {
+			opts.Intermediates.AddCert(c)
+		}
+		if _, err := leaf.Verify(opts); err != nil {
+			f.Labels["verified"] = "no"
+			notes = append(notes, "certificate not trusted: "+shortErr(err))
+		} else {
+			f.Labels["verified"] = "yes"
+		}
+		if time.Now().After(leaf.NotAfter) {
+			notes = append(notes, "certificate expired")
+		}
+	}
+	f.Detail = fmt.Sprintf("%s, %s, key exchange %s", f.Labels["version"], f.Labels["cipher"], f.Labels["key_exchange"])
+	if len(notes) > 0 {
+		f.Detail += "; " + strings.Join(notes, "; ")
+	}
+	return f.Finalize(o), nil
+}
+
+func shortErr(err error) string {
+	s := err.Error()
+	if len(s) > 120 {
+		s = s[:120] + "…"
+	}
+	return s
+}
+
+// ---------------------------------------------------------------- SSH
+
+var sshKex = map[string]algo.Info{
+	"mlkem768x25519-sha256":              algo.Classify("ML-KEM-768+X25519"),
+	"sntrup761x25519-sha512":             algo.Classify("sntrup761+X25519"),
+	"sntrup761x25519-sha512@openssh.com": algo.Classify("sntrup761+X25519"),
+	"curve25519-sha256":                  algo.Classify("X25519"),
+	"curve25519-sha256@libssh.org":       algo.Classify("X25519"),
+	"ecdh-sha2-nistp256":                 algo.Classify("ECDH-P256"),
+	"ecdh-sha2-nistp384":                 algo.Classify("ECDH-P384"),
+	"ecdh-sha2-nistp521":                 algo.Classify("ECDH-P521"),
+	"diffie-hellman-group14-sha256":      algo.Classify("Diffie-Hellman"),
+	"diffie-hellman-group16-sha512":      algo.Classify("Diffie-Hellman"),
+	"diffie-hellman-group18-sha512":      algo.Classify("Diffie-Hellman"),
+}
+
+// weakSSH lists algorithms that are broken or deprecated today.
+var weakSSH = map[string]algo.Info{
+	"diffie-hellman-group1-sha1":  {Name: "DH group1 (1024-bit) with SHA-1", Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskCritical, Advice: "Disable diffie-hellman-group1-sha1: 1024-bit DH is within reach of well-funded attackers."},
+	"diffie-hellman-group14-sha1": {Name: "DH group14 with SHA-1", Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskHigh, Advice: "Disable SHA-1 key exchange."},
+	"ssh-rsa":                     {Name: "RSA with SHA-1 signature", Kind: algo.Signature, QuantumVulnerable: true, Risk: algo.RiskHigh, Advice: "Disable ssh-rsa (SHA-1) host key signatures; use rsa-sha2-512 or Ed25519."},
+	"ssh-dss":                     algo.Classify("DSA"),
+	"3des-cbc":                    algo.Classify("3DES"),
+	"arcfour":                     algo.Classify("RC4"),
+	"arcfour128":                  algo.Classify("RC4"),
+	"arcfour256":                  algo.Classify("RC4"),
+	"aes128-cbc":                  algo.Classify("AES-128-CBC"),
+	"aes256-cbc":                  algo.Classify("AES-256-CBC"),
+}
+
+var sshHostKeys = map[string]string{
+	"ssh-ed25519": "Ed25519", "rsa-sha2-512": "RSA signature", "rsa-sha2-256": "RSA signature",
+	"ecdsa-sha2-nistp256": "ECDSA-P256", "ecdsa-sha2-nistp384": "ECDSA-P384", "ecdsa-sha2-nistp521": "ECDSA-P521",
+}
+
+func probeSSH(ctx context.Context, t Target, o scan.Options) (*scan.Finding, error) {
+	d := net.Dialer{Timeout: Timeout}
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(t.Host, t.Port))
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(Timeout))
+	if _, err := io.WriteString(conn, "SSH-2.0-rewrap_probe\r\n"); err != nil {
+		return nil, err
+	}
+	br := bufio.NewReader(conn)
+	var banner string
+	for i := 0; i < 20; i++ { // servers may send lines before the version string
+		line, err := br.ReadString('\n')
+		if err != nil {
+			return nil, fmt.Errorf("ssh banner: %w", err)
+		}
+		if strings.HasPrefix(line, "SSH-") {
+			banner = strings.TrimSpace(line)
+			break
+		}
+	}
+	if banner == "" {
+		return nil, errors.New("ssh: no version banner")
+	}
+	lists, err := readKexInit(br)
+	if err != nil {
+		return nil, err
+	}
+	f := &scan.Finding{Location: t.String(), Format: FormatSSH, Migrate: scan.MigrateManual, Labels: map[string]string{"banner": banner}}
+	var notes []string
+	kexes, hostKeys, ciphers := lists[0], lists[1], lists[2]
+	f.Labels["kex"] = strings.Join(kexes, ",")
+	pq := false
+	var best *algo.Info
+	for _, k := range kexes {
+		if i, ok := sshKex[k]; ok && !i.QuantumVulnerable { // every non-vulnerable entry is a PQ hybrid
+			pq = true
+			best = &i
+			break
+		}
+	}
+	if !pq {
+		for _, k := range kexes {
+			if i, ok := sshKex[k]; ok {
+				i.Advice = "Key exchange is quantum-vulnerable: recorded sessions can be decrypted later. Enable mlkem768x25519-sha256 (OpenSSH 9.9+) or sntrup761x25519-sha512 (OpenSSH 9.0+)."
+				best = &i
+				break
+			}
+		}
+	}
+	if best != nil {
+		f.Algorithms = append(f.Algorithms, *best)
+	}
+	f.Labels["pq_key_exchange"] = map[bool]string{true: "yes", false: "no"}[pq]
+	seen := map[string]bool{}
+	for _, hk := range hostKeys {
+		if n, ok := sshHostKeys[hk]; ok && !seen[n] {
+			seen[n] = true
+			f.Algorithms = append(f.Algorithms, algo.Classify(n))
+		}
+	}
+	var weak []string
+	for _, a := range append(append(append([]string{}, kexes...), hostKeys...), ciphers...) {
+		if i, ok := weakSSH[a]; ok {
+			f.Algorithms = append(f.Algorithms, i)
+			weak = append(weak, a)
+		}
+	}
+	sort.Strings(weak)
+	if len(weak) > 0 {
+		notes = append(notes, "weak algorithms offered: "+strings.Join(weak, ", "))
+	}
+	f.Detail = fmt.Sprintf("%s; post-quantum key exchange: %s", banner, f.Labels["pq_key_exchange"])
+	if len(notes) > 0 {
+		f.Detail += "; " + strings.Join(notes, "; ")
+	}
+	return f.Finalize(o), nil
+}
+
+// readKexInit reads the server's first binary packet (SSH_MSG_KEXINIT) and
+// returns its name-lists: kex, host key, ciphers c2s, ciphers s2c, ...
+func readKexInit(r io.Reader) ([][]string, error) {
+	var hdr [5]byte
+	if _, err := io.ReadFull(r, hdr[:]); err != nil {
+		return nil, fmt.Errorf("ssh kexinit: %w", err)
+	}
+	length := binary.BigEndian.Uint32(hdr[:4])
+	if length < 2 || length > 256*1024 {
+		return nil, errors.New("ssh kexinit: bad packet length")
+	}
+	body := make([]byte, length-1)
+	if _, err := io.ReadFull(r, body); err != nil {
+		return nil, fmt.Errorf("ssh kexinit: %w", err)
+	}
+	pad := int(hdr[4])
+	if pad > len(body) {
+		return nil, errors.New("ssh kexinit: bad padding")
+	}
+	p := body[:len(body)-pad]
+	if len(p) < 17 || p[0] != 20 {
+		return nil, errors.New("ssh kexinit: unexpected message")
+	}
+	p = p[17:] // message type + 16-byte cookie
+	var lists [][]string
+	for i := 0; i < 10 && len(p) >= 4; i++ {
+		n := binary.BigEndian.Uint32(p)
+		if int(n) > len(p)-4 {
+			return nil, errors.New("ssh kexinit: truncated name-list")
+		}
+		var l []string
+		if n > 0 {
+			l = strings.Split(string(p[4:4+n]), ",")
+		}
+		lists = append(lists, l)
+		p = p[4+n:]
+	}
+	if len(lists) < 3 {
+		return nil, errors.New("ssh kexinit: too few name-lists")
+	}
+	return lists, nil
+}

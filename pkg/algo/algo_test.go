@@ -35,6 +35,11 @@ func TestClassify(t *testing.T) {
 		{"kms:aws", false, RiskNone, Symmetric},
 		{"kms:vault", false, RiskNone, Symmetric},
 		{"kms:azure-rsa", true, RiskHigh, Asymmetric},
+		{"TLS 1.0", false, RiskCritical, Protocol},
+		{"TLS 1.1", false, RiskCritical, Protocol},
+		{"SSL 3.0", false, RiskCritical, Protocol},
+		{"TLS 1.2", false, RiskNone, Protocol},
+		{"TLS 1.3", false, RiskNone, Protocol},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -84,6 +89,11 @@ func TestSecrecyRaisesRisk(t *testing.T) {
 	}
 	if got := info.RiskFor(1); got != RiskHigh {
 		t.Fatalf("RSA-2048 for 1y secrecy = %v, want high", got)
+	}
+	// Signatures do not protect confidentiality: "harvest now, decrypt
+	// later" does not apply, so a long secrecy horizon does not escalate them.
+	if got := Classify("ECDSA-P256").RiskFor(25); got != RiskHigh {
+		t.Fatalf("ECDSA for 25y secrecy = %v, want high", got)
 	}
 	aes := Classify("AES-256-GCM")
 	if got := aes.RiskFor(50); got != RiskNone {

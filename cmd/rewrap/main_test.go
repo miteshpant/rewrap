@@ -233,3 +233,19 @@ func TestKMSConfig(t *testing.T) {
 		t.Fatalf("decrypt via kms: %+v", r2)
 	}
 }
+
+func TestScanTLSEndpoints(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	target := "tls://" + strings.TrimPrefix(srv.URL, "https://")
+	r := cli(t, "", "scan", target, "--format", "json")
+	if r.code != 0 || !strings.Contains(r.stdout, `"TLS endpoint"`) || !strings.Contains(r.stdout, `"pq_key_exchange": "yes"`) {
+		t.Fatalf("scan tls: %+v", r)
+	}
+	list := filepath.Join(t.TempDir(), "targets.txt")
+	os.WriteFile(list, []byte("# endpoints\n"+target+"\n\n"), 0o644)
+	r = cli(t, "", "scan", "--targets", list, "--format", "json")
+	if r.code != 0 || !strings.Contains(r.stdout, `"objects": 1`) {
+		t.Fatalf("scan --targets: %+v", r)
+	}
+}

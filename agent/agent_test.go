@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,5 +202,20 @@ func TestConfigValidation(t *testing.T) {
 	t.Setenv("REWRAP_AGENT_TOKEN", "")
 	if _, err := New(Config{Server: "http://x", Sources: []string{"/d"}}, "v"); err == nil {
 		t.Fatal("missing token accepted")
+	}
+}
+
+func TestTLSEndpointJob(t *testing.T) {
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer tlsSrv.Close()
+	target := "tls://" + strings.TrimPrefix(tlsSrv.URL, "https://")
+	e := setup(t, false)
+	e.agent.cfg.Sources = append(e.agent.cfg.Sources, target)
+	e.agent.RunOnce(context.Background()) // report the new source
+	var job api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: e.id, Location: target}, &job, 201)
+	e.agent.RunOnce(context.Background())
+	if j := e.job(job.ID); j.Status != api.StatusDone || j.ScanID == "" {
+		t.Fatalf("tls job %+v", j)
 	}
 }

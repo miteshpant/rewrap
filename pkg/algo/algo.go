@@ -63,6 +63,7 @@ const (
 	Signature  Kind = "signature"
 	Symmetric  Kind = "symmetric"
 	Hash       Kind = "hash"
+	Protocol   Kind = "protocol"
 	Unknown    Kind = "unknown"
 )
 
@@ -80,7 +81,9 @@ type Info struct {
 // given number of years. Long-lived secrets under a quantum-vulnerable
 // algorithm are "harvest now, decrypt later" targets and become critical.
 func (i Info) RiskFor(secrecyYears int) Risk {
-	if i.QuantumVulnerable && secrecyYears >= 10 && i.Risk < RiskCritical {
+	// Signatures protect integrity, not confidentiality: recorded data does
+	// not become readable when a signature scheme breaks.
+	if i.QuantumVulnerable && i.Kind != Signature && secrecyYears >= 10 && i.Risk < RiskCritical {
 		return RiskCritical
 	}
 	return i.Risk
@@ -97,6 +100,7 @@ const (
 	adviceBroken     = "Broken or deprecated cipher: re-encrypt with AES-256-GCM."
 	adviceWeakHash   = "Collision-broken hash: move to SHA-256 or SHA-3."
 	adviceUnknown    = "Unrecognized algorithm: review manually."
+	adviceOldTLS     = "SSL 3.0, TLS 1.0 and TLS 1.1 are deprecated (RFC 8996): allow only TLS 1.2 and 1.3."
 )
 
 var nonAlnum = regexp.MustCompile(`[^A-Z0-9]`)
@@ -121,6 +125,16 @@ func Classify(name string) Info {
 			}
 		}
 		return false
+	}
+
+	// Protocol versions.
+	if strings.HasPrefix(n, "SSL") || strings.HasPrefix(n, "TLS1") || strings.HasPrefix(n, "TLSV1") {
+		switch v := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(n, "SSL"), "TLSV"), "TLS"); {
+		case strings.HasPrefix(n, "SSL"), v == "10", v == "11", v == "1":
+			return set(Protocol, false, RiskCritical, adviceOldTLS)
+		case v == "12", v == "13":
+			return set(Protocol, false, RiskNone, "")
+		}
 	}
 
 	// KMS recipients: a symmetric (AES-256) key held by a key management

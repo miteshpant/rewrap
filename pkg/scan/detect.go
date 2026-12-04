@@ -107,6 +107,11 @@ func (f *Finding) label(k, v string) {
 	f.Labels[k] = v
 }
 
+// Finalize computes risk, advice and migration path from the algorithms.
+// Detectors outside this package (network probes, code scanning) call it
+// after filling in Algorithms and Detail.
+func (f *Finding) Finalize(o Options) *Finding { return f.finalize(o) }
+
 func (f *Finding) finalize(o Options) *Finding {
 	best := algo.Info{}
 	f.Risk = f.minRisk

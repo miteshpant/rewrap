@@ -24,6 +24,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/kms"
 	"github.com/miteshpant/rewrap/pkg/migrate"
+	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/report"
 	"github.com/miteshpant/rewrap/pkg/rwp"
@@ -37,6 +38,7 @@ Find encryption that will break, and upgrade it.
 
 Inventory
   scan <path|s3://bucket/prefix>   Find cryptographic material and score its exposure
+  scan tls://host[:port] ssh://host   Check endpoints for post-quantum key exchange (or --targets file)
   report <scan.json> -o <file>     Convert a saved scan to html, json, sarif or csv
   inspect <file>                   Show the header of an RWP file (no key needed)
 
@@ -412,18 +414,32 @@ func cmdScan(e *env, args []string) error {
 	target := fs.String("target", "", "flag RWP files that do not meet this policy")
 	maxObjects := fs.Int("max-objects", 0, "stop after this many objects")
 	workers := fs.Int("workers", 8, "concurrent readers")
+	targets := fs.String("targets", "", "file listing network endpoints (tls://host:port, ssh://host), one per line")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 {
-		return exitError{exitUsage, "scan needs exactly one location (a path or s3://bucket/prefix)"}
+	var endpoints []string
+	if *targets != "" {
+		b, err := os.ReadFile(*targets)
+		if err != nil {
+			return err
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
+				endpoints = append(endpoints, l)
+			}
+		}
+	}
+	for _, p := range pos {
+		if netscan.IsTarget(p) {
+			endpoints = append(endpoints, p)
+		}
+	}
+	if len(endpoints) == 0 && len(pos) != 1 {
+		return exitError{exitUsage, "scan needs one location (a path, s3://bucket/prefix, tls://host:port or ssh://host) or --targets"}
 	}
 	mr, err := algo.ParseRisk(*minRisk)
-	if err != nil {
-		return err
-	}
-	st, err := store.Open(e.ctx, pos[0])
 	if err != nil {
 		return err
 	}
@@ -432,12 +448,19 @@ func cmdScan(e *env, args []string) error {
 		return err
 	}
 	scan.ToolVersion = rewrap.Version
-	res, err := scan.Run(e.ctx, st, scan.RunOptions{
-		Options: scan.Options{SecrecyYears: *secrecy, Policies: ps, Target: *target},
-		Workers: *workers, MaxObjects: *maxObjects, MinRisk: mr,
-	})
-	if err != nil {
-		return err
+	opts := scan.Options{SecrecyYears: *secrecy, Policies: ps, Target: *target}
+	var res *scan.Result
+	if len(endpoints) > 0 {
+		res = netscan.Scan(e.ctx, endpoints, opts, *workers)
+	} else {
+		st, err := store.Open(e.ctx, pos[0])
+		if err != nil {
+			return err
+		}
+		res, err = scan.Run(e.ctx, st, scan.RunOptions{Options: opts, Workers: *workers, MaxObjects: *maxObjects, MinRisk: mr})
+		if err != nil {
+			return err
+		}
 	}
 	if err := emit(e, res, *format, *out); err != nil {
 		return err

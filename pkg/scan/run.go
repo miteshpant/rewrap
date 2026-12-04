@@ -56,16 +56,61 @@ type errStop struct{}
 
 func (errStop) Error() string { return "stop" }
 
+// NewResult starts an empty result for a source.
+func NewResult(source string, o Options) *Result {
+	return &Result{
+		Tool: "rewrap", Version: ToolVersion, Source: source, Started: time.Now().UTC(),
+		Options: o, Secrecy: o.SecrecyYears,
+		Summary: Summary{ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, ByStorageSSE: map[string]int{}},
+	}
+}
+
+// Add counts a finding and lists it when its risk is at least minRisk.
+// It is not safe for concurrent use.
+func (r *Result) Add(f Finding, minRisk algo.Risk) {
+	s := &r.Summary
+	s.Findings++
+	s.ByRisk[f.Risk.String()]++
+	s.ByFormat[f.Format]++
+	s.ByMigrate[f.Migrate]++
+	if f.QuantumVulnerable {
+		s.QuantumVulnerable++
+	}
+	if f.Risk >= minRisk {
+		r.Findings = append(r.Findings, f)
+	}
+}
+
+// AddError records a per-object error.
+func (r *Result) AddError(msg string) {
+	r.Summary.Errors++
+	if len(r.ErrorList) < 100 {
+		r.ErrorList = append(r.ErrorList, msg)
+	}
+}
+
+// Finish sorts findings and computes the score.
+func (r *Result) Finish() {
+	sort.SliceStable(r.Findings, func(i, j int) bool {
+		a, b := r.Findings[i], r.Findings[j]
+		if a.Risk != b.Risk {
+			return a.Risk > b.Risk
+		}
+		return a.Location < b.Location
+	})
+	if len(r.Summary.ByStorageSSE) == 0 {
+		r.Summary.ByStorageSSE = nil
+	}
+	r.Score = score(r.Summary)
+	r.Finished = time.Now().UTC()
+}
+
 // Run scans every object in st.
 func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 	if o.Workers <= 0 {
 		o.Workers = 8
 	}
-	res := &Result{
-		Tool: "rewrap", Version: ToolVersion, Source: st.URL(""), Started: time.Now().UTC(),
-		Options: o.Options, Secrecy: o.SecrecyYears,
-		Summary: Summary{ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, ByStorageSSE: map[string]int{}},
-	}
+	res := NewResult(st.URL(""), o.Options)
 	jobs := make(chan store.Object)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -83,10 +128,7 @@ func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 					o.Progress(scanned)
 				}
 				if err != nil {
-					res.Summary.Errors++
-					if len(res.ErrorList) < 100 {
-						res.ErrorList = append(res.ErrorList, fmt.Sprintf("%s: %v", st.URL(obj.Key), err))
-					}
+					res.AddError(fmt.Sprintf("%s: %v", st.URL(obj.Key), err))
 					mu.Unlock()
 					continue
 				}
@@ -104,17 +146,7 @@ func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 					f.label(k, v)
 				}
 				mu.Lock()
-				s := &res.Summary
-				s.Findings++
-				s.ByRisk[f.Risk.String()]++
-				s.ByFormat[f.Format]++
-				s.ByMigrate[f.Migrate]++
-				if f.QuantumVulnerable {
-					s.QuantumVulnerable++
-				}
-				if f.Risk >= o.MinRisk {
-					res.Findings = append(res.Findings, *f)
-				}
+				res.Add(*f, o.MinRisk)
 				mu.Unlock()
 			}
 		}()
@@ -145,18 +177,7 @@ func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 		return res, err
 	}
 
-	sort.SliceStable(res.Findings, func(i, j int) bool {
-		a, b := res.Findings[i], res.Findings[j]
-		if a.Risk != b.Risk {
-			return a.Risk > b.Risk
-		}
-		return a.Location < b.Location
-	})
-	if len(res.Summary.ByStorageSSE) == 0 {
-		res.Summary.ByStorageSSE = nil
-	}
-	res.Score = score(res.Summary)
-	res.Finished = time.Now().UTC()
+	res.Finish()
 	return res, nil
 }
 

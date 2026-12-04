@@ -31,6 +31,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/kms"
 	"github.com/miteshpant/rewrap/pkg/migrate"
+	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/store"
@@ -192,6 +193,24 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 	}
 	if job.Kind == api.JobMigrate && !a.cfg.AllowMigrate {
 		return failed("migrations are disabled on this agent (allow_migrate is false)")
+	}
+	if netscan.IsTarget(job.Location) {
+		if job.Kind != api.JobScan {
+			return failed("network endpoints can only be scanned")
+		}
+		ps, err := a.policies(ctx)
+		if err != nil {
+			return failed("policies: %v", err)
+		}
+		years := job.SecrecyYears
+		if years == 0 {
+			years = a.cfg.SecrecyYears
+		}
+		res := netscan.Scan(ctx, []string{job.Location}, scan.Options{SecrecyYears: years, Policies: ps}, 1)
+		if res.Summary.Errors > 0 && res.Summary.Findings == 0 {
+			return failed("%s", strings.Join(res.ErrorList, "; "))
+		}
+		return api.Completion{Status: api.StatusDone, Scan: res}
 	}
 	st, err := store.Open(ctx, job.Location)
 	if err != nil {
