@@ -502,15 +502,19 @@ func (s *Server) scanReport(w http.ResponseWriter, r *http.Request, _ *api.Princ
 	if format == "" {
 		format = "html"
 	}
-	types := map[string]string{"html": "text/html; charset=utf-8", "json": "application/json", "sarif": "application/sarif+json", "csv": "text/csv"}
+	types := map[string]string{"html": "text/html; charset=utf-8", "json": "application/json", "sarif": "application/sarif+json", "csv": "text/csv", "cyclonedx": "application/vnd.cyclonedx+json"}
 	ct, ok := types[format]
 	if !ok {
-		writeErr(w, 400, "format must be html, json, sarif or csv")
+		writeErr(w, 400, "format must be html, json, sarif, csv or cyclonedx")
 		return
 	}
 	w.Header().Set("Content-Type", ct)
 	if format != "html" {
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="rewrap-%s.%s"`, r.PathValue("id"), format))
+		ext := map[string]string{"cyclonedx": "cdx.json"}[format]
+		if ext == "" {
+			ext = format
+		}
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="rewrap-%s.%s"`, r.PathValue("id"), ext))
 	}
 	report.Write(w, format, res)
 }

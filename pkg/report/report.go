@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/cbom"
 	"github.com/miteshpant/rewrap/pkg/scan"
 )
 
@@ -26,12 +27,17 @@ func Write(w io.Writer, format string, r *scan.Result) error {
 		return SARIF(w, r)
 	case "csv":
 		return CSV(w, r)
+	case "cyclonedx", "cbom":
+		return cbom.Write(w, r)
 	}
-	return fmt.Errorf("report: unknown format %q (json, html, sarif, csv)", format)
+	return fmt.Errorf("report: unknown format %q (json, html, sarif, csv, cyclonedx)", format)
 }
 
 // FormatForPath picks a format from a file extension (default json).
 func FormatForPath(p string) string {
+	if l := strings.ToLower(p); strings.HasSuffix(l, ".cdx.json") || strings.HasSuffix(l, ".cbom.json") {
+		return "cyclonedx"
+	}
 	switch strings.ToLower(filepath.Ext(p)) {
 	case ".html", ".htm":
 		return "html"

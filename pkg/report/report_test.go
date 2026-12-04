@@ -106,6 +106,13 @@ func TestCSV(t *testing.T) {
 }
 
 func TestWriteByName(t *testing.T) {
+	var cdx bytes.Buffer
+	if err := Write(&cdx, "cyclonedx", sample()); err != nil || !strings.Contains(cdx.String(), `"bomFormat": "CycloneDX"`) {
+		t.Fatalf("cyclonedx: %v", err)
+	}
+	if FormatForPath("x.cdx.json") != "cyclonedx" {
+		t.Fatal("FormatForPath cdx")
+	}
 	for _, f := range []string{"json", "html", "sarif", "csv"} {
 		var buf bytes.Buffer
 		if err := Write(&buf, f, sample()); err != nil || buf.Len() == 0 {

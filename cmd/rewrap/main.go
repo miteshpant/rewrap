@@ -404,7 +404,7 @@ func cmdInspect(e *env, args []string) error {
 func cmdScan(e *env, args []string) error {
 	fs := newFlags(e, "scan")
 	c := addCommon(fs)
-	format := fs.String("format", "", "output format: html, json, sarif, csv (default: from -o extension, else a text summary)")
+	format := fs.String("format", "", "output format: html, json, sarif, csv, cyclonedx (default: from -o extension, else a text summary)")
 	out := fs.String("o", "", "write the report to this file")
 	secrecy := fs.Int("secrecy-years", 5, "how long the data must stay confidential (10+ makes quantum-vulnerable findings critical)")
 	minRisk := fs.String("min-risk", "none", "only list findings at or above this risk")

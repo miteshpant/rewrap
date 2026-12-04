@@ -1,0 +1,257 @@
+// Package cbom exports scan results as a CycloneDX 1.6 Cryptographic Bill of
+// Materials (CBOM): every algorithm, certificate and key found, the files
+// that use them, and each algorithm's NIST quantum security level (0 means
+// quantum-vulnerable or broken).
+package cbom
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"io"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/scan"
+)
+
+type algorithmProperties struct {
+	Primitive                string   `json:"primitive"`
+	ParameterSetIdentifier   string   `json:"parameterSetIdentifier,omitempty"`
+	CryptoFunctions          []string `json:"cryptoFunctions,omitempty"`
+	NISTQuantumSecurityLevel int      `json:"nistQuantumSecurityLevel"`
+}
+
+type certificateProperties struct {
+	SubjectName         string `json:"subjectName,omitempty"`
+	IssuerName          string `json:"issuerName,omitempty"`
+	NotValidAfter       string `json:"notValidAfter,omitempty"`
+	SubjectPublicKeyRef string `json:"subjectPublicKeyRef,omitempty"`
+	CertificateFormat   string `json:"certificateFormat"`
+}
+
+type relatedMaterial struct {
+	Type         string `json:"type"`
+	AlgorithmRef string `json:"algorithmRef,omitempty"`
+	State        string `json:"state,omitempty"`
+}
+
+type cryptoProperties struct {
+	AssetType                       string                 `json:"assetType"`
+	AlgorithmProperties             *algorithmProperties   `json:"algorithmProperties,omitempty"`
+	CertificateProperties           *certificateProperties `json:"certificateProperties,omitempty"`
+	RelatedCryptoMaterialProperties *relatedMaterial       `json:"relatedCryptoMaterialProperties,omitempty"`
+}
+
+type property struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type component struct {
+	Type             string            `json:"type"`
+	BOMRef           string            `json:"bom-ref"`
+	Name             string            `json:"name"`
+	Description      string            `json:"description,omitempty"`
+	CryptoProperties *cryptoProperties `json:"cryptoProperties,omitempty"`
+	Properties       []property        `json:"properties,omitempty"`
+}
+
+type dependency struct {
+	Ref       string   `json:"ref"`
+	DependsOn []string `json:"dependsOn"`
+}
+
+type bom struct {
+	BOMFormat    string       `json:"bomFormat"`
+	SpecVersion  string       `json:"specVersion"`
+	SerialNumber string       `json:"serialNumber"`
+	Version      int          `json:"version"`
+	Metadata     any          `json:"metadata"`
+	Components   []component  `json:"components"`
+	Dependencies []dependency `json:"dependencies"`
+}
+
+func uuid() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("urn:uuid:%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+var norm = regexp.MustCompile(`[^A-Z0-9]`)
+var num = regexp.MustCompile(`\d+`)
+
+// Level returns the NIST post-quantum security category (0-5) of an algorithm.
+func Level(a algo.Info) int {
+	if a.QuantumVulnerable || a.Risk >= algo.RiskHigh {
+		return 0
+	}
+	n := norm.ReplaceAllString(strings.ToUpper(a.Name), "")
+	has := func(s string) bool { return strings.Contains(n, s) }
+	switch {
+	case has("MLKEM512"):
+		return 1
+	case has("MLKEM768"):
+		return 3
+	case has("MLKEM1024"):
+		return 5
+	case has("MLDSA44"):
+		return 2
+	case has("MLDSA65"):
+		return 3
+	case has("MLDSA87"):
+		return 5
+	case has("SLHDSA"), has("SPHINCS"):
+		return 1
+	case strings.HasPrefix(strings.ToLower(a.Name), "kms:"):
+		return 5 // symmetric AES-256 inside the KMS
+	case has("AES128"), has("AES-128"):
+		return 1
+	case has("AES192"):
+		return 3
+	case has("AES256"), has("CHACHA20"), has("WINZIPAES"):
+		return 5
+	case has("SHA384"), has("SHA3384"):
+		return 4
+	case has("SHA512"), has("SHA3512"):
+		return 5
+	case has("SHA256"), has("SHA3256"):
+		return 2
+	}
+	return 0
+}
+
+// Primitive maps an algorithm to a CycloneDX primitive.
+func Primitive(a algo.Info) string {
+	n := norm.ReplaceAllString(strings.ToUpper(a.Name), "")
+	has := func(subs ...string) bool {
+		for _, s := range subs {
+			if strings.Contains(n, s) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("MLKEM", "KYBER"):
+		return "kem"
+	case a.Kind == algo.Signature:
+		return "signature"
+	case has("ECDH", "X25519", "X448", "DIFFIEHELLMAN") || n == "DH":
+		return "key-agree"
+	case a.Kind == algo.Asymmetric:
+		return "pke"
+	case has("EVPBYTESTOKEY", "PBKDF", "SCRYPT", "HKDF"):
+		return "kdf"
+	case a.Kind == algo.Hash:
+		return "hash"
+	case strings.HasPrefix(strings.ToLower(a.Name), "kms:"), has("GCM", "POLY1305", "OCB", "CCM", "HMAC"):
+		return "ae"
+	case has("RC4", "CHACHA20"):
+		return "stream-cipher"
+	case a.Kind == algo.Symmetric:
+		return "block-cipher"
+	}
+	return "other"
+}
+
+func paramSet(name string) string {
+	for _, m := range num.FindAllString(name, -1) {
+		if len(m) >= 3 {
+			return m
+		}
+	}
+	return ""
+}
+
+// Write renders one or more scans as a single CBOM.
+func Write(w io.Writer, results ...*scan.Result) error {
+	comps := map[string]component{}
+	deps := map[string]map[string]bool{}
+	add := func(c component) {
+		if _, ok := comps[c.BOMRef]; !ok {
+			comps[c.BOMRef] = c
+		}
+	}
+	depend := func(from, to string) {
+		if deps[from] == nil {
+			deps[from] = map[string]bool{}
+		}
+		deps[from][to] = true
+	}
+	tool := struct{ name, version string }{"rewrap", "dev"}
+	ts := time.Now().UTC()
+	for _, r := range results {
+		if r.Version != "" {
+			tool.version = r.Version
+		}
+		if !r.Finished.IsZero() {
+			ts = r.Finished
+		}
+		for _, f := range r.Findings {
+			fileRef := "file:" + f.Location
+			add(component{Type: "file", BOMRef: fileRef, Name: f.Location, Description: f.Format,
+				Properties: []property{{"rewrap:risk", f.Risk.String()}, {"rewrap:quantumVulnerable", fmt.Sprint(f.QuantumVulnerable)}, {"rewrap:migrate", f.Migrate}}})
+			var firstAlgo string
+			for _, a := range f.Algorithms {
+				ref := "algorithm:" + a.Name
+				if firstAlgo == "" {
+					firstAlgo = ref
+				}
+				add(component{Type: "cryptographic-asset", BOMRef: ref, Name: a.Name, Description: a.Advice,
+					CryptoProperties: &cryptoProperties{AssetType: "algorithm", AlgorithmProperties: &algorithmProperties{
+						Primitive: Primitive(a), ParameterSetIdentifier: paramSet(a.Name), NISTQuantumSecurityLevel: Level(a)}}})
+				depend(fileRef, ref)
+			}
+			switch f.Format {
+			case scan.FormatCertificate:
+				ref := "certificate:" + f.Location
+				add(component{Type: "cryptographic-asset", BOMRef: ref, Name: f.Labels["subject"],
+					CryptoProperties: &cryptoProperties{AssetType: "certificate", CertificateProperties: &certificateProperties{
+						SubjectName: f.Labels["subject"], IssuerName: f.Labels["issuer"], NotValidAfter: f.Labels["not_after"],
+						SubjectPublicKeyRef: firstAlgo, CertificateFormat: "X.509"}}})
+				depend(fileRef, ref)
+			case scan.FormatPrivateKey, scan.FormatSSHKey, scan.FormatOpenPGPKey, scan.FormatPublicKey:
+				typ := "private-key"
+				if f.Format == scan.FormatPublicKey {
+					typ = "public-key"
+				}
+				ref := typ + ":" + f.Location
+				add(component{Type: "cryptographic-asset", BOMRef: ref, Name: typ + " in " + f.Location, Description: f.Detail,
+					CryptoProperties: &cryptoProperties{AssetType: "related-crypto-material",
+						RelatedCryptoMaterialProperties: &relatedMaterial{Type: typ, AlgorithmRef: firstAlgo, State: "active"}}})
+				depend(fileRef, ref)
+			}
+		}
+	}
+	out := bom{
+		BOMFormat: "CycloneDX", SpecVersion: "1.6", SerialNumber: uuid(), Version: 1,
+		Metadata: map[string]any{
+			"timestamp": ts.Format(time.RFC3339),
+			"tools":     map[string]any{"components": []map[string]string{{"type": "application", "name": tool.name, "version": tool.version}}},
+		},
+		Components:   []component{},
+		Dependencies: []dependency{},
+	}
+	for _, c := range comps {
+		out.Components = append(out.Components, c)
+	}
+	sort.Slice(out.Components, func(i, j int) bool { return out.Components[i].BOMRef < out.Components[j].BOMRef })
+	for ref, set := range deps {
+		d := dependency{Ref: ref}
+		for to := range set {
+			d.DependsOn = append(d.DependsOn, to)
+		}
+		sort.Strings(d.DependsOn)
+		out.Dependencies = append(out.Dependencies, d)
+	}
+	sort.Slice(out.Dependencies, func(i, j int) bool { return out.Dependencies[i].Ref < out.Dependencies[j].Ref })
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(out)
+}
