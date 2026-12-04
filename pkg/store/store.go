@@ -1,0 +1,47 @@
+// Package store abstracts the places Rewrap scans and migrates: local
+// directories and S3-compatible object stores.
+package store
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"strings"
+)
+
+// Object is one item in a store.
+type Object struct {
+	Key  string
+	Size int64
+}
+
+// Store is a flat namespace of objects addressed by slash-separated keys.
+type Store interface {
+	// URL returns a human-readable location for key.
+	URL(key string) string
+	// Walk calls fn for every object. Returning an error stops the walk.
+	Walk(ctx context.Context, fn func(Object) error) error
+	// ReadHead returns up to n leading bytes and any storage-level
+	// encryption labels (e.g. S3 server-side encryption).
+	ReadHead(ctx context.Context, key string, n int) ([]byte, map[string]string, error)
+	// Open streams the whole object.
+	Open(ctx context.Context, key string) (io.ReadCloser, error)
+	// Put creates or atomically replaces an object.
+	Put(ctx context.Context, key string, r io.Reader, size int64) error
+	// Delete removes an object.
+	Delete(ctx context.Context, key string) error
+}
+
+// Open returns the store for a location: "s3://bucket/prefix", "file:///dir"
+// or a plain path to a directory or single file.
+func Open(ctx context.Context, location string) (Store, error) {
+	switch {
+	case strings.HasPrefix(location, "s3://"):
+		return OpenS3(ctx, location)
+	case strings.HasPrefix(location, "file://"):
+		return OpenFS(strings.TrimPrefix(location, "file://"))
+	case strings.Contains(location, "://"):
+		return nil, fmt.Errorf("store: unsupported location %q (use a path or s3://)", location)
+	}
+	return OpenFS(location)
+}

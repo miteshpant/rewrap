@@ -1,0 +1,863 @@
+// Package scan finds cryptographic material in files and objects and
+// classifies how exposed it is: today, and to a future quantum computer.
+//
+// Detection is content-based (magic bytes and light parsing of the first
+// part of each object), so it works for misnamed files. It never needs keys
+// and never decrypts anything.
+package scan
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/asn1"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/policy"
+	"github.com/miteshpant/rewrap/pkg/rwp"
+)
+
+// Formats reported in findings.
+const (
+	FormatRWP         = "RWP"
+	FormatOpenPGP     = "OpenPGP message"
+	FormatOpenPGPKey  = "OpenPGP key"
+	FormatAge         = "age"
+	FormatJWE         = "JWE"
+	FormatCertificate = "X.509 certificate"
+	FormatPrivateKey  = "Private key"
+	FormatPublicKey   = "Public key"
+	FormatSSHKey      = "OpenSSH private key"
+	FormatCMS         = "CMS/S-MIME enveloped data"
+	FormatOpenSSL     = "OpenSSL enc"
+	FormatZip         = "Encrypted ZIP"
+	FormatJKS         = "Java keystore"
+	FormatPKCS12      = "PKCS#12 keystore"
+)
+
+// How a finding can be migrated.
+const (
+	MigrateRewrap  = "rewrap"            // header-only upgrade, no plaintext needed
+	MigrateWithKey = "decrypt-reencrypt" // needs the current private key or passphrase
+	MigrateManual  = "manual"            // rotate keys / reissue certificates
+)
+
+// HeadSize is how many leading bytes of each object detectors look at.
+const HeadSize = 256 * 1024
+
+// Finding describes one object containing cryptographic material.
+type Finding struct {
+	Location          string            `json:"location"`
+	Size              int64             `json:"size"`
+	Format            string            `json:"format"`
+	Algorithms        []algo.Info       `json:"algorithms"`
+	Risk              algo.Risk         `json:"risk"`
+	QuantumVulnerable bool              `json:"quantum_vulnerable"`
+	Detail            string            `json:"detail,omitempty"`
+	Advice            string            `json:"advice,omitempty"`
+	Migrate           string            `json:"migrate,omitempty"`
+	Policy            string            `json:"policy,omitempty"`
+	KIDs              []string          `json:"kids,omitempty"`
+	Labels            map[string]string `json:"labels,omitempty"`
+
+	minRisk algo.Risk
+	details []string
+}
+
+// Options tune classification.
+type Options struct {
+	// SecrecyYears is how long the scanned data must stay confidential.
+	// Quantum-vulnerable protection for 10+ years is critical.
+	SecrecyYears int
+	// Policies and Target, when set, flag RWP files that do not meet the
+	// target policy.
+	Policies *policy.Set
+	Target   string
+}
+
+func (f *Finding) add(names ...string) {
+	for _, n := range names {
+		f.Algorithms = append(f.Algorithms, algo.Classify(n))
+	}
+}
+
+func (f *Finding) addInfo(i algo.Info) { f.Algorithms = append(f.Algorithms, i) }
+
+func (f *Finding) note(format string, args ...any) {
+	f.details = append(f.details, fmt.Sprintf(format, args...))
+}
+
+func (f *Finding) label(k, v string) {
+	if f.Labels == nil {
+		f.Labels = map[string]string{}
+	}
+	f.Labels[k] = v
+}
+
+func (f *Finding) finalize(o Options) *Finding {
+	best := algo.Info{}
+	f.Risk = f.minRisk
+	for _, a := range f.Algorithms {
+		if a.QuantumVulnerable {
+			f.QuantumVulnerable = true
+		}
+		if r := a.RiskFor(o.SecrecyYears); r > f.Risk || (r == f.Risk && best.Advice == "") {
+			if r > f.Risk {
+				f.Risk = r
+			}
+			if a.Advice != "" {
+				best = a
+			}
+		}
+	}
+	if f.Advice == "" {
+		f.Advice = best.Advice
+	}
+	if f.Detail == "" {
+		f.Detail = strings.Join(f.details, "; ")
+	}
+	if f.Migrate == "" {
+		f.Migrate = MigrateManual
+	}
+	return f
+}
+
+type detector func(name string, data []byte, o Options) *Finding
+
+var detectors = []detector{
+	detectRWP, detectAge, detectPGP, detectPEM, detectCMS,
+	detectOpenSSL, detectZip, detectJKS, detectDERCert, detectPKCS12, detectJWE,
+}
+
+// Detect inspects the leading bytes of an object. It returns nil when the
+// data contains no recognized cryptographic material.
+func Detect(name string, data []byte, o Options) *Finding {
+	if len(data) > HeadSize {
+		data = data[:HeadSize]
+	}
+	for _, d := range detectors {
+		if f := safe(d, name, data, o); f != nil {
+			return f.finalize(o)
+		}
+	}
+	return nil
+}
+
+func safe(d detector, name string, data []byte, o Options) (f *Finding) {
+	defer func() {
+		if recover() != nil {
+			f = nil
+		}
+	}()
+	return d(name, data, o)
+}
+
+// ---------------------------------------------------------------- RWP
+
+func detectRWP(_ string, data []byte, o Options) *Finding {
+	if !rwp.IsRWP(data) {
+		return nil
+	}
+	h, err := rwp.ReadHeader(bytes.NewReader(data))
+	if err != nil {
+		return nil
+	}
+	f := &Finding{Format: FormatRWP, Policy: h.Policy, Migrate: MigrateRewrap}
+	for _, r := range h.Recipients {
+		f.add(r.Type)
+		if r.KID != "" {
+			f.KIDs = append(f.KIDs, r.KID)
+		}
+	}
+	f.add(h.AEAD)
+	f.note("policy %q", h.Policy)
+	if o.Policies != nil && o.Target != "" {
+		if ok, reason := o.Policies.Compliant(h, o.Target); !ok {
+			f.note("not compliant with %q: %s", o.Target, reason)
+			if f.minRisk < algo.RiskLow {
+				f.minRisk = algo.RiskLow
+			}
+			f.Advice = fmt.Sprintf("Run `rewrap migrate --policy %s` (header-only, no re-encryption).", o.Target)
+		}
+	}
+	return f
+}
+
+// ---------------------------------------------------------------- age
+
+const ageMagic = "age-encryption.org/v1\n"
+
+func detectAge(_ string, data []byte, _ Options) *Finding {
+	if bytes.HasPrefix(data, []byte("-----BEGIN AGE ENCRYPTED FILE-----")) {
+		if b, _ := pem.Decode(data); b != nil {
+			data = b.Bytes
+		} else {
+			body := strings.TrimPrefix(string(data), "-----BEGIN AGE ENCRYPTED FILE-----")
+			body, _, _ = strings.Cut(body, "-----END")
+			dec, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(body), ""))
+			if err != nil {
+				return nil
+			}
+			data = dec
+		}
+	}
+	if !bytes.HasPrefix(data, []byte(ageMagic)) {
+		return nil
+	}
+	f := &Finding{Format: FormatAge, Migrate: MigrateWithKey}
+	for _, line := range strings.Split(string(data[len(ageMagic):]), "\n") {
+		if strings.HasPrefix(line, "---") {
+			break
+		}
+		if !strings.HasPrefix(line, "-> ") {
+			continue
+		}
+		typ := strings.Fields(line[3:])
+		if len(typ) == 0 {
+			continue
+		}
+		switch t := typ[0]; t {
+		case "X25519":
+			f.add("X25519")
+		case "ssh-ed25519":
+			f.add("X25519")
+			f.note("ssh-ed25519 recipient (converted to X25519)")
+		case "ssh-rsa":
+			f.add("RSA-OAEP")
+		case "scrypt":
+			f.note("passphrase (scrypt) recipient")
+		case "mlkem768x25519":
+			f.add("ML-KEM-768+X25519")
+		case "piv-p256", "p256tag":
+			f.add("ECDH-P256")
+		default:
+			f.addInfo(algo.Info{Name: "age plugin " + t, Kind: algo.Unknown, Risk: algo.RiskMedium, Advice: "Unknown age plugin recipient: review manually."})
+		}
+	}
+	f.add("ChaCha20-Poly1305")
+	return f
+}
+
+// ---------------------------------------------------------------- OpenPGP
+
+var pgpCiphers = map[packet.CipherFunction]string{
+	packet.Cipher3DES: "3DES", packet.CipherCAST5: "CAST5",
+	packet.CipherAES128: "AES-128", packet.CipherAES192: "AES-192", packet.CipherAES256: "AES-256",
+	1: "IDEA", 4: "Blowfish", 10: "Twofish-256", 11: "Camellia-128", 12: "Camellia-192", 13: "Camellia-256",
+}
+
+func pgpCipher(c packet.CipherFunction) string {
+	if n, ok := pgpCiphers[c]; ok {
+		return n
+	}
+	return fmt.Sprintf("OpenPGP cipher %d", c)
+}
+
+func pgpPubAlgo(a packet.PublicKeyAlgorithm, bits uint16) string {
+	switch a {
+	case packet.PubKeyAlgoRSA, packet.PubKeyAlgoRSAEncryptOnly, packet.PubKeyAlgoRSASignOnly:
+		if bits > 0 {
+			return fmt.Sprintf("RSA-%d", bits)
+		}
+		return "RSA"
+	case packet.PubKeyAlgoElGamal:
+		return "ElGamal"
+	case packet.PubKeyAlgoDSA:
+		return "DSA"
+	case packet.PubKeyAlgoECDH:
+		return "ECDH"
+	case packet.PubKeyAlgoECDSA:
+		return "ECDSA"
+	case packet.PubKeyAlgoEdDSA, packet.PubKeyAlgoEd25519:
+		return "Ed25519"
+	case packet.PubKeyAlgoEd448:
+		return "Ed448"
+	case packet.PubKeyAlgoX25519:
+		return "X25519"
+	case packet.PubKeyAlgoX448:
+		return "X448"
+	case packet.PubKeyAlgoMlkem768X25519:
+		return "ML-KEM-768+X25519"
+	case packet.PubKeyAlgoMlkem1024X448:
+		return "ML-KEM-1024+X448"
+	case packet.PubKeyAlgoMldsa65Ed25519:
+		return "ML-DSA-65+Ed25519"
+	case packet.PubKeyAlgoMldsa87Ed448:
+		return "ML-DSA-87+Ed448"
+	case packet.PubKeyAlgoSlhdsaShake128s, packet.PubKeyAlgoSlhdsaShake128f, packet.PubKeyAlgoSlhdsaShake256s:
+		return "SLH-DSA"
+	}
+	return fmt.Sprintf("OpenPGP public-key algorithm %d", a)
+}
+
+func detectPGP(_ string, data []byte, _ Options) *Finding {
+	if i := bytes.Index(data, []byte("-----BEGIN PGP ")); i >= 0 {
+		blk, err := armor.Decode(bytes.NewReader(data[i:]))
+		if err != nil {
+			return nil
+		}
+		var buf bytes.Buffer
+		buf.ReadFrom(limitReader(blk.Body, HeadSize))
+		data = buf.Bytes()
+	}
+	if len(data) < 2 || data[0]&0x80 == 0 {
+		return nil
+	}
+	r := packet.NewReader(bytes.NewReader(data))
+	var f *Finding
+	for i := 0; i < 64; i++ {
+		p, err := r.Next()
+		if err != nil {
+			break
+		}
+		if f == nil {
+			switch p.(type) {
+			case *packet.EncryptedKey, *packet.SymmetricKeyEncrypted:
+				f = &Finding{Format: FormatOpenPGP, Migrate: MigrateWithKey}
+			case *packet.PublicKey, *packet.PrivateKey:
+				f = &Finding{Format: FormatOpenPGPKey, Migrate: MigrateManual}
+			default:
+				return nil
+			}
+		}
+		switch p := p.(type) {
+		case *packet.EncryptedKey:
+			f.add(pgpPubAlgo(p.Algo, 0))
+			if p.KeyId != 0 {
+				f.KIDs = append(f.KIDs, fmt.Sprintf("%016X", p.KeyId))
+			}
+		case *packet.SymmetricKeyEncrypted:
+			f.add(pgpCipher(p.CipherFunc))
+			f.note("passphrase-encrypted session key")
+		case *packet.SymmetricallyEncrypted:
+			if p.Version == 2 {
+				f.add(pgpCipher(p.Cipher))
+			}
+			if !p.IntegrityProtected {
+				f.note("no integrity protection (legacy SED packet)")
+				f.minRisk = max(f.minRisk, algo.RiskHigh)
+			}
+			return f // encrypted data follows; nothing more to learn
+		case *packet.AEADEncrypted:
+			return f
+		case *packet.PrivateKey:
+			bits, _ := p.PublicKey.BitLength()
+			f.add(pgpPubAlgo(p.PubKeyAlgo, bits))
+			if !p.Encrypted {
+				f.Format = FormatOpenPGPKey
+				f.note("unencrypted secret key")
+				f.minRisk = max(f.minRisk, algo.RiskHigh)
+			}
+			if !p.IsSubkey {
+				f.KIDs = append(f.KIDs, fmt.Sprintf("%016X", p.KeyId))
+			}
+		case *packet.PublicKey:
+			bits, _ := p.BitLength()
+			f.add(pgpPubAlgo(p.PubKeyAlgo, bits))
+			if !p.IsSubkey {
+				f.KIDs = append(f.KIDs, fmt.Sprintf("%016X", p.KeyId))
+			}
+		}
+	}
+	return f
+}
+
+// ---------------------------------------------------------------- PEM
+
+func detectPEM(name string, data []byte, o Options) *Finding {
+	if !bytes.Contains(data, []byte("-----BEGIN ")) {
+		return nil
+	}
+	var f *Finding
+	setFormat := func(format string) {
+		if f == nil {
+			f = &Finding{Format: format, Migrate: MigrateManual}
+			return
+		}
+		rank := map[string]int{FormatPublicKey: 1, FormatCertificate: 2, FormatSSHKey: 3, FormatPrivateKey: 4}
+		if rank[format] > rank[f.Format] {
+			f.Format = format
+		}
+	}
+	rest := data
+	for {
+		var b *pem.Block
+		b, rest = pem.Decode(rest)
+		if b == nil {
+			break
+		}
+		switch b.Type {
+		case "CERTIFICATE", "TRUSTED CERTIFICATE":
+			c, err := x509.ParseCertificate(b.Bytes)
+			if err != nil {
+				continue
+			}
+			setFormat(FormatCertificate)
+			certInfo(f, c)
+		case "RSA PRIVATE KEY", "EC PRIVATE KEY", "DSA PRIVATE KEY", "PRIVATE KEY":
+			setFormat(FormatPrivateKey)
+			privateKeyInfo(f, b)
+		case "ENCRYPTED PRIVATE KEY":
+			setFormat(FormatPrivateKey)
+			f.note("encrypted PKCS#8 private key (algorithm hidden until decrypted)")
+			oidScan(f, b.Bytes)
+			f.minRisk = max(f.minRisk, algo.RiskMedium)
+			if f.Advice == "" {
+				f.Advice = "Private keys belong in a KMS or HSM; inventory and rotate this key."
+			}
+		case "OPENSSH PRIVATE KEY":
+			setFormat(FormatSSHKey)
+			sshKeyInfo(f, b.Bytes)
+		case "PUBLIC KEY":
+			if k, err := x509.ParsePKIXPublicKey(b.Bytes); err == nil {
+				setFormat(FormatPublicKey)
+				f.add(keyAlgo(k))
+			}
+		case "PKCS7", "CMS":
+			if c := detectCMS(name, b.Bytes, o); c != nil {
+				return c
+			}
+		}
+	}
+	return f
+}
+
+func certInfo(f *Finding, c *x509.Certificate) {
+	f.add(keyAlgo(c.PublicKey))
+	sig := c.SignatureAlgorithm.String()
+	switch {
+	case strings.Contains(sig, "MD5"):
+		f.add("MD5")
+	case strings.Contains(sig, "SHA1"):
+		f.add("SHA-1")
+	}
+	if f.Labels["subject"] == "" {
+		f.label("subject", c.Subject.String())
+		f.label("issuer", c.Issuer.String())
+		f.label("not_after", c.NotAfter.UTC().Format(time.RFC3339))
+	}
+	if time.Now().After(c.NotAfter) {
+		f.note("certificate %s expired on %s", c.Subject.CommonName, c.NotAfter.UTC().Format("2006-01-02"))
+		f.minRisk = max(f.minRisk, algo.RiskMedium)
+	}
+}
+
+func keyAlgo(k any) string {
+	switch k := k.(type) {
+	case *rsa.PublicKey:
+		return fmt.Sprintf("RSA-%d", k.N.BitLen())
+	case *rsa.PrivateKey:
+		return fmt.Sprintf("RSA-%d", k.N.BitLen())
+	case *ecdsa.PublicKey:
+		return "ECDSA-" + k.Curve.Params().Name
+	case *ecdsa.PrivateKey:
+		return "ECDSA-" + k.Curve.Params().Name
+	case ed25519.PublicKey, ed25519.PrivateKey:
+		return "Ed25519"
+	}
+	return fmt.Sprintf("%T", k)
+}
+
+func privateKeyInfo(f *Finding, b *pem.Block) {
+	if strings.Contains(b.Headers["Proc-Type"], "ENCRYPTED") {
+		f.note("legacy PEM encryption")
+		if dek := b.Headers["DEK-Info"]; dek != "" {
+			cipher, _, _ := strings.Cut(dek, ",")
+			f.add(strings.ReplaceAll(cipher, "DES-EDE3", "3DES"))
+		}
+		f.add("MD5") // legacy PEM key derivation is MD5-based
+		return
+	}
+	var name string
+	switch b.Type {
+	case "RSA PRIVATE KEY":
+		if k, err := x509.ParsePKCS1PrivateKey(b.Bytes); err == nil {
+			name = keyAlgo(k)
+		}
+	case "EC PRIVATE KEY":
+		if k, err := x509.ParseECPrivateKey(b.Bytes); err == nil {
+			name = keyAlgo(k)
+		}
+	case "DSA PRIVATE KEY":
+		name = "DSA"
+	case "PRIVATE KEY":
+		if k, err := x509.ParsePKCS8PrivateKey(b.Bytes); err == nil {
+			name = keyAlgo(k)
+			if _, ok := k.(interface{ Bytes() []byte }); ok && name == "" {
+				name = "X25519"
+			}
+		} else {
+			oidScan(f, b.Bytes)
+		}
+	}
+	if name != "" {
+		f.add(name)
+	}
+	f.note("unencrypted private key at rest")
+	f.minRisk = max(f.minRisk, algo.RiskHigh)
+	if f.Advice == "" {
+		f.Advice = "Unencrypted private key on disk: move it into a KMS/HSM or encrypt it, then rotate it."
+	}
+}
+
+func sshKeyInfo(f *Finding, b []byte) {
+	const magic = "openssh-key-v1\x00"
+	if !bytes.HasPrefix(b, []byte(magic)) {
+		return
+	}
+	r := b[len(magic):]
+	str := func() []byte {
+		if len(r) < 4 {
+			return nil
+		}
+		n := binary.BigEndian.Uint32(r)
+		if int(n) > len(r)-4 {
+			r = nil
+			return nil
+		}
+		s := r[4 : 4+n]
+		r = r[4+n:]
+		return s
+	}
+	cipher := string(str())
+	str() // kdf name
+	str() // kdf options
+	if len(r) < 4 {
+		return
+	}
+	r = r[4:] // number of keys
+	pub := str()
+	pr := pub
+	keyType := ""
+	if len(pr) >= 4 {
+		n := binary.BigEndian.Uint32(pr)
+		if int(n) <= len(pr)-4 {
+			keyType = string(pr[4 : 4+n])
+		}
+	}
+	switch {
+	case keyType == "ssh-rsa":
+		f.add("RSA")
+	case keyType == "ssh-ed25519", keyType == "sk-ssh-ed25519@openssh.com":
+		f.add("Ed25519")
+	case strings.HasPrefix(keyType, "ecdsa-sha2-nistp"), strings.HasPrefix(keyType, "sk-ecdsa"):
+		f.add("ECDSA-P" + strings.TrimPrefix(keyType, "ecdsa-sha2-nistp"))
+	case keyType == "ssh-dss":
+		f.add("DSA")
+	case keyType != "":
+		f.add(keyType)
+	}
+	if cipher == "none" {
+		f.note("unencrypted private key at rest")
+		f.minRisk = max(f.minRisk, algo.RiskHigh)
+		f.Advice = "Unencrypted SSH private key: protect it with a passphrase or a hardware token, then rotate it."
+	} else {
+		f.add(strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(cipher, "aes256", "AES-256"), "aes128", "AES-128")))
+		f.note("passphrase-protected (%s)", cipher)
+	}
+}
+
+// ---------------------------------------------------------------- CMS & OIDs
+
+type oidName struct {
+	der  []byte
+	name string
+}
+
+var knownOIDs = func() []oidName {
+	m := []struct {
+		oid  asn1.ObjectIdentifier
+		name string
+	}{
+		{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 1}, "RSA"},
+		{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 7}, "RSA-OAEP"},
+		{asn1.ObjectIdentifier{1, 3, 132, 1, 11, 1}, "ECDH"},
+		{asn1.ObjectIdentifier{1, 3, 132, 1, 11, 2}, "ECDH"},
+		{asn1.ObjectIdentifier{1, 3, 132, 1, 11, 3}, "ECDH"},
+		{asn1.ObjectIdentifier{1, 3, 132, 1, 14, 1}, "ECDH"},
+		{asn1.ObjectIdentifier{1, 3, 132, 1, 14, 2}, "ECDH"},
+		{asn1.ObjectIdentifier{1, 3, 132, 1, 14, 3}, "ECDH"},
+		{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 16, 3, 5}, "Diffie-Hellman"},
+		{asn1.ObjectIdentifier{1, 2, 840, 10045, 2, 1}, "ECDSA"},
+		{asn1.ObjectIdentifier{1, 3, 101, 110}, "X25519"},
+		{asn1.ObjectIdentifier{1, 3, 101, 112}, "Ed25519"},
+		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 1}, "ML-KEM-512"},
+		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 2}, "ML-KEM-768"},
+		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 3}, "ML-KEM-1024"},
+		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 17}, "ML-DSA-44"},
+		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 18}, "ML-DSA-65"},
+		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 19}, "ML-DSA-87"},
+		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 1, 2}, "AES-128-CBC"},
+		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 1, 22}, "AES-192-CBC"},
+		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 1, 42}, "AES-256-CBC"},
+		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 1, 6}, "AES-128-GCM"},
+		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 1, 46}, "AES-256-GCM"},
+		{asn1.ObjectIdentifier{1, 2, 840, 113549, 3, 7}, "3DES"},
+		{asn1.ObjectIdentifier{1, 2, 840, 113549, 3, 2}, "RC2"},
+		{asn1.ObjectIdentifier{1, 3, 14, 3, 2, 7}, "DES-CBC"},
+		{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 12, 1, 3}, "3DES"}, // pbeWithSHAAnd3-KeyTripleDES-CBC
+		{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 12, 1, 6}, "RC2"},  // pbeWithSHAAnd40BitRC2-CBC
+		{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 12, 1, 1}, "RC4"},  // pbeWithSHAAnd128BitRC4
+		{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 5, 3}, "DES-CBC"},  // pbeWithMD5AndDES-CBC
+		{asn1.ObjectIdentifier{1, 2, 840, 113549, 2, 5}, "MD5"},
+	}
+	out := make([]oidName, 0, len(m))
+	for _, e := range m {
+		der, _ := asn1.Marshal(e.oid)
+		out = append(out, oidName{der, e.name})
+	}
+	return out
+}()
+
+// oidScan adds every known algorithm OID found in DER data. It is a robust
+// best-effort alternative to a full CMS/PKCS#12 parser.
+func oidScan(f *Finding, der []byte) int {
+	seen := map[string]bool{}
+	n := 0
+	for _, o := range knownOIDs {
+		if bytes.Contains(der, o.der) && !seen[o.name] {
+			seen[o.name] = true
+			f.add(o.name)
+			n++
+		}
+	}
+	return n
+}
+
+var (
+	oidEnvelopedDER, _     = asn1.Marshal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 3})
+	oidAuthEnvelopedDER, _ = asn1.Marshal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 16, 1, 23})
+)
+
+func detectCMS(name string, data []byte, o Options) *Finding {
+	if bytes.Contains(data, []byte("application/pkcs7-mime")) || bytes.Contains(data, []byte("application/x-pkcs7-mime")) {
+		body := data
+		if i := bytes.Index(data, []byte("\r\n\r\n")); i >= 0 {
+			body = data[i+4:]
+		} else if i := bytes.Index(data, []byte("\n\n")); i >= 0 {
+			body = data[i+2:]
+		}
+		dec, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(string(body)), ""))
+		if err != nil {
+			return nil
+		}
+		data = dec
+	}
+	if len(data) < 16 || data[0] != 0x30 {
+		return nil
+	}
+	head := data[:min(len(data), 32)]
+	if !bytes.Contains(head, oidEnvelopedDER) && !bytes.Contains(head, oidAuthEnvelopedDER) {
+		return nil
+	}
+	f := &Finding{Format: FormatCMS, Migrate: MigrateWithKey}
+	if oidScan(f, data) == 0 {
+		f.note("algorithms not recognized")
+		f.minRisk = algo.RiskMedium
+	}
+	return f
+}
+
+// ---------------------------------------------------------------- misc formats
+
+func detectOpenSSL(_ string, data []byte, _ Options) *Finding {
+	if !bytes.HasPrefix(data, []byte("Salted__")) || len(data) < 16 {
+		return nil
+	}
+	f := &Finding{Format: FormatOpenSSL, Migrate: MigrateWithKey}
+	f.addInfo(algo.Info{Name: "OpenSSL EVP_BytesToKey (password KDF)", Kind: algo.Hash, Risk: algo.RiskMedium,
+		Advice: "Password-encrypted with `openssl enc`: the legacy key derivation is weak and the cipher is not recorded. Re-encrypt with Rewrap."})
+	f.note("password-based; cipher not recorded in the file")
+	return f
+}
+
+func detectZip(_ string, data []byte, _ Options) *Finding {
+	if len(data) < 30 || !bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+		return nil
+	}
+	flags := binary.LittleEndian.Uint16(data[6:])
+	if flags&1 == 0 {
+		return nil
+	}
+	f := &Finding{Format: FormatZip, Migrate: MigrateWithKey}
+	if binary.LittleEndian.Uint16(data[8:]) == 99 {
+		f.add("WinZip-AES")
+		f.note("WinZip AES encryption (password-based)")
+	} else {
+		f.add("ZipCrypto")
+		f.note("traditional PKWARE encryption: broken by known-plaintext attacks")
+	}
+	return f
+}
+
+func detectJKS(_ string, data []byte, _ Options) *Finding {
+	if len(data) < 8 {
+		return nil
+	}
+	var kind string
+	switch binary.BigEndian.Uint32(data) {
+	case 0xFEEDFEED:
+		kind = "JKS"
+	case 0xCECECECE:
+		kind = "JCEKS"
+	default:
+		return nil
+	}
+	f := &Finding{Format: FormatJKS, Migrate: MigrateManual}
+	f.addInfo(algo.Info{Name: kind + " key protection", Kind: algo.Symmetric, Risk: algo.RiskHigh,
+		Advice: "Legacy Java keystore with weak (SHA-1/3DES-based) key protection: convert to PKCS#12 with AES-256, or move keys to a KMS/HSM."})
+	f.note("%s keystore", kind)
+	return f
+}
+
+func detectDERCert(_ string, data []byte, _ Options) *Finding {
+	if len(data) < 64 || data[0] != 0x30 || data[1] != 0x82 {
+		return nil
+	}
+	n := int(binary.BigEndian.Uint16(data[2:])) + 4
+	if n > len(data) {
+		return nil
+	}
+	c, err := x509.ParseCertificate(data[:n])
+	if err != nil {
+		return nil
+	}
+	f := &Finding{Format: FormatCertificate, Migrate: MigrateManual}
+	certInfo(f, c)
+	return f
+}
+
+func detectPKCS12(name string, data []byte, _ Options) *Finding {
+	ext := strings.ToLower(filepath.Ext(name))
+	if (ext != ".p12" && ext != ".pfx") || len(data) < 4 || data[0] != 0x30 {
+		return nil
+	}
+	f := &Finding{Format: FormatPKCS12, Migrate: MigrateManual}
+	oidScan(f, data)
+	f.note("password-protected keystore (contains private keys)")
+	f.minRisk = algo.RiskMedium
+	f.Advice = "Keystores with private keys: re-export with AES-256 (PBES2) or move the keys into a KMS/HSM."
+	return f
+}
+
+type jweHeader struct {
+	Alg string `json:"alg"`
+	Enc string `json:"enc"`
+}
+
+func detectJWE(_ string, data []byte, _ Options) *Finding {
+	s := strings.TrimSpace(string(data))
+	var hdrs []jweHeader
+	switch {
+	case strings.Count(s, ".") == 4 && !strings.ContainsAny(s, " \n{"):
+		raw, err := base64.RawURLEncoding.DecodeString(strings.SplitN(s, ".", 2)[0])
+		if err != nil {
+			return nil
+		}
+		var h jweHeader
+		if json.Unmarshal(raw, &h) != nil || h.Alg == "" || h.Enc == "" {
+			return nil
+		}
+		hdrs = append(hdrs, h)
+	case strings.HasPrefix(s, "{") && strings.Contains(s, `"ciphertext"`):
+		var j struct {
+			Protected  string                       `json:"protected"`
+			Header     jweHeader                    `json:"header"`
+			Recipients []struct{ Header jweHeader } `json:"recipients"`
+		}
+		if json.Unmarshal([]byte(s), &j) != nil {
+			return nil
+		}
+		var prot jweHeader
+		if raw, err := base64.RawURLEncoding.DecodeString(j.Protected); err == nil {
+			json.Unmarshal(raw, &prot)
+		}
+		for _, r := range j.Recipients {
+			h := r.Header
+			if h.Alg == "" {
+				h.Alg = prot.Alg
+			}
+			h.Enc = prot.Enc
+			hdrs = append(hdrs, h)
+		}
+		if len(hdrs) == 0 {
+			alg := j.Header.Alg
+			if alg == "" {
+				alg = prot.Alg
+			}
+			hdrs = append(hdrs, jweHeader{Alg: alg, Enc: prot.Enc})
+		}
+		if hdrs[0].Enc == "" {
+			return nil
+		}
+	default:
+		return nil
+	}
+	f := &Finding{Format: FormatJWE, Migrate: MigrateWithKey}
+	for _, h := range hdrs {
+		jweAlg(f, h.Alg)
+	}
+	f.add(jweEnc(hdrs[0].Enc))
+	return f
+}
+
+func jweAlg(f *Finding, alg string) {
+	switch {
+	case alg == "RSA1_5":
+		f.addInfo(algo.Info{Name: "RSA-PKCS1v1.5 (RSA1_5)", Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskCritical,
+			Advice: "RSA1_5 key transport is vulnerable to padding-oracle attacks today and to quantum attacks later: replace it."})
+	case strings.HasPrefix(alg, "RSA-OAEP"):
+		f.add("RSA-OAEP")
+	case strings.HasPrefix(alg, "ECDH-ES"):
+		f.add("ECDH-ES")
+	case alg == "dir":
+		f.note("direct symmetric key")
+	case strings.HasPrefix(alg, "PBES2"):
+		f.note("password-based (PBES2)")
+		_, kw, _ := strings.Cut(alg, "+")
+		f.add(jweEnc(kw))
+	case strings.HasPrefix(alg, "A") && strings.Contains(alg, "KW"):
+		f.add(jweEnc(alg))
+	default:
+		f.add(alg)
+	}
+}
+
+func jweEnc(e string) string {
+	r := strings.NewReplacer("A128", "AES-128-", "A192", "AES-192-", "A256", "AES-256-")
+	return strings.TrimSuffix(r.Replace(e), "-")
+}
+
+func limitReader(r interface{ Read([]byte) (int, error) }, n int64) *limited {
+	return &limited{r: r, n: n}
+}
+
+type limited struct {
+	r interface{ Read([]byte) (int, error) }
+	n int64
+}
+
+func (l *limited) Read(p []byte) (int, error) {
+	if l.n <= 0 {
+		return 0, fmt.Errorf("limit")
+	}
+	if int64(len(p)) > l.n {
+		p = p[:l.n]
+	}
+	n, err := l.r.Read(p)
+	l.n -= int64(n)
+	return n, err
+}

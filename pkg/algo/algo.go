@@ -154,9 +154,9 @@ func Classify(name string) Info {
 
 	switch {
 	case has("3DES", "TRIPLEDES", "DESEDE", "TDEA"), n == "DES" || strings.HasPrefix(n, "DESCBC") || strings.HasPrefix(n, "DESECB"),
-		has("RC4", "ARCFOUR", "RC2"):
+		has("RC4", "ARCFOUR", "RC2", "ZIPCRYPTO"):
 		return set(Symmetric, false, RiskCritical, adviceBroken)
-	case has("BLOWFISH", "CAST5", "CAST128", "IDEA", "ZIPCRYPTO"):
+	case has("BLOWFISH", "CAST5", "CAST128", "IDEA"):
 		return set(Symmetric, false, RiskHigh, adviceBroken)
 	case has("CHACHA20", "XCHACHA"):
 		return set(Symmetric, false, RiskNone, "")

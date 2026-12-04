@@ -27,6 +27,7 @@ func TestClassify(t *testing.T) {
 		{"3DES", false, RiskCritical, Symmetric},
 		{"RC4", false, RiskCritical, Symmetric},
 		{"CAST5", false, RiskHigh, Symmetric},
+		{"ZipCrypto", false, RiskCritical, Symmetric},
 		{"ChaCha20-Poly1305", false, RiskNone, Symmetric},
 		{"SHA-1", false, RiskHigh, Hash},
 		{"MD5", false, RiskCritical, Hash},

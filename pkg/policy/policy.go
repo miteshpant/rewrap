@@ -1,0 +1,131 @@
+// Package policy defines named encryption policies. Applications ask for a
+// policy ("pq-hybrid-25y"), never for an algorithm, so the algorithm can be
+// changed centrally and existing data upgraded with a rewrap.
+package policy
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+
+	"github.com/miteshpant/rewrap/pkg/kem"
+	"github.com/miteshpant/rewrap/pkg/rwp"
+)
+
+// Policy describes how data under this policy must be protected.
+type Policy struct {
+	Name         string `json:"name"`
+	Description  string `json:"description,omitempty"`
+	KEM          string `json:"kem"`                     // required recipient type, e.g. X25519MLKEM768 or kms:aws
+	SecrecyYears int    `json:"secrecy_years,omitempty"` // how long the data must stay confidential
+	Deprecated   bool   `json:"deprecated,omitempty"`    // data under this policy should be migrated
+}
+
+// Set is a collection of policies with a default.
+type Set struct {
+	Default  string   `json:"default,omitempty"`
+	Policies []Policy `json:"policies"`
+}
+
+// Builtin returns the policies every installation has.
+func Builtin() *Set {
+	return &Set{
+		Default: "pq-hybrid",
+		Policies: []Policy{
+			{Name: "pq-hybrid", KEM: kem.NameHybrid, SecrecyYears: 10,
+				Description: "Hybrid X25519 + ML-KEM-768 key wrapping, AES-256-GCM payload. Default."},
+			{Name: "pq-hybrid-25y", KEM: kem.NameHybrid, SecrecyYears: 25,
+				Description: "As pq-hybrid, for data that must stay confidential for 25+ years (health, legal, national security)."},
+			{Name: "legacy-x25519", KEM: kem.NameX25519, SecrecyYears: 1, Deprecated: true,
+				Description: "Classical X25519 only. Quantum-vulnerable: kept so legacy data can be represented and upgraded."},
+		},
+	}
+}
+
+// KnownWrapType reports whether t is a recipient type Rewrap can produce.
+func KnownWrapType(t string) bool {
+	if _, err := kem.Lookup(t); err == nil {
+		return true
+	}
+	return strings.HasPrefix(t, "kms:")
+}
+
+// Load reads a JSON policy file and merges it over the built-in policies.
+func Load(path string) (*Set, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var f Set
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil, fmt.Errorf("policy: %s: %w", path, err)
+	}
+	s := Builtin()
+	for _, p := range f.Policies {
+		if p.Name == "" {
+			return nil, fmt.Errorf("policy: %s: policy without a name", path)
+		}
+		if !KnownWrapType(p.KEM) {
+			return nil, fmt.Errorf("policy %q: unknown kem %q", p.Name, p.KEM)
+		}
+		s.put(p)
+	}
+	if f.Default != "" {
+		if _, ok := s.Get(f.Default); !ok {
+			return nil, fmt.Errorf("policy: default %q is not defined", f.Default)
+		}
+		s.Default = f.Default
+	}
+	return s, nil
+}
+
+func (s *Set) put(p Policy) {
+	for i := range s.Policies {
+		if s.Policies[i].Name == p.Name {
+			s.Policies[i] = p
+			return
+		}
+	}
+	s.Policies = append(s.Policies, p)
+}
+
+// Get returns the named policy.
+func (s *Set) Get(name string) (Policy, bool) {
+	for _, p := range s.Policies {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return Policy{}, false
+}
+
+// Names returns policy names in sorted order.
+func (s *Set) Names() []string {
+	var n []string
+	for _, p := range s.Policies {
+		n = append(n, p.Name)
+	}
+	sort.Strings(n)
+	return n
+}
+
+// Compliant reports whether an RWP header satisfies the target policy: the
+// header must be labelled with the target policy and every recipient must
+// use the policy's KEM (one weak recipient weakens the whole file).
+func (s *Set) Compliant(h *rwp.Header, target string) (bool, string) {
+	p, ok := s.Get(target)
+	if !ok {
+		return false, fmt.Sprintf("unknown policy %q", target)
+	}
+	if h.Policy != p.Name {
+		return false, fmt.Sprintf("labelled %q, want %q", h.Policy, p.Name)
+	}
+	for _, r := range h.Recipients {
+		if r.Type != p.KEM {
+			return false, fmt.Sprintf("recipient %s uses %s, policy requires %s", r.KID, r.Type, p.KEM)
+		}
+	}
+	return true, ""
+}

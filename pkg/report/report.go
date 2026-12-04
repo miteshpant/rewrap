@@ -1,0 +1,199 @@
+// Package report renders scan results as JSON, HTML, SARIF or CSV.
+package report
+
+import (
+	_ "embed"
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"io"
+	"path/filepath"
+	"strings"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/scan"
+)
+
+// Write renders r in the named format: json, html, sarif or csv.
+func Write(w io.Writer, format string, r *scan.Result) error {
+	switch format {
+	case "json":
+		return JSON(w, r)
+	case "html":
+		return HTML(w, r)
+	case "sarif":
+		return SARIF(w, r)
+	case "csv":
+		return CSV(w, r)
+	}
+	return fmt.Errorf("report: unknown format %q (json, html, sarif, csv)", format)
+}
+
+// FormatForPath picks a format from a file extension (default json).
+func FormatForPath(p string) string {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".html", ".htm":
+		return "html"
+	case ".sarif":
+		return "sarif"
+	case ".csv":
+		return "csv"
+	}
+	return "json"
+}
+
+// JSON writes the result as indented JSON.
+func JSON(w io.Writer, r *scan.Result) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(r)
+}
+
+// CSV writes one row per finding.
+func CSV(w io.Writer, r *scan.Result) error {
+	cw := csv.NewWriter(w)
+	cw.Write([]string{"location", "format", "risk", "quantum_vulnerable", "algorithms", "migrate", "advice", "detail"})
+	for _, f := range r.Findings {
+		cw.Write([]string{f.Location, f.Format, f.Risk.String(), fmt.Sprint(f.QuantumVulnerable),
+			algoNames(f.Algorithms), f.Migrate, f.Advice, f.Detail})
+	}
+	cw.Flush()
+	return cw.Error()
+}
+
+func algoNames(as []algo.Info) string {
+	var n []string
+	seen := map[string]bool{}
+	for _, a := range as {
+		if !seen[a.Name] {
+			seen[a.Name] = true
+			n = append(n, a.Name)
+		}
+	}
+	return strings.Join(n, ", ")
+}
+
+// SARIF writes findings with risk above "none" as SARIF 2.1.0, for code
+// scanning dashboards (GitHub, GitLab, Azure DevOps).
+func SARIF(w io.Writer, r *scan.Result) error {
+	type msg struct {
+		Text string `json:"text"`
+	}
+	type rule struct {
+		ID               string `json:"id"`
+		Name             string `json:"name"`
+		ShortDescription msg    `json:"shortDescription"`
+		HelpURI          string `json:"helpUri,omitempty"`
+	}
+	type loc struct {
+		PhysicalLocation struct {
+			ArtifactLocation struct {
+				URI string `json:"uri"`
+			} `json:"artifactLocation"`
+		} `json:"physicalLocation"`
+	}
+	type result struct {
+		RuleID     string            `json:"ruleId"`
+		Level      string            `json:"level"`
+		Message    msg               `json:"message"`
+		Locations  []loc             `json:"locations"`
+		Properties map[string]string `json:"properties,omitempty"`
+	}
+	rules := map[string]rule{}
+	var results []result
+	for _, f := range r.Findings {
+		if f.Risk == algo.RiskNone {
+			continue
+		}
+		id := "rewrap/" + strings.ToLower(strings.NewReplacer(" ", "-", "/", "-", "#", "", ".", "").Replace(f.Format))
+		if f.QuantumVulnerable {
+			id += "/quantum-vulnerable"
+		}
+		rules[id] = rule{ID: id, Name: f.Format, ShortDescription: msg{f.Format + " protected by at-risk cryptography"},
+			HelpURI: "https://github.com/miteshpant/rewrap#what-rewrap-detects"}
+		level := "note"
+		switch {
+		case f.Risk >= algo.RiskHigh:
+			level = "error"
+		case f.Risk == algo.RiskMedium:
+			level = "warning"
+		}
+		var l loc
+		l.PhysicalLocation.ArtifactLocation.URI = f.Location
+		text := fmt.Sprintf("%s (%s risk) uses %s.", f.Format, f.Risk, algoNames(f.Algorithms))
+		if f.Advice != "" {
+			text += " " + f.Advice
+		}
+		results = append(results, result{RuleID: id, Level: level, Message: msg{text}, Locations: []loc{l},
+			Properties: map[string]string{"migrate": f.Migrate}})
+	}
+	var ruleList []rule
+	for _, ru := range rules {
+		ruleList = append(ruleList, ru)
+	}
+	doc := map[string]any{
+		"version": "2.1.0",
+		"$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+		"runs": []any{map[string]any{
+			"tool":    map[string]any{"driver": map[string]any{"name": "rewrap", "version": r.Version, "informationUri": "https://github.com/miteshpant/rewrap", "rules": ruleList}},
+			"results": results,
+		}},
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(doc)
+}
+
+//go:embed report.html.tmpl
+var htmlTemplate string
+
+var funcs = template.FuncMap{
+	"bytes": humanBytes,
+	"algos": algoNames,
+	"pct": func(n, total int) float64 {
+		if total == 0 {
+			return 0
+		}
+		return float64(n) * 100 / float64(total)
+	},
+	"scoreClass": func(s int) string {
+		switch {
+		case s >= 85:
+			return "none"
+		case s >= 60:
+			return "medium"
+		case s >= 30:
+			return "high"
+		}
+		return "critical"
+	},
+	"migrateLabel": func(m string) string {
+		switch m {
+		case scan.MigrateRewrap:
+			return "Header-only rewrap"
+		case scan.MigrateWithKey:
+			return "Decrypt & re-encrypt (needs key)"
+		}
+		return "Manual (rotate / reissue)"
+	},
+	"risks": func() []string { return []string{"critical", "high", "medium", "low", "none"} },
+}
+
+var tmpl = template.Must(template.New("report").Funcs(funcs).Parse(htmlTemplate))
+
+// HTML writes a self-contained HTML report (no external resources).
+func HTML(w io.Writer, r *scan.Result) error { return tmpl.Execute(w, r) }
+
+func humanBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+}

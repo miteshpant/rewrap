@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantum Exposure Report: {{.Source}}</title>
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1c1c1a;--muted:#5f5f5a;--line:#e4e3de;
+--critical:#b42318;--high:#c2410c;--medium:#a16207;--low:#1d4ed8;--none:#15803d;--accent:#3b3b8f}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--panel:#1d1d1b;--ink:#ecebe6;--muted:#a3a29b;--line:#33322f;
+--critical:#f87171;--high:#fb923c;--medium:#facc15;--low:#60a5fa;--none:#4ade80;--accent:#a5b4fc}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1120px;margin:0 auto;padding:32px 20px 64px}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24px}
+h1{margin:0;font-size:26px;letter-spacing:-.01em}h2{font-size:17px;margin:32px 0 12px}
+.muted{color:var(--muted)}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.kpi .v{font-size:28px;font-weight:650;font-variant-numeric:tabular-nums}.kpi .l{color:var(--muted);font-size:13px}
+.score{display:flex;align-items:center;gap:20px}.score .big{font-size:56px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.c-critical{color:var(--critical)}.c-high{color:var(--high)}.c-medium{color:var(--medium)}.c-low{color:var(--low)}.c-none{color:var(--none)}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line);margin:10px 0}
+.bar span{display:block;height:100%}.b-critical{background:var(--critical)}.b-high{background:var(--high)}.b-medium{background:var(--medium)}.b-low{background:var(--low)}.b-none{background:var(--none)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);background:var(--bg)}
+tr:last-child td{border-bottom:0}.loc{word-break:break-all;max-width:380px}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor}
+input[type=search]{width:100%;max-width:360px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;margin-bottom:12px}
+footer{margin-top:40px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <div class="muted">Rewrap · Quantum Exposure Report</div>
+    <h1><code>{{.Source}}</code></h1>
+  </div>
+  <div class="muted">Scanned {{.Finished.Format "2006-01-02 15:04 UTC"}} · secrecy horizon {{.Secrecy}} years</div>
+</header>
+
+<section class="grid">
+  <div class="card score" style="grid-column:span 2">
+    <div class="big c-{{scoreClass .Score}}">{{.Score}}</div>
+    <div><strong>Exposure score</strong> (100 = nothing at risk)<br>
+    <span class="muted">{{.Summary.QuantumVulnerable}} of {{.Summary.Findings}} protected objects rely on quantum-vulnerable cryptography.</span></div>
+  </div>
+  <div class="card kpi"><div class="v">{{.Summary.Objects}}</div><div class="l">objects scanned ({{bytes .Summary.Bytes}})</div></div>
+  <div class="card kpi"><div class="v">{{.Summary.Findings}}</div><div class="l">objects with cryptography</div></div>
+  <div class="card kpi"><div class="v c-critical">{{index .Summary.ByRisk "critical"}}</div><div class="l">critical</div></div>
+  <div class="card kpi"><div class="v c-high">{{.Summary.QuantumVulnerable}}</div><div class="l">quantum-vulnerable</div></div>
+</section>
+
+<h2>Risk distribution</h2>
+<div class="card">
+  {{$s := .Summary}}
+  <div class="bar">{{range risks}}{{$n := index $s.ByRisk .}}{{if $n}}<span class="b-{{.}}" style="width:{{pct $n $s.Findings}}%" title="{{.}}: {{$n}}"></span>{{end}}{{end}}</div>
+  <div class="legend">{{range risks}}<span><i class="b-{{.}}"></i>{{.}} {{index $s.ByRisk .}}</span>{{end}}</div>
+</div>
+
+<div class="grid" style="margin-top:12px">
+  <div class="card"><strong>By format</strong>
+    <table style="border:0;margin-top:8px">{{range $k, $v := .Summary.ByFormat}}<tr><td>{{$k}}</td><td style="text-align:right">{{$v}}</td></tr>{{end}}</table>
+  </div>
+  <div class="card"><strong>How to fix</strong>
+    <table style="border:0;margin-top:8px">{{range $k, $v := .Summary.ByMigrate}}<tr><td>{{migrateLabel $k}}</td><td style="text-align:right">{{$v}}</td></tr>{{end}}</table>
+    <p class="muted" style="font-size:13px;margin:8px 0 0">Header-only rewraps run with <code>rewrap migrate</code> and never touch the payload.</p>
+  </div>
+</div>
+
+<h2>Findings{{if lt (len .Findings) .Summary.Findings}} <span class="muted">(showing {{len .Findings}} of {{.Summary.Findings}})</span>{{end}}</h2>
+<input type="search" id="q" placeholder="Filter by location, format, algorithm, risk…" aria-label="Filter findings">
+<table id="findings">
+<thead><tr><th>Risk</th><th>Location</th><th>Format</th><th>Algorithms</th><th>Fix</th></tr></thead>
+<tbody>
+{{range .Findings}}<tr>
+<td><span class="pill c-{{.Risk}}">{{.Risk}}</span>{{if .QuantumVulnerable}}<div class="muted" style="font-size:12px">quantum-vulnerable</div>{{end}}</td>
+<td class="loc"><code>{{.Location}}</code>{{if .Detail}}<div class="muted" style="font-size:12px">{{.Detail}}</div>{{end}}</td>
+<td>{{.Format}}</td>
+<td>{{algos .Algorithms}}</td>
+<td>{{migrateLabel .Migrate}}{{if .Advice}}<div class="muted" style="font-size:12px">{{.Advice}}</div>{{end}}</td>
+</tr>{{else}}<tr><td colspan="5" class="muted">No cryptographic material found.</td></tr>{{end}}
+</tbody>
+</table>
+{{if .ErrorList}}<h2>Errors</h2><div class="card"><ul>{{range .ErrorList}}<li><code>{{.}}</code></li>{{end}}</ul></div>{{end}}
+
+<footer>Generated by Rewrap {{.Version}}, open source (Apache-2.0). Detection reads only file headers; nothing was decrypted or uploaded.</footer>
+</main>
+<script>
+document.getElementById('q').addEventListener('input',function(e){
+  var q=e.target.value.toLowerCase();
+  document.querySelectorAll('#findings tbody tr').forEach(function(r){r.style.display=r.textContent.toLowerCase().indexOf(q)>=0?'':'none'});
+});
+</script>
+</body>
+</html>

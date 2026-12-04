@@ -1,0 +1,115 @@
+package report
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/scan"
+)
+
+func sample() *scan.Result {
+	return &scan.Result{
+		Tool: "rewrap", Version: "test", Source: "s3://backups/", Score: 42, Secrecy: 10,
+		Started: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Finished: time.Date(2026, 12, 1, 10, 0, 5, 0, time.UTC),
+		Summary: scan.Summary{Objects: 120, Bytes: 5 << 20, Findings: 2, QuantumVulnerable: 1,
+			ByRisk: map[string]int{"critical": 1, "none": 1}, ByFormat: map[string]int{"OpenPGP message": 1, "RWP": 1},
+			ByMigrate: map[string]int{"decrypt-reencrypt": 1, "rewrap": 1}},
+		Findings: []scan.Finding{
+			{Location: "s3://backups/<script>alert(1)</script>.gpg", Format: "OpenPGP message", Risk: algo.RiskCritical,
+				QuantumVulnerable: true, Algorithms: []algo.Info{algo.Classify("RSA-2048")}, Advice: "re-wrap", Migrate: "decrypt-reencrypt"},
+			{Location: "s3://backups/ok.rwp", Format: "RWP", Risk: algo.RiskNone, Algorithms: []algo.Info{algo.Classify("X25519MLKEM768")}, Migrate: "rewrap"},
+		},
+	}
+}
+
+func TestJSON(t *testing.T) {
+	var buf bytes.Buffer
+	if err := JSON(&buf, sample()); err != nil {
+		t.Fatal(err)
+	}
+	var back scan.Result
+	if err := json.Unmarshal(buf.Bytes(), &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.Score != 42 || len(back.Findings) != 2 || back.Findings[0].Risk != algo.RiskCritical {
+		t.Fatalf("round trip lost data: %+v", back)
+	}
+	if !strings.Contains(buf.String(), `"risk": "critical"`) {
+		t.Fatal("risk not serialized by name")
+	}
+}
+
+func TestHTML(t *testing.T) {
+	var buf bytes.Buffer
+	if err := HTML(&buf, sample()); err != nil {
+		t.Fatal(err)
+	}
+	h := buf.String()
+	for _, want := range []string{"<!DOCTYPE html>", "Quantum Exposure Report", "42", "s3://backups/", "RSA-2048", "critical", "120"} {
+		if !strings.Contains(h, want) {
+			t.Errorf("HTML missing %q", want)
+		}
+	}
+	if strings.Contains(h, "<script>alert(1)</script>") {
+		t.Fatal("location not escaped")
+	}
+	if strings.Contains(h, "http://") || strings.Contains(h, "https://cdn") {
+		t.Fatal("report must be self-contained (no external resources)")
+	}
+}
+
+func TestSARIF(t *testing.T) {
+	var buf bytes.Buffer
+	if err := SARIF(&buf, sample()); err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Version string `json:"version"`
+		Runs    []struct {
+			Results []struct {
+				RuleID string `json:"ruleId"`
+				Level  string `json:"level"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Version != "2.1.0" || len(doc.Runs) != 1 {
+		t.Fatalf("bad SARIF %+v", doc)
+	}
+	// Risk-free findings are not reported as SARIF results.
+	if len(doc.Runs[0].Results) != 1 || doc.Runs[0].Results[0].Level != "error" {
+		t.Fatalf("results %+v", doc.Runs[0].Results)
+	}
+}
+
+func TestCSV(t *testing.T) {
+	var buf bytes.Buffer
+	if err := CSV(&buf, sample()); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "location,format,risk") {
+		t.Fatalf("csv = %q", buf.String())
+	}
+}
+
+func TestWriteByName(t *testing.T) {
+	for _, f := range []string{"json", "html", "sarif", "csv"} {
+		var buf bytes.Buffer
+		if err := Write(&buf, f, sample()); err != nil || buf.Len() == 0 {
+			t.Fatalf("%s: %v", f, err)
+		}
+	}
+	if err := Write(&bytes.Buffer{}, "pdf", sample()); err == nil {
+		t.Fatal("unknown format accepted")
+	}
+	if FormatForPath("r.html") != "html" || FormatForPath("r.sarif") != "sarif" || FormatForPath("x") != "json" {
+		t.Fatal("FormatForPath")
+	}
+}

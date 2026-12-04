@@ -1,0 +1,163 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// DefaultExcludes are directory names skipped when walking a filesystem.
+var DefaultExcludes = []string{".git", "node_modules", ".hg", ".svn", "__pycache__", ".venv", "vendor"}
+
+// FS is a local directory (or a single file).
+type FS struct {
+	root     string
+	single   string // set when the location is a single file
+	Excludes []string
+}
+
+// OpenFS opens a directory or a single file.
+func OpenFS(path string) (*FS, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	st, err := os.Stat(abs)
+	if err != nil {
+		return nil, err
+	}
+	if !st.IsDir() {
+		return &FS{root: filepath.Dir(abs), single: filepath.Base(abs), Excludes: DefaultExcludes}, nil
+	}
+	return &FS{root: abs, Excludes: DefaultExcludes}, nil
+}
+
+func (s *FS) path(key string) (string, error) {
+	clean := filepath.Clean(filepath.FromSlash(key))
+	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("store: key %q escapes the root", key)
+	}
+	return filepath.Join(s.root, clean), nil
+}
+
+// URL implements Store.
+func (s *FS) URL(key string) string { return filepath.Join(s.root, filepath.FromSlash(key)) }
+
+// Walk implements Store. Symlinks are not followed.
+func (s *FS) Walk(ctx context.Context, fn func(Object) error) error {
+	if s.single != "" {
+		st, err := os.Stat(filepath.Join(s.root, s.single))
+		if err != nil {
+			return err
+		}
+		return fn(Object{Key: s.single, Size: st.Size()})
+	}
+	return filepath.WalkDir(s.root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if p == s.root {
+				return err
+			}
+			return nil // unreadable entries are skipped, not fatal
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if d.IsDir() {
+			if p != s.root {
+				for _, ex := range s.Excludes {
+					if d.Name() == ex {
+						return filepath.SkipDir
+					}
+				}
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(s.root, p)
+		return fn(Object{Key: filepath.ToSlash(rel), Size: info.Size()})
+	})
+}
+
+// ReadHead implements Store.
+func (s *FS) ReadHead(_ context.Context, key string, n int) ([]byte, map[string]string, error) {
+	p, err := s.path(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	buf := make([]byte, n)
+	m, err := io.ReadFull(f, buf)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, nil, err
+	}
+	return buf[:m], nil, nil
+}
+
+// Open implements Store.
+func (s *FS) Open(_ context.Context, key string) (io.ReadCloser, error) {
+	p, err := s.path(key)
+	if err != nil {
+		return nil, err
+	}
+	return os.Open(p)
+}
+
+// Put implements Store: it writes a temporary file and renames it over the
+// target, so readers never see a partial object.
+func (s *FS) Put(_ context.Context, key string, r io.Reader, _ int64) error {
+	p, err := s.path(key)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	mode := os.FileMode(0o644)
+	if st, err := os.Stat(p); err == nil {
+		mode = st.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".rewrap-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := io.Copy(tmp, r); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), mode); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), p)
+}
+
+// Delete implements Store.
+func (s *FS) Delete(_ context.Context, key string) error {
+	p, err := s.path(key)
+	if err != nil {
+		return err
+	}
+	return os.Remove(p)
+}

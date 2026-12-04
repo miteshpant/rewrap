@@ -1,0 +1,171 @@
+package scan
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/store"
+)
+
+// RunOptions configures a scan over a store.
+type RunOptions struct {
+	Options
+	Workers    int       // concurrent readers (default 8)
+	MaxObjects int       // stop after this many objects (0 = no limit)
+	MinRisk    algo.Risk // only list findings at or above this risk (all are counted)
+	Progress   func(scanned int)
+}
+
+// Summary aggregates a scan.
+type Summary struct {
+	Objects           int            `json:"objects"`
+	Bytes             int64          `json:"bytes"`
+	Findings          int            `json:"findings"`
+	QuantumVulnerable int            `json:"quantum_vulnerable"`
+	ByRisk            map[string]int `json:"by_risk"`
+	ByFormat          map[string]int `json:"by_format"`
+	ByMigrate         map[string]int `json:"by_migrate"`
+	ByStorageSSE      map[string]int `json:"by_storage_sse,omitempty"`
+	Errors            int            `json:"errors"`
+}
+
+// Result is the output of a scan.
+type Result struct {
+	Tool      string    `json:"tool"`
+	Version   string    `json:"version"`
+	Source    string    `json:"source"`
+	Started   time.Time `json:"started"`
+	Finished  time.Time `json:"finished"`
+	Options   Options   `json:"-"`
+	Secrecy   int       `json:"secrecy_years"`
+	Score     int       `json:"score"` // 100 = nothing at risk, 0 = everything critical
+	Truncated bool      `json:"truncated,omitempty"`
+	Summary   Summary   `json:"summary"`
+	Findings  []Finding `json:"findings"`
+	ErrorList []string  `json:"errors,omitempty"`
+}
+
+// ToolVersion is reported in scan results; the CLI overrides it.
+var ToolVersion = "dev"
+
+type errStop struct{}
+
+func (errStop) Error() string { return "stop" }
+
+// Run scans every object in st.
+func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
+	if o.Workers <= 0 {
+		o.Workers = 8
+	}
+	res := &Result{
+		Tool: "rewrap", Version: ToolVersion, Source: st.URL(""), Started: time.Now().UTC(),
+		Options: o.Options, Secrecy: o.SecrecyYears,
+		Summary: Summary{ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, ByStorageSSE: map[string]int{}},
+	}
+	jobs := make(chan store.Object)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	scanned := 0
+
+	for i := 0; i < o.Workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for obj := range jobs {
+				head, labels, err := st.ReadHead(ctx, obj.Key, HeadSize)
+				mu.Lock()
+				scanned++
+				if o.Progress != nil {
+					o.Progress(scanned)
+				}
+				if err != nil {
+					res.Summary.Errors++
+					if len(res.ErrorList) < 100 {
+						res.ErrorList = append(res.ErrorList, fmt.Sprintf("%s: %v", st.URL(obj.Key), err))
+					}
+					mu.Unlock()
+					continue
+				}
+				if sse := labels["s3_sse"]; sse != "" {
+					res.Summary.ByStorageSSE[sse]++
+				}
+				mu.Unlock()
+
+				f := Detect(obj.Key, head, o.Options)
+				if f == nil {
+					continue
+				}
+				f.Location, f.Size = st.URL(obj.Key), obj.Size
+				for k, v := range labels {
+					f.label(k, v)
+				}
+				mu.Lock()
+				s := &res.Summary
+				s.Findings++
+				s.ByRisk[f.Risk.String()]++
+				s.ByFormat[f.Format]++
+				s.ByMigrate[f.Migrate]++
+				if f.QuantumVulnerable {
+					s.QuantumVulnerable++
+				}
+				if f.Risk >= o.MinRisk {
+					res.Findings = append(res.Findings, *f)
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+
+	walkErr := st.Walk(ctx, func(obj store.Object) error {
+		if o.MaxObjects > 0 && res.Summary.Objects >= o.MaxObjects {
+			res.Truncated = true
+			return errStop{}
+		}
+		res.Summary.Objects++
+		res.Summary.Bytes += obj.Size
+		select {
+		case jobs <- obj:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	close(jobs)
+	wg.Wait()
+	if walkErr != nil {
+		if _, stop := walkErr.(errStop); !stop {
+			return res, walkErr
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return res, err
+	}
+
+	sort.SliceStable(res.Findings, func(i, j int) bool {
+		a, b := res.Findings[i], res.Findings[j]
+		if a.Risk != b.Risk {
+			return a.Risk > b.Risk
+		}
+		return a.Location < b.Location
+	})
+	if len(res.Summary.ByStorageSSE) == 0 {
+		res.Summary.ByStorageSSE = nil
+	}
+	res.Score = score(res.Summary)
+	res.Finished = time.Now().UTC()
+	return res, nil
+}
+
+// score is 100 minus a risk-weighted share of findings: 100 means nothing
+// found is at risk, 0 means every finding is critical.
+func score(s Summary) int {
+	if s.Findings == 0 {
+		return 100
+	}
+	penalty := 4*s.ByRisk["critical"] + 3*s.ByRisk["high"] + 2*s.ByRisk["medium"] + s.ByRisk["low"]
+	return 100 - (100*penalty+4*s.Findings-1)/(4*s.Findings)
+}
