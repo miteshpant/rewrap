@@ -65,6 +65,11 @@ A live sample report is published at
 | PKCS#12, JKS, JCEKS keystores | Legacy key protection (3DES, RC2, RC4, SHA-1) | Manual |
 | Encrypted ZIP | ZipCrypto vs WinZip AES | Planned |
 | `openssl enc` output | Password-based, weak legacy key derivation | Planned |
+| OpenPGP / CMS signatures, RWS signatures | Signature algorithm; classical ones get re-anchoring advice | `rewrap sign --anchor` |
+| Source code (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust) | Crypto API calls with line numbers, private keys hardcoded in source | Manual |
+| Databases (SQLite, PostgreSQL, MySQL) | Any of the above stored in text/binary columns, including base64-wrapped values | n/a (read-only) |
+| TLS endpoints | Post-quantum key exchange support, TLS 1.0/1.1, cipher suites, certificate | Server configuration |
+| SSH endpoints | ML-KEM / sntrup key exchange, weak kex, host keys and ciphers | Server configuration |
 | S3 objects | Server-side encryption mode and KMS key, alongside content | n/a |
 
 ## What is actually at risk
@@ -131,7 +136,10 @@ files of any size in constant memory. A KMS can be plugged in with
 
 | Command | What it does |
 | --- | --- |
-| `rewrap scan <path\|s3://bucket/prefix>` | Inventory and score. `-o report.html`, `--format json\|sarif\|csv`, `--secrecy-years`, `--fail-on high` (exit 3, for CI) |
+| `rewrap scan <path\|s3://bucket/prefix>` | Inventory and score. `-o report.html`, `--format json\|sarif\|csv\|cyclonedx`, `--secrecy-years`, `--fail-on high` (exit 3, for CI) |
+| `rewrap scan tls://host[:port] ssh://host` | Endpoint inventory: post-quantum key exchange, legacy TLS, weak SSH (`--targets file` for many) |
+| `rewrap scan sqlite://… postgres://… mysql://…` | Sample database columns for encrypted values, tokens and keys (read-only) |
+| `rewrap sign [--anchor old.sig] <file>` / `rewrap verify <file.rws>` | Hybrid Ed25519 + ML-DSA-65 signatures; re-anchor classical signatures |
 | `rewrap plan <location>` | What `migrate` would do |
 | `rewrap migrate <location>` | Upgrade to `--policy`; `--pgp-key` to import OpenPGP, `--journal` to resume, `--replace-original` |
 | `rewrap encrypt` / `decrypt` | Files or stdin/stdout |
@@ -160,8 +168,8 @@ REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
 
 ## SDKs
 
-Go, [Python](sdk/python) and [TypeScript](sdk/typescript) read and write the
-same files and keyrings; CI checks each against shared test vectors and
+Go, [Python](sdk/python), [TypeScript](sdk/typescript) and [Java](sdk/java)
+read and write the same files and keyrings; CI checks each against shared test vectors and
 against the Go CLI in both directions. KMS providers (Vault, AWS, GCP, Azure)
 plug in with `--kms-config` (see [docs/kms.md](docs/kms.md)).
 
@@ -184,14 +192,19 @@ Findings then show up under the repository's **Security → Code scanning** tab.
 | RWP format, hybrid X25519 + ML-KEM-768, streaming, header-only rewrap | Done |
 | Go SDK: encrypt/decrypt/rewrap by policy, pluggable KMS providers | Done |
 | Local keyring with rotation, public-key import/export | Done |
-| Scanner: 14 formats, filesystem and S3, HTML/JSON/SARIF/CSV reports | Done |
+| Scanner: 17 file formats, filesystem and S3, HTML/JSON/SARIF/CSV/CycloneDX reports | Done |
 | Migration: verified rewrap and OpenPGP import, dry run, resumable journal | Done |
 | Control plane: server, web UI, agents with local allowlists, central policies, hash-chained audit log | Done |
 | KMS backends: Vault/OpenBao Transit, AWS KMS, Google Cloud KMS, Azure Key Vault | Done |
 | Python and TypeScript SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done |
 | CycloneDX 1.6 CBOM export (`--format cyclonedx`) | Done |
 | Enterprise (`ee/`, source-available): OIDC SSO, users and roles, personal API tokens, compliance packs (NIST PQC, CNSA 2.0, PCI DSS 4.0, DORA), org-wide CBOM, audit export and SIEM forwarding, PKCS#11 HSM provider, license keys, air-gapped bundle | Done |
-| TLS/SSH endpoint inventory, code and database scanners, hybrid signatures, Java SDK, FIPS build | Planned (phase 4) |
+| TLS and SSH endpoint inventory (post-quantum key exchange, legacy TLS, weak SSH algorithms) | Done |
+| Source code scanner (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust; hardcoded keys) with SARIF line numbers | Done |
+| Database scanner (SQLite, PostgreSQL, MySQL; read-only sampling) | Done |
+| Hybrid Ed25519 + ML-DSA-65 signatures with re-anchoring of classical signatures | Done |
+| Java SDK (Bouncy Castle), interoperable with Go/Python/TypeScript | Done |
+| FIPS 140-3 build on the Go Cryptographic Module; `pq-fips` (P-256 + ML-KEM-768) and `cnsa2` (ML-KEM-1024) policies | Done (`fips140=on`; strict `fips140=only` needs a format revision, see [docs/fips.md](docs/fips.md)) |
 | External cryptographic audit | Not started |
 
 ## Licensing

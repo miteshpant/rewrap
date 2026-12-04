@@ -10,6 +10,10 @@ both directions.
 | Go | `github.com/miteshpant/rewrap` | Go standard library |
 | Python | `rewrap-sdk` (`sdk/python`) | `cryptography` ≥ 46 (OpenSSL / AWS-LC ML-KEM) |
 | TypeScript / JavaScript | `rewrap-sdk` (`sdk/typescript`) | `@noble/post-quantum`, `@noble/curves`, `@noble/ciphers`, `@noble/hashes` |
+| Java 17+ | `io.github.miteshpant:rewrap-sdk` (`sdk/java`) | Bouncy Castle (ML-KEM, X25519) + JDK (AES-GCM, SHA3, HMAC) |
+
+The Python, TypeScript and Java SDKs implement the `X25519MLKEM768` and
+`X25519` recipient types; `P256MLKEM768` and `MLKEM1024` are Go-only for now.
 
 ## Python
 
@@ -30,6 +34,14 @@ import { Keyring } from 'rewrap-sdk/keyring';
 
 const c = new Client(Keyring.open());
 const ct = c.encrypt(new TextEncoder().encode('patient record'), 'pq-hybrid-25y');
+```
+
+## Java
+
+```java
+Client c = new Client(Keyring.open());
+byte[] ct = c.encrypt(record, "pq-hybrid-25y");
+byte[] pt = c.decrypt(ct);
 ```
 
 ## Go

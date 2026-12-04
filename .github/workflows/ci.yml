@@ -112,3 +112,11 @@ jobs:
         run: |
           npm ci
           npm test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Java SDK
+        working-directory: sdk/java
+        run: mvn -B -q test
