@@ -115,6 +115,19 @@ Same as above without ML-KEM:
 `aad = "rewrap/v1/wrap/X25519"`. It exists so legacy data can be represented
 and upgraded. New data SHOULD NOT use it.
 
+### `P256MLKEM768` (hybrid, FIPS-approved components)
+
+As `X25519MLKEM768` with ECDH P-256 in place of X25519: public key =
+uncompressed P-256 point (65) || ML-KEM-768 encapsulation key (1184); private
+key = P-256 scalar (32) || ML-KEM-768 seed (64); `enc` = ephemeral point (65)
+|| ML-KEM-768 ciphertext (1088);
+`kek = SHA3-256("rewrap/v1/kem/P256MLKEM768" || ss_M || ss_P || eph_pk || pk_P)`.
+
+### `MLKEM1024` (CNSA 2.0)
+
+Public key = ML-KEM-1024 encapsulation key (1568); private key = seed (64);
+`enc` = ciphertext (1568); `kek = SHA3-256("rewrap/v1/kem/MLKEM1024" || ss || enc)`.
+
 ### `kms:<provider>`
 
 The DEK is wrapped by an external key management service (for example

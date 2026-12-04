@@ -6,7 +6,9 @@ import (
 	"testing"
 )
 
-func allSchemes() []Scheme { return []Scheme{HybridX25519MLKEM768{}, X25519{}} }
+func allSchemes() []Scheme {
+	return []Scheme{HybridX25519MLKEM768{}, X25519{}, HybridP256MLKEM768{}, MLKEM1024{}}
+}
 
 func TestRoundTrip(t *testing.T) {
 	for _, s := range allSchemes() {
@@ -92,6 +94,9 @@ func TestLookup(t *testing.T) {
 	if _, err := Lookup("RSA-OAEP"); err == nil {
 		t.Fatal("unknown scheme accepted")
 	}
+	if !(HybridP256MLKEM768{}).PostQuantum() || !(MLKEM1024{}).PostQuantum() {
+		t.Fatal("new schemes must be post-quantum")
+	}
 	if !(HybridX25519MLKEM768{}).PostQuantum() || (X25519{}).PostQuantum() {
 		t.Fatal("PostQuantum flags wrong")
 	}
@@ -106,5 +111,18 @@ func TestDeterministicFromSeed(t *testing.T) {
 	p2, _ := s.PublicKey(bytes.Clone(priv))
 	if !bytes.Equal(p1, p2) {
 		t.Fatal("public key not deterministic from private seed")
+	}
+}
+
+func TestP256HybridTamper(t *testing.T) {
+	s := HybridP256MLKEM768{}
+	pub, priv, _ := s.GenerateKey(rand.Reader)
+	ss1, enc, _ := s.Encapsulate(rand.Reader, pub)
+	for _, idx := range []int{1, 70, len(enc) - 1} { // P-256 point and ML-KEM ciphertext
+		bad := bytes.Clone(enc)
+		bad[idx] ^= 1
+		if ss2, err := s.Decapsulate(priv, bad); err == nil && bytes.Equal(ss1, ss2) {
+			t.Fatalf("tampering byte %d did not change the secret", idx)
+		}
 	}
 }

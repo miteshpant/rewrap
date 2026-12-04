@@ -4,6 +4,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/fips140"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -209,6 +210,11 @@ func (c common) client() (*rewrap.Client, error) {
 
 func cmdVersion(e *env, _ []string) error {
 	fmt.Fprintf(e.stdout, "rewrap %s\n", rewrap.Version)
+	mode := "off"
+	if fips140.Enabled() {
+		mode = "on (Go Cryptographic Module " + fips140.Version() + ")"
+	}
+	fmt.Fprintf(e.stdout, "FIPS 140-3 mode: %s\n", mode)
 	return nil
 }
 

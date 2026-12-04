@@ -24,6 +24,25 @@ jobs:
       - name: End-to-end demo
         run: make demo
 
+  fips:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Tests inside the Go FIPS 140-3 module
+        env:
+          GOFIPS140: v1.0.0
+          GODEBUG: fips140=on
+        # pkg/netscan is excluded: in FIPS mode Go's TLS/SSH clients cannot
+        # speak the legacy algorithms the probe tests need (docs/fips.md).
+        run: go test $(go list ./pkg/... | grep -v /netscan) ./cmd/rewrap
+      - name: FIPS build reports its mode
+        run: |
+          make fips
+          GODEBUG=fips140=on ./bin/rewrap-fips version | grep "FIPS 140-3 mode: on"
+
   databases:
     runs-on: ubuntu-latest
     services:
