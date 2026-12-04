@@ -58,14 +58,23 @@ func Load(path string) (*Set, error) {
 	if err != nil {
 		return nil, err
 	}
+	s, err := Parse(b)
+	if err != nil {
+		return nil, fmt.Errorf("policy: %s: %w", path, err)
+	}
+	return s, nil
+}
+
+// Parse reads JSON policies and merges them over the built-in policies.
+func Parse(b []byte) (*Set, error) {
 	var f Set
 	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, fmt.Errorf("policy: %s: %w", path, err)
+		return nil, fmt.Errorf("policy: %w", err)
 	}
 	s := Builtin()
 	for _, p := range f.Policies {
 		if p.Name == "" {
-			return nil, fmt.Errorf("policy: %s: policy without a name", path)
+			return nil, fmt.Errorf("policy without a name")
 		}
 		if !KnownWrapType(p.KEM) {
 			return nil, fmt.Errorf("policy %q: unknown kem %q", p.Name, p.KEM)
@@ -74,7 +83,7 @@ func Load(path string) (*Set, error) {
 	}
 	if f.Default != "" {
 		if _, ok := s.Get(f.Default); !ok {
-			return nil, fmt.Errorf("policy: default %q is not defined", f.Default)
+			return nil, fmt.Errorf("default %q is not defined", f.Default)
 		}
 		s.Default = f.Default
 	}

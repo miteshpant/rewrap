@@ -1,0 +1,359 @@
+// Package server is the Rewrap control plane: inventory, scans, jobs,
+// policies and an audit log, with a JSON API and a web UI.
+//
+// The server never sees keys or file contents. Agents run next to the data,
+// keep their own keys, and report only metadata (scan findings and
+// migration outcomes).
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+package server
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/miteshpant/rewrap/pkg/policy"
+	"github.com/miteshpant/rewrap/server/api"
+)
+
+// Config configures a server.
+type Config struct {
+	DBPath     string        // SQLite database file
+	AdminToken string        // bootstrap admin token; generated (and printed once) if empty
+	Logger     *slog.Logger  // default: discard
+	OnlineFor  time.Duration // agents seen within this window are online (default 2m)
+}
+
+// Server is the control plane.
+type Server struct {
+	cfg       Config
+	db        *sql.DB
+	log       *slog.Logger
+	mux       *http.ServeMux
+	generated string
+
+	mu    sync.Mutex // serializes audit appends
+	auths []Authenticator
+	ext   []string // names of loaded extensions
+}
+
+// Authenticator turns a request into a principal. It returns (nil, nil) when
+// the request carries no credentials it understands.
+type Authenticator func(r *http.Request) (*api.Principal, error)
+
+// Extension adds routes and authenticators (used by enterprise features).
+type Extension interface {
+	Name() string
+	Register(s *Server) error
+}
+
+const schema = `
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS agents (
+  id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, token_hash TEXT NOT NULL, created TEXT NOT NULL,
+  last_seen TEXT, version TEXT, hostname TEXT, sources TEXT NOT NULL DEFAULT '[]', can_migrate INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, agent_id TEXT NOT NULL, location TEXT NOT NULL, policy TEXT,
+  secrecy_years INTEGER, status TEXT NOT NULL, created_by TEXT, created TEXT NOT NULL, started TEXT, finished TEXT,
+  error TEXT, scan_id TEXT, result TEXT);
+CREATE INDEX IF NOT EXISTS jobs_agent_status ON jobs(agent_id, status, created);
+CREATE TABLE IF NOT EXISTS scans (
+  id TEXT PRIMARY KEY, job_id TEXT, agent_id TEXT NOT NULL, location TEXT NOT NULL, finished TEXT NOT NULL,
+  score INTEGER, objects INTEGER, findings INTEGER, qv INTEGER, critical INTEGER, high INTEGER, result TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS scans_source ON scans(agent_id, location, finished);
+CREATE TABLE IF NOT EXISTS audit (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
+  target TEXT, details TEXT, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+`
+
+// New opens (or creates) the database and prepares the server.
+func New(cfg Config) (*Server, error) {
+	if cfg.DBPath == "" {
+		return nil, errors.New("server: DBPath is required")
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	if cfg.OnlineFor == 0 {
+		cfg.OnlineFor = 2 * time.Minute
+	}
+	db, err := sql.Open("sqlite", "file:"+cfg.DBPath+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1) // SQLite: one writer; keeps claims atomic
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("server: schema: %w", err)
+	}
+	s := &Server{cfg: cfg, db: db, log: cfg.Logger, mux: http.NewServeMux()}
+	if err := s.bootstrapAdmin(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	s.auths = []Authenticator{s.tokenAuth}
+	s.routes()
+	return s, nil
+}
+
+// Close closes the database.
+func (s *Server) Close() error { return s.db.Close() }
+
+// DB exposes the database to extensions.
+func (s *Server) DB() *sql.DB { return s.db }
+
+// GeneratedAdminToken is set only on the first start without a configured
+// admin token: show it once, it is stored hashed.
+func (s *Server) GeneratedAdminToken() string { return s.generated }
+
+// Use loads extensions.
+func (s *Server) Use(exts ...Extension) error {
+	for _, e := range exts {
+		if err := e.Register(s); err != nil {
+			return fmt.Errorf("extension %s: %w", e.Name(), err)
+		}
+		s.ext = append(s.ext, e.Name())
+	}
+	return nil
+}
+
+// AddAuthenticator registers an additional way to authenticate users.
+func (s *Server) AddAuthenticator(a Authenticator) { s.auths = append(s.auths, a) }
+
+// Handler returns the HTTP handler.
+func (s *Server) Handler() http.Handler { return securityHeaders(s.mux) }
+
+func securityHeaders(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if !strings.HasPrefix(r.URL.Path, "/api/v1/scans/") {
+			// Reports are self-contained HTML with inline styles/scripts.
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'")
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// ---------------------------------------------------------------- tokens
+
+func newID(prefix string) string {
+	b := make([]byte, 12)
+	rand.Read(b)
+	return prefix + hex.EncodeToString(b)
+}
+
+// NewToken returns a random bearer token with a prefix.
+func NewToken(prefix string) string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	return prefix + hex.EncodeToString(b)
+}
+
+// HashToken returns the stored form of a token.
+func HashToken(tok string) string {
+	h := sha256.Sum256([]byte(tok))
+	return hex.EncodeToString(h[:])
+}
+
+func (s *Server) setting(key string) (string, error) {
+	var v string
+	err := s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
+func (s *Server) setSetting(key, value string) error {
+	_, err := s.db.Exec(`INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
+	return err
+}
+
+func (s *Server) bootstrapAdmin() error {
+	if s.cfg.AdminToken != "" {
+		return s.setSetting("admin_token_hash", HashToken(s.cfg.AdminToken))
+	}
+	h, err := s.setting("admin_token_hash")
+	if err != nil || h != "" {
+		return err
+	}
+	s.generated = NewToken("rwu_")
+	return s.setSetting("admin_token_hash", HashToken(s.generated))
+}
+
+func bearer(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if t, ok := strings.CutPrefix(h, "Bearer "); ok {
+		return strings.TrimSpace(t)
+	}
+	return ""
+}
+
+func (s *Server) tokenAuth(r *http.Request) (*api.Principal, error) {
+	tok := bearer(r)
+	if tok == "" {
+		return nil, nil
+	}
+	hash := HashToken(tok)
+	if stored, err := s.setting("admin_token_hash"); err != nil {
+		return nil, err
+	} else if stored != "" && subtle.ConstantTimeCompare([]byte(stored), []byte(hash)) == 1 {
+		return &api.Principal{ID: "admin-token", Name: "admin (token)", Role: api.RoleAdmin}, nil
+	}
+	var id, name string
+	err := s.db.QueryRow(`SELECT id, name FROM agents WHERE token_hash = ?`, hash).Scan(&id, &name)
+	if err == nil {
+		return &api.Principal{ID: id, Name: name, Role: api.RoleAgent}, nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return nil, err
+}
+
+func (s *Server) authenticate(r *http.Request) (*api.Principal, error) {
+	for _, a := range s.auths {
+		p, err := a(r)
+		if err != nil || p != nil {
+			return p, err
+		}
+	}
+	return nil, nil
+}
+
+// ---------------------------------------------------------------- routing
+
+type ctxHandler func(w http.ResponseWriter, r *http.Request, p *api.Principal)
+
+// Route registers an authenticated route. minRole is a user role, or
+// api.RoleAgent for agent-only routes.
+func (s *Server) Route(pattern, minRole string, h ctxHandler) {
+	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.authenticate(r)
+		if err != nil {
+			s.log.Error("auth", "err", err)
+			writeErr(w, 500, "authentication failed")
+			return
+		}
+		if p == nil {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="rewrap"`)
+			writeErr(w, 401, "authentication required")
+			return
+		}
+		if minRole == api.RoleAgent {
+			if p.Role != api.RoleAgent {
+				writeErr(w, 403, "agent token required")
+				return
+			}
+		} else if api.RoleRank(p.Role) < api.RoleRank(minRole) {
+			writeErr(w, 403, "requires role "+minRole)
+			return
+		}
+		h(w, r, p)
+	})
+}
+
+// Handle registers an unauthenticated route (used by login flows).
+func (s *Server) Handle(pattern string, h http.Handler) { s.mux.Handle(pattern, h) }
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	if v != nil {
+		json.NewEncoder(w).Encode(v)
+	}
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+func readJSON(r *http.Request, v any, limit int64) error {
+	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, limit)).Decode(v)
+}
+
+// WriteJSON and WriteError are exported for extensions.
+func WriteJSON(w http.ResponseWriter, code int, v any)       { writeJSON(w, code, v) }
+func WriteError(w http.ResponseWriter, code int, msg string) { writeErr(w, code, msg) }
+
+// ---------------------------------------------------------------- audit
+
+const zeroHash = "0000000000000000000000000000000000000000000000000000000000000000"
+
+func auditHash(prev string, seq int64, ts, actor, action, target, details string) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\n%d\n%s\n%s\n%s\n%s\n%s", prev, seq, ts, actor, action, target, details)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Audit appends a hash-chained entry: each entry's hash covers the previous
+// hash, so editing or deleting an entry breaks every later one.
+func (s *Server) Audit(actor, action, target, details string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var prev string
+	var last int64
+	err := s.db.QueryRow(`SELECT seq, hash FROM audit ORDER BY seq DESC LIMIT 1`).Scan(&last, &prev)
+	if errors.Is(err, sql.ErrNoRows) {
+		prev, err = zeroHash, nil
+	}
+	if err != nil {
+		s.log.Error("audit", "err", err)
+		return
+	}
+	ts := time.Now().UTC().Format(time.RFC3339Nano)
+	seq := last + 1
+	h := auditHash(prev, seq, ts, actor, action, target, details)
+	if _, err := s.db.Exec(`INSERT INTO audit(seq, ts, actor, action, target, details, prev_hash, hash) VALUES(?,?,?,?,?,?,?,?)`,
+		seq, ts, actor, action, target, details, prev, h); err != nil {
+		s.log.Error("audit", "err", err)
+	}
+}
+
+// VerifyAudit recomputes the chain. It returns the first broken sequence
+// number when ok is false.
+func (s *Server) VerifyAudit() (ok bool, badSeq int64, err error) {
+	rows, err := s.db.Query(`SELECT seq, ts, actor, action, COALESCE(target,''), COALESCE(details,''), prev_hash, hash FROM audit ORDER BY seq`)
+	if err != nil {
+		return false, 0, err
+	}
+	defer rows.Close()
+	prev := zeroHash
+	var expect int64 = 1
+	for rows.Next() {
+		var seq int64
+		var ts, actor, action, target, details, p, h string
+		if err := rows.Scan(&seq, &ts, &actor, &action, &target, &details, &p, &h); err != nil {
+			return false, 0, err
+		}
+		if seq != expect || p != prev || auditHash(prev, seq, ts, actor, action, target, details) != h {
+			return false, seq, nil
+		}
+		prev, expect = h, expect+1
+	}
+	return true, 0, rows.Err()
+}
+
+// Policies returns the effective policy set.
+func (s *Server) Policies() (*policy.Set, error) {
+	v, err := s.setting("policies")
+	if err != nil || v == "" {
+		return policy.Builtin(), err
+	}
+	return policy.Parse([]byte(v))
+}

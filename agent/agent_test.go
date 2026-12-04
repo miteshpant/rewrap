@@ -1,0 +1,205 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/miteshpant/rewrap/pkg/demo"
+	"github.com/miteshpant/rewrap/server"
+	"github.com/miteshpant/rewrap/server/api"
+)
+
+const admin = "admin-token"
+
+type env struct {
+	t      *testing.T
+	srv    *server.Server
+	http   *httptest.Server
+	layout *demo.Layout
+	agent  *Agent
+	id     string
+}
+
+func setup(t *testing.T, allowMigrate bool) *env {
+	t.Helper()
+	s, err := server.New(server.Config{DBPath: filepath.Join(t.TempDir(), "db"), AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := httptest.NewServer(s.Handler())
+	t.Cleanup(func() { hs.Close(); s.Close() })
+	e := &env{t: t, srv: s, http: hs}
+
+	var created api.AgentCreated
+	e.call("POST", "/api/v1/agents", admin, map[string]string{"name": "host-1"}, &created, 201)
+	e.id = created.ID
+
+	e.layout, err = demo.Generate(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REWRAP_AGENT_TOKEN", created.Token)
+	e.agent, err = New(Config{
+		Server: hs.URL, Sources: []string{e.layout.Data}, AllowMigrate: allowMigrate,
+		Keyring: e.layout.Keyring, PGPKey: e.layout.PGPKey, StateDir: t.TempDir(), SecrecyYears: 10,
+	}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.agent.RunOnce(context.Background()); err != nil { // first heartbeat
+		t.Fatal(err)
+	}
+	return e
+}
+
+func (e *env) call(method, path, token string, body, out any, want int) {
+	e.t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		r = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, e.http.URL+path, r)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != want {
+		e.t.Fatalf("%s %s: %d (want %d): %s", method, path, resp.StatusCode, want, b)
+	}
+	if out != nil {
+		json.Unmarshal(b, out)
+	}
+}
+
+func (e *env) job(id string) api.Job {
+	var jobs []api.Job
+	e.call("GET", "/api/v1/jobs", admin, nil, &jobs, 200)
+	for _, j := range jobs {
+		if j.ID == id {
+			return j
+		}
+	}
+	e.t.Fatalf("job %s not found", id)
+	return api.Job{}
+}
+
+func TestHeartbeatReportsSources(t *testing.T) {
+	e := setup(t, false)
+	var agents []api.Agent
+	e.call("GET", "/api/v1/agents", admin, nil, &agents, 200)
+	if len(agents) != 1 || !agents[0].Online || agents[0].Sources[0] != e.layout.Data || agents[0].CanMigrate {
+		t.Fatalf("agents %+v", agents)
+	}
+}
+
+func TestScanJob(t *testing.T) {
+	e := setup(t, false)
+	var job api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: e.id, Location: e.layout.Data, SecrecyYears: 25}, &job, 201)
+	handled, err := e.agent.RunOnce(context.Background())
+	if err != nil || !handled {
+		t.Fatalf("RunOnce handled=%v err=%v", handled, err)
+	}
+	j := e.job(job.ID)
+	if j.Status != api.StatusDone || j.ScanID == "" {
+		t.Fatalf("job %+v", j)
+	}
+	var ov api.Overview
+	e.call("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.QuantumVulnerable < 5 || ov.ByRisk["critical"] == 0 {
+		t.Fatalf("overview %+v", ov)
+	}
+	if handled, _ := e.agent.RunOnce(context.Background()); handled {
+		t.Fatal("no job should be left")
+	}
+}
+
+func TestAgentEnforcesItsOwnAllowlist(t *testing.T) {
+	e := setup(t, false)
+	// Simulate a compromised server handing out a job outside the sources.
+	_, err := e.srv.DB().Exec(`INSERT INTO jobs(id, kind, agent_id, location, status, created) VALUES('job_evil','scan',?,'/etc','queued',?)`,
+		e.id, time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.agent.RunOnce(context.Background())
+	j := e.job("job_evil")
+	if j.Status != api.StatusFailed || j.ScanID != "" {
+		t.Fatalf("agent ran a job outside its sources: %+v", j)
+	}
+}
+
+func TestMigrateRefusedWhenNotAllowed(t *testing.T) {
+	e := setup(t, false)
+	_, err := e.srv.DB().Exec(`INSERT INTO jobs(id, kind, agent_id, location, policy, status, created) VALUES('job_m','migrate',?,?,'pq-hybrid','queued',?)`,
+		e.id, e.layout.Data, time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.agent.RunOnce(context.Background())
+	if j := e.job("job_m"); j.Status != api.StatusFailed {
+		t.Fatalf("migration ran without allow_migrate: %+v", j)
+	}
+}
+
+func TestPlanThenMigrate(t *testing.T) {
+	e := setup(t, true)
+	var plan api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobPlan, AgentID: e.id, Location: e.layout.Data, Policy: "pq-hybrid"}, &plan, 201)
+	e.agent.RunOnce(context.Background())
+	if j := e.job(plan.ID); j.Status != api.StatusDone || j.Counts["planned"] != 5 {
+		t.Fatalf("plan %+v", j)
+	}
+
+	var mig api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobMigrate, AgentID: e.id, Location: e.layout.Data, Policy: "pq-hybrid"}, &mig, 201)
+	e.agent.RunOnce(context.Background())
+	j := e.job(mig.ID)
+	if j.Status != api.StatusDone || j.Counts["done"] != 5 || j.ScanID == "" {
+		t.Fatalf("migrate %+v", j)
+	}
+	// The rescan after migrating is what the overview now shows.
+	var ov api.Overview
+	e.call("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.ByMigrate["rewrap"] == 0 {
+		t.Fatalf("overview after migrate %+v", ov)
+	}
+}
+
+func TestServerPoliciesAreUsed(t *testing.T) {
+	e := setup(t, true)
+	e.call("PUT", "/api/v1/policies", admin, map[string]any{
+		"policies": []map[string]any{{"name": "records-30y", "kem": "X25519MLKEM768", "secrecy_years": 30}},
+	}, nil, 200)
+	var mig api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobMigrate, AgentID: e.id, Location: e.layout.Data, Policy: "records-30y"}, &mig, 201)
+	e.agent.RunOnce(context.Background())
+	if j := e.job(mig.ID); j.Status != api.StatusDone || j.Counts["done"] < 4 {
+		t.Fatalf("migrate to a server-defined policy: %+v", j)
+	}
+}
+
+func TestConfigValidation(t *testing.T) {
+	t.Setenv("REWRAP_AGENT_TOKEN", "x")
+	if _, err := New(Config{Sources: []string{"/d"}}, "v"); err == nil {
+		t.Fatal("missing server accepted")
+	}
+	if _, err := New(Config{Server: "http://x"}, "v"); err == nil {
+		t.Fatal("missing sources accepted")
+	}
+	t.Setenv("REWRAP_AGENT_TOKEN", "")
+	if _, err := New(Config{Server: "http://x", Sources: []string{"/d"}}, "v"); err == nil {
+		t.Fatal("missing token accepted")
+	}
+}

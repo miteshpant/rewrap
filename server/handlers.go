@@ -1,0 +1,701 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package server
+
+import (
+	"database/sql"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/policy"
+	"github.com/miteshpant/rewrap/pkg/report"
+	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/server/api"
+)
+
+//go:embed ui
+var uiFS embed.FS
+
+func (s *Server) routes() {
+	ui, _ := fs.Sub(uiFS, "ui")
+	s.mux.Handle("GET /", http.FileServerFS(ui))
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		if err := s.db.Ping(); err != nil {
+			writeErr(w, 503, "database unavailable")
+			return
+		}
+		writeJSON(w, 200, map[string]string{"status": "ok"})
+	})
+	s.mux.HandleFunc("GET /api/v1/info", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, map[string]any{"name": "rewrap", "extensions": s.ext})
+	})
+
+	// Users.
+	s.Route("GET /api/v1/me", api.RoleViewer, func(w http.ResponseWriter, _ *http.Request, p *api.Principal) { writeJSON(w, 200, p) })
+	s.Route("GET /api/v1/overview", api.RoleViewer, s.overview)
+	s.Route("GET /api/v1/agents", api.RoleViewer, s.listAgents)
+	s.Route("POST /api/v1/agents", api.RoleAdmin, s.createAgent)
+	s.Route("DELETE /api/v1/agents/{id}", api.RoleAdmin, s.deleteAgent)
+	s.Route("GET /api/v1/jobs", api.RoleViewer, s.listJobs)
+	s.Route("POST /api/v1/jobs", api.RoleOperator, s.createJob)
+	s.Route("POST /api/v1/jobs/{id}/cancel", api.RoleOperator, s.cancelJob)
+	s.Route("GET /api/v1/scans", api.RoleViewer, s.listScans)
+	s.Route("GET /api/v1/scans/{id}", api.RoleViewer, s.getScan)
+	s.Route("GET /api/v1/scans/{id}/report", api.RoleViewer, s.scanReport)
+	s.Route("GET /api/v1/inventory", api.RoleViewer, s.inventory)
+	s.Route("GET /api/v1/policies", api.RoleViewer, s.getPolicies)
+	s.Route("PUT /api/v1/policies", api.RoleAdmin, s.putPolicies)
+	s.Route("GET /api/v1/audit", api.RoleAdmin, s.listAudit)
+	s.Route("GET /api/v1/audit/verify", api.RoleAdmin, func(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+		ok, bad, err := s.VerifyAudit()
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"valid": ok, "first_invalid_seq": bad})
+	})
+
+	// Agents.
+	s.Route("POST /api/v1/agent/heartbeat", api.RoleAgent, s.heartbeat)
+	s.Route("POST /api/v1/agent/jobs/claim", api.RoleAgent, s.claimJob)
+	s.Route("POST /api/v1/agent/jobs/{id}/complete", api.RoleAgent, s.completeJob)
+	s.Route("GET /api/v1/agent/policies", api.RoleAgent, s.getPolicies)
+}
+
+func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+
+func parseTime(s sql.NullString) *time.Time {
+	if !s.Valid || s.String == "" {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, s.String)
+	if err != nil {
+		return nil
+	}
+	return &t
+}
+
+// ---------------------------------------------------------------- agents
+
+func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	var in struct{ Name string }
+	if err := readJSON(r, &in, 1<<16); err != nil || strings.TrimSpace(in.Name) == "" {
+		writeErr(w, 400, "name is required")
+		return
+	}
+	a := api.AgentCreated{ID: newID("ag_"), Name: strings.TrimSpace(in.Name), Token: NewToken("rwa_")}
+	_, err := s.db.Exec(`INSERT INTO agents(id, name, token_hash, created) VALUES(?,?,?,?)`, a.ID, a.Name, HashToken(a.Token), now())
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			writeErr(w, 409, "an agent with this name exists")
+			return
+		}
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.Audit(p.Name, "agent.create", a.ID, a.Name)
+	writeJSON(w, 201, a)
+}
+
+func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	id := r.PathValue("id")
+	res, err := s.db.Exec(`DELETE FROM agents WHERE id = ?`, id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		writeErr(w, 404, "no such agent")
+		return
+	}
+	s.db.Exec(`UPDATE jobs SET status = ?, finished = ?, error = 'agent deleted' WHERE agent_id = ? AND status IN (?, ?)`,
+		api.StatusCancelled, now(), id, api.StatusQueued, api.StatusRunning)
+	s.Audit(p.Name, "agent.delete", id, "")
+	writeJSON(w, 200, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) agents() ([]api.Agent, error) {
+	rows, err := s.db.Query(`SELECT id, name, created, last_seen, COALESCE(version,''), COALESCE(hostname,''), sources, can_migrate FROM agents ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []api.Agent
+	for rows.Next() {
+		var a api.Agent
+		var created string
+		var seen sql.NullString
+		var sources string
+		if err := rows.Scan(&a.ID, &a.Name, &created, &seen, &a.Version, &a.Hostname, &sources, &a.CanMigrate); err != nil {
+			return nil, err
+		}
+		a.Created, _ = time.Parse(time.RFC3339Nano, created)
+		a.LastSeen = parseTime(seen)
+		json.Unmarshal([]byte(sources), &a.Sources)
+		if a.Sources == nil {
+			a.Sources = []string{}
+		}
+		a.Online = a.LastSeen != nil && time.Since(*a.LastSeen) < s.cfg.OnlineFor
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (s *Server) listAgents(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+	as, err := s.agents()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if as == nil {
+		as = []api.Agent{}
+	}
+	writeJSON(w, 200, as)
+}
+
+func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	var hb api.Heartbeat
+	if err := readJSON(r, &hb, 1<<20); err != nil {
+		writeErr(w, 400, "bad heartbeat")
+		return
+	}
+	src, _ := json.Marshal(cleanSources(hb.Sources))
+	_, err := s.db.Exec(`UPDATE agents SET last_seen = ?, version = ?, hostname = ?, sources = ?, can_migrate = ? WHERE id = ?`,
+		now(), hb.Version, hb.Hostname, string(src), hb.CanMigrate, p.ID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]string{"status": "ok"})
+}
+
+func cleanSources(in []string) []string {
+	out := []string{}
+	for _, s := range in {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// allowed reports whether loc is one of the agent's sources or inside one.
+func allowed(loc string, sources []string) bool {
+	for _, s := range sources {
+		base := strings.TrimRight(s, "/")
+		if loc == s || loc == base || strings.HasPrefix(loc, base+"/") {
+			return !strings.Contains(loc[len(base):], "/../") && !strings.HasSuffix(loc, "/..")
+		}
+	}
+	return false
+}
+
+// ---------------------------------------------------------------- jobs
+
+const jobCols = `j.id, j.kind, j.agent_id, COALESCE(a.name,''), j.location, COALESCE(j.policy,''), COALESCE(j.secrecy_years,0),
+ j.status, COALESCE(j.created_by,''), j.created, j.started, j.finished, COALESCE(j.error,''), COALESCE(j.scan_id,''), COALESCE(j.result,'')`
+
+func scanJob(row interface{ Scan(...any) error }) (api.Job, error) {
+	var j api.Job
+	var created string
+	var started, finished sql.NullString
+	var result string
+	err := row.Scan(&j.ID, &j.Kind, &j.AgentID, &j.AgentName, &j.Location, &j.Policy, &j.SecrecyYears,
+		&j.Status, &j.CreatedBy, &created, &started, &finished, &j.Error, &j.ScanID, &result)
+	if err != nil {
+		return j, err
+	}
+	j.Created, _ = time.Parse(time.RFC3339Nano, created)
+	j.Started, j.Finished = parseTime(started), parseTime(finished)
+	if result != "" {
+		var rep struct{ Counts map[string]int }
+		if json.Unmarshal([]byte(result), &rep) == nil {
+			j.Counts = rep.Counts
+		}
+	}
+	return j, nil
+}
+
+func (s *Server) job(id string) (api.Job, error) {
+	return scanJob(s.db.QueryRow(`SELECT `+jobCols+` FROM jobs j LEFT JOIN agents a ON a.id = j.agent_id WHERE j.id = ?`, id))
+}
+
+func (s *Server) listJobs(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
+	rows, err := s.db.Query(`SELECT ` + jobCols + ` FROM jobs j LEFT JOIN agents a ON a.id = j.agent_id ORDER BY j.created DESC LIMIT 200`)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []api.Job{}
+	for rows.Next() {
+		j, err := scanJob(rows)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		out = append(out, j)
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) createJob(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	var in api.JobRequest
+	if err := readJSON(r, &in, 1<<16); err != nil {
+		writeErr(w, 400, "bad request")
+		return
+	}
+	switch in.Kind {
+	case api.JobScan, api.JobPlan, api.JobMigrate:
+	default:
+		writeErr(w, 400, "kind must be scan, plan or migrate")
+		return
+	}
+	var sources string
+	var canMigrate bool
+	err := s.db.QueryRow(`SELECT sources, can_migrate FROM agents WHERE id = ?`, in.AgentID).Scan(&sources, &canMigrate)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, 404, "no such agent")
+		return
+	} else if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	var src []string
+	json.Unmarshal([]byte(sources), &src)
+	if !allowed(in.Location, src) {
+		writeErr(w, 400, fmt.Sprintf("location %q is not one of the agent's sources %v", in.Location, src))
+		return
+	}
+	if in.Kind == api.JobMigrate && !canMigrate {
+		writeErr(w, 400, "this agent does not allow migrations (set allow_migrate in its config)")
+		return
+	}
+	if in.Policy != "" || in.Kind != api.JobScan {
+		ps, err := s.Policies()
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		name := in.Policy
+		if name == "" {
+			name = ps.Default
+		}
+		if _, ok := ps.Get(name); !ok {
+			writeErr(w, 400, fmt.Sprintf("unknown policy %q", name))
+			return
+		}
+		in.Policy = name
+	}
+	if in.SecrecyYears < 0 || in.SecrecyYears > 100 {
+		writeErr(w, 400, "secrecy_years must be 0..100")
+		return
+	}
+	id := newID("job_")
+	_, err = s.db.Exec(`INSERT INTO jobs(id, kind, agent_id, location, policy, secrecy_years, status, created_by, created) VALUES(?,?,?,?,?,?,?,?,?)`,
+		id, in.Kind, in.AgentID, in.Location, in.Policy, in.SecrecyYears, api.StatusQueued, p.Name, now())
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	detail := fmt.Sprintf("%s %s on %s", in.Kind, in.Location, in.AgentID)
+	if in.Policy != "" {
+		detail += " to policy " + in.Policy
+	}
+	s.Audit(p.Name, "job.create", id, detail)
+	j, _ := s.job(id)
+	writeJSON(w, 201, j)
+}
+
+func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	id := r.PathValue("id")
+	res, err := s.db.Exec(`UPDATE jobs SET status = ?, finished = ? WHERE id = ? AND status = ?`, api.StatusCancelled, now(), id, api.StatusQueued)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		writeErr(w, 409, "only queued jobs can be cancelled")
+		return
+	}
+	s.Audit(p.Name, "job.cancel", id, "")
+	writeJSON(w, 200, map[string]string{"status": api.StatusCancelled})
+}
+
+func (s *Server) claimJob(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer tx.Rollback()
+	var id string
+	err = tx.QueryRow(`SELECT id FROM jobs WHERE agent_id = ? AND status = ? ORDER BY created LIMIT 1`, p.ID, api.StatusQueued).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	} else if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if _, err := tx.Exec(`UPDATE jobs SET status = ?, started = ? WHERE id = ?`, api.StatusRunning, now(), id); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	j, err := s.job(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, j)
+}
+
+func (s *Server) completeJob(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	id := r.PathValue("id")
+	var c api.Completion
+	if err := readJSON(r, &c, 256<<20); err != nil {
+		writeErr(w, 400, "bad completion: "+err.Error())
+		return
+	}
+	if c.Status != api.StatusDone && c.Status != api.StatusFailed {
+		writeErr(w, 400, "status must be done or failed")
+		return
+	}
+	j, err := s.job(id)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && j.AgentID != p.ID) {
+		writeErr(w, 404, "no such job")
+		return
+	} else if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if j.Status != api.StatusRunning {
+		writeErr(w, 409, "job is "+j.Status)
+		return
+	}
+	var scanID, result string
+	if c.Scan != nil {
+		scanID, err = s.storeScan(j, c.Scan)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if c.Migration != nil {
+		b, _ := json.Marshal(c.Migration)
+		result = string(b)
+	}
+	_, err = s.db.Exec(`UPDATE jobs SET status = ?, finished = ?, error = ?, scan_id = ?, result = ? WHERE id = ?`,
+		c.Status, now(), c.Error, scanID, result, id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	detail := c.Status
+	if c.Migration != nil {
+		var parts []string
+		for _, k := range []string{"done", "planned", "skipped", "failed"} {
+			if n := c.Migration.Counts[k]; n > 0 {
+				parts = append(parts, fmt.Sprintf("%d %s", n, k))
+			}
+		}
+		detail += ": " + strings.Join(parts, ", ")
+	}
+	if c.Error != "" {
+		detail += " (" + c.Error + ")"
+	}
+	s.Audit(p.Name, "job.complete", id, detail)
+	writeJSON(w, 200, map[string]string{"status": c.Status})
+}
+
+func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
+	b, err := json.Marshal(res)
+	if err != nil {
+		return "", err
+	}
+	id := newID("scan_")
+	fin := res.Finished
+	if fin.IsZero() {
+		fin = time.Now().UTC()
+	}
+	sm := res.Summary
+	_, err = s.db.Exec(`INSERT INTO scans(id, job_id, agent_id, location, finished, score, objects, findings, qv, critical, high, result) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		id, j.ID, j.AgentID, j.Location, fin.UTC().Format(time.RFC3339Nano), res.Score, sm.Objects, sm.Findings, sm.QuantumVulnerable,
+		sm.ByRisk["critical"], sm.ByRisk["high"], string(b))
+	return id, err
+}
+
+// ---------------------------------------------------------------- scans
+
+const scanCols = `s.id, COALESCE(s.job_id,''), s.agent_id, COALESCE(a.name,''), s.location, s.finished, s.score, s.objects, s.findings, s.qv, s.critical, s.high`
+
+func scanSummary(row interface{ Scan(...any) error }) (api.ScanSummary, error) {
+	var x api.ScanSummary
+	var fin string
+	err := row.Scan(&x.ID, &x.JobID, &x.AgentID, &x.AgentName, &x.Location, &fin, &x.Score, &x.Objects, &x.Findings, &x.QuantumVulnerable, &x.Critical, &x.High)
+	x.Finished, _ = time.Parse(time.RFC3339Nano, fin)
+	return x, err
+}
+
+func (s *Server) listScans(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+	rows, err := s.db.Query(`SELECT ` + scanCols + ` FROM scans s LEFT JOIN agents a ON a.id = s.agent_id ORDER BY s.finished DESC LIMIT 500`)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []api.ScanSummary{}
+	for rows.Next() {
+		x, err := scanSummary(rows)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		out = append(out, x)
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) loadScan(id string) (*scan.Result, error) {
+	var raw string
+	if err := s.db.QueryRow(`SELECT result FROM scans WHERE id = ?`, id).Scan(&raw); err != nil {
+		return nil, err
+	}
+	var res scan.Result
+	return &res, json.Unmarshal([]byte(raw), &res)
+}
+
+func (s *Server) getScan(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
+	res, err := s.loadScan(r.PathValue("id"))
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, 404, "no such scan")
+		return
+	} else if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, res)
+}
+
+func (s *Server) scanReport(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
+	res, err := s.loadScan(r.PathValue("id"))
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, 404, "no such scan")
+		return
+	} else if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	format := r.URL.Query().Get("format")
+	if format == "" {
+		format = "html"
+	}
+	types := map[string]string{"html": "text/html; charset=utf-8", "json": "application/json", "sarif": "application/sarif+json", "csv": "text/csv"}
+	ct, ok := types[format]
+	if !ok {
+		writeErr(w, 400, "format must be html, json, sarif or csv")
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	if format != "html" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="rewrap-%s.%s"`, r.PathValue("id"), format))
+	}
+	report.Write(w, format, res)
+}
+
+// latestScans returns the newest scan of every (agent, location).
+func (s *Server) latestScans() ([]api.ScanSummary, []string, error) {
+	rows, err := s.db.Query(`SELECT ` + scanCols + ` FROM scans s LEFT JOIN agents a ON a.id = s.agent_id
+		WHERE s.finished = (SELECT MAX(s2.finished) FROM scans s2 WHERE s2.agent_id = s.agent_id AND s2.location = s.location)
+		ORDER BY s.location`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var out []api.ScanSummary
+	var ids []string
+	for rows.Next() {
+		x, err := scanSummary(rows)
+		if err != nil {
+			return nil, nil, err
+		}
+		out = append(out, x)
+		ids = append(ids, x.ID)
+	}
+	return out, ids, rows.Err()
+}
+
+func (s *Server) overview(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+	latest, ids, err := s.latestScans()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	ov := api.Overview{Score: 100, ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, Latest: latest, Trend: []api.TrendPoint{}}
+	if ov.Latest == nil {
+		ov.Latest = []api.ScanSummary{}
+	}
+	weighted, weight := 0, 0
+	for _, id := range ids {
+		res, err := s.loadScan(id)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		sm := res.Summary
+		ov.Sources++
+		ov.Objects += sm.Objects
+		ov.Findings += sm.Findings
+		ov.QuantumVulnerable += sm.QuantumVulnerable
+		for k, v := range sm.ByRisk {
+			ov.ByRisk[k] += v
+		}
+		for k, v := range sm.ByFormat {
+			ov.ByFormat[k] += v
+		}
+		for k, v := range sm.ByMigrate {
+			ov.ByMigrate[k] += v
+		}
+		weighted += res.Score * max(sm.Findings, 1)
+		weight += max(sm.Findings, 1)
+	}
+	if weight > 0 {
+		ov.Score = weighted / weight
+	}
+	rows, err := s.db.Query(`SELECT finished, score, location FROM scans ORDER BY finished LIMIT 1000`)
+	if err == nil {
+		for rows.Next() {
+			var t string
+			var p api.TrendPoint
+			rows.Scan(&t, &p.Score, &p.Location)
+			p.Time, _ = time.Parse(time.RFC3339Nano, t)
+			ov.Trend = append(ov.Trend, p)
+		}
+		rows.Close()
+	}
+	agents, _ := s.agents()
+	ov.AgentsTotal = len(agents)
+	for _, a := range agents {
+		if a.Online {
+			ov.AgentsOnline++
+		}
+	}
+	s.db.QueryRow(`SELECT COUNT(*) FROM jobs WHERE status IN (?, ?)`, api.StatusQueued, api.StatusRunning).Scan(&ov.JobsActive)
+	writeJSON(w, 200, ov)
+}
+
+func (s *Server) inventory(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
+	q := r.URL.Query()
+	minRisk := algo.RiskNone
+	if v := q.Get("risk"); v != "" {
+		rk, err := algo.ParseRisk(v)
+		if err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		minRisk = rk
+	}
+	search := strings.ToLower(q.Get("q"))
+	format := q.Get("format")
+	qvOnly := q.Get("quantum_vulnerable") == "true"
+	_, ids, err := s.latestScans()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	out := []scan.Finding{}
+	for _, id := range ids {
+		res, err := s.loadScan(id)
+		if err != nil {
+			continue
+		}
+		for _, f := range res.Findings {
+			if f.Risk < minRisk || (format != "" && f.Format != format) || (qvOnly && !f.QuantumVulnerable) {
+				continue
+			}
+			if search != "" {
+				hay := strings.ToLower(f.Location + " " + f.Format + " " + f.Detail)
+				for _, a := range f.Algorithms {
+					hay += " " + strings.ToLower(a.Name)
+				}
+				if !strings.Contains(hay, search) {
+					continue
+				}
+			}
+			out = append(out, f)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Risk != out[j].Risk {
+			return out[i].Risk > out[j].Risk
+		}
+		return out[i].Location < out[j].Location
+	})
+	if len(out) > 5000 {
+		out = out[:5000]
+	}
+	writeJSON(w, 200, out)
+}
+
+// ---------------------------------------------------------------- policies & audit
+
+func (s *Server) getPolicies(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+	ps, err := s.Policies()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, ps)
+}
+
+func (s *Server) putPolicies(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	var raw json.RawMessage
+	if err := readJSON(r, &raw, 1<<20); err != nil {
+		writeErr(w, 400, "bad request")
+		return
+	}
+	ps, err := policy.Parse(raw)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if err := s.setSetting("policies", string(raw)); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.Audit(p.Name, "policies.update", "", fmt.Sprintf("default=%s policies=%v", ps.Default, ps.Names()))
+	writeJSON(w, 200, ps)
+}
+
+func (s *Server) listAudit(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+	rows, err := s.db.Query(`SELECT seq, ts, actor, action, COALESCE(target,''), COALESCE(details,''), hash FROM audit ORDER BY seq DESC LIMIT 1000`)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []api.AuditEntry{}
+	for rows.Next() {
+		var e api.AuditEntry
+		var ts string
+		if err := rows.Scan(&e.Seq, &ts, &e.Actor, &e.Action, &e.Target, &e.Details, &e.Hash); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		e.Time, _ = time.Parse(time.RFC3339Nano, ts)
+		out = append(out, e)
+	}
+	writeJSON(w, 200, out)
+}

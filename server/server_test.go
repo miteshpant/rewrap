@@ -1,0 +1,318 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/server/api"
+)
+
+const admin = "admin-test-token"
+
+type harness struct {
+	t   *testing.T
+	s   *Server
+	srv *httptest.Server
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	s, err := New(Config{DBPath: filepath.Join(t.TempDir(), "rewrap.db"), AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(func() { srv.Close(); s.Close() })
+	return &harness{t, s, srv}
+}
+
+func (h *harness) do(method, path, token string, body any) (int, []byte) {
+	h.t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		r = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, h.srv.URL+path, r)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, b
+}
+
+func (h *harness) json(method, path, token string, body, out any, want int) {
+	h.t.Helper()
+	code, b := h.do(method, path, token, body)
+	if code != want {
+		h.t.Fatalf("%s %s: status %d, want %d: %s", method, path, code, want, b)
+	}
+	if out != nil {
+		if err := json.Unmarshal(b, out); err != nil {
+			h.t.Fatalf("%s %s: %v: %s", method, path, err, b)
+		}
+	}
+}
+
+func (h *harness) agent(name string, sources []string, canMigrate bool) (string, string) {
+	var a api.AgentCreated
+	h.json("POST", "/api/v1/agents", admin, map[string]string{"name": name}, &a, 201)
+	h.json("POST", "/api/v1/agent/heartbeat", a.Token, api.Heartbeat{Version: "test", Sources: sources, CanMigrate: canMigrate}, nil, 200)
+	return a.ID, a.Token
+}
+
+func sampleScan(location string, risk algo.Risk) *scan.Result {
+	return &scan.Result{
+		Tool: "rewrap", Version: "test", Source: location, Score: 40,
+		Started: time.Now().UTC(), Finished: time.Now().UTC(), Secrecy: 10,
+		Summary: scan.Summary{Objects: 10, Findings: 2, QuantumVulnerable: 1,
+			ByRisk: map[string]int{risk.String(): 1, "none": 1}, ByFormat: map[string]int{"OpenPGP message": 1, "RWP": 1}, ByMigrate: map[string]int{"rewrap": 1}},
+		Findings: []scan.Finding{
+			{Location: location + "/a.gpg", Format: "OpenPGP message", Risk: risk, QuantumVulnerable: true, Algorithms: []algo.Info{algo.Classify("RSA")}},
+			{Location: location + "/b.rwp", Format: "RWP", Risk: algo.RiskNone, Algorithms: []algo.Info{algo.Classify("X25519MLKEM768")}},
+		},
+	}
+}
+
+func TestHealthAndUI(t *testing.T) {
+	h := newHarness(t)
+	if code, _ := h.do("GET", "/healthz", "", nil); code != 200 {
+		t.Fatalf("healthz %d", code)
+	}
+	code, b := h.do("GET", "/", "", nil)
+	if code != 200 || !bytes.Contains(b, []byte("Rewrap")) {
+		t.Fatalf("UI index: %d", code)
+	}
+	if code, _ := h.do("GET", "/app.js", "", nil); code != 200 {
+		t.Fatalf("UI asset: %d", code)
+	}
+}
+
+func TestAuth(t *testing.T) {
+	h := newHarness(t)
+	if code, _ := h.do("GET", "/api/v1/overview", "", nil); code != 401 {
+		t.Fatalf("no token: %d", code)
+	}
+	if code, _ := h.do("GET", "/api/v1/overview", "wrong", nil); code != 401 {
+		t.Fatalf("bad token: %d", code)
+	}
+	var me api.Principal
+	h.json("GET", "/api/v1/me", admin, nil, &me, 200)
+	if me.Role != api.RoleAdmin {
+		t.Fatalf("me = %+v", me)
+	}
+	_, agentTok := h.agent("a1", nil, false)
+	if code, _ := h.do("GET", "/api/v1/overview", agentTok, nil); code != 403 {
+		t.Fatalf("agent token on user API: %d", code)
+	}
+	if code, _ := h.do("POST", "/api/v1/agent/jobs/claim", admin, nil); code != 403 {
+		t.Fatalf("admin token on agent API: %d", code)
+	}
+}
+
+func TestGeneratedAdminToken(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db")
+	s, err := New(Config{DBPath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := s.GeneratedAdminToken()
+	s.Close()
+	if !strings.HasPrefix(tok, "rwu_") {
+		t.Fatalf("generated token %q", tok)
+	}
+	// Restarting keeps the same token valid and does not print a new one.
+	s2, _ := New(Config{DBPath: path})
+	defer s2.Close()
+	if s2.GeneratedAdminToken() != "" {
+		t.Fatal("token regenerated on restart")
+	}
+	srv := httptest.NewServer(s2.Handler())
+	defer srv.Close()
+	req, _ := http.NewRequest("GET", srv.URL+"/api/v1/me", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, _ := http.DefaultClient.Do(req)
+	if resp.StatusCode != 200 {
+		t.Fatalf("persisted token rejected: %d", resp.StatusCode)
+	}
+}
+
+func TestScanJobLifecycle(t *testing.T) {
+	h := newHarness(t)
+	agentID, agentTok := h.agent("backup-host", []string{"/data/backups"}, false)
+
+	var job api.Job
+	h.json("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: agentID, Location: "/data/backups/2019", SecrecyYears: 25}, &job, 201)
+	if job.Status != api.StatusQueued {
+		t.Fatalf("job %+v", job)
+	}
+
+	var claimed api.Job
+	h.json("POST", "/api/v1/agent/jobs/claim", agentTok, nil, &claimed, 200)
+	if claimed.ID != job.ID || claimed.SecrecyYears != 25 {
+		t.Fatalf("claimed %+v", claimed)
+	}
+	if code, _ := h.do("POST", "/api/v1/agent/jobs/claim", agentTok, nil); code != 204 {
+		t.Fatalf("second claim: %d", code)
+	}
+
+	res := sampleScan("/data/backups/2019", algo.RiskCritical)
+	h.json("POST", "/api/v1/agent/jobs/"+job.ID+"/complete", agentTok, api.Completion{Status: api.StatusDone, Scan: res}, nil, 200)
+
+	var jobs []api.Job
+	h.json("GET", "/api/v1/jobs", admin, nil, &jobs, 200)
+	if len(jobs) != 1 || jobs[0].Status != api.StatusDone {
+		t.Fatalf("jobs %+v", jobs)
+	}
+	var scans []api.ScanSummary
+	h.json("GET", "/api/v1/scans", admin, nil, &scans, 200)
+	if len(scans) != 1 || scans[0].Score != 40 || scans[0].Critical != 1 || scans[0].Location != "/data/backups/2019" {
+		t.Fatalf("scans %+v", scans)
+	}
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Sources != 1 || ov.Findings != 2 || ov.QuantumVulnerable != 1 || ov.ByRisk["critical"] != 1 || ov.Score != 40 || ov.AgentsOnline != 1 {
+		t.Fatalf("overview %+v", ov)
+	}
+	var inv []scan.Finding
+	h.json("GET", "/api/v1/inventory?risk=high", admin, nil, &inv, 200)
+	if len(inv) != 1 || inv[0].Format != "OpenPGP message" {
+		t.Fatalf("inventory risk filter: %+v", inv)
+	}
+	h.json("GET", "/api/v1/inventory?q=b.rwp", admin, nil, &inv, 200)
+	if len(inv) != 1 || inv[0].Format != "RWP" {
+		t.Fatalf("inventory search: %+v", inv)
+	}
+
+	code, b := h.do("GET", "/api/v1/scans/"+scans[0].ID+"/report?format=html", admin, nil)
+	if code != 200 || !bytes.Contains(b, []byte("Quantum Exposure Report")) {
+		t.Fatalf("html report: %d", code)
+	}
+	// The agent cannot complete the job twice.
+	if code, _ := h.do("POST", "/api/v1/agent/jobs/"+job.ID+"/complete", agentTok, api.Completion{Status: api.StatusDone}); code != 409 {
+		t.Fatalf("double completion: %d", code)
+	}
+}
+
+func TestLatestScanPerSourceWins(t *testing.T) {
+	h := newHarness(t)
+	agentID, tok := h.agent("a", []string{"/d"}, false)
+	for _, risk := range []algo.Risk{algo.RiskCritical, algo.RiskLow} {
+		var job api.Job
+		h.json("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: agentID, Location: "/d"}, &job, 201)
+		h.json("POST", "/api/v1/agent/jobs/claim", tok, nil, nil, 200)
+		h.json("POST", "/api/v1/agent/jobs/"+job.ID+"/complete", tok, api.Completion{Status: api.StatusDone, Scan: sampleScan("/d", risk)}, nil, 200)
+	}
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.ByRisk["critical"] != 0 || ov.ByRisk["low"] != 1 {
+		t.Fatalf("overview should use the latest scan: %+v", ov.ByRisk)
+	}
+	if len(ov.Trend) != 2 {
+		t.Fatalf("trend should keep history: %+v", ov.Trend)
+	}
+}
+
+func TestJobValidation(t *testing.T) {
+	h := newHarness(t)
+	agentID, _ := h.agent("a", []string{"/data", "s3://bucket/prod"}, false)
+	cases := []struct {
+		req  api.JobRequest
+		want int
+	}{
+		{api.JobRequest{Kind: api.JobScan, AgentID: agentID, Location: "/etc"}, 400},                          // outside the agent's sources
+		{api.JobRequest{Kind: api.JobScan, AgentID: agentID, Location: "/database"}, 400},                     // prefix trick
+		{api.JobRequest{Kind: api.JobScan, AgentID: agentID, Location: "s3://bucket/prod/x"}, 201},            // inside
+		{api.JobRequest{Kind: api.JobMigrate, AgentID: agentID, Location: "/data", Policy: "pq-hybrid"}, 400}, // agent cannot migrate
+		{api.JobRequest{Kind: api.JobPlan, AgentID: agentID, Location: "/data", Policy: "nope"}, 400},         // unknown policy
+		{api.JobRequest{Kind: "delete", AgentID: agentID, Location: "/data"}, 400},
+		{api.JobRequest{Kind: api.JobScan, AgentID: "missing", Location: "/data"}, 404},
+	}
+	for i, c := range cases {
+		if code, b := h.do("POST", "/api/v1/jobs", admin, c.req); code != c.want {
+			t.Errorf("case %d: %d, want %d: %s", i, code, c.want, b)
+		}
+	}
+}
+
+func TestMigrateJobAndCancel(t *testing.T) {
+	h := newHarness(t)
+	agentID, tok := h.agent("m", []string{"/data"}, true)
+	var job api.Job
+	h.json("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobMigrate, AgentID: agentID, Location: "/data", Policy: "pq-hybrid"}, &job, 201)
+	h.json("POST", "/api/v1/jobs/"+job.ID+"/cancel", admin, nil, nil, 200)
+	if code, _ := h.do("POST", "/api/v1/agent/jobs/claim", tok, nil); code != 204 {
+		t.Fatalf("cancelled job was handed out: %d", code)
+	}
+}
+
+func TestPolicies(t *testing.T) {
+	h := newHarness(t)
+	var ps struct {
+		Default  string
+		Policies []struct{ Name, KEM string }
+	}
+	h.json("GET", "/api/v1/policies", admin, nil, &ps, 200)
+	if ps.Default != "pq-hybrid" {
+		t.Fatalf("default policies %+v", ps)
+	}
+	bad := map[string]any{"policies": []map[string]any{{"name": "x", "kem": "RSA"}}}
+	if code, _ := h.do("PUT", "/api/v1/policies", admin, bad); code != 400 {
+		t.Fatalf("invalid policy accepted: %d", code)
+	}
+	good := map[string]any{"default": "phi", "policies": []map[string]any{{"name": "phi", "kem": "X25519MLKEM768", "secrecy_years": 30}}}
+	h.json("PUT", "/api/v1/policies", admin, good, nil, 200)
+	_, tok := h.agent("a", nil, false)
+	h.json("GET", "/api/v1/agent/policies", tok, nil, &ps, 200)
+	if ps.Default != "phi" {
+		t.Fatalf("agent sees %+v", ps)
+	}
+}
+
+func TestAuditChain(t *testing.T) {
+	h := newHarness(t)
+	h.agent("a", nil, false)
+	h.json("PUT", "/api/v1/policies", admin, map[string]any{"policies": []any{}}, nil, 200)
+	var entries []api.AuditEntry
+	h.json("GET", "/api/v1/audit", admin, nil, &entries, 200)
+	if len(entries) < 2 {
+		t.Fatalf("audit entries %+v", entries)
+	}
+	actions := fmt.Sprint(entries)
+	if !strings.Contains(actions, "agent.create") || !strings.Contains(actions, "policies.update") {
+		t.Fatalf("missing actions: %s", actions)
+	}
+	if ok, bad, err := h.s.VerifyAudit(); !ok || err != nil {
+		t.Fatalf("fresh chain invalid at %d: %v", bad, err)
+	}
+	// Tampering with a stored entry breaks the chain.
+	h.s.db.Exec(`UPDATE audit SET actor = 'mallory' WHERE seq = 1`)
+	if ok, bad, _ := h.s.VerifyAudit(); ok || bad != 1 {
+		t.Fatalf("tampering not detected (ok=%v bad=%d)", ok, bad)
+	}
+}
+
+func TestAgentDelete(t *testing.T) {
+	h := newHarness(t)
+	id, tok := h.agent("gone", nil, false)
+	h.json("DELETE", "/api/v1/agents/"+id, admin, nil, nil, 200)
+	if code, _ := h.do("POST", "/api/v1/agent/heartbeat", tok, api.Heartbeat{}); code != 401 {
+		t.Fatalf("deleted agent still authenticates: %d", code)
+	}
+}

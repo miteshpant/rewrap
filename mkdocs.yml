@@ -34,6 +34,8 @@ nav:
   - Scanning: scanning.md
   - Migrating: migrating.md
   - Go SDK: sdk.md
+  - Key management (KMS): kms.md
+  - Control plane: control-plane.md
   - CI integration: ci.md
   - RWP format spec: spec.md
   - Live demo report: demo-report.html

@@ -5,12 +5,14 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath \
-      -ldflags "-s -w -X github.com/miteshpant/rewrap.Version=${VERSION}" \
-      -o /out/rewrap ./cmd/rewrap
+RUN for c in rewrap rewrap-server rewrap-agent; do \
+      CGO_ENABLED=0 go build -trimpath \
+        -ldflags "-s -w -X github.com/miteshpant/rewrap.Version=${VERSION}" \
+        -o /out/$c ./cmd/$c || exit 1; \
+    done
 
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /out/rewrap /usr/local/bin/rewrap
+COPY --from=build /out/ /usr/local/bin/
 WORKDIR /work
 ENTRYPOINT ["rewrap"]
 CMD ["--help"]

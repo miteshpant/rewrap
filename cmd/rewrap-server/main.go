@@ -1,0 +1,74 @@
+// Command rewrap-server runs the Rewrap control plane (API and web UI).
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/miteshpant/rewrap"
+	"github.com/miteshpant/rewrap/server"
+)
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	addr := flag.String("addr", env("REWRAP_ADDR", ":8080"), "listen address")
+	db := flag.String("db", env("REWRAP_DB", "rewrap.db"), "SQLite database file")
+	cert := flag.String("tls-cert", os.Getenv("REWRAP_TLS_CERT"), "TLS certificate (PEM); serve HTTPS when set")
+	key := flag.String("tls-key", os.Getenv("REWRAP_TLS_KEY"), "TLS private key (PEM)")
+	version := flag.Bool("version", false, "print the version")
+	flag.Parse()
+	if *version {
+		fmt.Println("rewrap-server", rewrap.Version)
+		return
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	s, err := server.New(server.Config{DBPath: *db, AdminToken: os.Getenv("REWRAP_ADMIN_TOKEN"), Logger: log})
+	if err != nil {
+		log.Error("start", "err", err)
+		os.Exit(1)
+	}
+	defer s.Close()
+	if err := loadExtensions(s); err != nil {
+		log.Error("extensions", "err", err)
+		os.Exit(1)
+	}
+	if tok := s.GeneratedAdminToken(); tok != "" {
+		fmt.Fprintf(os.Stderr, "\n  Admin token (shown once, stored hashed): %s\n  Set REWRAP_ADMIN_TOKEN to choose your own.\n\n", tok)
+	}
+
+	hs := &http.Server{Addr: *addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shut, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		hs.Shutdown(shut)
+	}()
+	log.Info("rewrap-server listening", "addr", *addr, "tls", *cert != "", "version", rewrap.Version)
+	if *cert != "" {
+		err = hs.ListenAndServeTLS(*cert, *key)
+	} else {
+		err = hs.ListenAndServe()
+	}
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Error("serve", "err", err)
+		os.Exit(1)
+	}
+}

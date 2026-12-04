@@ -1,0 +1,106 @@
+# Control plane
+
+![Control plane](assets/control-plane.png)
+
+The control plane gives a team one place to see every source's exposure,
+run scans and migrations, manage policies centrally and keep an audit trail.
+
+```mermaid
+flowchart LR
+  subgraph Rewrap server
+    UI[Web UI] --- API[JSON API]
+    API --- DB[(SQLite: inventory, jobs,<br/>policies, audit log)]
+  end
+  subgraph Your environment
+    A1[rewrap-agent<br/>+ local keys / KMS] --- D1[(folders, S3 buckets)]
+  end
+  A1 -- heartbeat, claim job,<br/>report metadata --> API
+```
+
+**The server never sees keys or file contents.** Agents run next to the data,
+keep their own keyring or KMS access, and send back only scan findings and
+migration outcomes.
+
+## Run the server
+
+```bash
+export REWRAP_ADMIN_TOKEN=$(openssl rand -hex 32)
+rewrap-server --addr :8080 --db /var/lib/rewrap/rewrap.db
+# or
+docker run -p 8080:8080 -v rewrap:/data -e REWRAP_ADMIN_TOKEN \
+  --entrypoint rewrap-server ghcr.io/miteshpant/rewrap --db /data/rewrap.db
+```
+
+Open `http://localhost:8080` and sign in with the admin token. If
+`REWRAP_ADMIN_TOKEN` is not set on the first start, a token is generated and
+printed once. Serve HTTPS with `--tls-cert` and `--tls-key`, or put the
+server behind a TLS-terminating proxy.
+
+## Register and run an agent
+
+Register the agent on the **Agents** page (or `POST /api/v1/agents`), copy the
+token, and write `agent.json` on the host that holds the data:
+
+```json
+{
+  "server": "https://rewrap.example.com",
+  "sources": ["/data/backups", "s3://legacy-archive/prod"],
+  "allow_migrate": false,
+  "keyring": "/etc/rewrap/keyring.json",
+  "kms_config": "/etc/rewrap/kms.json",
+  "pgp_key": "/etc/rewrap/archive-key.asc",
+  "secrecy_years": 10,
+  "poll_interval": "15s"
+}
+```
+
+```bash
+REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
+```
+
+### The agent is the security boundary
+
+- It only touches locations listed in its own `sources`, even if the server
+  asks for something else.
+- It only migrates when `allow_migrate` is `true` in its local config.
+- Keys never leave the agent host. Policies come from the server, so a policy
+  change in the UI applies to the next migration everywhere.
+
+## Jobs
+
+| Kind | What the agent does |
+| --- | --- |
+| `scan` | Scans the location and uploads findings |
+| `plan` | Dry-run migration to a policy; reports what would change |
+| `migrate` | Verified migration to a policy, then a rescan so the inventory updates |
+
+Migrations keep a journal on the agent host (`state_dir`) so an interrupted
+job resumes where it stopped.
+
+## Roles
+
+| Role | Can |
+| --- | --- |
+| viewer | See overview, inventory, scans, jobs, agents, policies |
+| operator | Also queue and cancel jobs |
+| admin | Also register agents, edit policies, read the audit log |
+
+The admin token has the admin role. Single sign-on (OIDC) with role mapping
+is part of the enterprise edition.
+
+## Audit log
+
+Every change (agents, jobs, policies, sign-ins) is appended to a hash-chained
+log: each entry's hash covers the previous one, so editing or deleting an
+entry is detected. `GET /api/v1/audit/verify` checks the chain.
+
+## API
+
+All endpoints take `Authorization: Bearer <token>`.
+
+| Method and path | Role |
+| --- | --- |
+| `GET /api/v1/overview`, `/inventory?risk=&q=&quantum_vulnerable=`, `/scans`, `/scans/{id}`, `/scans/{id}/report?format=html\|json\|sarif\|csv`, `/jobs`, `/agents`, `/policies` | viewer |
+| `POST /api/v1/jobs`, `POST /api/v1/jobs/{id}/cancel` | operator |
+| `POST /api/v1/agents`, `DELETE /api/v1/agents/{id}`, `PUT /api/v1/policies`, `GET /api/v1/audit`, `GET /api/v1/audit/verify` | admin |
+| `POST /api/v1/agent/heartbeat`, `POST /api/v1/agent/jobs/claim`, `POST /api/v1/agent/jobs/{id}/complete`, `GET /api/v1/agent/policies` | agent token |

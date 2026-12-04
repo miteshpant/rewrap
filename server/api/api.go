@@ -1,0 +1,171 @@
+// Package api holds the JSON types shared by the Rewrap server, agent and UI.
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+package api
+
+import (
+	"time"
+
+	"github.com/miteshpant/rewrap/pkg/migrate"
+	"github.com/miteshpant/rewrap/pkg/scan"
+)
+
+// Roles, from least to most privileged. Agents have their own role.
+const (
+	RoleViewer   = "viewer"
+	RoleOperator = "operator"
+	RoleAdmin    = "admin"
+	RoleAgent    = "agent"
+)
+
+// RoleRank orders user roles; agents rank 0 for user routes.
+func RoleRank(r string) int {
+	switch r {
+	case RoleViewer:
+		return 1
+	case RoleOperator:
+		return 2
+	case RoleAdmin:
+		return 3
+	}
+	return 0
+}
+
+// Principal is an authenticated caller.
+type Principal struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Role  string `json:"role"`
+	Email string `json:"email,omitempty"`
+}
+
+// Job kinds.
+const (
+	JobScan    = "scan"
+	JobPlan    = "plan"
+	JobMigrate = "migrate"
+)
+
+// Job statuses.
+const (
+	StatusQueued    = "queued"
+	StatusRunning   = "running"
+	StatusDone      = "done"
+	StatusFailed    = "failed"
+	StatusCancelled = "cancelled"
+)
+
+// AgentCreated is returned once, when an agent is registered.
+type AgentCreated struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Token string `json:"token"`
+}
+
+// Agent is a registered agent.
+type Agent struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Created    time.Time  `json:"created"`
+	LastSeen   *time.Time `json:"last_seen,omitempty"`
+	Version    string     `json:"version,omitempty"`
+	Hostname   string     `json:"hostname,omitempty"`
+	Sources    []string   `json:"sources"`
+	CanMigrate bool       `json:"can_migrate"`
+	Online     bool       `json:"online"`
+}
+
+// Heartbeat is sent by agents on every poll.
+type Heartbeat struct {
+	Version    string   `json:"version"`
+	Hostname   string   `json:"hostname,omitempty"`
+	Sources    []string `json:"sources"`
+	CanMigrate bool     `json:"can_migrate"`
+}
+
+// JobRequest creates a job.
+type JobRequest struct {
+	Kind         string `json:"kind"`
+	AgentID      string `json:"agent_id"`
+	Location     string `json:"location"`
+	Policy       string `json:"policy,omitempty"`
+	SecrecyYears int    `json:"secrecy_years,omitempty"`
+}
+
+// Job is a unit of work for an agent.
+type Job struct {
+	ID           string         `json:"id"`
+	Kind         string         `json:"kind"`
+	AgentID      string         `json:"agent_id"`
+	AgentName    string         `json:"agent_name,omitempty"`
+	Location     string         `json:"location"`
+	Policy       string         `json:"policy,omitempty"`
+	SecrecyYears int            `json:"secrecy_years,omitempty"`
+	Status       string         `json:"status"`
+	CreatedBy    string         `json:"created_by,omitempty"`
+	Created      time.Time      `json:"created"`
+	Started      *time.Time     `json:"started,omitempty"`
+	Finished     *time.Time     `json:"finished,omitempty"`
+	Error        string         `json:"error,omitempty"`
+	ScanID       string         `json:"scan_id,omitempty"`
+	Counts       map[string]int `json:"counts,omitempty"` // migration outcome counts
+}
+
+// Completion reports the outcome of a job.
+type Completion struct {
+	Status    string          `json:"status"`
+	Error     string          `json:"error,omitempty"`
+	Scan      *scan.Result    `json:"scan,omitempty"`
+	Migration *migrate.Report `json:"migration,omitempty"`
+}
+
+// ScanSummary is one stored scan without its findings.
+type ScanSummary struct {
+	ID                string    `json:"id"`
+	JobID             string    `json:"job_id,omitempty"`
+	AgentID           string    `json:"agent_id"`
+	AgentName         string    `json:"agent_name,omitempty"`
+	Location          string    `json:"location"`
+	Finished          time.Time `json:"finished"`
+	Score             int       `json:"score"`
+	Objects           int       `json:"objects"`
+	Findings          int       `json:"findings"`
+	QuantumVulnerable int       `json:"quantum_vulnerable"`
+	Critical          int       `json:"critical"`
+	High              int       `json:"high"`
+}
+
+// TrendPoint is one scan in the score history.
+type TrendPoint struct {
+	Time     time.Time `json:"time"`
+	Score    int       `json:"score"`
+	Location string    `json:"location"`
+}
+
+// Overview aggregates the latest scan of every source.
+type Overview struct {
+	Score             int            `json:"score"`
+	Sources           int            `json:"sources"`
+	Objects           int            `json:"objects"`
+	Findings          int            `json:"findings"`
+	QuantumVulnerable int            `json:"quantum_vulnerable"`
+	ByRisk            map[string]int `json:"by_risk"`
+	ByFormat          map[string]int `json:"by_format"`
+	ByMigrate         map[string]int `json:"by_migrate"`
+	AgentsOnline      int            `json:"agents_online"`
+	AgentsTotal       int            `json:"agents_total"`
+	JobsActive        int            `json:"jobs_active"`
+	Trend             []TrendPoint   `json:"trend"`
+	Latest            []ScanSummary  `json:"latest"`
+}
+
+// AuditEntry is one record of the tamper-evident audit log.
+type AuditEntry struct {
+	Seq     int64     `json:"seq"`
+	Time    time.Time `json:"time"`
+	Actor   string    `json:"actor"`
+	Action  string    `json:"action"`
+	Target  string    `json:"target,omitempty"`
+	Details string    `json:"details,omitempty"`
+	Hash    string    `json:"hash"`
+}

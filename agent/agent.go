@@ -1,0 +1,338 @@
+// Package agent runs next to the data: it polls the Rewrap server for jobs,
+// scans and migrates local folders or buckets with its own keys, and reports
+// only metadata back.
+//
+// The agent is the security boundary. It only touches locations listed in
+// its own configuration, and only migrates when allow_migrate is set
+// locally, whatever the server asks.
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+package agent
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/ProtonMail/go-crypto/openpgp"
+
+	"github.com/miteshpant/rewrap"
+	"github.com/miteshpant/rewrap/pkg/keyring"
+	"github.com/miteshpant/rewrap/pkg/kms"
+	"github.com/miteshpant/rewrap/pkg/migrate"
+	"github.com/miteshpant/rewrap/pkg/policy"
+	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/pkg/store"
+	"github.com/miteshpant/rewrap/server/api"
+)
+
+// Config is the agent's local configuration (JSON).
+type Config struct {
+	Server       string   `json:"server"`                  // https://rewrap.example.com
+	TokenEnv     string   `json:"token_env,omitempty"`     // default REWRAP_AGENT_TOKEN
+	TokenFile    string   `json:"token_file,omitempty"`    // alternative to the env var
+	Sources      []string `json:"sources"`                 // the only locations this agent touches
+	AllowMigrate bool     `json:"allow_migrate,omitempty"` // permit migrate jobs
+	Keyring      string   `json:"keyring,omitempty"`       // default ~/.rewrap/keyring.json
+	KMSConfig    string   `json:"kms_config,omitempty"`
+	PGPKey       string   `json:"pgp_key,omitempty"`   // for OpenPGP imports (passphrase: $REWRAP_PGP_PASSPHRASE)
+	StateDir     string   `json:"state_dir,omitempty"` // migration journals; default ~/.rewrap/agent
+	PollInterval string   `json:"poll_interval,omitempty"`
+	SecrecyYears int      `json:"secrecy_years,omitempty"` // default for scans
+	Workers      int      `json:"workers,omitempty"`
+}
+
+// LoadConfig reads a JSON config file.
+func LoadConfig(path string) (Config, error) {
+	var c Config
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return c, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		return c, fmt.Errorf("agent config %s: %w", path, err)
+	}
+	return c, nil
+}
+
+// Agent executes jobs.
+type Agent struct {
+	cfg      Config
+	token    string
+	version  string
+	interval time.Duration
+	http     *http.Client
+	Log      *slog.Logger
+}
+
+// New validates the configuration.
+func New(cfg Config, version string) (*Agent, error) {
+	if cfg.Server == "" {
+		return nil, errors.New("agent: server is required")
+	}
+	if len(cfg.Sources) == 0 {
+		return nil, errors.New("agent: at least one source is required")
+	}
+	tok, err := loadToken(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Keyring == "" {
+		cfg.Keyring = keyring.DefaultPath()
+	}
+	if cfg.StateDir == "" {
+		home, _ := os.UserHomeDir()
+		cfg.StateDir = filepath.Join(home, ".rewrap", "agent")
+	}
+	if cfg.SecrecyYears == 0 {
+		cfg.SecrecyYears = 5
+	}
+	interval := 15 * time.Second
+	if cfg.PollInterval != "" {
+		if interval, err = time.ParseDuration(cfg.PollInterval); err != nil {
+			return nil, fmt.Errorf("agent: poll_interval: %w", err)
+		}
+	}
+	return &Agent{cfg: cfg, token: tok, version: version, interval: interval,
+		http: &http.Client{Timeout: 5 * time.Minute}, Log: slog.New(slog.DiscardHandler)}, nil
+}
+
+func loadToken(cfg Config) (string, error) {
+	if cfg.TokenFile != "" {
+		b, err := os.ReadFile(cfg.TokenFile)
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	env := cfg.TokenEnv
+	if env == "" {
+		env = "REWRAP_AGENT_TOKEN"
+	}
+	if t := os.Getenv(env); t != "" {
+		return t, nil
+	}
+	return "", fmt.Errorf("agent: no token (set %s or token_file)", env)
+}
+
+// Run polls until ctx is cancelled.
+func (a *Agent) Run(ctx context.Context) error {
+	for {
+		handled, err := a.RunOnce(ctx)
+		if err != nil {
+			a.Log.Warn("poll failed", "err", err)
+		}
+		if handled {
+			continue // look for the next job right away
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(a.interval):
+		}
+	}
+}
+
+// RunOnce sends a heartbeat and executes at most one job.
+func (a *Agent) RunOnce(ctx context.Context) (bool, error) {
+	host, _ := os.Hostname()
+	if err := a.call(ctx, "POST", "/api/v1/agent/heartbeat", api.Heartbeat{
+		Version: a.version, Hostname: host, Sources: a.cfg.Sources, CanMigrate: a.cfg.AllowMigrate,
+	}, nil); err != nil {
+		return false, err
+	}
+	var job api.Job
+	if err := a.call(ctx, "POST", "/api/v1/agent/jobs/claim", nil, &job); err != nil {
+		return false, err
+	}
+	if job.ID == "" {
+		return false, nil
+	}
+	a.Log.Info("job", "id", job.ID, "kind", job.Kind, "location", job.Location)
+	c := a.execute(ctx, job)
+	if c.Status == api.StatusFailed {
+		a.Log.Warn("job failed", "id", job.ID, "err", c.Error)
+	}
+	return true, a.call(ctx, "POST", "/api/v1/agent/jobs/"+job.ID+"/complete", c, nil)
+}
+
+func (a *Agent) allowed(loc string) bool {
+	for _, s := range a.cfg.Sources {
+		base := strings.TrimRight(s, "/")
+		if loc == s || loc == base {
+			return true
+		}
+		if strings.HasPrefix(loc, base+"/") && !strings.Contains(loc[len(base):], "/../") && !strings.HasSuffix(loc, "/..") {
+			return true
+		}
+	}
+	return false
+}
+
+func failed(format string, args ...any) api.Completion {
+	return api.Completion{Status: api.StatusFailed, Error: fmt.Sprintf(format, args...)}
+}
+
+func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
+	if !a.allowed(job.Location) {
+		return failed("location %q is not in this agent's sources", job.Location)
+	}
+	if job.Kind == api.JobMigrate && !a.cfg.AllowMigrate {
+		return failed("migrations are disabled on this agent (allow_migrate is false)")
+	}
+	st, err := store.Open(ctx, job.Location)
+	if err != nil {
+		return failed("%v", err)
+	}
+	ps, err := a.policies(ctx)
+	if err != nil {
+		return failed("policies: %v", err)
+	}
+	switch job.Kind {
+	case api.JobScan:
+		res, err := a.scan(ctx, st, job, ps)
+		if err != nil {
+			return failed("scan: %v", err)
+		}
+		return api.Completion{Status: api.StatusDone, Scan: res}
+	case api.JobPlan, api.JobMigrate:
+		client, keys, err := a.client(ps)
+		if err != nil {
+			return failed("%v", err)
+		}
+		opts := migrate.Options{Target: job.Policy, DryRun: job.Kind == api.JobPlan, PGPKeys: keys, Workers: a.cfg.Workers}
+		if job.Kind == api.JobMigrate {
+			if err := os.MkdirAll(a.cfg.StateDir, 0o700); err != nil {
+				return failed("%v", err)
+			}
+			h := sha256.Sum256([]byte(job.Location + "\x00" + job.Policy))
+			opts.Journal = filepath.Join(a.cfg.StateDir, "journal-"+hex.EncodeToString(h[:8])+".jsonl")
+		}
+		rep, err := migrate.Run(ctx, st, client, opts)
+		if err != nil {
+			return failed("%s: %v", job.Kind, err)
+		}
+		c := api.Completion{Status: api.StatusDone, Migration: rep}
+		if rep.Counts[migrate.StatusFailed] > 0 {
+			c.Status, c.Error = api.StatusFailed, fmt.Sprintf("%d objects failed (originals untouched)", rep.Counts[migrate.StatusFailed])
+		}
+		if job.Kind == api.JobMigrate {
+			// Rescan so the server's inventory reflects the upgrade.
+			if res, err := a.scan(ctx, st, job, ps); err == nil {
+				c.Scan = res
+			}
+		}
+		return c
+	}
+	return failed("unknown job kind %q", job.Kind)
+}
+
+func (a *Agent) scan(ctx context.Context, st store.Store, job api.Job, ps *policy.Set) (*scan.Result, error) {
+	years := job.SecrecyYears
+	if years == 0 {
+		years = a.cfg.SecrecyYears
+	}
+	target := job.Policy
+	if target == "" {
+		target = ps.Default
+	}
+	return scan.Run(ctx, st, scan.RunOptions{Options: scan.Options{SecrecyYears: years, Policies: ps, Target: target}, Workers: a.cfg.Workers})
+}
+
+func (a *Agent) policies(ctx context.Context) (*policy.Set, error) {
+	var raw json.RawMessage
+	if err := a.call(ctx, "GET", "/api/v1/agent/policies", nil, &raw); err != nil {
+		return nil, err
+	}
+	return policy.Parse(raw)
+}
+
+func (a *Agent) client(ps *policy.Set) (*rewrap.Client, openpgp.EntityList, error) {
+	kr, err := keyring.Open(a.cfg.Keyring)
+	if err != nil {
+		return nil, nil, err
+	}
+	c := rewrap.New(kr, ps)
+	if a.cfg.KMSConfig != "" {
+		provs, err := kms.LoadConfig(a.cfg.KMSConfig)
+		if err != nil {
+			return nil, nil, err
+		}
+		kms.Register(c, provs)
+	}
+	var keys openpgp.EntityList
+	if a.cfg.PGPKey != "" {
+		f, err := os.Open(a.cfg.PGPKey)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer f.Close()
+		keys, err = openpgp.ReadArmoredKeyRing(f)
+		if err != nil {
+			return nil, nil, fmt.Errorf("pgp key: %w", err)
+		}
+		if pass := os.Getenv("REWRAP_PGP_PASSPHRASE"); pass != "" {
+			for _, e := range keys {
+				if e.PrivateKey != nil && e.PrivateKey.Encrypted {
+					e.PrivateKey.Decrypt([]byte(pass))
+				}
+				for _, sk := range e.Subkeys {
+					if sk.PrivateKey != nil && sk.PrivateKey.Encrypted {
+						sk.PrivateKey.Decrypt([]byte(pass))
+					}
+				}
+			}
+		}
+	}
+	return c, keys, nil
+}
+
+// call performs an authenticated JSON request. A 204 leaves out untouched.
+func (a *Agent) call(ctx context.Context, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(a.cfg.Server, "/")+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+a.token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := a.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNoContent {
+		return nil
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("%s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	if out != nil {
+		return json.Unmarshal(b, out)
+	}
+	return nil
+}

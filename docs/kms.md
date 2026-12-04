@@ -1,0 +1,36 @@
+# Key management services
+
+Policies can require a KMS instead of a local key. The KMS only ever sees the
+32-byte data key, never file contents. Configure providers in a JSON file and
+pass it with `--kms-config` (CLI) or `kms_config` (agent):
+
+```json
+{
+  "vault": {"addr": "https://vault.example.com:8200", "mount": "transit", "key": "rewrap"},
+  "aws":   {"key_id": "arn:aws:kms:eu-west-1:111122223333:key/…"},
+  "gcp":   {"key_name": "projects/P/locations/global/keyRings/R/cryptoKeys/rewrap"},
+  "azure": {"vault_url": "https://NAME.managedhsm.azure.net", "key_name": "rewrap"}
+}
+```
+
+Then define a policy that uses it:
+
+```json
+{"policies": [{"name": "records-kms", "kem": "kms:aws", "secrecy_years": 25}]}
+```
+
+| Provider | Recipient type | Credentials (never in the file) |
+| --- | --- | --- |
+| HashiCorp Vault / OpenBao Transit | `kms:vault` | `VAULT_TOKEN` (`VAULT_ADDR`, `VAULT_NAMESPACE` also read) |
+| AWS KMS | `kms:aws` | Standard AWS credential chain |
+| Google Cloud KMS | `kms:gcp` | `GOOGLE_OAUTH_ACCESS_TOKEN` or the metadata server |
+| Azure Key Vault / Managed HSM (`A256KW`) | `kms:azure` | `AZURE_ACCESS_TOKEN` or managed identity |
+| Azure Key Vault with RSA keys (`RSA-OAEP-256`) | `kms:azure-rsa` | as above |
+
+Symmetric KMS keys (AES-256) are considered quantum-resistant. Azure RSA
+wrapping is **not**, so it gets its own recipient type and the scanner
+reports it as quantum-vulnerable.
+
+Wrapped keys are bound to Rewrap: AWS uses the encryption context
+`{"rewrap": "v1"}` and Google Cloud KMS uses additional authenticated data
+`rewrap/v1`.
