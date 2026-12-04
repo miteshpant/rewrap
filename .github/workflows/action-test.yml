@@ -1,0 +1,44 @@
+name: Action self-test
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  action:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Demo data
+        run: go run ./cmd/rewrap demo demo
+      - name: Scan (no gate)
+        id: scan
+        uses: ./
+        with:
+          path: demo/data
+          upload-sarif: "false"
+          version: source
+      - name: Outputs are set
+        run: |
+          echo "score=${{ steps.scan.outputs.score }} findings=${{ steps.scan.outputs.findings }} qv=${{ steps.scan.outputs.quantum-vulnerable }}"
+          test "${{ steps.scan.outputs.findings }}" -gt 0
+          test "${{ steps.scan.outputs.quantum-vulnerable }}" -gt 0
+          test -s "${{ steps.scan.outputs.sarif-file }}"
+      - name: Scan with a gate (must fail)
+        id: gate
+        continue-on-error: true
+        uses: ./
+        with:
+          path: demo/data
+          fail-on: critical
+          upload-sarif: "false"
+          version: source
+      - name: The gate failed the step
+        run: test "${{ steps.gate.outcome }}" = failure

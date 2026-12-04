@@ -173,17 +173,37 @@ read and write the same files and keyrings; CI checks each against shared test v
 against the Go CLI in both directions. KMS providers (Vault, AWS, GCP, Azure)
 plug in with `--kms-config` (see [docs/kms.md](docs/kms.md)).
 
-## Use it in CI
+## Use it in CI (GitHub Action)
 
 ```yaml
-- run: go install github.com/miteshpant/rewrap/cmd/rewrap@latest
-- run: rewrap scan . --format sarif -o rewrap.sarif --fail-on critical
-- uses: github/codeql-action/upload-sarif@v3
-  if: always()
-  with: { sarif_file: rewrap.sarif }
+name: Crypto inventory
+on: [push, pull_request]
+permissions:
+  contents: read
+  security-events: write   # code scanning upload
+  pull-requests: write     # summary comment (optional)
+jobs:
+  rewrap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: miteshpant/rewrap@v0.1.0
+        with:
+          fail-on: critical      # optional gate
+          comment: true          # optional PR comment
 ```
 
-Findings then show up under the repository's **Security → Code scanning** tab.
+Findings appear in **Security → Code scanning** (with line numbers for source
+code), in the job summary, and optionally as a pull request comment. Outputs:
+`score`, `findings`, `quantum-vulnerable`, `sarif-file`, `report-file`.
+
+## Quantum Readiness Index
+
+A weekly public scorecard of which well-known sites (top 1,000 plus banks,
+government, healthcare, cloud and security vendors) can negotiate
+post-quantum TLS key exchange:
+**https://miteshpant.github.io/rewrap/readiness/**. Built with
+`rewrap index`; lists and opt-out in [index/](index/).
 
 ## Feature status
 
