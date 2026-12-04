@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/migrate"
 	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/pkg/policy"
+	"github.com/miteshpant/rewrap/pkg/readiness"
 	"github.com/miteshpant/rewrap/pkg/report"
 	"github.com/miteshpant/rewrap/pkg/rwp"
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -63,6 +65,7 @@ Keys and policies
   policies                         List policies
 
 Other
+  index --list sites.txt --out dir   Build the Quantum Readiness Index dashboard for a list of sites
   demo [dir]                       Create sample data with legacy cryptography
   version                          Print the version
 
@@ -106,6 +109,7 @@ var commands = map[string]command{
 	"migrate":  cmdMigrate,
 	"demo":     cmdDemo,
 	"sign":     cmdSign,
+	"index":    cmdIndex,
 	"verify":   cmdVerify,
 }
 
@@ -862,5 +866,86 @@ func cmdVerify(e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "valid: %s signed %s by %s (%s); %d anchor(s) checked, %d not found; trusted via %s\n",
 		docPath, res.Signed, res.KID, res.Alg, res.AnchorsChecked, res.AnchorsUnchecked, trust)
+	return nil
+}
+
+func cmdIndex(e *env, args []string) error {
+	fs := newFlags(e, "index")
+	var lists multiFlag
+	fs.Var(&lists, "list", "site list: lines of domain, rank,domain or domain,category (repeatable; append :category to set a default)")
+	optout := fs.String("optout", "", "file of domains to exclude")
+	out := fs.String("out", "", "output directory for the dashboard and data")
+	previous := fs.String("previous", "", "previous latest.json, to report changes")
+	history := fs.String("history", "", "history.json to extend")
+	workers := fs.Int("workers", 16, "concurrent probes")
+	timeout := fs.Duration("timeout", 8*time.Second, "per-connection timeout")
+	maxSites := fs.Int("max", 0, "probe at most this many sites (0 = all)")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	if len(lists) == 0 || *out == "" {
+		return exitError{exitUsage, "index needs --list and --out"}
+	}
+	var targets []readiness.Target
+	seen := map[string]bool{}
+	for _, l := range lists {
+		path, cat := l, "top"
+		if i := strings.LastIndex(l, ":"); i > 0 && !strings.Contains(l[i:], string(filepath.Separator)) {
+			path, cat = l[:i], l[i+1:]
+		}
+		ts, err := readiness.LoadTargets(path, cat)
+		if err != nil {
+			return err
+		}
+		for _, t := range ts {
+			if !seen[t.Domain] {
+				seen[t.Domain] = true
+				targets = append(targets, t)
+			}
+		}
+	}
+	if *optout != "" {
+		b, err := os.ReadFile(*optout)
+		if err != nil {
+			return err
+		}
+		var domains []string
+		for _, l := range strings.Split(string(b), "\n") {
+			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
+				domains = append(domains, l)
+			}
+		}
+		targets = readiness.ApplyOptOut(targets, domains)
+	}
+	if *maxSites > 0 && len(targets) > *maxSites {
+		targets = targets[:*maxSites]
+	}
+	fmt.Fprintf(e.stderr, "Probing %d sites...\n", len(targets))
+	snap := readiness.Run(e.ctx, targets, readiness.Options{Workers: *workers, Timeout: *timeout})
+	snap.Tool = "rewrap " + rewrap.Version
+	var prev *readiness.Snapshot
+	if *previous != "" {
+		p, err := readiness.Load(*previous)
+		if err != nil {
+			return err
+		}
+		prev = p
+	}
+	var hist []readiness.HistoryPoint
+	if *history != "" {
+		h, err := readiness.LoadHistory(*history)
+		if err != nil {
+			return err
+		}
+		hist = h
+	}
+	hist = readiness.AppendHistory(hist, snap)
+	delta := readiness.Compare(prev, snap)
+	if err := readiness.WriteSite(*out, snap, delta, hist); err != nil {
+		return err
+	}
+	s := snap.Summary
+	fmt.Fprintf(e.stdout, "%d of %d reachable sites (%.1f%%) negotiate post-quantum key exchange; %d unreachable; %d accept TLS 1.0/1.1. Dashboard: %s\n",
+		s.PostQuantum, s.Reachable, s.PercentPQ, s.Scanned-s.Reachable, s.LegacyTLS, filepath.Join(*out, "index.html"))
 	return nil
 }

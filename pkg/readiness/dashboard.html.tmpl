@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantum Readiness Index: {{width .Summary.PercentPQ}} of sites support post-quantum TLS</title>
+<meta name="description" content="Which well-known websites can negotiate post-quantum key exchange today? Updated weekly by the open-source Rewrap project.">
+<meta property="og:title" content="Quantum Readiness Index: {{width .Summary.PercentPQ}} of sites support post-quantum TLS">
+<meta property="og:description" content="{{.Summary.PostQuantum}} of {{.Summary.Reachable}} sites negotiate a hybrid ML-KEM key exchange. Updated {{date .Snapshot}}.">
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1c1c1a;--muted:#5f5f5a;--line:#e4e3de;--yes:#15803d;--no:#b42318;--warn:#a16207;--accent:#3b3b8f;--bar:#3b3b8f}
+@media (prefers-color-scheme:dark){:root{--bg:#121211;--panel:#1b1b19;--ink:#ecebe6;--muted:#a3a29b;--line:#302f2c;--yes:#4ade80;--no:#f87171;--warn:#facc15;--accent:#a5b4fc;--bar:#a5b4fc}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:36px 20px 72px}
+a{color:var(--accent)}h1{font-size:30px;margin:4px 0 6px;letter-spacing:-.015em}h2{font-size:18px;margin:36px 0 12px}
+.muted{color:var(--muted)}.eyebrow{color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+.hero{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center;margin:26px 0 8px}
+.big{font-size:84px;font-weight:750;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.kpi .v{font-size:28px;font-weight:650;font-variant-numeric:tabular-nums}.kpi .l{color:var(--muted);font-size:13px}
+.yes{color:var(--yes)}.no{color:var(--no)}.warn{color:var(--warn)}
+.cat{display:grid;grid-template-columns:170px 1fr 70px;gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.cat:last-child{border-bottom:0}.track{height:12px;background:var(--line);border-radius:6px;overflow:hidden}.fill{height:100%;background:var(--bar)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.chart{display:grid;grid-template-columns:44px 1fr;gap:8px}.axis{display:flex;flex-direction:column;justify-content:space-between;color:var(--muted);font-size:11px;height:130px;padding:2px 0}
+svg.trend{width:100%;height:130px}svg.trend polyline{fill:none;stroke:var(--accent);stroke-width:2.5;vector-effect:non-scaling-stroke}svg.trend line{stroke:var(--line);vector-effect:non-scaling-stroke}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);font-size:14px}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);background:var(--bg)}
+tr:last-child td{border-bottom:0}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
+.controls{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+input,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+input{flex:1;min-width:220px}
+.pill{display:inline-block;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor}
+.cta{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:16px 18px;margin-top:28px}
+footer{margin-top:44px;color:var(--muted);font-size:13px}
+@media(max-width:640px){.hero{grid-template-columns:1fr}.big{font-size:64px}.cat{grid-template-columns:110px 1fr 56px}}
+</style>
+</head>
+<body>
+<main>
+<div class="eyebrow">Quantum Readiness Index · updated {{date .Snapshot}}</div>
+<h1>Can the web's key exchange survive a quantum computer?</h1>
+<p class="muted">Traffic recorded today can be decrypted later once a large quantum computer exists ("harvest now, decrypt later"). The fix is a hybrid post-quantum key exchange such as <code>X25519MLKEM768</code>. This index checks which well-known sites can negotiate one.</p>
+
+<div class="hero">
+  <div class="big {{if ge .Summary.PercentPQ 50.0}}yes{{else}}no{{end}}">{{width .Summary.PercentPQ}}</div>
+  <div><strong>{{.Summary.PostQuantum}} of {{.Summary.Reachable}}</strong> reachable sites negotiate a post-quantum key exchange.
+  {{if .Delta.Previous}}<br><span class="muted">{{signed .Delta.PercentChange}} points since {{.Delta.Previous}}.</span>{{end}}</div>
+</div>
+
+<div class="grid">
+  <div class="card kpi"><div class="v">{{.Summary.Scanned}}</div><div class="l">sites checked</div></div>
+  <div class="card kpi"><div class="v yes">{{.Summary.PostQuantum}}</div><div class="l">post-quantum ready</div></div>
+  <div class="card kpi"><div class="v no">{{sub .Summary.Reachable .Summary.PostQuantum}}</div><div class="l">not yet post-quantum</div></div>
+  <div class="card kpi"><div class="v warn">{{.Summary.LegacyTLS}}</div><div class="l">still accept TLS 1.0 / 1.1</div></div>
+</div>
+
+{{if .Spark}}<h2>Trend</h2>
+<div class="card"><div class="chart"><div class="axis"><span>100%</span><span>50%</span><span>0%</span></div>
+<svg class="trend" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Percentage of sites with post-quantum key exchange over time">
+<line x1="0" x2="600" y1="10" y2="10"/><line x1="0" x2="600" y1="60" y2="60"/><line x1="0" x2="600" y1="110" y2="110"/>
+<polyline points="{{.Spark}}"/></svg></div>
+<div class="muted" style="font-size:13px">{{(index .History 0).Date}} to {{date .Snapshot}}</div></div>{{end}}
+
+<h2>By sector</h2>
+<div class="card">{{range .Categories}}
+<div class="cat"><div>{{.Name}} <span class="muted">({{.Reachable}})</span></div><div class="track"><div class="fill" style="width:{{width .PercentPQ}}"></div></div><div class="num">{{width .PercentPQ}}</div></div>{{end}}
+</div>
+
+{{if or .Delta.Adopted .Delta.Dropped}}<h2>Changes since {{.Delta.Previous}}</h2>
+<div class="grid">
+  <div class="card"><strong class="yes">Adopted post-quantum ({{len .Delta.Adopted}})</strong><div class="muted" style="font-size:14px;margin-top:6px">{{range $i, $d := .Delta.Adopted}}{{if $i}}, {{end}}{{$d}}{{end}}</div></div>
+  <div class="card"><strong class="no">Dropped it ({{len .Delta.Dropped}})</strong><div class="muted" style="font-size:14px;margin-top:6px">{{range $i, $d := .Delta.Dropped}}{{if $i}}, {{end}}{{$d}}{{else}}none{{end}}</div></div>
+</div>{{end}}
+
+<h2>All sites</h2>
+<div class="controls">
+  <input id="q" type="search" placeholder="Find a site…" aria-label="Find a site">
+  <select id="f" aria-label="Filter"><option value="">All</option><option value="yes">Post-quantum</option><option value="no">Not post-quantum</option><option value="legacy">Accepts TLS 1.0/1.1</option></select>
+</div>
+<table id="sites">
+<thead><tr><th class="num">Rank</th><th>Site</th><th>Sector</th><th>Post-quantum</th><th>Key exchange</th><th>TLS</th><th>Certificate key</th></tr></thead>
+<tbody>{{range .Results}}
+<tr data-pq="{{if .PostQuantum}}yes{{else if .Reachable}}no{{end}}" data-legacy="{{if .LegacyTLS}}legacy{{end}}">
+<td class="num muted">{{if .Rank}}{{.Rank}}{{end}}</td>
+<td><code>{{.Domain}}</code></td>
+<td>{{category .Category}}</td>
+<td>{{if not .Reachable}}<span class="muted">{{.Error}}</span>{{else if .PostQuantum}}<span class="pill yes">yes</span>{{else}}<span class="pill no">no</span>{{end}}</td>
+<td><code>{{.Group}}</code></td>
+<td>{{.Version}}{{if .LegacyTLS}} <span class="pill warn">1.0/1.1</span>{{end}}</td>
+<td>{{.CertKey}}</td>
+</tr>{{end}}</tbody>
+</table>
+
+<div class="cta"><strong>Check your own systems.</strong> The same probe is part of <a href="https://github.com/miteshpant/rewrap">Rewrap</a>, an open-source toolkit that finds quantum-vulnerable cryptography and upgrades it:
+<div style="margin-top:8px"><code>rewrap scan tls://your-domain.example</code></div></div>
+
+<h2 id="methodology">Methodology</h2>
+<div class="card">
+<p>Each site receives the handshakes a browser would make, nothing more: one with the default client settings, one offering only hybrid post-quantum groups (<code>X25519MLKEM768</code>, <code>SecP256r1MLKEM768</code>, <code>SecP384r1MLKEM1024</code>), and one each for TLS 1.0 and 1.1. No pages are requested and no data is sent. A site counts as post-quantum if it completes a handshake with a hybrid ML-KEM group. Sites that do not answer on the bare domain are retried with a <code>www.</code> prefix. Probes run weekly from GitHub Actions on port 443.</p>
+<p>Lists: a public top-sites ranking plus curated sector lists maintained in the repository (<code>index/</code>). Percentages count reachable sites only.</p>
+<p id="opt-out"><strong>Opt-out:</strong> to have a domain excluded, open an issue or a pull request adding it to <code>index/optout.txt</code> in the <a href="https://github.com/miteshpant/rewrap">Rewrap repository</a>.</p>
+<p>Data: <a href="latest.json">latest.json</a> · <a href="history.json">history.json</a> · badge: <a href="badge.json">badge.json</a></p>
+</div>
+
+<footer>Generated by Rewrap, open source (Apache-2.0). This index measures key exchange only; certificate signatures are still classical across the web and are tracked separately.</footer>
+</main>
+<script>
+(function(){var q=document.getElementById('q'),f=document.getElementById('f'),rows=document.querySelectorAll('#sites tbody tr');
+function apply(){var t=q.value.toLowerCase(),v=f.value;rows.forEach(function(r){var ok=r.textContent.toLowerCase().indexOf(t)>=0;
+if(v==='yes'||v==='no')ok=ok&&r.dataset.pq===v;if(v==='legacy')ok=ok&&r.dataset.legacy==='legacy';r.style.display=ok?'':'none'})}
+q.addEventListener('input',apply);f.addEventListener('change',apply)})();
+</script>
+</body>
+</html>

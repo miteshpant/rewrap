@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Quantum Readiness Index"]
+    types: [completed]
 permissions:
   contents: read
   pages: write
@@ -27,6 +30,13 @@ jobs:
           ./bin/rewrap demo /tmp/demo
           ./bin/rewrap scan /tmp/demo/data --secrecy-years 25 -o docs/demo-report.html
           ./bin/rewrap scan /tmp/demo/data --secrecy-years 25 --format json -o docs/demo-report.json
+      - name: Latest Quantum Readiness Index
+        run: |
+          if git ls-remote --exit-code --heads origin readiness-data >/dev/null; then
+            git fetch -q --depth 1 origin readiness-data
+            git archive origin/readiness-data site | tar -x -C /tmp
+            cp /tmp/site/* docs/readiness/
+          fi
       - name: Build docs
         run: |
           pip install -q "mkdocs<2" mkdocs-material

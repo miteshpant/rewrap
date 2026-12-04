@@ -314,3 +314,36 @@ func TestSignVerifyAndReanchor(t *testing.T) {
 		t.Fatalf("--embedded-key: %+v", r)
 	}
 }
+
+func TestIndexCommand(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	host := strings.TrimPrefix(srv.URL, "https://")
+	dir := t.TempDir()
+	list := filepath.Join(dir, "banks.txt")
+	os.WriteFile(list, []byte(host+",bank\nopted-out.example,bank\n"), 0o644)
+	optout := filepath.Join(dir, "optout.txt")
+	os.WriteFile(optout, []byte("opted-out.example\n"), 0o644)
+	out := filepath.Join(dir, "site")
+
+	r := cli(t, "", "index", "--list", list, "--optout", optout, "--out", out)
+	if r.code != 0 || !strings.Contains(r.stdout, "1 of 1") {
+		t.Fatalf("index: %+v", r)
+	}
+	// Second run uses the first as the previous snapshot and extends history.
+	prev := filepath.Join(dir, "prev.json")
+	b, _ := os.ReadFile(filepath.Join(out, "latest.json"))
+	os.WriteFile(prev, b, 0o644)
+	hist := filepath.Join(out, "history.json")
+	r = cli(t, "", "index", "--list", list, "--optout", optout, "--out", out, "--previous", prev, "--history", hist)
+	if r.code != 0 {
+		t.Fatalf("second index run: %+v", r)
+	}
+	html, _ := os.ReadFile(filepath.Join(out, "index.html"))
+	if !bytes.Contains(html, []byte("Quantum Readiness Index")) || bytes.Contains(html, []byte("opted-out.example")) {
+		t.Fatal("dashboard missing or opt-out ignored")
+	}
+	if r := cli(t, "", "index", "--out", out); r.code != 2 {
+		t.Fatalf("index without lists: %+v", r)
+	}
+}
