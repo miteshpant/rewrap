@@ -1,0 +1,14 @@
+/dist/
+/bin/
+*.test
+*.out
+coverage.*
+.rewrap/
+rewrap-keyring.json
+*.tmp
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+target/
+/site/

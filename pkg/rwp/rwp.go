@@ -1,0 +1,412 @@
+// Package rwp implements the Rewrap ciphertext format (RWP v1).
+//
+// Layout (see spec/RWP-v1.md for the normative description):
+//
+//	magic       4 bytes  "RWP" 0x01
+//	header_len  4 bytes  big-endian length of the JSON header
+//	header      JSON     policy, AEAD, chunk size, salt, recipients, metadata
+//	header_mac 32 bytes  HMAC-SHA256 over magic||header_len||header
+//	payload     STREAM   chunked AES-256-GCM
+//
+// The payload is encrypted with a key derived from a random per-object data
+// key (DEK). Each recipient carries the DEK wrapped for one key. Because the
+// payload key depends only on the DEK and the salt, the recipient list (and
+// the policy) can be replaced without touching the payload: that is what
+// makes upgrades cheap ("rewrap").
+package rwp
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+)
+
+// Format constants.
+const (
+	Version          = 1
+	AEADAES256GCM    = "AES-256-GCM"
+	DefaultChunkSize = 64 * 1024
+	MaxChunkSize     = 16 * 1024 * 1024
+	MinChunkSize     = 16
+	MaxHeaderSize    = 1 << 20
+	tagSize          = 16
+	macSize          = 32
+	saltSize         = 16
+	dekSize          = 32
+	prefixSize       = 8 // magic + header_len
+)
+
+var magic = []byte{'R', 'W', 'P', 0x01}
+
+// Errors returned by this package.
+var (
+	ErrNotRWP     = errors.New("rwp: not an RWP v1 file")
+	ErrNoIdentity = errors.New("rwp: no identity can unwrap this file")
+	ErrNotForMe   = errors.New("rwp: recipient is not for this identity")
+	ErrHeaderMAC  = errors.New("rwp: header authentication failed")
+	ErrPayload    = errors.New("rwp: payload authentication failed")
+	ErrTruncated  = errors.New("rwp: payload truncated or extended")
+)
+
+// Recipient is one wrapped copy of the data key.
+type Recipient struct {
+	Type    string `json:"type"`
+	KID     string `json:"kid,omitempty"`
+	Enc     []byte `json:"enc,omitempty"`
+	Wrapped []byte `json:"wrapped"`
+}
+
+// Header is the authenticated, unencrypted RWP header.
+type Header struct {
+	Version    int               `json:"v"`
+	Policy     string            `json:"policy"`
+	AEAD       string            `json:"aead"`
+	ChunkSize  int               `json:"chunk"`
+	Salt       []byte            `json:"salt"`
+	Created    string            `json:"created,omitempty"`
+	Recipients []Recipient       `json:"recipients"`
+	Meta       map[string]string `json:"meta,omitempty"`
+}
+
+// Wrapper wraps a data key for one recipient.
+type Wrapper interface {
+	Wrap(dek []byte) (Recipient, error)
+}
+
+// Unwrapper recovers a data key from a recipient. It returns ErrNotForMe
+// when the recipient belongs to another key.
+type Unwrapper interface {
+	Unwrap(r Recipient) ([]byte, error)
+}
+
+// EncryptOptions configures Encrypt.
+type EncryptOptions struct {
+	Policy     string
+	Recipients []Wrapper
+	Meta       map[string]string
+	ChunkSize  int // 0 means DefaultChunkSize
+}
+
+// RewrapOptions configures Rewrap.
+type RewrapOptions struct {
+	Policy     string
+	Recipients []Wrapper
+	// Meta replaces the metadata; nil keeps the original.
+	Meta map[string]string
+}
+
+// IsRWP reports whether b starts with the RWP v1 magic.
+func IsRWP(b []byte) bool { return len(b) >= len(magic) && bytes.Equal(b[:len(magic)], magic) }
+
+// Encrypt reads plaintext from src and writes an RWP file to dst.
+func Encrypt(dst io.Writer, src io.Reader, opts EncryptOptions) error {
+	if len(opts.Recipients) == 0 {
+		return errors.New("rwp: at least one recipient is required")
+	}
+	chunk := opts.ChunkSize
+	if chunk == 0 {
+		chunk = DefaultChunkSize
+	}
+	if chunk < MinChunkSize || chunk > MaxChunkSize {
+		return fmt.Errorf("rwp: chunk size %d out of range", chunk)
+	}
+	dek := make([]byte, dekSize)
+	salt := make([]byte, saltSize)
+	if _, err := rand.Read(dek); err != nil {
+		return err
+	}
+	if _, err := rand.Read(salt); err != nil {
+		return err
+	}
+	h := &Header{
+		Version:   Version,
+		Policy:    opts.Policy,
+		AEAD:      AEADAES256GCM,
+		ChunkSize: chunk,
+		Salt:      salt,
+		Created:   time.Now().UTC().Format(time.RFC3339),
+		Meta:      opts.Meta,
+	}
+	if err := wrapAll(h, dek, opts.Recipients); err != nil {
+		return err
+	}
+	if err := writeHeader(dst, h, dek); err != nil {
+		return err
+	}
+	return sealStream(dst, src, dek, salt, chunk)
+}
+
+// Decrypt authenticates and decrypts an RWP file. Plaintext is written to dst
+// chunk by chunk; on error, plaintext already written must be discarded.
+func Decrypt(dst io.Writer, src io.Reader, ids ...Unwrapper) (*Header, error) {
+	br := bufio.NewReader(src)
+	h, dek, err := openHeader(br, ids)
+	if err != nil {
+		return h, err
+	}
+	return h, openStream(dst, br, dek, h.Salt, h.ChunkSize)
+}
+
+// ReadHeader parses the header without any key. The header is NOT
+// authenticated: use it for inventory only, never for security decisions.
+func ReadHeader(src io.Reader) (*Header, error) {
+	h, _, _, err := readRawHeader(src)
+	return h, err
+}
+
+// HeaderLength returns the byte offset at which the payload starts.
+func HeaderLength(b []byte) (int, error) {
+	if len(b) < prefixSize || !IsRWP(b) {
+		return 0, ErrNotRWP
+	}
+	n := int(binary.BigEndian.Uint32(b[4:8]))
+	if n > MaxHeaderSize || len(b) < prefixSize+n+macSize {
+		return 0, ErrNotRWP
+	}
+	return prefixSize + n + macSize, nil
+}
+
+// Rewrap replaces the recipients (and policy) of an RWP file without
+// re-encrypting the payload. The input header is authenticated first; the
+// payload is copied unchanged.
+func Rewrap(dst io.Writer, src io.Reader, ids []Unwrapper, opts RewrapOptions) error {
+	if len(opts.Recipients) == 0 {
+		return errors.New("rwp: at least one recipient is required")
+	}
+	br := bufio.NewReader(src)
+	old, dek, err := openHeader(br, ids)
+	if err != nil {
+		return err
+	}
+	h := *old
+	h.Policy = opts.Policy
+	h.Recipients = nil
+	if opts.Meta != nil {
+		h.Meta = opts.Meta
+	}
+	if err := wrapAll(&h, dek, opts.Recipients); err != nil {
+		return err
+	}
+	if err := writeHeader(dst, &h, dek); err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, br)
+	return err
+}
+
+// UnwrapDEK authenticates the header and returns it together with the data
+// key. It is exported for key-management integrations and tests; callers
+// must zero the key when done.
+func UnwrapDEK(src io.Reader, ids ...Unwrapper) (*Header, []byte, error) {
+	return openHeader(bufio.NewReader(src), ids)
+}
+
+// ---------------------------------------------------------------- header
+
+func wrapAll(h *Header, dek []byte, ws []Wrapper) error {
+	for _, w := range ws {
+		r, err := w.Wrap(dek)
+		if err != nil {
+			return fmt.Errorf("rwp: wrap: %w", err)
+		}
+		h.Recipients = append(h.Recipients, r)
+	}
+	return nil
+}
+
+func writeHeader(dst io.Writer, h *Header, dek []byte) error {
+	js, err := json.Marshal(h)
+	if err != nil {
+		return err
+	}
+	if len(js) > MaxHeaderSize {
+		return errors.New("rwp: header too large")
+	}
+	var buf bytes.Buffer
+	buf.Write(magic)
+	binary.Write(&buf, binary.BigEndian, uint32(len(js)))
+	buf.Write(js)
+	buf.Write(headerMAC(dek, h.Salt, buf.Bytes()))
+	_, err = dst.Write(buf.Bytes())
+	return err
+}
+
+func readRawHeader(src io.Reader) (*Header, []byte, []byte, error) {
+	prefix := make([]byte, prefixSize)
+	if _, err := io.ReadFull(src, prefix); err != nil || !IsRWP(prefix) {
+		return nil, nil, nil, ErrNotRWP
+	}
+	n := binary.BigEndian.Uint32(prefix[4:])
+	if n == 0 || n > MaxHeaderSize {
+		return nil, nil, nil, ErrNotRWP
+	}
+	js := make([]byte, n)
+	if _, err := io.ReadFull(src, js); err != nil {
+		return nil, nil, nil, ErrNotRWP
+	}
+	mac := make([]byte, macSize)
+	if _, err := io.ReadFull(src, mac); err != nil {
+		return nil, nil, nil, ErrNotRWP
+	}
+	var h Header
+	if err := json.Unmarshal(js, &h); err != nil {
+		return nil, nil, nil, fmt.Errorf("%w: bad header: %v", ErrNotRWP, err)
+	}
+	if err := validate(&h); err != nil {
+		return nil, nil, nil, err
+	}
+	return &h, append(prefix, js...), mac, nil
+}
+
+func validate(h *Header) error {
+	switch {
+	case h.Version != Version:
+		return fmt.Errorf("rwp: unsupported version %d", h.Version)
+	case h.AEAD != AEADAES256GCM:
+		return fmt.Errorf("rwp: unsupported AEAD %q", h.AEAD)
+	case h.ChunkSize < MinChunkSize || h.ChunkSize > MaxChunkSize:
+		return fmt.Errorf("rwp: invalid chunk size %d", h.ChunkSize)
+	case len(h.Salt) != saltSize:
+		return errors.New("rwp: invalid salt")
+	case len(h.Recipients) == 0:
+		return errors.New("rwp: no recipients")
+	}
+	return nil
+}
+
+func openHeader(src io.Reader, ids []Unwrapper) (*Header, []byte, error) {
+	h, authed, mac, err := readRawHeader(src)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, r := range h.Recipients {
+		for _, id := range ids {
+			dek, err := id.Unwrap(r)
+			if err != nil {
+				continue
+			}
+			if !hmac.Equal(mac, headerMAC(dek, h.Salt, authed)) {
+				return h, nil, ErrHeaderMAC
+			}
+			return h, dek, nil
+		}
+	}
+	return h, nil, ErrNoIdentity
+}
+
+func headerMAC(dek, salt, authed []byte) []byte {
+	k := derive(dek, salt, "rewrap/v1/header")
+	m := hmac.New(sha256.New, k)
+	m.Write(authed)
+	return m.Sum(nil)
+}
+
+func derive(dek, salt []byte, info string) []byte {
+	k, err := hkdf.Key(sha256.New, dek, salt, info, 32)
+	if err != nil {
+		panic(err) // only fails for absurd lengths
+	}
+	return k
+}
+
+// ---------------------------------------------------------------- payload
+
+func newAEAD(key []byte) cipher.AEAD {
+	b, err := aes.NewCipher(key)
+	if err != nil {
+		panic(err)
+	}
+	a, err := cipher.NewGCM(b)
+	if err != nil {
+		panic(err)
+	}
+	return a
+}
+
+// nonce = 11-byte big-endian chunk counter || last-chunk flag.
+func chunkNonce(counter uint64, last bool) []byte {
+	n := make([]byte, 12)
+	binary.BigEndian.PutUint64(n[3:11], counter)
+	if last {
+		n[11] = 1
+	}
+	return n
+}
+
+func sealStream(dst io.Writer, src io.Reader, dek, salt []byte, chunk int) error {
+	aead := newAEAD(derive(dek, salt, "rewrap/v1/payload"))
+	br := bufio.NewReaderSize(src, chunk+1)
+	buf := make([]byte, chunk)
+	out := make([]byte, 0, chunk+tagSize)
+	for counter := uint64(0); ; counter++ {
+		n, err := io.ReadFull(br, buf)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return err
+		}
+		last := n < chunk
+		if !last {
+			if _, perr := br.Peek(1); perr == io.EOF {
+				last = true
+			} else if perr != nil {
+				return perr
+			}
+		}
+		out = aead.Seal(out[:0], chunkNonce(counter, last), buf[:n], nil)
+		if _, err := dst.Write(out); err != nil {
+			return err
+		}
+		if last {
+			return nil
+		}
+	}
+}
+
+func openStream(dst io.Writer, br *bufio.Reader, dek, salt []byte, chunk int) error {
+	aead := newAEAD(derive(dek, salt, "rewrap/v1/payload"))
+	buf := make([]byte, chunk+tagSize)
+	out := make([]byte, 0, chunk)
+	for counter := uint64(0); ; counter++ {
+		n, err := io.ReadFull(br, buf)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return err
+		}
+		last := n < len(buf)
+		if !last {
+			if _, perr := br.Peek(1); perr == io.EOF {
+				last = true
+			} else if perr != nil {
+				return perr
+			}
+		}
+		if n < tagSize {
+			return ErrTruncated
+		}
+		if last && n == tagSize && counter > 0 {
+			// An empty final chunk is only valid for an empty payload.
+			return ErrTruncated
+		}
+		out, err = aead.Open(out[:0], chunkNonce(counter, last), buf[:n], nil)
+		if err != nil {
+			// Covers tampering, reordering, and truncation/extension (the
+			// last-chunk flag is part of the nonce).
+			return ErrPayload
+		}
+		if _, err := dst.Write(out); err != nil {
+			return err
+		}
+		if last {
+			return nil
+		}
+	}
+}

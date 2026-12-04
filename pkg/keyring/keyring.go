@@ -1,0 +1,267 @@
+// Package keyring stores Rewrap KEM keys in a local JSON file.
+//
+// The local keyring is meant for development, CI and single-host use. Private
+// keys are stored unencrypted in a file with mode 0600. In production, seal
+// the keyring with a KMS (see pkg/kms) or keep only public keys here.
+package keyring
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/miteshpant/rewrap/pkg/kem"
+	"github.com/miteshpant/rewrap/pkg/rwp"
+)
+
+// Key statuses.
+const (
+	StatusActive  = "active"
+	StatusRetired = "retired"
+)
+
+// Key is one KEM key pair (or public key only).
+type Key struct {
+	KID     string `json:"kid"`
+	Scheme  string `json:"scheme"`
+	Label   string `json:"label,omitempty"`
+	Public  []byte `json:"public"`
+	Private []byte `json:"private,omitempty"`
+	Created string `json:"created"`
+	Status  string `json:"status"`
+}
+
+// Keyring is a set of keys backed by a file.
+type Keyring struct {
+	mu   sync.Mutex
+	path string
+	keys []Key
+}
+
+type fileFormat struct {
+	Version int   `json:"version"`
+	Keys    []Key `json:"keys"`
+}
+
+// DefaultPath returns $REWRAP_KEYRING or ~/.rewrap/keyring.json.
+func DefaultPath() string {
+	if p := os.Getenv("REWRAP_KEYRING"); p != "" {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "rewrap-keyring.json"
+	}
+	return filepath.Join(home, ".rewrap", "keyring.json")
+}
+
+// Open loads the keyring at path. A missing file gives an empty keyring.
+func Open(path string) (*Keyring, error) {
+	kr := &Keyring{path: path}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return kr, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var f fileFormat
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil, fmt.Errorf("keyring: %s: %w", path, err)
+	}
+	for _, k := range f.Keys {
+		if err := check(k); err != nil {
+			return nil, err
+		}
+	}
+	kr.keys = f.Keys
+	return kr, nil
+}
+
+// Path returns the file backing the keyring.
+func (kr *Keyring) Path() string { return kr.path }
+
+// Save writes the keyring atomically with mode 0600.
+func (kr *Keyring) Save() error {
+	kr.mu.Lock()
+	defer kr.mu.Unlock()
+	b, err := json.MarshalIndent(fileFormat{Version: 1, Keys: kr.keys}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(kr.path), 0o700); err != nil {
+		return err
+	}
+	tmp := kr.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, kr.path)
+}
+
+// KIDFor derives a stable key ID from the scheme and public key.
+func KIDFor(scheme string, pub []byte) string {
+	h := sha256.New()
+	h.Write([]byte(scheme))
+	h.Write([]byte{0})
+	h.Write(pub)
+	return "rk_" + hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+func check(k Key) error {
+	s, err := kem.Lookup(k.Scheme)
+	if err != nil {
+		return err
+	}
+	if len(k.Public) != s.PublicKeySize() {
+		return fmt.Errorf("keyring: key %s has a bad public key", k.KID)
+	}
+	if KIDFor(k.Scheme, k.Public) != k.KID {
+		return fmt.Errorf("keyring: key %s: KID does not match public key", k.KID)
+	}
+	if len(k.Private) > 0 {
+		pub, err := s.PublicKey(k.Private)
+		if err != nil || string(pub) != string(k.Public) {
+			return fmt.Errorf("keyring: key %s: private key does not match public key", k.KID)
+		}
+	}
+	return nil
+}
+
+// Generate creates a new active key for scheme.
+func (kr *Keyring) Generate(scheme, label string) (Key, error) {
+	s, err := kem.Lookup(scheme)
+	if err != nil {
+		return Key{}, err
+	}
+	pub, priv, err := s.GenerateKey(rand.Reader)
+	if err != nil {
+		return Key{}, err
+	}
+	k := Key{
+		KID: KIDFor(scheme, pub), Scheme: scheme, Label: label,
+		Public: pub, Private: priv,
+		Created: time.Now().UTC().Format(time.RFC3339), Status: StatusActive,
+	}
+	kr.mu.Lock()
+	kr.keys = append(kr.keys, k)
+	kr.mu.Unlock()
+	return k, nil
+}
+
+// Rotate retires every active key of scheme and generates a new one.
+func (kr *Keyring) Rotate(scheme, label string) (Key, error) {
+	kr.mu.Lock()
+	for i := range kr.keys {
+		if kr.keys[i].Scheme == scheme && kr.keys[i].Status == StatusActive && len(kr.keys[i].Private) > 0 {
+			kr.keys[i].Status = StatusRetired
+		}
+	}
+	kr.mu.Unlock()
+	return kr.Generate(scheme, label)
+}
+
+// Get returns the key with the given KID.
+func (kr *Keyring) Get(kid string) (Key, bool) {
+	kr.mu.Lock()
+	defer kr.mu.Unlock()
+	for _, k := range kr.keys {
+		if k.KID == kid {
+			return k, true
+		}
+	}
+	return Key{}, false
+}
+
+// Keys returns a copy of all keys, newest first.
+func (kr *Keyring) Keys() []Key {
+	kr.mu.Lock()
+	defer kr.mu.Unlock()
+	out := append([]Key(nil), kr.keys...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Created > out[j].Created })
+	return out
+}
+
+// Active returns the newest active key with a private part for scheme.
+func (kr *Keyring) Active(scheme string) (Key, error) {
+	kr.mu.Lock()
+	defer kr.mu.Unlock()
+	for i := len(kr.keys) - 1; i >= 0; i-- {
+		k := kr.keys[i]
+		if k.Scheme == scheme && k.Status == StatusActive && len(k.Private) > 0 {
+			return k, nil
+		}
+	}
+	return Key{}, fmt.Errorf("keyring: no active %s key (run `rewrap keygen`)", scheme)
+}
+
+// Recipient returns a Wrapper encrypting to the key with kid.
+func (kr *Keyring) Recipient(kid string) (rwp.Wrapper, error) {
+	k, ok := kr.Get(kid)
+	if !ok {
+		return nil, fmt.Errorf("keyring: unknown key %q", kid)
+	}
+	s, err := kem.Lookup(k.Scheme)
+	if err != nil {
+		return nil, err
+	}
+	return &rwp.KEMRecipient{Scheme: s, KID: k.KID, Public: k.Public}, nil
+}
+
+// Identities returns every private key (active and retired) as Unwrappers.
+func (kr *Keyring) Identities() []rwp.Unwrapper {
+	kr.mu.Lock()
+	defer kr.mu.Unlock()
+	var ids []rwp.Unwrapper
+	for _, k := range kr.keys {
+		if len(k.Private) == 0 {
+			continue
+		}
+		s, err := kem.Lookup(k.Scheme)
+		if err != nil {
+			continue
+		}
+		ids = append(ids, &rwp.KEMIdentity{Scheme: s, KID: k.KID, Private: k.Private})
+	}
+	return ids
+}
+
+// ExportPublic returns the public part of a key as JSON.
+func (kr *Keyring) ExportPublic(kid string) ([]byte, error) {
+	k, ok := kr.Get(kid)
+	if !ok {
+		return nil, fmt.Errorf("keyring: unknown key %q", kid)
+	}
+	k.Private = nil
+	return json.MarshalIndent(k, "", "  ")
+}
+
+// ImportPublic adds a public-only key exported by ExportPublic.
+func (kr *Keyring) ImportPublic(b []byte) (Key, error) {
+	var k Key
+	if err := json.Unmarshal(b, &k); err != nil {
+		return Key{}, err
+	}
+	k.Private = nil
+	if k.Status == "" {
+		k.Status = StatusActive
+	}
+	if err := check(k); err != nil {
+		return Key{}, err
+	}
+	if _, exists := kr.Get(k.KID); exists {
+		return k, nil
+	}
+	kr.mu.Lock()
+	kr.keys = append(kr.keys, k)
+	kr.mu.Unlock()
+	return k, nil
+}

@@ -1,0 +1,88 @@
+package algo
+
+import "testing"
+
+func TestClassify(t *testing.T) {
+	cases := []struct {
+		name     string
+		wantQV   bool
+		wantRisk Risk
+		wantKind Kind
+	}{
+		{"RSA-2048", true, RiskHigh, Asymmetric},
+		{"rsa-1024", true, RiskCritical, Asymmetric},
+		{"ECDH-P256", true, RiskHigh, Asymmetric},
+		{"X25519", true, RiskHigh, Asymmetric},
+		{"Ed25519", true, RiskHigh, Signature},
+		{"ECDSA-P384", true, RiskHigh, Signature},
+		{"ElGamal", true, RiskHigh, Asymmetric},
+		{"DSA", true, RiskCritical, Signature},
+		{"ML-KEM-768", false, RiskNone, Asymmetric},
+		{"X25519MLKEM768", false, RiskNone, Asymmetric},
+		{"ML-DSA-65", false, RiskNone, Signature},
+		{"AES-256-GCM", false, RiskNone, Symmetric},
+		{"AES-128-GCM", false, RiskLow, Symmetric},
+		{"AES-128-CBC", false, RiskMedium, Symmetric},
+		{"AES-256-ECB", false, RiskHigh, Symmetric},
+		{"3DES", false, RiskCritical, Symmetric},
+		{"RC4", false, RiskCritical, Symmetric},
+		{"CAST5", false, RiskHigh, Symmetric},
+		{"ChaCha20-Poly1305", false, RiskNone, Symmetric},
+		{"SHA-1", false, RiskHigh, Hash},
+		{"MD5", false, RiskCritical, Hash},
+		{"SHA-256", false, RiskNone, Hash},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			info := Classify(c.name)
+			if info.QuantumVulnerable != c.wantQV {
+				t.Errorf("QuantumVulnerable = %v, want %v", info.QuantumVulnerable, c.wantQV)
+			}
+			if info.Risk != c.wantRisk {
+				t.Errorf("Risk = %v, want %v", info.Risk, c.wantRisk)
+			}
+			if info.Kind != c.wantKind {
+				t.Errorf("Kind = %v, want %v", info.Kind, c.wantKind)
+			}
+			if info.Risk > RiskNone && info.Advice == "" {
+				t.Errorf("risky algorithm %q has no advice", c.name)
+			}
+		})
+	}
+}
+
+func TestClassifyUnknown(t *testing.T) {
+	info := Classify("FrobCipher-9000")
+	if info.Kind != Unknown || info.Risk != RiskMedium {
+		t.Fatalf("unknown algorithm should be Unknown/Medium, got %v/%v", info.Kind, info.Risk)
+	}
+}
+
+func TestRiskOrderingAndString(t *testing.T) {
+	if !(RiskNone < RiskLow && RiskLow < RiskMedium && RiskMedium < RiskHigh && RiskHigh < RiskCritical) {
+		t.Fatal("risk levels are not ordered")
+	}
+	if RiskCritical.String() != "critical" || RiskNone.String() != "none" {
+		t.Fatalf("unexpected strings: %s %s", RiskCritical, RiskNone)
+	}
+	r, err := ParseRisk("high")
+	if err != nil || r != RiskHigh {
+		t.Fatalf("ParseRisk(high) = %v, %v", r, err)
+	}
+}
+
+func TestSecrecyRaisesRisk(t *testing.T) {
+	// A quantum-vulnerable algorithm protecting data that must stay secret
+	// for 25 years is critical, not merely high.
+	info := Classify("RSA-2048")
+	if got := info.RiskFor(25); got != RiskCritical {
+		t.Fatalf("RSA-2048 for 25y secrecy = %v, want critical", got)
+	}
+	if got := info.RiskFor(1); got != RiskHigh {
+		t.Fatalf("RSA-2048 for 1y secrecy = %v, want high", got)
+	}
+	aes := Classify("AES-256-GCM")
+	if got := aes.RiskFor(50); got != RiskNone {
+		t.Fatalf("AES-256 for 50y = %v, want none", got)
+	}
+}

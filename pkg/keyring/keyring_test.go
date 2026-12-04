@@ -1,0 +1,126 @@
+package keyring
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/miteshpant/rewrap/pkg/kem"
+	"github.com/miteshpant/rewrap/pkg/rwp"
+)
+
+func TestGenerateSaveLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keyring.json")
+	kr, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := kr.Generate(kem.NameHybrid, "prod backups")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.KID == "" || k.Status != StatusActive || len(k.Private) == 0 {
+		t.Fatalf("bad key %+v", k)
+	}
+	if err := kr.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		st, _ := os.Stat(path)
+		if st.Mode().Perm() != 0o600 {
+			t.Fatalf("keyring mode %v, want 0600", st.Mode().Perm())
+		}
+	}
+	kr2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := kr2.Get(k.KID)
+	if !ok || !bytes.Equal(got.Public, k.Public) || got.Label != "prod backups" {
+		t.Fatalf("reloaded key mismatch: %+v", got)
+	}
+}
+
+func TestKIDIsStableAndSchemeBound(t *testing.T) {
+	a := KIDFor(kem.NameHybrid, []byte("pub"))
+	if a != KIDFor(kem.NameHybrid, []byte("pub")) {
+		t.Fatal("KID not stable")
+	}
+	if a == KIDFor(kem.NameX25519, []byte("pub")) {
+		t.Fatal("KID ignores scheme")
+	}
+}
+
+func TestActiveRotationAndDecryptWithRetired(t *testing.T) {
+	kr, _ := Open(filepath.Join(t.TempDir(), "k.json"))
+	old, _ := kr.Generate(kem.NameHybrid, "")
+	act, err := kr.Active(kem.NameHybrid)
+	if err != nil || act.KID != old.KID {
+		t.Fatalf("active = %v, %v", act, err)
+	}
+
+	var ct bytes.Buffer
+	w, _ := kr.Recipient(old.KID)
+	if err := rwp.Encrypt(&ct, bytes.NewReader([]byte("s")), rwp.EncryptOptions{Policy: "p", Recipients: []rwp.Wrapper{w}}); err != nil {
+		t.Fatal(err)
+	}
+
+	newer, _ := kr.Rotate(kem.NameHybrid, "rotated")
+	act, _ = kr.Active(kem.NameHybrid)
+	if act.KID != newer.KID {
+		t.Fatal("rotate did not make the new key active")
+	}
+	if k, _ := kr.Get(old.KID); k.Status != StatusRetired {
+		t.Fatalf("old key status %q, want retired", k.Status)
+	}
+	// Retired keys must still decrypt old data.
+	var out bytes.Buffer
+	if _, err := rwp.Decrypt(&out, bytes.NewReader(ct.Bytes()), kr.Identities()...); err != nil || out.String() != "s" {
+		t.Fatalf("retired key cannot decrypt: %v", err)
+	}
+}
+
+func TestPublicOnlyKeys(t *testing.T) {
+	src, _ := Open(filepath.Join(t.TempDir(), "a.json"))
+	k, _ := src.Generate(kem.NameHybrid, "partner")
+	pubJSON, err := src.ExportPublic(k.KID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, _ := Open(filepath.Join(t.TempDir(), "b.json"))
+	imported, err := dst.ImportPublic(pubJSON)
+	if err != nil || imported.KID != k.KID || len(imported.Private) != 0 {
+		t.Fatalf("import: %+v %v", imported, err)
+	}
+	if _, err := dst.Recipient(k.KID); err != nil {
+		t.Fatalf("cannot encrypt to imported public key: %v", err)
+	}
+	if len(dst.Identities()) != 0 {
+		t.Fatal("public-only key offered as identity")
+	}
+	// Tampered public key (KID mismatch) is refused.
+	bad := bytes.Replace(pubJSON, []byte(k.KID), []byte("rk_0000000000000000"), 1)
+	if _, err := dst.ImportPublic(bad); err == nil {
+		t.Fatal("KID mismatch accepted")
+	}
+}
+
+func TestErrors(t *testing.T) {
+	kr, _ := Open(filepath.Join(t.TempDir(), "k.json"))
+	if _, err := kr.Generate("RSA", ""); err == nil {
+		t.Fatal("unknown scheme accepted")
+	}
+	if _, err := kr.Active(kem.NameHybrid); err == nil {
+		t.Fatal("Active on empty keyring")
+	}
+	if _, err := kr.Recipient("nope"); err == nil {
+		t.Fatal("unknown kid accepted")
+	}
+	p := filepath.Join(t.TempDir(), "corrupt.json")
+	os.WriteFile(p, []byte("{not json"), 0o600)
+	if _, err := Open(p); err == nil {
+		t.Fatal("corrupt keyring accepted")
+	}
+}
