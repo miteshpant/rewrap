@@ -126,3 +126,30 @@ func TestWriteByName(t *testing.T) {
 		t.Fatal("FormatForPath")
 	}
 }
+
+func TestSARIFRegionsAndRelativePaths(t *testing.T) {
+	r := &scan.Result{Source: "/repo", Version: "t", Findings: []scan.Finding{
+		{Location: "/repo/src/main.go", Line: 12, Format: scan.FormatCode, Risk: algo.RiskHigh, Algorithms: []algo.Info{algo.Classify("RSA")}},
+	}}
+	var buf bytes.Buffer
+	SARIF(&buf, r)
+	var doc struct {
+		Runs []struct {
+			Results []struct {
+				Locations []struct {
+					PhysicalLocation struct {
+						ArtifactLocation struct{ URI string } `json:"artifactLocation"`
+						Region           *struct {
+							StartLine int `json:"startLine"`
+						} `json:"region"`
+					} `json:"physicalLocation"`
+				} `json:"locations"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	json.Unmarshal(buf.Bytes(), &doc)
+	loc := doc.Runs[0].Results[0].Locations[0].PhysicalLocation
+	if loc.ArtifactLocation.URI != "src/main.go" || loc.Region == nil || loc.Region.StartLine != 12 {
+		t.Fatalf("sarif location %+v region %+v", loc.ArtifactLocation, loc.Region)
+	}
+}

@@ -38,10 +38,13 @@ func Open(ctx context.Context, location string) (Store, error) {
 	switch {
 	case strings.HasPrefix(location, "s3://"):
 		return OpenS3(ctx, location)
+	case strings.HasPrefix(location, "sqlite://"), strings.HasPrefix(location, "postgres://"),
+		strings.HasPrefix(location, "postgresql://"), strings.HasPrefix(location, "mysql://"):
+		return OpenSQL(ctx, location)
 	case strings.HasPrefix(location, "file://"):
 		return OpenFS(strings.TrimPrefix(location, "file://"))
 	case strings.Contains(location, "://"):
-		return nil, fmt.Errorf("store: unsupported location %q (use a path or s3://)", location)
+		return nil, fmt.Errorf("store: unsupported location %q (use a path, s3://, sqlite://, postgres:// or mysql://)", location)
 	}
 	return OpenFS(location)
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -247,5 +248,31 @@ func TestScanTLSEndpoints(t *testing.T) {
 	r = cli(t, "", "scan", "--targets", list, "--format", "json")
 	if r.code != 0 || !strings.Contains(r.stdout, `"objects": 1`) {
 		t.Fatalf("scan --targets: %+v", r)
+	}
+}
+
+func TestScanDatabase(t *testing.T) {
+	dir := t.TempDir()
+	kr := filepath.Join(dir, "k.json")
+	cli(t, "", "keygen", "--keyring", kr, "--scheme", "X25519")
+	ct := cli(t, "ssn 123-45-6789", "encrypt", "--keyring", kr, "-p", "legacy-x25519").stdout
+	dbPath := filepath.Join(dir, "app.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(`CREATE TABLE customers (id INTEGER PRIMARY KEY, ssn BLOB, token TEXT, signing_key TEXT)`)
+	db.Exec(`INSERT INTO customers(ssn, token, signing_key) VALUES (?, ?, ?)`, []byte(ct),
+		"eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2R0NNIn0.a2V5.aXY.Y2lwaGVy.dGFn",
+		"-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIIrYSSNQFaA2Hwf1duRSxKtLYX5CB04fSeQ6tF1aY/PuoAoGCCqGSM49\nAwEHoUQDQgAEPR3tU2Fta9ktY+6P9G0cWO+0kETA6SOs38H63GGZzcY9g8U6gKGx\n0ZMN3tnN8YcNJtUeiu29lqFrMBwLSxBJmw==\n-----END EC PRIVATE KEY-----\n")
+	db.Close()
+	r := cli(t, "", "scan", "sqlite://"+dbPath, "--format", "json")
+	if r.code != 0 {
+		t.Fatalf("scan sqlite: %+v", r)
+	}
+	for _, want := range []string{`"RWP"`, `"JWE"`, `"Private key"`, "#customers/ssn/row-1"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("missing %s", want)
+		}
 	}
 }

@@ -389,3 +389,16 @@ func TestSecrecyYearsRaisesRisk(t *testing.T) {
 		t.Fatalf("25y secrecy RSA risk %v, want critical", f.Risk)
 	}
 }
+
+func TestBase64WrappedContent(t *testing.T) {
+	e := pgpEntity(t, &packet.Config{Algorithm: packet.PubKeyAlgoRSA, RSABits: 2048})
+	raw := pgpEncrypt(t, e, false)
+	f := Detect("column-value", []byte(base64.StdEncoding.EncodeToString(raw)), defaultOpts)
+	if f == nil || f.Format != FormatOpenPGP || !strings.Contains(f.Detail, "base64") {
+		t.Fatalf("base64 PGP: %+v", f)
+	}
+	// Ordinary base64 text that decodes to nothing recognizable stays silent.
+	if f := Detect("x", []byte(base64.StdEncoding.EncodeToString([]byte("just some text that is long enough"))), defaultOpts); f != nil {
+		t.Fatalf("plain base64 detected: %+v", f)
+	}
+}

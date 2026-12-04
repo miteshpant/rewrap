@@ -414,6 +414,7 @@ func cmdScan(e *env, args []string) error {
 	target := fs.String("target", "", "flag RWP files that do not meet this policy")
 	maxObjects := fs.Int("max-objects", 0, "stop after this many objects")
 	workers := fs.Int("workers", 8, "concurrent readers")
+	noCode := fs.Bool("no-code", false, "do not scan source code for cryptographic API calls")
 	targets := fs.String("targets", "", "file listing network endpoints (tls://host:port, ssh://host), one per line")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -448,7 +449,7 @@ func cmdScan(e *env, args []string) error {
 		return err
 	}
 	scan.ToolVersion = rewrap.Version
-	opts := scan.Options{SecrecyYears: *secrecy, Policies: ps, Target: *target}
+	opts := scan.Options{SecrecyYears: *secrecy, Policies: ps, Target: *target, NoCode: *noCode}
 	var res *scan.Result
 	if len(endpoints) > 0 {
 		res = netscan.Scan(e.ctx, endpoints, opts, *workers)

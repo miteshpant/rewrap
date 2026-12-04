@@ -61,6 +61,7 @@ const HeadSize = 256 * 1024
 // Finding describes one object containing cryptographic material.
 type Finding struct {
 	Location          string            `json:"location"`
+	Line              int               `json:"line,omitempty"` // for source code findings
 	Size              int64             `json:"size"`
 	Format            string            `json:"format"`
 	Algorithms        []algo.Info       `json:"algorithms"`
@@ -86,6 +87,8 @@ type Options struct {
 	// target policy.
 	Policies *policy.Set
 	Target   string
+	// NoCode disables source code detection.
+	NoCode bool
 }
 
 func (f *Finding) add(names ...string) {
@@ -145,6 +148,7 @@ type detector func(name string, data []byte, o Options) *Finding
 var detectors = []detector{
 	detectRWP, detectAge, detectPGP, detectPEM, detectCMS,
 	detectOpenSSL, detectZip, detectJKS, detectDERCert, detectPKCS12, detectJWE,
+	detectCode,
 }
 
 // Detect inspects the leading bytes of an object. It returns nil when the
@@ -156,6 +160,29 @@ func Detect(name string, data []byte, o Options) *Finding {
 	for _, d := range detectors {
 		if f := safe(d, name, data, o); f != nil {
 			return f.finalize(o)
+		}
+	}
+	// Databases and config files often hold encrypted blobs as base64 text.
+	if dec := decodeBase64(data); dec != nil {
+		for _, d := range detectors[:len(detectors)-1] { // not the code detector
+			if f := safe(d, name, dec, o); f != nil {
+				f.note("base64-encoded")
+				f.Detail = ""
+				return f.finalize(o)
+			}
+		}
+	}
+	return nil
+}
+
+func decodeBase64(data []byte) []byte {
+	s := strings.TrimSpace(string(data))
+	if len(s) < 24 || strings.ContainsAny(s, " \t-.{}") {
+		return nil
+	}
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if b, err := enc.DecodeString(strings.ReplaceAll(strings.ReplaceAll(s, "\n", ""), "\r", "")); err == nil {
+			return b
 		}
 	}
 	return nil

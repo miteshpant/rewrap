@@ -92,11 +92,15 @@ func SARIF(w io.Writer, r *scan.Result) error {
 		ShortDescription msg    `json:"shortDescription"`
 		HelpURI          string `json:"helpUri,omitempty"`
 	}
+	type region struct {
+		StartLine int `json:"startLine"`
+	}
 	type loc struct {
 		PhysicalLocation struct {
 			ArtifactLocation struct {
 				URI string `json:"uri"`
 			} `json:"artifactLocation"`
+			Region *region `json:"region,omitempty"`
 		} `json:"physicalLocation"`
 	}
 	type result struct {
@@ -126,7 +130,15 @@ func SARIF(w io.Writer, r *scan.Result) error {
 			level = "warning"
 		}
 		var l loc
-		l.PhysicalLocation.ArtifactLocation.URI = f.Location
+		// Code scanning tools expect paths relative to the repository root.
+		uri := f.Location
+		if base := strings.TrimSuffix(r.Source, "/"); base != "" && strings.HasPrefix(uri, base+"/") {
+			uri = strings.TrimPrefix(uri, base+"/")
+		}
+		l.PhysicalLocation.ArtifactLocation.URI = filepath.ToSlash(uri)
+		if f.Line > 0 {
+			l.PhysicalLocation.Region = &region{StartLine: f.Line}
+		}
 		text := fmt.Sprintf("%s (%s risk) uses %s.", f.Format, f.Risk, algoNames(f.Algorithms))
 		if f.Advice != "" {
 			text += " " + f.Advice

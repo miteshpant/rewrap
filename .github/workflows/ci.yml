@@ -24,6 +24,34 @@ jobs:
       - name: End-to-end demo
         run: make demo
 
+  databases:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: rewrap
+          POSTGRES_DB: rewrap_it
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: rewrap
+          MYSQL_DATABASE: rewrap_it
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -prewrap" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Database scanner integration tests
+        env:
+          REWRAP_TEST_POSTGRES: postgres://postgres:rewrap@127.0.0.1:5432/rewrap_it?sslmode=disable
+          REWRAP_TEST_MYSQL: mysql://root:rewrap@127.0.0.1:3306/rewrap_it
+        run: go test -v -run 'Postgres|MySQL' ./pkg/store
+
   enterprise:
     runs-on: ubuntu-latest
     steps:
