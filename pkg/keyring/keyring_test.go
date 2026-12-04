@@ -124,3 +124,31 @@ func TestErrors(t *testing.T) {
 		t.Fatal("corrupt keyring accepted")
 	}
 }
+
+func TestSigningKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "k.json")
+	kr, _ := Open(path)
+	kr.Generate(kem.NameHybrid, "")
+	s, err := kr.Generate("Ed25519MLDSA65", "release signing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kr.Save()
+	kr2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := kr2.ActiveSigner("Ed25519MLDSA65")
+	if err != nil || got.KID != s.KID {
+		t.Fatalf("ActiveSigner: %+v %v", got, err)
+	}
+	if len(kr2.Identities()) != 1 {
+		t.Fatal("signing keys must not be offered as decryption identities")
+	}
+	if _, err := kr2.Recipient(s.KID); err == nil {
+		t.Fatal("signing key usable as an encryption recipient")
+	}
+	if _, err := kr2.ActiveSigner("X25519MLKEM768"); err == nil {
+		t.Fatal("KEM key returned as signer")
+	}
+}

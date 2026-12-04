@@ -29,6 +29,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/report"
 	"github.com/miteshpant/rewrap/pkg/rwp"
 	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/pkg/sig"
 	"github.com/miteshpant/rewrap/pkg/store"
 )
 
@@ -50,8 +51,13 @@ Encryption
   encrypt [-p policy] [-o out] [file]   Encrypt a file or stdin by policy
   decrypt [-o out] [file]               Decrypt a file or stdin
 
+Signatures
+  sign [--anchor old.sig] <file>   Hybrid Ed25519 + ML-DSA-65 detached signature (<file>.rws);
+                                   --anchor countersigns existing classical signatures
+  verify <file.rws> [file]         Verify a signature and its anchors
+
 Keys and policies
-  keygen [--scheme S] [--label L] [--rotate]   Create a key in the local keyring
+  keygen [--scheme S] [--label L] [--rotate]   Create a key (X25519MLKEM768, X25519, Ed25519MLDSA65)
   keys                             List keys
   policies                         List policies
 
@@ -98,6 +104,8 @@ var commands = map[string]command{
 	"plan":     cmdPlan,
 	"migrate":  cmdMigrate,
 	"demo":     cmdDemo,
+	"sign":     cmdSign,
+	"verify":   cmdVerify,
 }
 
 type exitError struct {
@@ -207,7 +215,7 @@ func cmdVersion(e *env, _ []string) error {
 func cmdKeygen(e *env, args []string) error {
 	fs := newFlags(e, "keygen")
 	c := addCommon(fs)
-	scheme := fs.String("scheme", kem.NameHybrid, "key scheme: X25519MLKEM768 or X25519 (legacy)")
+	scheme := fs.String("scheme", kem.NameHybrid, "key scheme: X25519MLKEM768 (encryption), Ed25519MLDSA65 (signing) or X25519 (legacy)")
 	label := fs.String("label", "", "human-readable label")
 	rotate := fs.Bool("rotate", false, "retire current active keys of this scheme")
 	if _, err := parse(fs, args); err != nil {
@@ -724,5 +732,129 @@ func uploadDemo(e *env, l *demo.Layout, location string) error {
 		}
 	}
 	fmt.Fprintf(e.stdout, "Uploaded %d demo files to %s\n", len(l.Files), location)
+	return nil
+}
+
+type multiFlag []string
+
+func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
+func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
+
+func cmdSign(e *env, args []string) error {
+	fs := newFlags(e, "sign")
+	c := addCommon(fs)
+	kid := fs.String("key", "", "signing key id (default: the active Ed25519MLDSA65 key)")
+	out := fs.String("o", "", "signature file (default <file>.rws)")
+	var anchors multiFlag
+	fs.Var(&anchors, "anchor", "existing signature or timestamp to countersign (repeatable)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, "sign needs one file"}
+	}
+	kr, err := keyring.Open(*c.keyring)
+	if err != nil {
+		return err
+	}
+	var k keyring.Key
+	if *kid != "" {
+		var ok bool
+		if k, ok = kr.Get(*kid); !ok || !keyring.IsSigning(k.Scheme) || len(k.Private) == 0 {
+			return fmt.Errorf("%s is not a signing key with a private part", *kid)
+		}
+	} else if k, err = kr.ActiveSigner(sig.NameHybrid); err != nil {
+		return fmt.Errorf("%w (run `rewrap keygen --scheme %s`)", err, sig.NameHybrid)
+	}
+	scheme, _ := sig.Lookup(k.Scheme)
+	var as []sig.Anchor
+	for _, a := range anchors {
+		b, err := os.ReadFile(a)
+		if err != nil {
+			return err
+		}
+		as = append(as, sig.NewAnchor(filepath.Base(a), b))
+	}
+	f, err := os.Open(pos[0])
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	env, err := sig.SignDocument(sig.SignRequest{Scheme: scheme, KID: k.KID, Private: k.Private, Public: k.Public,
+		Name: filepath.Base(pos[0]), Document: f, Anchors: as})
+	if err != nil {
+		return err
+	}
+	raw, err := env.Marshal()
+	if err != nil {
+		return err
+	}
+	dst := *out
+	if dst == "" {
+		dst = pos[0] + ".rws"
+	}
+	if err := os.WriteFile(dst, append(raw, '\n'), 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Signed %s with %s (%s), %d anchor(s): %s\n", pos[0], k.KID, k.Scheme, len(as), dst)
+	return nil
+}
+
+func cmdVerify(e *env, args []string) error {
+	fs := newFlags(e, "verify")
+	c := addCommon(fs)
+	embedded := fs.Bool("embedded-key", false, "verify with the public key inside the signature when the signer is not in the keyring (proves integrity, not identity)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) < 1 || len(pos) > 2 {
+		return exitError{exitUsage, "verify needs <file.rws> [file]"}
+	}
+	raw, err := os.ReadFile(pos[0])
+	if err != nil {
+		return err
+	}
+	env, err := sig.ParseEnvelope(raw)
+	if err != nil {
+		return err
+	}
+	docPath := strings.TrimSuffix(pos[0], ".rws")
+	if len(pos) == 2 {
+		docPath = pos[1]
+	}
+	kr, err := keyring.Open(*c.keyring)
+	if err != nil {
+		return err
+	}
+	pub, trust := []byte(nil), "keyring"
+	if k, ok := kr.Get(env.KID); ok {
+		pub = k.Public
+	} else if *embedded && len(env.Public) > 0 {
+		pub, trust = env.Public, "embedded key (integrity only: the signer is not in your keyring)"
+	} else {
+		return fmt.Errorf("signer %s is not in the keyring (import its public key, or pass --embedded-key to check integrity only)", env.KID)
+	}
+	doc, err := os.Open(docPath)
+	if err != nil {
+		return err
+	}
+	defer doc.Close()
+	anchors := map[string][]byte{}
+	for _, a := range env.Anchors {
+		if b, err := os.ReadFile(filepath.Join(filepath.Dir(pos[0]), a.Name)); err == nil {
+			anchors[a.Name] = b
+		}
+	}
+	res, err := env.Verify(doc, pub, anchors)
+	if err != nil {
+		return err
+	}
+	if !res.Valid {
+		return exitError{exitErr, "INVALID: " + res.Reason}
+	}
+	fmt.Fprintf(e.stdout, "valid: %s signed %s by %s (%s); %d anchor(s) checked, %d not found; trusted via %s\n",
+		docPath, res.Signed, res.KID, res.Alg, res.AnchorsChecked, res.AnchorsUnchecked, trust)
 	return nil
 }

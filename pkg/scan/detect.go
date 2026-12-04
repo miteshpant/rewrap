@@ -32,21 +32,26 @@ import (
 
 // Formats reported in findings.
 const (
-	FormatRWP         = "RWP"
-	FormatOpenPGP     = "OpenPGP message"
-	FormatOpenPGPKey  = "OpenPGP key"
-	FormatAge         = "age"
-	FormatJWE         = "JWE"
-	FormatCertificate = "X.509 certificate"
-	FormatPrivateKey  = "Private key"
-	FormatPublicKey   = "Public key"
-	FormatSSHKey      = "OpenSSH private key"
-	FormatCMS         = "CMS/S-MIME enveloped data"
-	FormatOpenSSL     = "OpenSSL enc"
-	FormatZip         = "Encrypted ZIP"
-	FormatJKS         = "Java keystore"
-	FormatPKCS12      = "PKCS#12 keystore"
+	FormatRWP          = "RWP"
+	FormatOpenPGP      = "OpenPGP message"
+	FormatOpenPGPKey   = "OpenPGP key"
+	FormatAge          = "age"
+	FormatJWE          = "JWE"
+	FormatCertificate  = "X.509 certificate"
+	FormatPrivateKey   = "Private key"
+	FormatPublicKey    = "Public key"
+	FormatSSHKey       = "OpenSSH private key"
+	FormatCMS          = "CMS/S-MIME enveloped data"
+	FormatOpenSSL      = "OpenSSL enc"
+	FormatZip          = "Encrypted ZIP"
+	FormatJKS          = "Java keystore"
+	FormatPKCS12       = "PKCS#12 keystore"
+	FormatPGPSignature = "OpenPGP signature"
+	FormatCMSSignature = "CMS/S-MIME signature"
+	FormatRWS          = "Rewrap signature"
 )
+
+const adviceReanchor = "Classical signature: countersign it with a hybrid post-quantum signature (`rewrap sign --anchor <this file> <document>`) so evidence survives once RSA/ECDSA can be forged."
 
 // How a finding can be migrated.
 const (
@@ -146,7 +151,7 @@ func (f *Finding) finalize(o Options) *Finding {
 type detector func(name string, data []byte, o Options) *Finding
 
 var detectors = []detector{
-	detectRWP, detectAge, detectPGP, detectPEM, detectCMS,
+	detectRWP, detectRWS, detectAge, detectPGP, detectPEM, detectCMS,
 	detectOpenSSL, detectZip, detectJKS, detectDERCert, detectPKCS12, detectJWE,
 	detectCode,
 }
@@ -225,6 +230,35 @@ func detectRWP(_ string, data []byte, o Options) *Finding {
 			f.Advice = fmt.Sprintf("Run `rewrap migrate --policy %s` (header-only, no re-encryption).", o.Target)
 		}
 	}
+	return f
+}
+
+// ---------------------------------------------------------------- RWS
+
+func detectRWS(_ string, data []byte, _ Options) *Finding {
+	t := bytes.TrimSpace(data)
+	if !bytes.HasPrefix(t, []byte("{")) || !bytes.Contains(t[:min(len(t), 64)], []byte(`"rws"`)) {
+		return nil
+	}
+	var env struct {
+		RWS    int    `json:"rws"`
+		Alg    string `json:"alg"`
+		KID    string `json:"kid"`
+		Signed string `json:"signed"`
+	}
+	if json.Unmarshal(t, &env) != nil || env.RWS != 1 || env.Alg == "" {
+		return nil
+	}
+	f := &Finding{Format: FormatRWS, Migrate: MigrateManual}
+	a := algo.Classify(env.Alg)
+	if a.Kind == algo.Asymmetric || a.Kind == algo.Unknown {
+		a.Kind = algo.Signature
+	}
+	f.Algorithms = append(f.Algorithms, a)
+	if env.KID != "" {
+		f.KIDs = []string{env.KID}
+	}
+	f.note("signed %s", env.Signed)
 	return f
 }
 
@@ -361,11 +395,21 @@ func detectPGP(_ string, data []byte, _ Options) *Finding {
 				f = &Finding{Format: FormatOpenPGP, Migrate: MigrateWithKey}
 			case *packet.PublicKey, *packet.PrivateKey:
 				f = &Finding{Format: FormatOpenPGPKey, Migrate: MigrateManual}
+			case *packet.Signature:
+				f = &Finding{Format: FormatPGPSignature, Migrate: MigrateManual, Advice: adviceReanchor}
 			default:
 				return nil
 			}
 		}
 		switch p := p.(type) {
+		case *packet.Signature:
+			if f.Format == FormatPGPSignature {
+				f.add(pgpPubAlgo(p.PubKeyAlgo, 0) + " signature")
+				if p.IssuerKeyId != nil {
+					f.KIDs = append(f.KIDs, fmt.Sprintf("%016X", *p.IssuerKeyId))
+				}
+				return f
+			}
 		case *packet.EncryptedKey:
 			f.add(pgpPubAlgo(p.Algo, 0))
 			if p.KeyId != 0 {
@@ -670,6 +714,7 @@ func oidScan(f *Finding, der []byte) int {
 }
 
 var (
+	oidSignedDER, _        = asn1.Marshal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 2})
 	oidEnvelopedDER, _     = asn1.Marshal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 3})
 	oidAuthEnvelopedDER, _ = asn1.Marshal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 16, 1, 23})
 )
@@ -692,6 +737,19 @@ func detectCMS(name string, data []byte, o Options) *Finding {
 		return nil
 	}
 	head := data[:min(len(data), 32)]
+	if bytes.Contains(head, oidSignedDER) {
+		f := &Finding{Format: FormatCMSSignature, Migrate: MigrateManual, Advice: adviceReanchor}
+		if oidScan(f, data) == 0 {
+			f.note("algorithms not recognized")
+			f.minRisk = algo.RiskMedium
+		}
+		for i := range f.Algorithms {
+			if f.Algorithms[i].Kind == algo.Asymmetric && f.Algorithms[i].QuantumVulnerable {
+				f.Algorithms[i].Kind = algo.Signature // RSA here signs, it does not encrypt
+			}
+		}
+		return f
+	}
 	if !bytes.Contains(head, oidEnvelopedDER) && !bytes.Contains(head, oidAuthEnvelopedDER) {
 		return nil
 	}

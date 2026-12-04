@@ -276,3 +276,41 @@ func TestScanDatabase(t *testing.T) {
 		}
 	}
 }
+
+func TestSignVerifyAndReanchor(t *testing.T) {
+	dir := t.TempDir()
+	kr := filepath.Join(dir, "k.json")
+	if r := cli(t, "", "keygen", "--keyring", kr, "--scheme", "Ed25519MLDSA65"); r.code != 0 {
+		t.Fatalf("keygen: %+v", r)
+	}
+	doc := filepath.Join(dir, "contract.pdf")
+	old := filepath.Join(dir, "contract.pdf.sig")
+	os.WriteFile(doc, []byte("%PDF-1.7 contract"), 0o644)
+	os.WriteFile(old, []byte("classical RSA signature bytes"), 0o644)
+	r := cli(t, "", "sign", "--keyring", kr, "--anchor", old, doc)
+	if r.code != 0 {
+		t.Fatalf("sign: %+v", r)
+	}
+	if r := cli(t, "", "verify", "--keyring", kr, doc+".rws"); r.code != 0 || !strings.Contains(r.stdout, "valid") || !strings.Contains(r.stdout, "1 anchor") {
+		t.Fatalf("verify: %+v", r)
+	}
+	os.WriteFile(old, []byte("swapped"), 0o644)
+	if r := cli(t, "", "verify", "--keyring", kr, doc+".rws"); r.code == 0 {
+		t.Fatal("changed anchor verified")
+	}
+	os.WriteFile(old, []byte("classical RSA signature bytes"), 0o644)
+	os.WriteFile(doc, []byte("%PDF-1.7 contract (edited)"), 0o644)
+	if r := cli(t, "", "verify", "--keyring", kr, doc+".rws"); r.code == 0 || !strings.Contains(r.stderr+r.stdout, "changed") {
+		t.Fatalf("edited document verified: %+v", r)
+	}
+	// Without the signer in the keyring, verification refuses unless asked
+	// to use the embedded key (integrity only).
+	os.WriteFile(doc, []byte("%PDF-1.7 contract"), 0o644)
+	other := filepath.Join(dir, "other.json")
+	if r := cli(t, "", "verify", "--keyring", other, doc+".rws"); r.code == 0 {
+		t.Fatal("verified without a trusted key")
+	}
+	if r := cli(t, "", "verify", "--keyring", other, "--embedded-key", doc+".rws"); r.code != 0 || !strings.Contains(r.stdout, "embedded") {
+		t.Fatalf("--embedded-key: %+v", r)
+	}
+}

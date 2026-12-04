@@ -20,6 +20,7 @@ import (
 
 	"github.com/miteshpant/rewrap/pkg/kem"
 	"github.com/miteshpant/rewrap/pkg/rwp"
+	"github.com/miteshpant/rewrap/pkg/sig"
 )
 
 // Key statuses.
@@ -116,19 +117,34 @@ func KIDFor(scheme string, pub []byte) string {
 	return "rk_" + hex.EncodeToString(h.Sum(nil))[:16]
 }
 
-func check(k Key) error {
-	s, err := kem.Lookup(k.Scheme)
-	if err != nil {
-		return err
+// publicFor derives the public key for any supported scheme (KEM or signature).
+func publicFor(scheme string, priv []byte) ([]byte, error) {
+	if s, err := kem.Lookup(scheme); err == nil {
+		return s.PublicKey(priv)
 	}
-	if len(k.Public) != s.PublicKeySize() {
-		return fmt.Errorf("keyring: key %s has a bad public key", k.KID)
+	s, err := sig.Lookup(scheme)
+	if err != nil {
+		return nil, fmt.Errorf("keyring: unknown scheme %q", scheme)
+	}
+	return s.PublicKey(priv)
+}
+
+// IsSigning reports whether scheme is a signature scheme.
+func IsSigning(scheme string) bool { _, err := sig.Lookup(scheme); return err == nil }
+
+func check(k Key) error {
+	if s, err := kem.Lookup(k.Scheme); err == nil {
+		if len(k.Public) != s.PublicKeySize() {
+			return fmt.Errorf("keyring: key %s has a bad public key", k.KID)
+		}
+	} else if !IsSigning(k.Scheme) {
+		return fmt.Errorf("keyring: unknown scheme %q", k.Scheme)
 	}
 	if KIDFor(k.Scheme, k.Public) != k.KID {
 		return fmt.Errorf("keyring: key %s: KID does not match public key", k.KID)
 	}
 	if len(k.Private) > 0 {
-		pub, err := s.PublicKey(k.Private)
+		pub, err := publicFor(k.Scheme, k.Private)
 		if err != nil || string(pub) != string(k.Public) {
 			return fmt.Errorf("keyring: key %s: private key does not match public key", k.KID)
 		}
@@ -138,11 +154,15 @@ func check(k Key) error {
 
 // Generate creates a new active key for scheme.
 func (kr *Keyring) Generate(scheme, label string) (Key, error) {
-	s, err := kem.Lookup(scheme)
-	if err != nil {
-		return Key{}, err
+	var pub, priv []byte
+	var err error
+	if s, kerr := kem.Lookup(scheme); kerr == nil {
+		pub, priv, err = s.GenerateKey(rand.Reader)
+	} else if ss, serr := sig.Lookup(scheme); serr == nil {
+		pub, priv, err = ss.GenerateKey(rand.Reader)
+	} else {
+		return Key{}, fmt.Errorf("keyring: unknown scheme %q", scheme)
 	}
-	pub, priv, err := s.GenerateKey(rand.Reader)
 	if err != nil {
 		return Key{}, err
 	}
@@ -191,6 +211,14 @@ func (kr *Keyring) Keys() []Key {
 }
 
 // Active returns the newest active key with a private part for scheme.
+// ActiveSigner returns the newest active signing key of scheme.
+func (kr *Keyring) ActiveSigner(scheme string) (Key, error) {
+	if !IsSigning(scheme) {
+		return Key{}, fmt.Errorf("keyring: %s is not a signature scheme", scheme)
+	}
+	return kr.Active(scheme)
+}
+
 func (kr *Keyring) Active(scheme string) (Key, error) {
 	kr.mu.Lock()
 	defer kr.mu.Unlock()
@@ -211,7 +239,7 @@ func (kr *Keyring) Recipient(kid string) (rwp.Wrapper, error) {
 	}
 	s, err := kem.Lookup(k.Scheme)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("keyring: key %s (%s) cannot encrypt", kid, k.Scheme)
 	}
 	return &rwp.KEMRecipient{Scheme: s, KID: k.KID, Public: k.Public}, nil
 }

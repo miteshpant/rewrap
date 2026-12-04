@@ -1,0 +1,117 @@
+package sig
+
+import (
+	"bytes"
+	"crypto/rand"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSchemes(t *testing.T) {
+	for _, s := range []Scheme{Hybrid{}, Ed25519{}} {
+		t.Run(s.Name(), func(t *testing.T) {
+			pub, priv, err := s.GenerateKey(rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p, err := s.PublicKey(priv); err != nil || !bytes.Equal(p, pub) {
+				t.Fatalf("PublicKey(priv) mismatch: %v", err)
+			}
+			msg := []byte("contract v3")
+			sg, err := s.Sign(priv, msg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !s.Verify(pub, msg, sg) {
+				t.Fatal("valid signature rejected")
+			}
+			if s.Verify(pub, []byte("contract v4"), sg) {
+				t.Fatal("signature verified for another message")
+			}
+			pub2, _, _ := s.GenerateKey(rand.Reader)
+			if s.Verify(pub2, msg, sg) {
+				t.Fatal("signature verified under another key")
+			}
+		})
+	}
+	if !(Hybrid{}).PostQuantum() || (Ed25519{}).PostQuantum() {
+		t.Fatal("PostQuantum flags")
+	}
+}
+
+func TestHybridNeedsBothHalves(t *testing.T) {
+	h := Hybrid{}
+	pub, priv, _ := h.GenerateKey(rand.Reader)
+	msg := []byte("m")
+	sg, _ := h.Sign(priv, msg)
+	for _, pos := range []int{0, 63, 64, len(sg) - 1} { // classical half, boundary, ML-DSA half
+		bad := bytes.Clone(sg)
+		bad[pos] ^= 1
+		if h.Verify(pub, msg, bad) {
+			t.Fatalf("flipping byte %d did not break verification", pos)
+		}
+	}
+	// Stripping to the classical half must fail (no downgrade).
+	if h.Verify(pub, msg, sg[:64]) {
+		t.Fatal("classical-only signature accepted")
+	}
+}
+
+func TestEnvelopeSignVerify(t *testing.T) {
+	h := Hybrid{}
+	pub, priv, _ := h.GenerateKey(rand.Reader)
+	doc := []byte("the document")
+	oldSig := []byte("-----BEGIN PGP SIGNATURE-----\nclassical\n-----END PGP SIGNATURE-----\n")
+	env, err := SignDocument(SignRequest{
+		Scheme: h, KID: "rk_x", Private: priv, Public: pub, Name: "doc.pdf",
+		Document: bytes.NewReader(doc), Anchors: []Anchor{NewAnchor("doc.pdf.asc", oldSig)},
+		Time: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := env.Marshal()
+	if err != nil || !IsEnvelope(raw) {
+		t.Fatalf("marshal: %v", err)
+	}
+	back, err := ParseEnvelope(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := back.Verify(bytes.NewReader(doc), pub, map[string][]byte{"doc.pdf.asc": oldSig})
+	if err != nil || !res.Valid || res.AnchorsChecked != 1 {
+		t.Fatalf("verify: %+v %v", res, err)
+	}
+	// Changed document, changed anchor, or tampered metadata all fail.
+	if res, _ := back.Verify(strings.NewReader("other"), pub, nil); res.Valid {
+		t.Fatal("other document verified")
+	}
+	if res, _ := back.Verify(bytes.NewReader(doc), pub, map[string][]byte{"doc.pdf.asc": []byte("forged")}); res.Valid {
+		t.Fatal("modified anchor verified")
+	}
+	back.Signed = "2020-01-01T00:00:00Z"
+	if res, _ := back.Verify(bytes.NewReader(doc), pub, nil); res.Valid {
+		t.Fatal("tampered signing time verified")
+	}
+}
+
+func TestEnvelopeWithoutAnchorFiles(t *testing.T) {
+	h := Hybrid{}
+	pub, priv, _ := h.GenerateKey(rand.Reader)
+	env, _ := SignDocument(SignRequest{Scheme: h, KID: "k", Private: priv, Public: pub, Document: strings.NewReader("d"),
+		Anchors: []Anchor{NewAnchor("old.sig", []byte("x"))}})
+	res, err := env.Verify(strings.NewReader("d"), pub, nil)
+	if err != nil || !res.Valid || res.AnchorsChecked != 0 || res.AnchorsUnchecked != 1 {
+		t.Fatalf("missing anchor file should verify but report it unchecked: %+v %v", res, err)
+	}
+}
+
+func TestLookup(t *testing.T) {
+	if s, err := Lookup(NameHybrid); err != nil || s.Name() != NameHybrid {
+		t.Fatal(err)
+	}
+	if _, err := Lookup("RSA"); err == nil {
+		t.Fatal("unknown scheme accepted")
+	}
+}

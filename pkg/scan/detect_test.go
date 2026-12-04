@@ -402,3 +402,26 @@ func TestBase64WrappedContent(t *testing.T) {
 		t.Fatalf("plain base64 detected: %+v", f)
 	}
 }
+
+func TestSignatureFormats(t *testing.T) {
+	e := pgpEntity(t, &packet.Config{Algorithm: packet.PubKeyAlgoRSA, RSABits: 2048})
+	var buf bytes.Buffer
+	if err := openpgp.ArmoredDetachSign(&buf, e, strings.NewReader("contract"), nil); err != nil {
+		t.Fatal(err)
+	}
+	f := mustDetect(t, "contract.pdf.asc", buf.Bytes())
+	if f.Format != FormatPGPSignature || !f.QuantumVulnerable || !strings.Contains(f.Advice, "rewrap sign --anchor") {
+		t.Fatalf("PGP signature: %+v", f)
+	}
+	der, _ := asn1.Marshal(struct {
+		ContentType asn1.ObjectIdentifier
+		Alg         asn1.ObjectIdentifier
+	}{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 2}, oidRSA})
+	if f := mustDetect(t, "doc.p7s", der); f.Format != FormatCMSSignature || !hasAlgo(f, "RSA") {
+		t.Fatalf("CMS signature: %+v", f)
+	}
+	rws := []byte(`{"rws": 1, "alg": "Ed25519MLDSA65", "signed": "2026-12-01T00:00:00Z", "sha512": "AA==", "sig": "AA=="}`)
+	if f := mustDetect(t, "contract.pdf.rws", rws); f.Format != FormatRWS || f.QuantumVulnerable || f.Risk != algo.RiskNone {
+		t.Fatalf("RWS: %+v", f)
+	}
+}
