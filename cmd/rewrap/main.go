@@ -22,6 +22,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/demo"
 	"github.com/miteshpant/rewrap/pkg/kem"
 	"github.com/miteshpant/rewrap/pkg/keyring"
+	"github.com/miteshpant/rewrap/pkg/kms"
 	"github.com/miteshpant/rewrap/pkg/migrate"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/report"
@@ -56,8 +57,9 @@ Other
   demo [dir]                       Create sample data with legacy cryptography
   version                          Print the version
 
-Common flags: --keyring <file> (default $REWRAP_KEYRING or ~/.rewrap/keyring.json)
-              --policies <file>  (JSON policy file merged over the built-ins)
+Common flags: --keyring <file>     (default $REWRAP_KEYRING or ~/.rewrap/keyring.json)
+              --policies <file>    (JSON policy file merged over the built-ins)
+              --kms-config <file>  (KMS providers: vault, aws, gcp, azure; or $REWRAP_KMS_CONFIG)
 Run 'rewrap <command> -h' for the flags of one command.
 `
 
@@ -156,12 +158,13 @@ func newFlags(e *env, name string) *flag.FlagSet {
 	return fs
 }
 
-type common struct{ keyring, policies *string }
+type common struct{ keyring, policies, kms *string }
 
 func addCommon(fs *flag.FlagSet) common {
 	return common{
 		keyring:  fs.String("keyring", keyring.DefaultPath(), "keyring file"),
 		policies: fs.String("policies", "", "JSON policy file merged over the built-in policies"),
+		kms:      fs.String("kms-config", os.Getenv("REWRAP_KMS_CONFIG"), "JSON file configuring KMS providers (vault, aws, gcp, azure)"),
 	}
 }
 
@@ -181,7 +184,15 @@ func (c common) client() (*rewrap.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return rewrap.New(kr, ps), nil
+	cl := rewrap.New(kr, ps)
+	if *c.kms != "" {
+		provs, err := kms.LoadConfig(*c.kms)
+		if err != nil {
+			return nil, err
+		}
+		kms.Register(cl, provs)
+	}
+	return cl, nil
 }
 
 // ---------------------------------------------------------------- commands

@@ -123,6 +123,12 @@ func Classify(name string) Info {
 		return false
 	}
 
+	// KMS recipients: a symmetric (AES-256) key held by a key management
+	// service, unless the type says RSA wrapping is used.
+	if strings.HasPrefix(strings.ToLower(name), "kms:") && !has("RSA") {
+		return set(Symmetric, false, RiskNone, "")
+	}
+
 	// Post-quantum and hybrid schemes first, so "X25519MLKEM768" is not
 	// mistaken for plain X25519.
 	switch {

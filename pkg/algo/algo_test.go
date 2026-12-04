@@ -32,6 +32,9 @@ func TestClassify(t *testing.T) {
 		{"SHA-1", false, RiskHigh, Hash},
 		{"MD5", false, RiskCritical, Hash},
 		{"SHA-256", false, RiskNone, Hash},
+		{"kms:aws", false, RiskNone, Symmetric},
+		{"kms:vault", false, RiskNone, Symmetric},
+		{"kms:azure-rsa", true, RiskHigh, Asymmetric},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

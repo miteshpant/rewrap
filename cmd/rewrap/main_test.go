@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -190,5 +191,45 @@ func TestDemoUploadToS3(t *testing.T) {
 	r = cli(t, "", "migrate", "s3://legacy-backups/prod", "--keyring", kr, "--pgp-key", pk, "--yes")
 	if r.code != 0 || !strings.Contains(r.stdout, "5 done") {
 		t.Fatalf("migrate s3: %+v", r)
+	}
+}
+
+func TestKMSConfig(t *testing.T) {
+	// Minimal Vault Transit fake: "ciphertext" is base64 of the plaintext reversed.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		json.NewDecoder(r.Body).Decode(&body)
+		rev := func(s string) string {
+			b := []byte(s)
+			for i, j := 0, len(b)-1; i < j; i, j = i+1, j-1 {
+				b[i], b[j] = b[j], b[i]
+			}
+			return string(b)
+		}
+		if strings.Contains(r.URL.Path, "/encrypt/") {
+			json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"ciphertext": "vault:v1:" + rev(body["plaintext"])}})
+		} else {
+			json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"plaintext": rev(strings.TrimPrefix(body["ciphertext"], "vault:v1:"))}})
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("VAULT_TOKEN", "t")
+	dir := t.TempDir()
+	kmsCfg := filepath.Join(dir, "kms.json")
+	os.WriteFile(kmsCfg, []byte(`{"vault": {"addr": "`+srv.URL+`", "key": "rewrap"}}`), 0o600)
+	pol := filepath.Join(dir, "policies.json")
+	os.WriteFile(pol, []byte(`{"policies": [{"name": "vault-25y", "kem": "kms:vault", "secrecy_years": 25}]}`), 0o600)
+	kr := filepath.Join(dir, "k.json")
+
+	r := cli(t, "kms secret", "encrypt", "--keyring", kr, "--kms-config", kmsCfg, "--policies", pol, "-p", "vault-25y")
+	if r.code != 0 {
+		t.Fatalf("encrypt via kms: %+v", r)
+	}
+	if insp := cli(t, r.stdout, "inspect"); !strings.Contains(insp.stdout, `"kms:vault"`) {
+		t.Fatalf("inspect: %s", insp.stdout)
+	}
+	r2 := cli(t, r.stdout, "decrypt", "--keyring", kr, "--kms-config", kmsCfg, "--policies", pol)
+	if r2.code != 0 || r2.stdout != "kms secret" {
+		t.Fatalf("decrypt via kms: %+v", r2)
 	}
 }
