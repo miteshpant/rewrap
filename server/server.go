@@ -51,8 +51,13 @@ type Server struct {
 }
 
 // Authenticator turns a request into a principal. It returns (nil, nil) when
-// the request carries no credentials it understands.
+// the request carries no credentials it understands. An error wrapping
+// ErrForbidden rejects the request with 403.
 type Authenticator func(r *http.Request) (*api.Principal, error)
+
+// ErrForbidden is returned by authenticators to reject a request (for
+// example a cookie-authenticated write without the CSRF header).
+var ErrForbidden = errors.New("forbidden")
 
 // Extension adds routes and authenticators (used by enterprise features).
 type Extension interface {
@@ -245,6 +250,10 @@ type ctxHandler func(w http.ResponseWriter, r *http.Request, p *api.Principal)
 func (s *Server) Route(pattern, minRole string, h ctxHandler) {
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.authenticate(r)
+		if errors.Is(err, ErrForbidden) {
+			writeErr(w, 403, err.Error())
+			return
+		}
 		if err != nil {
 			s.log.Error("auth", "err", err)
 			writeErr(w, 500, "authentication failed")
@@ -357,3 +366,27 @@ func (s *Server) Policies() (*policy.Set, error) {
 	}
 	return policy.Parse([]byte(v))
 }
+
+// AuditSince returns audit entries with seq > after, oldest first.
+func (s *Server) AuditSince(after int64, limit int) ([]api.AuditEntry, error) {
+	rows, err := s.db.Query(`SELECT seq, ts, actor, action, COALESCE(target,''), COALESCE(details,''), hash FROM audit WHERE seq > ? ORDER BY seq LIMIT ?`, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []api.AuditEntry
+	for rows.Next() {
+		var e api.AuditEntry
+		var ts string
+		if err := rows.Scan(&e.Seq, &ts, &e.Actor, &e.Action, &e.Target, &e.Details, &e.Hash); err != nil {
+			return nil, err
+		}
+		e.Time, _ = time.Parse(time.RFC3339Nano, ts)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// Setting and SetSetting expose the key/value store to extensions.
+func (s *Server) Setting(key string) (string, error) { return s.setting(key) }
+func (s *Server) SetSetting(key, value string) error { return s.setSetting(key, value) }

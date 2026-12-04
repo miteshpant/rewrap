@@ -703,3 +703,21 @@ func (s *Server) listAudit(w http.ResponseWriter, _ *http.Request, _ *api.Princi
 	}
 	writeJSON(w, 200, out)
 }
+
+// LatestResults returns the newest scan of every (agent, location), for
+// extensions such as compliance reports and organization-wide CBOMs.
+func (s *Server) LatestResults() ([]*scan.Result, []api.ScanSummary, error) {
+	sums, ids, err := s.latestScans()
+	if err != nil {
+		return nil, nil, err
+	}
+	var out []*scan.Result
+	for _, id := range ids {
+		r, err := s.loadScan(id)
+		if err != nil {
+			return nil, nil, err
+		}
+		out = append(out, r)
+	}
+	return out, sums, nil
+}

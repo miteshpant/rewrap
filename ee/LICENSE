@@ -1,0 +1,31 @@
+Rewrap Enterprise License 1.0
+
+Copyright (c) 2026 the Rewrap maintainers ("Licensor").
+
+The software in this directory (the "Enterprise Software") is source-available,
+not open source.
+
+1. Evaluation, development and testing. You may use, copy and modify the
+   Enterprise Software for evaluation, development and testing, including in
+   non-production environments, at no charge.
+
+2. Production use. Using the Enterprise Software in production requires a
+   valid subscription or license key from the Licensor, and is limited to the
+   scope of that subscription.
+
+3. Redistribution. You may not sell, sublicense or redistribute the
+   Enterprise Software, or offer it as a hosted or managed service, except as
+   part of an unmodified distribution of Rewrap published by the Licensor.
+
+4. Contributions. Contributions are accepted under the project's Contributor
+   License Agreement (CLA.md).
+
+5. Other components. Code outside this directory is licensed separately (see
+   LICENSING.md); this license does not restrict it.
+
+6. No warranty. THE ENTERPRISE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY
+   OF ANY KIND. IN NO EVENT SHALL THE LICENSOR BE LIABLE FOR ANY CLAIM, DAMAGES
+   OR OTHER LIABILITY ARISING FROM ITS USE.
+
+This license text has not been reviewed by a lawyer; the Licensor may replace
+it with a reviewed version for future releases.

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Pack.Title}}: Rewrap compliance evidence</title>
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1c1c1a;--muted:#5f5f5a;--line:#e4e3de;--fail:#b42318;--warn:#a16207;--pass:#15803d;--na:#5f5f5a}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--panel:#1d1d1b;--ink:#ecebe6;--muted:#a3a29b;--line:#33322f;--fail:#f87171;--warn:#facc15;--pass:#4ade80;--na:#a3a29b}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 20px 64px}h1{margin:0 0 4px;font-size:26px}
+.muted{color:var(--muted)}.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:12px}
+.pill{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor;text-transform:uppercase;letter-spacing:.03em}
+.fail{color:var(--fail)}.warn{color:var(--warn)}.pass{color:var(--pass)}.not-assessed{color:var(--na)}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline}code{font:13px ui-monospace,Menlo,monospace;word-break:break-all}
+.sum{display:flex;gap:18px;flex-wrap:wrap;margin-top:8px}
+</style></head><body><main>
+<div class="muted">Rewrap · compliance evidence</div>
+<h1>{{.Pack.Title}}</h1>
+<div class="muted">{{.Pack.Reference}}</div>
+<div class="card"><div class="sum">
+<span><strong>{{.Sources}}</strong> sources</span><span><strong>{{.Findings}}</strong> objects with cryptography</span>
+<span class="fail"><strong>{{index .Summary "fail"}}</strong> failing</span><span class="warn"><strong>{{index .Summary "warn"}}</strong> warnings</span>
+<span class="pass"><strong>{{index .Summary "pass"}}</strong> passing</span><span class="not-assessed"><strong>{{index .Summary "not assessed"}}</strong> not assessed</span>
+</div><div class="muted" style="margin-top:6px">Generated {{.Generated.Format "2006-01-02 15:04 UTC"}}</div></div>
+{{range .Controls}}<div class="card">
+<div class="row"><strong>{{.ID}} · {{.Title}}</strong><span class="pill {{cls .Status}}">{{.Status}}</span></div>
+<div class="muted" style="font-size:13px">{{.Reference}}</div>
+<p>{{.Detail}}</p>
+{{if .Examples}}<div class="muted" style="font-size:13px">Examples:</div><ul>{{range .Examples}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+</div>{{end}}
+<p class="muted" style="margin-top:28px;font-size:13px">{{.Disclaimer}}</p>
+</main></body></html>

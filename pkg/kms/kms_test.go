@@ -281,3 +281,32 @@ func TestLoadConfigAndRegister(t *testing.T) {
 		t.Fatal("unknown provider accepted")
 	}
 }
+
+type fakeProvider struct{ name string }
+
+func (f fakeProvider) Type() string { return "kms:" + f.name }
+func (f fakeProvider) Wrap(dek []byte) (rwp.Recipient, error) {
+	return rwp.Recipient{Type: f.Type(), KID: f.name, Wrapped: seal("f", dek)}, nil
+}
+func (f fakeProvider) Unwrap(r rwp.Recipient) ([]byte, error) {
+	if r.Type != f.Type() {
+		return nil, rwp.ErrNotForMe
+	}
+	return open("f", r.Wrapped)
+}
+
+func TestFactoryRegistry(t *testing.T) {
+	RegisterFactory("plugin", func(raw json.RawMessage) (Provider, error) {
+		var c struct{ Name string }
+		if err := json.Unmarshal(raw, &c); err != nil {
+			return nil, err
+		}
+		return fakeProvider{c.Name}, nil
+	})
+	cfg := filepath.Join(t.TempDir(), "kms.json")
+	writeFile(t, cfg, `{"plugin": {"name": "hsm-a"}}`)
+	ps, err := LoadConfig(cfg)
+	if err != nil || len(ps) != 1 || ps[0].Type() != "kms:hsm-a" {
+		t.Fatalf("plugin provider: %v %v", ps, err)
+	}
+}

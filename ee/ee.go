@@ -1,0 +1,73 @@
+// Package ee assembles the Rewrap Enterprise extensions for rewrap-server:
+// single sign-on, user accounts and roles, personal API tokens, compliance
+// packs, organization-wide CBOM, audit export and SIEM forwarding.
+//
+// Build the server with `go build -tags ee ./cmd/rewrap-server` and point
+// REWRAP_EE_CONFIG at a JSON file (see docs/enterprise.md).
+//
+// Rewrap Enterprise. See ee/LICENSE.
+package ee
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/miteshpant/rewrap/ee/auditx"
+	"github.com/miteshpant/rewrap/ee/compliance"
+	"github.com/miteshpant/rewrap/ee/license"
+	"github.com/miteshpant/rewrap/ee/sso"
+	"github.com/miteshpant/rewrap/ee/users"
+	"github.com/miteshpant/rewrap/server"
+)
+
+// Config is the enterprise configuration file.
+type Config struct {
+	SSO          *sso.Config           `json:"sso,omitempty"`
+	SessionTTL   string                `json:"session_ttl,omitempty"`
+	SecureCookie bool                  `json:"secure_cookie,omitempty"`
+	AuditForward *auditx.ForwardConfig `json:"audit_forward,omitempty"`
+	LicenseFile  string                `json:"license_file,omitempty"`
+}
+
+// Load reads a JSON config. The SSO client secret may be left empty and
+// supplied with REWRAP_OIDC_CLIENT_SECRET.
+func Load(path string) (Config, error) {
+	var c Config
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return c, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		return c, fmt.Errorf("ee config %s: %w", path, err)
+	}
+	if c.SSO != nil && c.SSO.ClientSecret == "" {
+		c.SSO.ClientSecret = os.Getenv("REWRAP_OIDC_CLIENT_SECRET")
+	}
+	return c, nil
+}
+
+// Extensions builds the extensions for a config.
+func Extensions(c Config) ([]server.Extension, error) {
+	ttl := 12 * time.Hour
+	if c.SessionTTL != "" {
+		d, err := time.ParseDuration(c.SessionTTL)
+		if err != nil {
+			return nil, fmt.Errorf("session_ttl: %w", err)
+		}
+		ttl = d
+	}
+	u := users.New(users.Config{SessionTTL: ttl, SecureCookie: c.SecureCookie})
+	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, &license.Extension{File: c.LicenseFile}}
+	if c.SSO != nil {
+		exts = append(exts, sso.New(*c.SSO, u))
+	}
+	if c.AuditForward != nil {
+		exts = append(exts, &auditx.Forwarder{Config: *c.AuditForward})
+	}
+	return exts, nil
+}

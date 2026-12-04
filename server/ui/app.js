@@ -5,6 +5,7 @@
 const RISKS = ['critical', 'high', 'medium', 'low', 'none'];
 const RANK = { viewer: 1, operator: 2, admin: 3 };
 let me = null;
+let info = { extensions: [] };
 let timer = null;
 
 // ---------------------------------------------------------------- helpers
@@ -28,7 +29,7 @@ function h(tag, attrs, ...kids) {
 function token() { return sessionStorage.getItem('rewrap-token') || ''; }
 
 async function api(method, path, body) {
-  const headers = { 'Content-Type': 'application/json' };
+  const headers = { 'Content-Type': 'application/json', 'X-Rewrap-CSRF': '1' };
   if (token()) headers.Authorization = 'Bearer ' + token();
   const res = await fetch(path, { method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) });
   if (res.status === 401) { showLogin(); throw new Error('Please sign in'); }
@@ -94,15 +95,33 @@ function trendChart(points) {
   return svg;
 }
 
-async function openReport(scanId) {
+function authHeaders() { return token() ? { Authorization: 'Bearer ' + token() } : {}; }
+
+async function fetchBlob(path) {
+  const res = await fetch(path, { headers: authHeaders(), credentials: 'same-origin' });
+  if (!res.ok) throw new Error(res.statusText);
+  return res.blob();
+}
+
+async function openBlob(path) {
   try {
-    const res = await fetch(`/api/v1/scans/${encodeURIComponent(scanId)}/report?format=html`, { headers: { Authorization: 'Bearer ' + token() }, credentials: 'same-origin' });
-    if (!res.ok) throw new Error(res.statusText);
-    const url = URL.createObjectURL(await res.blob());
+    const url = URL.createObjectURL(await fetchBlob(path));
     window.open(url, '_blank', 'noopener');
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-  } catch (e) { toast('Could not open report: ' + e.message); }
+  } catch (e) { toast('Could not open: ' + e.message); }
 }
+
+async function download(path, filename) {
+  try {
+    const url = URL.createObjectURL(await fetchBlob(path));
+    const a = h('a', { href: url, download: filename });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) { toast('Download failed: ' + e.message); }
+}
+
+function openReport(scanId) { return openBlob(`/api/v1/scans/${encodeURIComponent(scanId)}/report?format=html`); }
+function hasExt(name) { return (info.extensions || []).includes(name); }
 
 // ---------------------------------------------------------------- views
 
@@ -283,7 +302,85 @@ const views = {
         { label: 'Target', cls: 'wrap', render: e => e.target },
         { label: 'Details', cls: 'wrap', render: e => e.details },
         { label: 'Hash', render: e => h('code', { title: e.hash }, e.hash.slice(0, 12) + '…') },
-      ], entries, 'No entries.'));
+      ], entries, 'No entries.'),
+      hasExt('audit-export') ? h('div', { class: 'actions', style: 'margin-top:12px' },
+        h('button', { class: 'btn', onclick: () => download('/api/v1/ee/audit/export?format=jsonl', 'rewrap-audit.jsonl') }, 'Export JSON lines'),
+        h('button', { class: 'btn', onclick: () => download('/api/v1/ee/audit/export?format=cef', 'rewrap-audit.cef') }, 'Export CEF')) : null);
+  },
+
+  async compliance(v) {
+    const packs = await api('GET', '/api/v1/ee/compliance');
+    const sel = (location.hash.split('?')[1] || '').replace('pack=', '') || packs[0].id;
+    const r = await api('GET', '/api/v1/ee/compliance/' + encodeURIComponent(sel));
+    v.append(h('div', { class: 'head' },
+      h('div', {}, h('h1', {}, 'Compliance'), h('div', { class: 'muted' }, 'Evidence from the latest scan of every source, mapped to framework requirements.')),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn', onclick: () => openBlob(`/api/v1/ee/compliance/${sel}?format=html`) }, 'Printable report'),
+        h('button', { class: 'btn', onclick: () => download(`/api/v1/ee/compliance/${sel}`, `rewrap-${sel}.json`) }, 'JSON'),
+        h('button', { class: 'btn primary', onclick: () => download('/api/v1/ee/cbom', 'rewrap-cbom.cdx.json') }, 'Download CBOM'))));
+    v.append(h('div', { class: 'packs' }, packs.map(p => h('button', { class: 'card pack' + (p.id === sel ? ' active' : ''), onclick: () => { location.hash = '#/compliance?pack=' + p.id; } },
+      h('strong', {}, p.title), h('div', { class: 'muted', style: 'font-size:12.5px' }, p.reference)))));
+    v.append(h('div', { class: 'card', style: 'margin-top:12px' }, h('div', { class: 'legend' },
+      ['fail', 'warn', 'pass', 'not assessed'].map(s => h('span', { class: 'st-' + s.replace(' ', '-') }, `${r.summary[s] || 0} ${s}`)))));
+    for (const c of r.controls) {
+      v.append(h('div', { class: 'card control' },
+        h('div', { class: 'row' }, h('strong', {}, `${c.id} · ${c.title}`), pill(c.status, 'st-' + c.status.replace(' ', '-'))),
+        h('div', { class: 'muted', style: 'font-size:12.5px' }, c.reference),
+        h('p', {}, c.detail),
+        c.examples && c.examples.length ? h('div', {}, c.examples.map(e => h('div', {}, h('code', {}, e)))) : null));
+    }
+    v.append(h('p', { class: 'muted', style: 'font-size:12.5px;margin-top:16px' }, r.disclaimer));
+  },
+
+  async users(v) {
+    const users = await api('GET', '/api/v1/ee/users');
+    v.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Users'), h('div', { class: 'muted' }, 'Accounts are created on first single sign-on. A role set here overrides the identity provider\'s groups.'))),
+      table([
+        { label: 'User', render: u => [h('strong', {}, u.name || u.email), h('div', { class: 'muted' }, u.email)] },
+        { label: 'Role', render: u => h('select', { 'aria-label': 'Role for ' + u.email, onchange: async e => {
+          try { await api('PATCH', `/api/v1/ee/users/${u.id}`, { role: e.target.value }); toast('Role updated'); } catch (err) { toast(err.message); } } },
+          ['viewer', 'operator', 'admin'].map(r => h('option', { value: r, selected: r === u.role }, r))) },
+        { label: 'Source of role', render: u => u.role_locked ? 'set by admin' : 'identity provider' },
+        { label: 'Status', render: u => u.disabled ? pill('disabled', 'st-failed') : pill('active', 'st-done') },
+        { label: 'Last sign-in', render: u => ago(u.last_login) },
+        { label: '', render: u => h('button', { class: 'btn small', onclick: async () => {
+          try { await api('PATCH', `/api/v1/ee/users/${u.id}`, { disabled: !u.disabled }); route(); } catch (e) { toast(e.message); } } }, u.disabled ? 'Enable' : 'Disable') },
+      ], users, 'No users yet. They appear after their first SSO sign-in.'));
+  },
+
+  async tokens(v) {
+    v.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'API tokens'), h('div', { class: 'muted' }, 'Personal tokens for scripts and CI. A token never has more rights than you.'))));
+    if (me.id === 'admin-token') {
+      v.append(h('div', { class: 'card empty' }, 'Personal tokens belong to user accounts. Sign in with SSO to create one.'));
+      return;
+    }
+    let tokens;
+    try { tokens = await api('GET', '/api/v1/ee/tokens'); } catch (e) { v.append(h('div', { class: 'card error' }, e.message)); return; }
+    const name = h('input', { id: 'tname', required: true, placeholder: 'ci-pipeline' });
+    const role = h('select', { id: 'trole' }, ['viewer', 'operator', 'admin'].filter(r => RANK[r] <= RANK[me.role]).map(r => h('option', { value: r }, r)));
+    const days = h('input', { id: 'tdays', type: 'number', min: 0, value: 90, style: 'width:90px' });
+    const out = h('div');
+    v.append(h('form', { class: 'inline card', onsubmit: async e => {
+      e.preventDefault();
+      try {
+        const t = await api('POST', '/api/v1/ee/tokens', { name: name.value, role: role.value, expires_days: +days.value });
+        out.replaceChildren(h('div', { class: 'card', style: 'margin-top:12px' }, h('strong', {}, 'Copy the token now: it is not shown again.'), h('div', { class: 'secret mono', style: 'margin-top:8px' }, t.token)));
+        name.value = '';
+        const list = await api('GET', '/api/v1/ee/tokens'); renderList(list);
+      } catch (err) { toast(err.message); }
+    } }, h('div', { style: 'flex:1' }, h('label', { for: 'tname' }, 'Name'), name), h('div', {}, h('label', { for: 'trole' }, 'Role'), role),
+      h('div', {}, h('label', { for: 'tdays' }, 'Expires (days, 0 = never)'), days), h('button', { class: 'btn primary', type: 'submit' }, 'Create token')), out);
+    const listEl = h('div', { style: 'margin-top:12px' });
+    const renderList = list => listEl.replaceChildren(table([
+      { label: 'Name', render: t => t.name }, { label: 'Role', render: t => t.role },
+      { label: 'Created', render: t => ago(t.created) }, { label: 'Last used', render: t => ago(t.last_used) },
+      { label: 'Expires', render: t => t.expires ? new Date(t.expires).toLocaleDateString() : 'never' },
+      { label: '', render: t => h('button', { class: 'btn small', onclick: async () => {
+        if (!confirm(`Revoke token ${t.name}?`)) return;
+        try { await api('DELETE', `/api/v1/ee/tokens/${t.id}`); renderList(await api('GET', '/api/v1/ee/tokens')); } catch (e) { toast(e.message); } } }, 'Revoke') },
+    ], list, 'No tokens.'));
+    renderList(tokens);
+    v.append(listEl);
   },
 };
 
@@ -296,6 +393,7 @@ function poll() {
 
 async function route(quiet) {
   const name = (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'overview';
+  if (name === 'compliance' || name === 'users' || name === 'tokens') { if (!hasExt(name === 'compliance' ? 'compliance' : 'users')) { location.hash = '#/'; return; } }
   const fn = views[name] || views.overview;
   document.querySelectorAll('.side a').forEach(a => a.classList.toggle('active', a.dataset.route === name));
   const v = h('div');
@@ -312,18 +410,28 @@ async function route(quiet) {
 
 function showLogin() {
   document.getElementById('app').hidden = true;
+  document.getElementById('banner').hidden = true;
   document.getElementById('login').hidden = false;
-  fetch('/api/v1/info').then(r => r.json()).then(i => { document.getElementById('sso').hidden = !(i.extensions || []).includes('sso'); }).catch(() => {});
+  document.getElementById('sso').hidden = !hasExt('sso');
 }
 
 async function start() {
+  try { info = await (await fetch('/api/v1/info')).json(); } catch (_) {}
   try {
     me = await api('GET', '/api/v1/me');
   } catch (_) { showLogin(); return; }
   document.getElementById('login').hidden = true;
   document.getElementById('app').hidden = false;
   document.getElementById('me').textContent = `${me.name} · ${me.role}`;
-  document.querySelectorAll('[data-role]').forEach(el => { el.hidden = !can(el.dataset.role); });
+  document.querySelectorAll('.side a').forEach(el => {
+    el.hidden = (el.dataset.role && !can(el.dataset.role)) || (el.dataset.ext && !hasExt(el.dataset.ext));
+  });
+  if (hasExt('license')) {
+    api('GET', '/api/v1/ee/license').then(l => {
+      const b = document.getElementById('banner');
+      if (l.status !== 'licensed') { b.textContent = `Rewrap Enterprise: ${l.message || l.status}`; b.hidden = false; }
+    }).catch(() => {});
+  }
   route();
 }
 

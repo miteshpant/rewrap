@@ -1,0 +1,247 @@
+// Package sso adds OpenID Connect single sign-on (authorization code flow
+// with PKCE) to the Rewrap server, mapping IdP groups to Rewrap roles.
+// Works with Okta, Microsoft Entra ID, Google Workspace, Keycloak, Auth0 and
+// any other OIDC provider.
+//
+// Rewrap Enterprise. See ee/LICENSE.
+package sso
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"html"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"golang.org/x/oauth2"
+
+	"github.com/miteshpant/rewrap/ee/users"
+	"github.com/miteshpant/rewrap/server"
+	"github.com/miteshpant/rewrap/server/api"
+)
+
+// Config configures the OIDC client.
+type Config struct {
+	Issuer         string            `json:"issuer"`
+	ClientID       string            `json:"client_id"`
+	ClientSecret   string            `json:"client_secret"`
+	RedirectURL    string            `json:"redirect_url"` // https://rewrap.example.com/auth/oidc/callback
+	Scopes         []string          `json:"scopes,omitempty"`
+	RoleClaim      string            `json:"role_claim,omitempty"` // default "groups"
+	RoleMap        map[string]string `json:"role_map,omitempty"`   // claim value -> viewer|operator|admin
+	DefaultRole    string            `json:"default_role,omitempty"`
+	Admins         []string          `json:"admins,omitempty"` // emails that are always admin (bootstrap)
+	AllowedDomains []string          `json:"allowed_domains,omitempty"`
+}
+
+// SSO is a server extension.
+type SSO struct {
+	cfg   Config
+	users *users.Users
+	s     *server.Server
+
+	mu       sync.Mutex
+	provider *oidc.Provider
+}
+
+// New returns the extension; users must be registered too.
+func New(cfg Config, u *users.Users) *SSO {
+	if cfg.RoleClaim == "" {
+		cfg.RoleClaim = "groups"
+	}
+	if len(cfg.Scopes) == 0 {
+		cfg.Scopes = []string{oidc.ScopeOpenID, "email", "profile"}
+	}
+	return &SSO{cfg: cfg, users: u}
+}
+
+// Name implements server.Extension ("sso" makes the UI show the SSO button).
+func (s *SSO) Name() string { return "sso" }
+
+// Register implements server.Extension.
+func (s *SSO) Register(srv *server.Server) error {
+	if s.cfg.Issuer == "" || s.cfg.ClientID == "" || s.cfg.RedirectURL == "" {
+		return errors.New("sso: issuer, client_id and redirect_url are required")
+	}
+	for _, r := range s.cfg.RoleMap {
+		if !users.ValidRole(r) {
+			return fmt.Errorf("sso: role_map: invalid role %q", r)
+		}
+	}
+	if s.cfg.DefaultRole != "" && !users.ValidRole(s.cfg.DefaultRole) {
+		return fmt.Errorf("sso: invalid default_role %q", s.cfg.DefaultRole)
+	}
+	s.s = srv
+	if _, err := srv.DB().Exec(`CREATE TABLE IF NOT EXISTS ee_oidc_state (state TEXT PRIMARY KEY, nonce TEXT NOT NULL, verifier TEXT NOT NULL, created TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	srv.Handle("GET /auth/oidc/login", http.HandlerFunc(s.login))
+	srv.Handle("GET /auth/oidc/callback", http.HandlerFunc(s.callback))
+	return nil
+}
+
+// provider discovers the IdP lazily so the server starts even if it is down.
+func (s *SSO) oauth(ctx context.Context) (*oidc.Provider, *oauth2.Config, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.provider == nil {
+		p, err := oidc.NewProvider(ctx, s.cfg.Issuer)
+		if err != nil {
+			return nil, nil, fmt.Errorf("sso: discovery: %w", err)
+		}
+		s.provider = p
+	}
+	return s.provider, &oauth2.Config{ClientID: s.cfg.ClientID, ClientSecret: s.cfg.ClientSecret, RedirectURL: s.cfg.RedirectURL,
+		Endpoint: s.provider.Endpoint(), Scopes: s.cfg.Scopes}, nil
+}
+
+func random() string {
+	b := make([]byte, 24)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func page(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
+	fmt.Fprintf(w, `<!DOCTYPE html><meta charset="utf-8"><title>Rewrap sign-in</title><body style="font:15px system-ui;max-width:520px;margin:80px auto"><h1>Sign-in failed</h1><p>%s</p><p><a href="/">Back to Rewrap</a></p>`, html.EscapeString(msg))
+}
+
+func (s *SSO) login(w http.ResponseWriter, r *http.Request) {
+	_, oc, err := s.oauth(r.Context())
+	if err != nil {
+		page(w, http.StatusBadGateway, "The identity provider is not reachable.")
+		return
+	}
+	state, nonce, verifier := random(), random(), oauth2.GenerateVerifier()
+	db := s.s.DB()
+	db.Exec(`DELETE FROM ee_oidc_state WHERE created < ?`, time.Now().Add(-10*time.Minute).UTC().Format(time.RFC3339Nano))
+	if _, err := db.Exec(`INSERT INTO ee_oidc_state(state, nonce, verifier, created) VALUES(?,?,?,?)`, state, nonce, verifier, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		page(w, 500, "Could not start sign-in.")
+		return
+	}
+	http.Redirect(w, r, oc.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
+}
+
+func (s *SSO) callback(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if e := r.URL.Query().Get("error"); e != "" {
+		page(w, http.StatusForbidden, "The identity provider refused the sign-in: "+e)
+		return
+	}
+	state := r.URL.Query().Get("state")
+	var nonce, verifier, created string
+	db := s.s.DB()
+	err := db.QueryRow(`SELECT nonce, verifier, created FROM ee_oidc_state WHERE state = ?`, state).Scan(&nonce, &verifier, &created)
+	db.Exec(`DELETE FROM ee_oidc_state WHERE state = ?`, state) // single use
+	if errors.Is(err, sql.ErrNoRows) || err != nil {
+		page(w, http.StatusBadRequest, "This sign-in link is invalid or was already used. Start again.")
+		return
+	}
+	if t, _ := time.Parse(time.RFC3339Nano, created); time.Since(t) > 10*time.Minute {
+		page(w, http.StatusBadRequest, "The sign-in took too long. Start again.")
+		return
+	}
+	provider, oc, err := s.oauth(ctx)
+	if err != nil {
+		page(w, http.StatusBadGateway, "The identity provider is not reachable.")
+		return
+	}
+	tok, err := oc.Exchange(ctx, r.URL.Query().Get("code"), oauth2.VerifierOption(verifier))
+	if err != nil {
+		page(w, http.StatusBadRequest, "The authorization code was not accepted.")
+		return
+	}
+	raw, _ := tok.Extra("id_token").(string)
+	idt, err := provider.Verifier(&oidc.Config{ClientID: s.cfg.ClientID}).Verify(ctx, raw)
+	if err != nil || idt.Nonce != nonce {
+		page(w, http.StatusBadRequest, "The identity token could not be verified.")
+		return
+	}
+	var claims map[string]any
+	if err := idt.Claims(&claims); err != nil {
+		page(w, http.StatusBadRequest, "The identity token is malformed.")
+		return
+	}
+	email, _ := claims["email"].(string)
+	name, _ := claims["name"].(string)
+	verified, _ := claims["email_verified"].(bool)
+	if email == "" || !verified {
+		page(w, http.StatusForbidden, "Your account has no verified email address.")
+		return
+	}
+	if !s.domainAllowed(email) {
+		page(w, http.StatusForbidden, "Your email domain is not allowed to sign in.")
+		return
+	}
+	role := s.role(email, claims)
+	if role == "" {
+		s.s.Audit(email, "auth.denied", idt.Subject, "no role mapping")
+		page(w, http.StatusForbidden, "Your account is not assigned a Rewrap role. Ask an administrator.")
+		return
+	}
+	u, err := s.users.Upsert(idt.Issuer+"|"+idt.Subject, email, name, role)
+	if err != nil {
+		page(w, 500, "Could not create your account.")
+		return
+	}
+	if u.Disabled {
+		page(w, http.StatusForbidden, "Your account is disabled.")
+		return
+	}
+	sid, err := s.users.NewSession(u.ID)
+	if err != nil {
+		page(w, 500, "Could not start a session.")
+		return
+	}
+	s.users.SetCookie(w, sid)
+	s.s.Audit(email, "auth.login", u.ID, "sso role="+u.Role)
+	http.Redirect(w, r, "/", http.StatusFound)
+}
+
+func (s *SSO) domainAllowed(email string) bool {
+	if len(s.cfg.AllowedDomains) == 0 {
+		return true
+	}
+	_, domain, _ := strings.Cut(strings.ToLower(email), "@")
+	for _, d := range s.cfg.AllowedDomains {
+		if strings.EqualFold(d, domain) {
+			return true
+		}
+	}
+	return false
+}
+
+// role picks the highest role granted by the admin list or the role claim.
+func (s *SSO) role(email string, claims map[string]any) string {
+	for _, a := range s.cfg.Admins {
+		if strings.EqualFold(a, email) {
+			return api.RoleAdmin
+		}
+	}
+	var values []string
+	switch v := claims[s.cfg.RoleClaim].(type) {
+	case string:
+		values = []string{v}
+	case []any:
+		for _, x := range v {
+			if s, ok := x.(string); ok {
+				values = append(values, s)
+			}
+		}
+	}
+	best := s.cfg.DefaultRole
+	for _, v := range values {
+		if r, ok := s.cfg.RoleMap[v]; ok && api.RoleRank(r) > api.RoleRank(best) {
+			best = r
+		}
+	}
+	return best
+}

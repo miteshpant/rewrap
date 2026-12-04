@@ -28,6 +28,12 @@ jobs:
                 -ldflags "-s -w -X github.com/miteshpant/rewrap.Version=${GITHUB_REF_NAME}" \
                 -o "build/$name/$cmd$ext" ./cmd/$cmd
             done
+            if [ "$os" = linux ]; then
+              CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -tags ee -trimpath \
+                -ldflags "-s -w -X github.com/miteshpant/rewrap.Version=${GITHUB_REF_NAME} -X github.com/miteshpant/rewrap/ee/license.VendorPublicKey=${{ vars.REWRAP_VENDOR_PUBKEY }}" \
+                -o "build/$name/rewrap-server-ee" ./cmd/rewrap-server
+              cp ee/LICENSE "build/$name/Rewrap-Enterprise-License.txt"
+            fi
             mkdir -p "build/$name/licenses"
             cp LICENSE LICENSING.md README.md "build/$name/"
             cp licenses/* "build/$name/licenses/"

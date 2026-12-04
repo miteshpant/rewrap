@@ -189,12 +189,15 @@ Findings then show up under the repository's **Security → Code scanning** tab.
 | Control plane: server, web UI, agents with local allowlists, central policies, hash-chained audit log | Done |
 | KMS backends: Vault/OpenBao Transit, AWS KMS, Google Cloud KMS, Azure Key Vault | Done |
 | Python and TypeScript SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done |
-| SSO, roles, audit trail, compliance packs, CBOM export | Planned (phase 3) |
+| CycloneDX 1.6 CBOM export (`--format cyclonedx`) | Done |
+| Enterprise (`ee/`, source-available): OIDC SSO, users and roles, personal API tokens, compliance packs (NIST PQC, CNSA 2.0, PCI DSS 4.0, DORA), org-wide CBOM, audit export and SIEM forwarding, PKCS#11 HSM provider, license keys, air-gapped bundle | Done |
 | TLS/SSH endpoint inventory, code and database scanners, hybrid signatures, Java SDK, FIPS build | Planned (phase 4) |
 | External cryptographic audit | Not started |
 
 ## Licensing
 
 Libraries, SDKs, CLI and spec code are **Apache-2.0**; the self-hosted server
-and agent are **AGPL-3.0**; enterprise features in `ee/` are commercial. See
+and agent are **AGPL-3.0**; enterprise features in `ee/` are source-available
+under the [Rewrap Enterprise License](ee/LICENSE) (free for evaluation and
+testing, subscription for production; see [docs/enterprise.md](docs/enterprise.md)). See
 [LICENSING.md](./LICENSING.md). Contributions need the [CLA](./CLA.md).

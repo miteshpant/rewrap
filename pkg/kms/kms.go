@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/miteshpant/rewrap"
@@ -122,6 +123,23 @@ func ctx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), Timeout)
 }
 
+// Factory builds a provider from its JSON config section. Providers outside
+// this package (for example the enterprise PKCS#11 HSM provider) register a
+// factory under their section name.
+type Factory func(raw json.RawMessage) (Provider, error)
+
+var (
+	factoriesMu sync.Mutex
+	factories   = map[string]Factory{}
+)
+
+// RegisterFactory makes LoadConfig accept a new section name.
+func RegisterFactory(name string, f Factory) {
+	factoriesMu.Lock()
+	defer factoriesMu.Unlock()
+	factories[name] = f
+}
+
 // Config selects and configures providers (see LoadConfig).
 type Config struct {
 	Vault *VaultConfig `json:"vault,omitempty"`
@@ -145,13 +163,33 @@ func LoadConfig(path string) ([]Provider, error) {
 	if err != nil {
 		return nil, err
 	}
+	var sections map[string]json.RawMessage
+	if err := json.Unmarshal(b, &sections); err != nil {
+		return nil, fmt.Errorf("kms config %s: %w", path, err)
+	}
+	var ps []Provider
+	builtin := map[string]bool{"vault": true, "aws": true, "gcp": true, "azure": true}
+	for name, raw := range sections {
+		if builtin[name] {
+			continue
+		}
+		factoriesMu.Lock()
+		f, ok := factories[name]
+		factoriesMu.Unlock()
+		if !ok {
+			return nil, fmt.Errorf("kms config %s: unknown provider %q", path, name)
+		}
+		p, err := f(raw)
+		if err != nil {
+			return nil, fmt.Errorf("kms config %s: %s: %w", path, name, err)
+		}
+		ps = append(ps, p)
+	}
 	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
 	var c Config
 	if err := dec.Decode(&c); err != nil {
 		return nil, fmt.Errorf("kms config %s: %w", path, err)
 	}
-	var ps []Provider
 	if c.Vault != nil {
 		v, err := NewVault(*c.Vault)
 		if err != nil {
