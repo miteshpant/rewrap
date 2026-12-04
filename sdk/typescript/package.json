@@ -1,0 +1,31 @@
+{
+  "name": "rewrap-sdk",
+  "version": "0.1.0",
+  "description": "TypeScript SDK for Rewrap: post-quantum encryption by policy, upgradable without re-encryption (RWP v1).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./keyring": { "types": "./dist/keyring.d.ts", "default": "./dist/keyring.js" }
+  },
+  "files": ["dist", "README.md"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.json && tsc -p tsconfig.test.json && node --test 'dist-test/*.test.js'"
+  },
+  "repository": { "type": "git", "url": "https://github.com/miteshpant/rewrap.git", "directory": "sdk/typescript" },
+  "keywords": ["post-quantum", "ml-kem", "encryption", "crypto-agility"],
+  "dependencies": {
+    "@noble/ciphers": "^2.0.0",
+    "@noble/curves": "^2.0.0",
+    "@noble/hashes": "^2.0.0",
+    "@noble/post-quantum": "^0.7.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

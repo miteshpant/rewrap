@@ -23,3 +23,31 @@ jobs:
         run: go test -race ./...
       - name: End-to-end demo
         run: make demo
+
+  sdks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build the Go CLI for interop tests
+        run: go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap && echo "REWRAP_BIN=$RUNNER_TEMP/rewrap" >> "$GITHUB_ENV"
+      - name: Go vectors are unchanged
+        run: go test ./pkg/rwp -run TestVectors
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python SDK
+        working-directory: sdk/python
+        run: |
+          pip install -q -e ".[test]"
+          pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: TypeScript SDK
+        working-directory: sdk/typescript
+        run: |
+          npm ci
+          npm test

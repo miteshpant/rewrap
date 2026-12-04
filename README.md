@@ -143,6 +143,28 @@ files of any size in constant memory. A KMS can be plugged in with
 S3 uses the standard AWS credential chain. Set `REWRAP_S3_ENDPOINT` for MinIO
 or other S3-compatible stores.
 
+## Control plane
+
+![Control plane](docs/assets/control-plane.png)
+
+`rewrap-server` gives a team one view of every source's exposure, runs scans
+and migrations through agents, and manages policies centrally. Agents run next
+to the data with their own keys or KMS access and report only metadata; each
+agent only touches the locations in its own config and only migrates when
+allowed locally. See [docs/control-plane.md](docs/control-plane.md).
+
+```bash
+REWRAP_ADMIN_TOKEN=change-me rewrap-server --addr :8080 --db rewrap.db
+REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
+```
+
+## SDKs
+
+Go, [Python](sdk/python) and [TypeScript](sdk/typescript) read and write the
+same files and keyrings; CI checks each against shared test vectors and
+against the Go CLI in both directions. KMS providers (Vault, AWS, GCP, Azure)
+plug in with `--kms-config` (see [docs/kms.md](docs/kms.md)).
+
 ## Use it in CI
 
 ```yaml
@@ -164,7 +186,9 @@ Findings then show up under the repository's **Security → Code scanning** tab.
 | Local keyring with rotation, public-key import/export | Done |
 | Scanner: 14 formats, filesystem and S3, HTML/JSON/SARIF/CSV reports | Done |
 | Migration: verified rewrap and OpenPGP import, dry run, resumable journal | Done |
-| Control plane (server, web UI, agent), KMS backends, Python/TypeScript SDKs | Planned (phase 2) |
+| Control plane: server, web UI, agents with local allowlists, central policies, hash-chained audit log | Done |
+| KMS backends: Vault/OpenBao Transit, AWS KMS, Google Cloud KMS, Azure Key Vault | Done |
+| Python and TypeScript SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done |
 | SSO, roles, audit trail, compliance packs, CBOM export | Planned (phase 3) |
 | TLS/SSH endpoint inventory, code and database scanners, hybrid signatures, Java SDK, FIPS build | Planned (phase 4) |
 | External cryptographic audit | Not started |
