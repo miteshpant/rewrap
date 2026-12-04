@@ -1,0 +1,249 @@
+package migrate
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
+
+	"github.com/miteshpant/rewrap"
+	"github.com/miteshpant/rewrap/pkg/kem"
+	"github.com/miteshpant/rewrap/pkg/keyring"
+	"github.com/miteshpant/rewrap/pkg/policy"
+	"github.com/miteshpant/rewrap/pkg/rwp"
+	"github.com/miteshpant/rewrap/pkg/store"
+)
+
+type fixture struct {
+	root   string
+	client *rewrap.Client
+	st     store.Store
+	pgp    *openpgp.Entity
+	legacy map[string][]byte // key -> plaintext
+}
+
+func setup(t *testing.T) *fixture {
+	t.Helper()
+	root := t.TempDir()
+	kr, _ := keyring.Open(filepath.Join(t.TempDir(), "keyring.json"))
+	kr.Generate(kem.NameX25519, "legacy")
+	kr.Generate(kem.NameHybrid, "pq")
+	c := rewrap.New(kr, policy.Builtin())
+	f := &fixture{root: root, client: c, legacy: map[string][]byte{}}
+
+	write := func(key string, b []byte) {
+		p := filepath.Join(root, filepath.FromSlash(key))
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, b, 0o644)
+	}
+	for _, k := range []string{"backups/2019.rwp", "backups/2020.rwp"} {
+		pt := bytes.Repeat([]byte(k), 5000)
+		ct, err := c.Encrypt(pt, "legacy-x25519")
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(k, ct)
+		f.legacy[k] = pt
+	}
+	ok, _ := c.Encrypt([]byte("already fine"), "pq-hybrid")
+	write("backups/2025.rwp", ok)
+
+	e, err := openpgp.NewEntity("Ops", "", "ops@example.com", &packet.Config{Algorithm: packet.PubKeyAlgoRSA, RSABits: 2048})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.pgp = e
+	var pg bytes.Buffer
+	aw, _ := armor.Encode(&pg, "PGP MESSAGE", nil)
+	w, _ := openpgp.Encrypt(aw, []*openpgp.Entity{e}, nil, nil, nil)
+	w.Write([]byte("legacy pgp archive"))
+	w.Close()
+	aw.Close()
+	write("archive/finance.gpg", pg.Bytes())
+
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "x"}, NotAfter: time.Now().Add(time.Hour)}
+	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+	write("certs/site.crt", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	write("notes.txt", []byte("plain"))
+
+	f.st, _ = store.Open(context.Background(), root)
+	return f
+}
+
+func read(t *testing.T, f *fixture, key string) []byte {
+	b, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(key)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestDryRunChangesNothing(t *testing.T) {
+	f := setup(t)
+	before := read(t, f, "backups/2019.rwp")
+	rep, err := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", DryRun: true, PGPKeys: openpgp.EntityList{f.pgp}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Counts[StatusPlanned] != 3 || rep.Counts[StatusDone] != 0 {
+		t.Fatalf("counts = %v, want 3 planned (2 rewraps + 1 PGP import)", rep.Counts)
+	}
+	if !bytes.Equal(before, read(t, f, "backups/2019.rwp")) {
+		t.Fatal("dry run modified a file")
+	}
+	if _, err := os.Stat(filepath.Join(f.root, "archive/finance.gpg.rwp")); err == nil {
+		t.Fatal("dry run created a file")
+	}
+}
+
+func TestMigrateEndToEnd(t *testing.T) {
+	f := setup(t)
+	journal := filepath.Join(t.TempDir(), "journal.jsonl")
+	rep, err := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", PGPKeys: openpgp.EntityList{f.pgp}, Journal: journal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Counts[StatusDone] != 3 || rep.Counts[StatusFailed] != 0 {
+		t.Fatalf("counts = %v items=%+v", rep.Counts, rep.Items)
+	}
+
+	for key, pt := range f.legacy {
+		ct := read(t, f, key)
+		ok, reason, _ := f.client.Compliant(ct, "pq-hybrid")
+		if !ok {
+			t.Fatalf("%s not compliant after migrate: %s", key, reason)
+		}
+		got, err := f.client.Decrypt(ct)
+		if err != nil || !bytes.Equal(got, pt) {
+			t.Fatalf("%s: plaintext changed: %v", key, err)
+		}
+	}
+
+	imported := read(t, f, "archive/finance.gpg.rwp")
+	got, err := f.client.Decrypt(imported)
+	if err != nil || string(got) != "legacy pgp archive" {
+		t.Fatalf("PGP import: %q %v", got, err)
+	}
+	h, _ := rwp.ReadHeader(bytes.NewReader(imported))
+	if h.Meta["imported_from"] != "OpenPGP message" {
+		t.Fatalf("import provenance missing: %v", h.Meta)
+	}
+	if _, err := os.Stat(filepath.Join(f.root, "archive/finance.gpg")); err != nil {
+		t.Fatal("original deleted without ReplaceOriginal")
+	}
+
+	// A second run finds nothing to do.
+	rep2, err := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", PGPKeys: openpgp.EntityList{f.pgp}, Journal: journal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep2.Counts[StatusDone] != 0 || rep2.Counts[StatusFailed] != 0 {
+		t.Fatalf("second run did work: %v", rep2.Counts)
+	}
+}
+
+func TestReplaceOriginal(t *testing.T) {
+	f := setup(t)
+	_, err := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", PGPKeys: openpgp.EntityList{f.pgp}, ReplaceOriginal: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(f.root, "archive/finance.gpg")); !os.IsNotExist(err) {
+		t.Fatal("original kept despite ReplaceOriginal")
+	}
+}
+
+func TestMissingKeyFailsSafely(t *testing.T) {
+	f := setup(t)
+	// A client whose keyring lacks the legacy key cannot rewrap.
+	kr, _ := keyring.Open(filepath.Join(t.TempDir(), "other.json"))
+	kr.Generate(kem.NameHybrid, "")
+	other := rewrap.New(kr, policy.Builtin())
+	before := read(t, f, "backups/2019.rwp")
+	rep, err := Run(context.Background(), f.st, other, Options{Target: "pq-hybrid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Counts[StatusFailed] != 2 {
+		t.Fatalf("counts = %v", rep.Counts)
+	}
+	if !bytes.Equal(before, read(t, f, "backups/2019.rwp")) {
+		t.Fatal("file modified despite failure")
+	}
+	// PGP without keys is skipped, not failed.
+	if rep.Counts[StatusSkipped] == 0 {
+		t.Fatal("PGP without key should be skipped")
+	}
+}
+
+func TestTamperedFileNotRewritten(t *testing.T) {
+	f := setup(t)
+	p := filepath.Join(f.root, "backups/2019.rwp")
+	b, _ := os.ReadFile(p)
+	b[len(b)-1] ^= 1 // corrupt the payload: header-only rewrap would not notice without verification
+	os.WriteFile(p, b, 0o644)
+	rep, _ := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid"})
+	var item *Item
+	for i := range rep.Items {
+		if rep.Items[i].Key == "backups/2019.rwp" {
+			item = &rep.Items[i]
+		}
+	}
+	if item == nil || item.Status != StatusFailed {
+		t.Fatalf("corrupt file item = %+v", item)
+	}
+	after, _ := os.ReadFile(p)
+	if !bytes.Equal(after, b) {
+		t.Fatal("corrupt file was rewritten")
+	}
+}
+
+func TestJournalResume(t *testing.T) {
+	f := setup(t)
+	journal := filepath.Join(t.TempDir(), "j.jsonl")
+	os.WriteFile(journal, []byte(`{"key":"backups/2019.rwp","status":"done"}`+"\n"), 0o644)
+	rep, _ := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", Journal: journal})
+	for _, it := range rep.Items {
+		if it.Key == "backups/2019.rwp" && it.Status != StatusSkipped {
+			t.Fatalf("journaled item reprocessed: %+v", it)
+		}
+	}
+}
+
+func TestUnknownTarget(t *testing.T) {
+	f := setup(t)
+	if _, err := Run(context.Background(), f.st, f.client, Options{Target: "nope"}); err == nil {
+		t.Fatal("unknown target accepted")
+	}
+}
+
+func TestItemsAreSortedAndExplained(t *testing.T) {
+	f := setup(t)
+	rep, _ := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", DryRun: true, PGPKeys: openpgp.EntityList{f.pgp}})
+	rank := map[string]int{StatusFailed: 0, StatusDone: 1, StatusPlanned: 2, StatusSkipped: 3}
+	for i := 1; i < len(rep.Items); i++ {
+		a, b := rep.Items[i-1], rep.Items[i]
+		if rank[a.Status] > rank[b.Status] || (rank[a.Status] == rank[b.Status] && a.Key > b.Key) {
+			t.Fatalf("items not sorted: %v before %v", a, b)
+		}
+	}
+	for _, it := range rep.Items {
+		if it.Status == StatusSkipped && it.Reason == "" {
+			t.Fatalf("skipped item without reason: %+v", it)
+		}
+	}
+}

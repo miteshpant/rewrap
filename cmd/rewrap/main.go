@@ -1,0 +1,693 @@
+// Command rewrap finds quantum-vulnerable encryption and upgrades it.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/ProtonMail/go-crypto/openpgp"
+
+	"github.com/miteshpant/rewrap"
+	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/demo"
+	"github.com/miteshpant/rewrap/pkg/kem"
+	"github.com/miteshpant/rewrap/pkg/keyring"
+	"github.com/miteshpant/rewrap/pkg/migrate"
+	"github.com/miteshpant/rewrap/pkg/policy"
+	"github.com/miteshpant/rewrap/pkg/report"
+	"github.com/miteshpant/rewrap/pkg/rwp"
+	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/pkg/store"
+)
+
+const usage = `Usage: rewrap <command> [flags] [args]
+
+Find encryption that will break, and upgrade it.
+
+Inventory
+  scan <path|s3://bucket/prefix>   Find cryptographic material and score its exposure
+  report <scan.json> -o <file>     Convert a saved scan to html, json, sarif or csv
+  inspect <file>                   Show the header of an RWP file (no key needed)
+
+Upgrade
+  plan <location>                  Show what migrate would change (dry run)
+  migrate <location>               Upgrade RWP files and import OpenPGP archives
+
+Encryption
+  encrypt [-p policy] [-o out] [file]   Encrypt a file or stdin by policy
+  decrypt [-o out] [file]               Decrypt a file or stdin
+
+Keys and policies
+  keygen [--scheme S] [--label L] [--rotate]   Create a key in the local keyring
+  keys                             List keys
+  policies                         List policies
+
+Other
+  demo [dir]                       Create sample data with legacy cryptography
+  version                          Print the version
+
+Common flags: --keyring <file> (default $REWRAP_KEYRING or ~/.rewrap/keyring.json)
+              --policies <file>  (JSON policy file merged over the built-ins)
+Run 'rewrap <command> -h' for the flags of one command.
+`
+
+// Exit codes.
+const (
+	exitOK    = 0
+	exitErr   = 1
+	exitUsage = 2
+	exitGate  = 3 // scan --fail-on threshold reached
+)
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+type env struct {
+	stdin          io.Reader
+	stdout, stderr io.Writer
+	ctx            context.Context
+}
+
+type command func(e *env, args []string) error
+
+var commands = map[string]command{
+	"version":  cmdVersion,
+	"keygen":   cmdKeygen,
+	"keys":     cmdKeys,
+	"policies": cmdPolicies,
+	"encrypt":  cmdEncrypt,
+	"decrypt":  cmdDecrypt,
+	"inspect":  cmdInspect,
+	"scan":     cmdScan,
+	"report":   cmdReport,
+	"plan":     cmdPlan,
+	"migrate":  cmdMigrate,
+	"demo":     cmdDemo,
+}
+
+type exitError struct {
+	code int
+	msg  string
+}
+
+func (e exitError) Error() string { return e.msg }
+
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Fprint(stderr, usage)
+		if len(args) == 0 {
+			return exitUsage
+		}
+		return exitOK
+	}
+	cmd, ok := commands[args[0]]
+	if !ok {
+		fmt.Fprintf(stderr, "rewrap: unknown command %q\n\n%s", args[0], usage)
+		return exitUsage
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	err := cmd(&env{stdin: stdin, stdout: stdout, stderr: stderr, ctx: ctx}, args[1:])
+	var ee exitError
+	switch {
+	case err == nil:
+		return exitOK
+	case errors.Is(err, flag.ErrHelp):
+		return exitOK
+	case errors.As(err, &ee):
+		if ee.msg != "" {
+			fmt.Fprintf(stderr, "rewrap: %s\n", ee.msg)
+		}
+		return ee.code
+	}
+	fmt.Fprintf(stderr, "rewrap: %v\n", err)
+	return exitErr
+}
+
+// parse parses flags that may appear before or after positional arguments.
+func parse(fs *flag.FlagSet, args []string) ([]string, error) {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		if fs.NArg() == 0 {
+			return pos, nil
+		}
+		pos = append(pos, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+}
+
+func newFlags(e *env, name string) *flag.FlagSet {
+	fs := flag.NewFlagSet("rewrap "+name, flag.ContinueOnError)
+	fs.SetOutput(e.stderr)
+	return fs
+}
+
+type common struct{ keyring, policies *string }
+
+func addCommon(fs *flag.FlagSet) common {
+	return common{
+		keyring:  fs.String("keyring", keyring.DefaultPath(), "keyring file"),
+		policies: fs.String("policies", "", "JSON policy file merged over the built-in policies"),
+	}
+}
+
+func (c common) policySet() (*policy.Set, error) {
+	if *c.policies == "" {
+		return policy.Builtin(), nil
+	}
+	return policy.Load(*c.policies)
+}
+
+func (c common) client() (*rewrap.Client, error) {
+	kr, err := keyring.Open(*c.keyring)
+	if err != nil {
+		return nil, err
+	}
+	ps, err := c.policySet()
+	if err != nil {
+		return nil, err
+	}
+	return rewrap.New(kr, ps), nil
+}
+
+// ---------------------------------------------------------------- commands
+
+func cmdVersion(e *env, _ []string) error {
+	fmt.Fprintf(e.stdout, "rewrap %s\n", rewrap.Version)
+	return nil
+}
+
+func cmdKeygen(e *env, args []string) error {
+	fs := newFlags(e, "keygen")
+	c := addCommon(fs)
+	scheme := fs.String("scheme", kem.NameHybrid, "key scheme: X25519MLKEM768 or X25519 (legacy)")
+	label := fs.String("label", "", "human-readable label")
+	rotate := fs.Bool("rotate", false, "retire current active keys of this scheme")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	kr, err := keyring.Open(*c.keyring)
+	if err != nil {
+		return err
+	}
+	var k keyring.Key
+	if *rotate {
+		k, err = kr.Rotate(*scheme, *label)
+	} else {
+		k, err = kr.Generate(*scheme, *label)
+	}
+	if err != nil {
+		return err
+	}
+	if err := kr.Save(); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "%s  %s  (saved to %s)\n", k.KID, k.Scheme, kr.Path())
+	return nil
+}
+
+func cmdKeys(e *env, args []string) error {
+	fs := newFlags(e, "keys")
+	c := addCommon(fs)
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	kr, err := keyring.Open(*c.keyring)
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(e.stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "KID\tSCHEME\tSTATUS\tPRIVATE\tCREATED\tLABEL")
+	for _, k := range kr.Keys() {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%v\t%s\t%s\n", k.KID, k.Scheme, k.Status, len(k.Private) > 0, k.Created, k.Label)
+	}
+	return tw.Flush()
+}
+
+func cmdPolicies(e *env, args []string) error {
+	fs := newFlags(e, "policies")
+	c := addCommon(fs)
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	ps, err := c.policySet()
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(e.stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tKEM\tSECRECY\tSTATUS\tDESCRIPTION")
+	for _, n := range ps.Names() {
+		p, _ := ps.Get(n)
+		status := "active"
+		if p.Deprecated {
+			status = "deprecated"
+		}
+		if n == ps.Default {
+			status += " (default)"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%dy\t%s\t%s\n", p.Name, p.KEM, p.SecrecyYears, status, p.Description)
+	}
+	return tw.Flush()
+}
+
+func openIn(e *env, pos []string) (io.ReadCloser, error) {
+	if len(pos) == 0 || pos[0] == "-" {
+		return io.NopCloser(e.stdin), nil
+	}
+	return os.Open(pos[0])
+}
+
+// openOut returns the output writer and a commit function that makes the
+// output visible only after success (files are written atomically).
+func openOut(e *env, path string) (io.Writer, func(ok bool) error, error) {
+	if path == "" || path == "-" {
+		return e.stdout, func(bool) error { return nil }, nil
+	}
+	tmp, err := os.CreateTemp(dirOf(path), ".rewrap-out-*")
+	if err != nil {
+		return nil, nil, err
+	}
+	return tmp, func(ok bool) error {
+		tmp.Close()
+		if !ok {
+			return os.Remove(tmp.Name())
+		}
+		return os.Rename(tmp.Name(), path)
+	}, nil
+}
+
+func dirOf(p string) string {
+	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
+		return p[:i+1]
+	}
+	return "."
+}
+
+func cmdEncrypt(e *env, args []string) error {
+	fs := newFlags(e, "encrypt")
+	c := addCommon(fs)
+	pol := fs.String("p", "", "policy (default: the default policy)")
+	out := fs.String("o", "", "output file (default stdout)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	cl, err := c.client()
+	if err != nil {
+		return err
+	}
+	in, err := openIn(e, pos)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	w, commit, err := openOut(e, *out)
+	if err != nil {
+		return err
+	}
+	err = cl.EncryptStream(w, in, *pol, nil)
+	if cerr := commit(err == nil); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+func cmdDecrypt(e *env, args []string) error {
+	fs := newFlags(e, "decrypt")
+	c := addCommon(fs)
+	out := fs.String("o", "", "output file (default stdout)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	cl, err := c.client()
+	if err != nil {
+		return err
+	}
+	in, err := openIn(e, pos)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	w, commit, err := openOut(e, *out)
+	if err != nil {
+		return err
+	}
+	_, err = cl.DecryptStream(w, in)
+	if cerr := commit(err == nil); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+func cmdInspect(e *env, args []string) error {
+	fs := newFlags(e, "inspect")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	in, err := openIn(e, pos)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	h, err := rwp.ReadHeader(in)
+	if err != nil {
+		return err
+	}
+	type rcpt struct {
+		Type, KID         string
+		QuantumVulnerable bool `json:"quantum_vulnerable"`
+	}
+	view := struct {
+		Version    int               `json:"version"`
+		Policy     string            `json:"policy"`
+		AEAD       string            `json:"aead"`
+		ChunkSize  int               `json:"chunk_size"`
+		Created    string            `json:"created,omitempty"`
+		Recipients []rcpt            `json:"recipients"`
+		Meta       map[string]string `json:"meta,omitempty"`
+	}{h.Version, h.Policy, h.AEAD, h.ChunkSize, h.Created, nil, h.Meta}
+	for _, r := range h.Recipients {
+		view.Recipients = append(view.Recipients, rcpt{r.Type, r.KID, algo.Classify(r.Type).QuantumVulnerable})
+	}
+	enc := json.NewEncoder(e.stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(view)
+}
+
+func cmdScan(e *env, args []string) error {
+	fs := newFlags(e, "scan")
+	c := addCommon(fs)
+	format := fs.String("format", "", "output format: html, json, sarif, csv (default: from -o extension, else a text summary)")
+	out := fs.String("o", "", "write the report to this file")
+	secrecy := fs.Int("secrecy-years", 5, "how long the data must stay confidential (10+ makes quantum-vulnerable findings critical)")
+	minRisk := fs.String("min-risk", "none", "only list findings at or above this risk")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	target := fs.String("target", "", "flag RWP files that do not meet this policy")
+	maxObjects := fs.Int("max-objects", 0, "stop after this many objects")
+	workers := fs.Int("workers", 8, "concurrent readers")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, "scan needs exactly one location (a path or s3://bucket/prefix)"}
+	}
+	mr, err := algo.ParseRisk(*minRisk)
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(e.ctx, pos[0])
+	if err != nil {
+		return err
+	}
+	ps, err := c.policySet()
+	if err != nil {
+		return err
+	}
+	scan.ToolVersion = rewrap.Version
+	res, err := scan.Run(e.ctx, st, scan.RunOptions{
+		Options: scan.Options{SecrecyYears: *secrecy, Policies: ps, Target: *target},
+		Workers: *workers, MaxObjects: *maxObjects, MinRisk: mr,
+	})
+	if err != nil {
+		return err
+	}
+	if err := emit(e, res, *format, *out); err != nil {
+		return err
+	}
+	if *failOn != "" {
+		gate, err := algo.ParseRisk(*failOn)
+		if err != nil {
+			return err
+		}
+		for _, f := range res.Findings {
+			if f.Risk >= gate {
+				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
+			}
+		}
+	}
+	return nil
+}
+
+func emit(e *env, res *scan.Result, format, out string) error {
+	if format == "" && out != "" {
+		format = report.FormatForPath(out)
+	}
+	if format == "" {
+		summary(e.stdout, res)
+		return nil
+	}
+	w, commit, err := openOut(e, out)
+	if err != nil {
+		return err
+	}
+	err = report.Write(w, format, res)
+	if cerr := commit(err == nil); err == nil {
+		err = cerr
+	}
+	if err == nil && out != "" {
+		fmt.Fprintf(e.stderr, "Scanned %d objects: %d with cryptography, %d quantum-vulnerable, score %d/100. Report: %s\n",
+			res.Summary.Objects, res.Summary.Findings, res.Summary.QuantumVulnerable, res.Score, out)
+	}
+	return err
+}
+
+func summary(w io.Writer, res *scan.Result) {
+	s := res.Summary
+	fmt.Fprintf(w, "Scanned %s: %d objects, %d with cryptography, %d quantum-vulnerable\n", res.Source, s.Objects, s.Findings, s.QuantumVulnerable)
+	fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\n\n",
+		res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"])
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "RISK\tFORMAT\tALGORITHMS\tLOCATION")
+	for _, f := range res.Findings {
+		var names []string
+		for _, a := range f.Algorithms {
+			names = append(names, a.Name)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.Risk, f.Format, strings.Join(names, ", "), f.Location)
+	}
+	tw.Flush()
+	if len(res.Findings) > 0 {
+		fmt.Fprintln(w, "\nWrite a shareable report with: rewrap scan <location> -o report.html")
+	}
+}
+
+func cmdReport(e *env, args []string) error {
+	fs := newFlags(e, "report")
+	format := fs.String("format", "", "html, json, sarif or csv (default: from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, "report needs a saved scan (rewrap scan <location> --format json -o scan.json)"}
+	}
+	b, err := os.ReadFile(pos[0])
+	if err != nil {
+		return err
+	}
+	var res scan.Result
+	if err := json.Unmarshal(b, &res); err != nil {
+		return fmt.Errorf("%s is not a rewrap JSON scan: %w", pos[0], err)
+	}
+	f := *format
+	if f == "" {
+		f = report.FormatForPath(*out)
+	}
+	return emit(e, &res, f, *out)
+}
+
+func loadPGPKeys(path, passphrase string) (openpgp.EntityList, error) {
+	if path == "" {
+		return nil, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	br := bufio.NewReader(f)
+	var el openpgp.EntityList
+	if peek, _ := br.Peek(32); strings.Contains(string(peek), "-----BEGIN") {
+		el, err = openpgp.ReadArmoredKeyRing(br)
+	} else {
+		el, err = openpgp.ReadKeyRing(br)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("pgp key %s: %w", path, err)
+	}
+	if passphrase != "" {
+		for _, ent := range el {
+			if ent.PrivateKey != nil && ent.PrivateKey.Encrypted {
+				if err := ent.PrivateKey.Decrypt([]byte(passphrase)); err != nil {
+					return nil, fmt.Errorf("pgp key %s: %w", path, err)
+				}
+			}
+			for _, sk := range ent.Subkeys {
+				if sk.PrivateKey != nil && sk.PrivateKey.Encrypted {
+					if err := sk.PrivateKey.Decrypt([]byte(passphrase)); err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
+	}
+	return el, nil
+}
+
+func cmdPlan(e *env, args []string) error {
+	return migrateCmd(e, "plan", args, true)
+}
+
+func cmdMigrate(e *env, args []string) error {
+	return migrateCmd(e, "migrate", args, false)
+}
+
+func migrateCmd(e *env, name string, args []string, forceDry bool) error {
+	fs := newFlags(e, name)
+	c := addCommon(fs)
+	pol := fs.String("policy", "", "target policy (default: the default policy)")
+	dry := fs.Bool("dry-run", false, "plan only, change nothing")
+	pgpKey := fs.String("pgp-key", "", "OpenPGP private key file, to import .gpg/.pgp messages")
+	journal := fs.String("journal", "", "progress journal (JSONL) used to resume interrupted runs")
+	replace := fs.Bool("replace-original", false, "delete imported originals after a verified write")
+	yes := fs.Bool("yes", false, "do not ask for confirmation")
+	jsonOut := fs.Bool("json", false, "print the migration report as JSON")
+	workers := fs.Int("workers", 4, "concurrent objects")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, name + " needs exactly one location"}
+	}
+	cl, err := c.client()
+	if err != nil {
+		return err
+	}
+	keys, err := loadPGPKeys(*pgpKey, os.Getenv("REWRAP_PGP_PASSPHRASE"))
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(e.ctx, pos[0])
+	if err != nil {
+		return err
+	}
+	dryRun := forceDry || *dry
+	if !dryRun && !*yes {
+		fmt.Fprintf(e.stderr, "Upgrade cryptography in %s to policy %q? Each file is verified before it is replaced. [y/N] ", st.URL(""), policyName(cl, *pol))
+		line, _ := bufio.NewReader(e.stdin).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+			return exitError{exitErr, "aborted"}
+		}
+	}
+	rep, err := migrate.Run(e.ctx, st, cl, migrate.Options{
+		Target: *pol, DryRun: dryRun, PGPKeys: keys, Journal: *journal,
+		ReplaceOriginal: *replace, Workers: *workers,
+	})
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		enc := json.NewEncoder(e.stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(rep)
+	}
+	tw := tabwriter.NewWriter(e.stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "STATUS\tACTION\tLOCATION\tNOTE")
+	for _, it := range rep.Items {
+		note := it.Reason
+		if it.Output != "" && it.Output != it.Location {
+			note = "-> " + it.Output
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Status, it.Action, it.Location, note)
+	}
+	tw.Flush()
+	fmt.Fprintf(e.stdout, "\nTarget policy %q: %d done, %d planned, %d skipped, %d failed\n", rep.Target,
+		rep.Counts[migrate.StatusDone], rep.Counts[migrate.StatusPlanned], rep.Counts[migrate.StatusSkipped], rep.Counts[migrate.StatusFailed])
+	if rep.Counts[migrate.StatusFailed] > 0 {
+		return exitError{exitErr, fmt.Sprintf("%d objects failed (originals left untouched)", rep.Counts[migrate.StatusFailed])}
+	}
+	return nil
+}
+
+func policyName(c *rewrap.Client, p string) string {
+	if p == "" {
+		return c.Policies.Default
+	}
+	return p
+}
+
+func cmdDemo(e *env, args []string) error {
+	fs := newFlags(e, "demo")
+	upload := fs.String("upload", "", "also upload the demo data to this S3 location (creates the bucket)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	dir := "rewrap-demo"
+	if len(pos) > 0 {
+		dir = pos[0]
+	}
+	l, err := demo.Generate(dir)
+	if err != nil {
+		return err
+	}
+	if *upload != "" {
+		if err := uploadDemo(e, l, *upload); err != nil {
+			return err
+		}
+		l.Data = *upload
+	}
+	fmt.Fprintf(e.stdout, `Created %d demo files in %s
+
+Try:
+  rewrap scan %s                                   # what is at risk?
+  rewrap scan %s -o report.html                    # shareable report
+  rewrap plan %s --keyring %s --pgp-key %s
+  rewrap migrate %s --keyring %s --pgp-key %s --yes
+  rewrap scan %s                                   # score after the upgrade
+`, len(l.Files), l.Data, l.Data, l.Data, l.Data, l.Keyring, l.PGPKey, l.Data, l.Keyring, l.PGPKey, l.Data)
+	return nil
+}
+
+func uploadDemo(e *env, l *demo.Layout, location string) error {
+	dst, err := store.OpenS3(e.ctx, location)
+	if err != nil {
+		return err
+	}
+	if err := dst.CreateBucket(e.ctx); err != nil && !strings.Contains(err.Error(), "BucketAlready") {
+		return fmt.Errorf("create bucket: %w", err)
+	}
+	for _, rel := range l.Files {
+		f, err := os.Open(filepath.Join(l.Data, filepath.FromSlash(rel)))
+		if err != nil {
+			return err
+		}
+		st, _ := f.Stat()
+		err = dst.Put(e.ctx, rel, f, st.Size())
+		f.Close()
+		if err != nil {
+			return fmt.Errorf("upload %s: %w", rel, err)
+		}
+	}
+	fmt.Fprintf(e.stdout, "Uploaded %d demo files to %s\n", len(l.Files), location)
+	return nil
+}

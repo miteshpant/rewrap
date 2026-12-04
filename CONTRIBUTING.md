@@ -1,0 +1,39 @@
+# Contributing
+
+Thanks for helping. Rewrap is built test-first: every change comes with a
+test that failed before it.
+
+## Setup
+
+```bash
+git clone https://github.com/miteshpant/rewrap && cd rewrap
+make test        # unit tests with the race detector
+make lint        # gofmt + go vet
+make demo        # build the CLI and run the end-to-end demo
+```
+
+Go 1.26 or newer is required.
+
+## Ground rules
+
+- **No home-made cryptography.** Use standard-library or well-reviewed
+  primitives only. Format changes go through `spec/` first.
+- **Never lose data.** Anything that rewrites user data must verify the new
+  object before replacing the old one, and must leave the original untouched
+  on failure. Add a test for the failure path.
+- **Detectors must be safe on hostile input.** They run on arbitrary files;
+  add a test with malformed input for every new parser.
+- Keep the CLI output and reports honest: say what was checked and what was not.
+
+## Pull requests
+
+1. Open an issue first for anything larger than a bug fix.
+2. Keep each PR focused; include tests and update `README.md` if behaviour changes.
+3. Sign the [CLA](./CLA.md) by stating in the PR description:
+   "I have read and agree to the Rewrap CLA."
+
+## Licenses
+
+Code under `server/`, `agent/`, `cmd/rewrap-server/` and `cmd/rewrap-agent/`
+is AGPL-3.0; `ee/` is commercial; everything else is Apache-2.0
+(see [LICENSING.md](./LICENSING.md)).

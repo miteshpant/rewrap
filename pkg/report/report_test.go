@@ -57,6 +57,12 @@ func TestHTML(t *testing.T) {
 	if strings.Contains(h, "<script>alert(1)</script>") {
 		t.Fatal("location not escaped")
 	}
+	if !strings.Contains(h, ">ok.rwp<") {
+		t.Error("locations should be shown relative to the scanned source")
+	}
+	if !strings.Contains(h, "No action needed") {
+		t.Error("risk-free findings should say no action is needed")
+	}
 	if strings.Contains(h, "http://") || strings.Contains(h, "https://cdn") {
 		t.Fatal("report must be self-contained (no external resources)")
 	}

@@ -1,0 +1,378 @@
+// Package migrate upgrades the cryptography of objects in a store to a
+// target policy.
+//
+//   - RWP objects that do not meet the policy are re-wrapped: only the
+//     header changes, the encrypted payload is copied byte for byte.
+//   - OpenPGP messages are decrypted with the supplied keys and re-encrypted
+//     as RWP next to the original ("<key>.rwp").
+//
+// Every rewritten object is verified by fully decrypting it with the new
+// header before it replaces anything, so a failure never loses data.
+// Progress is appended to an optional journal so interrupted runs resume.
+package migrate
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
+
+	"github.com/miteshpant/rewrap"
+	"github.com/miteshpant/rewrap/pkg/rwp"
+	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/pkg/store"
+)
+
+// Item statuses.
+const (
+	StatusPlanned = "planned"
+	StatusDone    = "done"
+	StatusSkipped = "skipped"
+	StatusFailed  = "failed"
+)
+
+// Actions.
+const (
+	ActionRewrap    = "rewrap"
+	ActionImportPGP = "import-pgp"
+	ActionNone      = "none"
+)
+
+// ImportSuffix is appended to the key of objects re-encrypted from another
+// format.
+const ImportSuffix = ".rwp"
+
+// Options configures a migration.
+type Options struct {
+	Target          string             // policy to migrate to ("" = default policy)
+	DryRun          bool               // plan only, change nothing
+	Workers         int                // concurrent objects (default 4)
+	Journal         string             // JSONL file recording progress, for resume
+	PGPKeys         openpgp.EntityList // private keys for OpenPGP imports
+	ReplaceOriginal bool               // delete imported originals after a verified write
+	Progress        func(Item)
+}
+
+// Item is the outcome for one object.
+type Item struct {
+	Key      string `json:"key"`
+	Location string `json:"location,omitempty"`
+	Format   string `json:"format,omitempty"`
+	Action   string `json:"action,omitempty"`
+	Status   string `json:"status"`
+	Reason   string `json:"reason,omitempty"`
+	Output   string `json:"output,omitempty"`
+	Time     string `json:"time,omitempty"`
+}
+
+// Report summarizes a migration.
+type Report struct {
+	Target   string         `json:"target"`
+	DryRun   bool           `json:"dry_run"`
+	Started  time.Time      `json:"started"`
+	Finished time.Time      `json:"finished"`
+	Counts   map[string]int `json:"counts"`
+	Items    []Item         `json:"items"`
+}
+
+type runner struct {
+	st      store.Store
+	c       *rewrap.Client
+	o       Options
+	done    map[string]bool
+	mu      sync.Mutex
+	journal *os.File
+	rep     *Report
+}
+
+// Run migrates every object in st that is below the target policy.
+func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Report, error) {
+	if o.Target == "" {
+		o.Target = c.Policies.Default
+	}
+	if _, ok := c.Policies.Get(o.Target); !ok {
+		return nil, fmt.Errorf("migrate: unknown policy %q", o.Target)
+	}
+	if !o.DryRun {
+		// Fail fast if the target policy cannot be encrypted to.
+		if _, _, err := c.Wrappers(o.Target); err != nil {
+			return nil, err
+		}
+	}
+	if o.Workers <= 0 {
+		o.Workers = 4
+	}
+	r := &runner{st: st, c: c, o: o, done: map[string]bool{},
+		rep: &Report{Target: o.Target, DryRun: o.DryRun, Started: time.Now().UTC(), Counts: map[string]int{}}}
+	if o.Journal != "" {
+		if err := r.openJournal(); err != nil {
+			return nil, err
+		}
+		defer r.journal.Close()
+	}
+
+	keys := make(chan store.Object)
+	var wg sync.WaitGroup
+	for i := 0; i < o.Workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for obj := range keys {
+				if it, ok := r.process(ctx, obj); ok {
+					r.record(it)
+				}
+			}
+		}()
+	}
+	err := st.Walk(ctx, func(obj store.Object) error {
+		select {
+		case keys <- obj:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	close(keys)
+	wg.Wait()
+	rank := map[string]int{StatusFailed: 0, StatusDone: 1, StatusPlanned: 2, StatusSkipped: 3}
+	sort.SliceStable(r.rep.Items, func(i, j int) bool {
+		a, b := r.rep.Items[i], r.rep.Items[j]
+		if rank[a.Status] != rank[b.Status] {
+			return rank[a.Status] < rank[b.Status]
+		}
+		return a.Key < b.Key
+	})
+	r.rep.Finished = time.Now().UTC()
+	return r.rep, err
+}
+
+func (r *runner) openJournal() error {
+	if b, err := os.ReadFile(r.o.Journal); err == nil {
+		sc := bufio.NewScanner(bytes.NewReader(b))
+		for sc.Scan() {
+			var it Item
+			if json.Unmarshal(sc.Bytes(), &it) == nil && it.Status == StatusDone {
+				r.done[it.Key] = true
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if r.o.DryRun {
+		r.journal, _ = os.Open(os.DevNull)
+		return nil
+	}
+	f, err := os.OpenFile(r.o.Journal, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	r.journal = f
+	return nil
+}
+
+func (r *runner) record(it Item) {
+	it.Time = time.Now().UTC().Format(time.RFC3339)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.rep.Items = append(r.rep.Items, it)
+	r.rep.Counts[it.Status]++
+	if r.journal != nil && !r.o.DryRun && it.Status == StatusDone {
+		b, _ := json.Marshal(it)
+		r.journal.Write(append(b, '\n'))
+	}
+	if r.o.Progress != nil {
+		r.o.Progress(it)
+	}
+}
+
+// process decides what to do with one object. ok=false means the object
+// holds no cryptography and is not reported.
+func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
+	it := Item{Key: obj.Key, Location: r.st.URL(obj.Key)}
+	head, _, err := r.st.ReadHead(ctx, obj.Key, scan.HeadSize)
+	if err != nil {
+		it.Status, it.Reason = StatusFailed, err.Error()
+		return it, true
+	}
+	f := scan.Detect(obj.Key, head, scan.Options{})
+	if f == nil {
+		return it, false
+	}
+	it.Format = f.Format
+	if r.done[obj.Key] {
+		it.Status, it.Reason, it.Action = StatusSkipped, "already migrated (journal)", ActionNone
+		return it, true
+	}
+
+	switch f.Format {
+	case scan.FormatRWP:
+		h, err := rwp.ReadHeader(bytes.NewReader(head))
+		if err != nil {
+			it.Status, it.Reason = StatusFailed, err.Error()
+			return it, true
+		}
+		if ok, _ := r.c.Policies.Compliant(h, r.o.Target); ok {
+			it.Status, it.Reason, it.Action = StatusSkipped, "already compliant", ActionNone
+			return it, true
+		}
+		it.Action = ActionRewrap
+		if r.o.DryRun {
+			it.Status = StatusPlanned
+			return it, true
+		}
+		return r.rewrap(ctx, it), true
+
+	case scan.FormatOpenPGP:
+		it.Action = ActionImportPGP
+		if len(r.o.PGPKeys) == 0 {
+			it.Status, it.Reason = StatusSkipped, "OpenPGP message: pass the private key (--pgp-key) to import it"
+			return it, true
+		}
+		if _, _, err := r.st.ReadHead(ctx, obj.Key+ImportSuffix, 1); err == nil {
+			it.Status, it.Reason, it.Action = StatusSkipped, "already imported", ActionNone
+			return it, true
+		}
+		if r.o.DryRun {
+			it.Status, it.Output = StatusPlanned, r.st.URL(obj.Key+ImportSuffix)
+			return it, true
+		}
+		return r.importPGP(ctx, it), true
+	}
+
+	it.Status, it.Action = StatusSkipped, ActionNone
+	it.Reason = "not automated: " + f.Advice
+	if f.Advice == "" {
+		it.Reason = fmt.Sprintf("%s is not migrated automatically", f.Format)
+	}
+	return it, true
+}
+
+func tempFile() (*os.File, error) { return os.CreateTemp("", "rewrap-migrate-*") }
+
+func cleanup(f *os.File) {
+	f.Close()
+	os.Remove(f.Name())
+}
+
+// rewrap replaces the header of an RWP object and verifies the result.
+func (r *runner) rewrap(ctx context.Context, it Item) Item {
+	src, err := r.st.Open(ctx, it.Key)
+	if err != nil {
+		return fail(it, err)
+	}
+	tmp, err := tempFile()
+	if err != nil {
+		src.Close()
+		return fail(it, err)
+	}
+	defer cleanup(tmp)
+	err = r.c.RewrapStream(tmp, src, r.o.Target)
+	src.Close()
+	if err != nil {
+		return fail(it, err)
+	}
+	if err := r.verify(tmp, nil); err != nil {
+		return fail(it, fmt.Errorf("verification failed, original left untouched: %w", err))
+	}
+	if err := r.put(ctx, it.Key, tmp); err != nil {
+		return fail(it, err)
+	}
+	it.Status, it.Output = StatusDone, it.Location
+	return it
+}
+
+// importPGP decrypts an OpenPGP message and re-encrypts it as RWP.
+func (r *runner) importPGP(ctx context.Context, it Item) Item {
+	src, err := r.st.Open(ctx, it.Key)
+	if err != nil {
+		return fail(it, err)
+	}
+	defer src.Close()
+	br := bufio.NewReader(src)
+	var in io.Reader = br
+	if peek, _ := br.Peek(64); bytes.Contains(peek, []byte("-----BEGIN PGP")) {
+		blk, err := armor.Decode(br)
+		if err != nil {
+			return fail(it, err)
+		}
+		in = blk.Body
+	}
+	md, err := openpgp.ReadMessage(in, r.o.PGPKeys, nil, nil)
+	if err != nil {
+		return fail(it, fmt.Errorf("pgp: %w", err))
+	}
+	tmp, err := tempFile()
+	if err != nil {
+		return fail(it, err)
+	}
+	defer cleanup(tmp)
+	h := sha256.New()
+	meta := map[string]string{"imported_from": scan.FormatOpenPGP, "original": it.Key}
+	if err := r.c.EncryptStream(tmp, io.TeeReader(md.UnverifiedBody, h), r.o.Target, meta); err != nil {
+		return fail(it, fmt.Errorf("pgp: %w", err)) // includes integrity (MDC) failures
+	}
+	if md.SignatureError != nil {
+		return fail(it, fmt.Errorf("pgp signature: %w", md.SignatureError))
+	}
+	if err := r.verify(tmp, h.Sum(nil)); err != nil {
+		return fail(it, fmt.Errorf("verification failed: %w", err))
+	}
+	out := it.Key + ImportSuffix
+	if err := r.put(ctx, out, tmp); err != nil {
+		return fail(it, err)
+	}
+	if r.o.ReplaceOriginal {
+		if err := r.st.Delete(ctx, it.Key); err != nil {
+			it.Reason = "imported, but deleting the original failed: " + err.Error()
+		}
+	}
+	it.Status, it.Output = StatusDone, r.st.URL(out)
+	return it
+}
+
+// verify decrypts the candidate file completely with the client's keys and,
+// when wantHash is set, compares the plaintext hash.
+func (r *runner) verify(f *os.File, wantHash []byte) error {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	h := sha256.New()
+	hdr, err := r.c.DecryptStream(h, f)
+	if err != nil {
+		return err
+	}
+	if ok, reason := r.c.Policies.Compliant(hdr, r.o.Target); !ok {
+		return errors.New(reason)
+	}
+	if wantHash != nil && !bytes.Equal(h.Sum(nil), wantHash) {
+		return errors.New("plaintext hash mismatch")
+	}
+	return nil
+}
+
+func (r *runner) put(ctx context.Context, key string, f *os.File) error {
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return r.st.Put(ctx, key, f, st.Size())
+}
+
+func fail(it Item, err error) Item {
+	it.Status, it.Reason = StatusFailed, err.Error()
+	return it
+}

@@ -1,5 +1,176 @@
 # Rewrap
 
-Find the encryption that will break. Upgrade it with one command.
+**Find the encryption that will break. Upgrade it with one command.**
 
-Work in progress: see the full README in the next commit.
+[![CI](https://github.com/miteshpant/rewrap/actions/workflows/ci.yml/badge.svg)](https://github.com/miteshpant/rewrap/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/miteshpant/rewrap.svg)](https://pkg.go.dev/github.com/miteshpant/rewrap)
+[![License](https://img.shields.io/badge/license-Apache--2.0%20%2F%20AGPL--3.0-blue)](./LICENSING.md)
+[![Open in GitHub Codespaces](https://img.shields.io/badge/demo-Open%20in%20Codespaces-black?logo=github)](https://codespaces.new/miteshpant/rewrap)
+
+Rewrap is an open-source toolkit for moving stored data off cryptography that
+quantum computers (and plain old age) will break:
+
+- **Scan** folders and S3 buckets for encrypted files, keys and certificates,
+  and get a shareable *Quantum Exposure Report*. Detection reads file headers
+  only: no keys, nothing decrypted, nothing uploaded.
+- **Upgrade** them. Rewrap's own format keeps the payload and the key wrapping
+  separate, so moving to post-quantum crypto rewrites a small header and
+  never re-encrypts the data. OpenPGP archives are imported with their key.
+- **Encrypt by policy, not by algorithm.** Applications call
+  `Encrypt(data, "pq-hybrid-25y")`; the algorithm behind the policy can change
+  without a code change.
+
+![Quantum Exposure Report](docs/assets/report.png)
+
+> **Status: early, unaudited.** The cryptography uses only Go standard-library
+> primitives (ML-KEM-768, X25519, AES-256-GCM, SHA-3, HKDF), but neither the
+> format nor the code has had an external audit yet. Do not use it as the only
+> copy of data you cannot lose. See [SECURITY.md](./SECURITY.md).
+
+## Try it in 60 seconds
+
+```bash
+go install github.com/miteshpant/rewrap/cmd/rewrap@latest
+```
+
+```bash
+rewrap demo                                # sample data full of legacy crypto
+rewrap scan rewrap-demo/data -o report.html
+rewrap migrate rewrap-demo/data --keyring rewrap-demo/keys/keyring.json \
+  --pgp-key rewrap-demo/keys/pgp-private.asc --yes
+rewrap scan rewrap-demo/data               # the score goes up
+```
+
+No Go? Download a binary from [Releases](https://github.com/miteshpant/rewrap/releases),
+run it with Docker (`docker run --rm -v "$PWD:/data" ghcr.io/miteshpant/rewrap scan /data`),
+or click **Open in Codespaces** above for a ready-made environment with the
+demo already generated.
+
+A live sample report is published at
+**https://miteshpant.github.io/rewrap/demo-report.html**.
+
+## What Rewrap detects
+
+| Format | What it reports | Automatic upgrade |
+| --- | --- | --- |
+| RWP (Rewrap) | Policy, recipient algorithms, key IDs | Header-only rewrap |
+| OpenPGP messages (binary and armored) | RSA / ECDH / ElGamal / ML-KEM recipients, symmetric ciphers, missing integrity protection | Decrypt with your key, re-encrypt as RWP |
+| OpenPGP keys | Algorithm and size, unencrypted secret keys | Manual (rotate) |
+| age | X25519, ssh-rsa, ssh-ed25519, ML-KEM-768 hybrid, scrypt recipients | Planned |
+| JWE (compact and JSON) | Key management (`RSA1_5`, `RSA-OAEP`, `ECDH-ES`, `A*KW`, `dir`) and content encryption | Manual |
+| X.509 certificates (PEM, DER) | Key algorithm and size, SHA-1/MD5 signatures, expiry | Manual (reissue) |
+| Private keys (PKCS#1, PKCS#8, SEC1, legacy PEM encryption) | Algorithm, size, **unencrypted keys at rest** | Manual (rotate) |
+| OpenSSH private keys | Key type, cipher, unencrypted keys | Manual |
+| CMS / S-MIME enveloped data | Key transport (RSA, RSA-OAEP, ECDH, ML-KEM) and content ciphers (3DES, RC2, AES-CBC/GCM) | Planned |
+| PKCS#12, JKS, JCEKS keystores | Legacy key protection (3DES, RC2, RC4, SHA-1) | Manual |
+| Encrypted ZIP | ZipCrypto vs WinZip AES | Planned |
+| `openssl enc` output | Password-based, weak legacy key derivation | Planned |
+| S3 objects | Server-side encryption mode and KMS key, alongside content | n/a |
+
+## What is actually at risk
+
+Not everything encrypted is quantum-vulnerable, and a tool that says so
+loses the trust of anyone who knows the field.
+
+| At risk (Rewrap's target) | Mostly fine |
+| --- | --- |
+| Data whose key is wrapped or exchanged with **RSA or elliptic curves**: PGP, S/MIME, JWE, age, client-side encryption | **AES-256** at rest (for example S3 SSE-KMS) |
+| Long-lived **signatures**: certificates, code signing, documents | SHA-256 / SHA-3 hashes |
+| Legacy symmetric crypto: 3DES, RC2/RC4, ZipCrypto, ECB, unauthenticated CBC | |
+| **Unencrypted private keys** lying on disks and in buckets | |
+
+Risk is scored per finding (`none` to `critical`) and raised to `critical`
+for quantum-vulnerable protection of data that must stay secret for 10 years
+or more (`--secrecy-years`): those are the *harvest now, decrypt later*
+targets.
+
+## How the upgrade works
+
+```mermaid
+flowchart LR
+    subgraph RWP file
+      H[Header: policy, recipients<br/>DEK wrapped per key] --> M[Header MAC]
+      M --> P[Payload: AES-256-GCM chunks<br/>keyed by the DEK]
+    end
+    H -. rewrap replaces only this .-> H2[New header:<br/>DEK wrapped with<br/>X25519 + ML-KEM-768]
+```
+
+Every file has its own random data key (DEK). The payload is encrypted once
+with that key; the header carries the DEK wrapped for each recipient key. To
+upgrade, Rewrap unwraps the DEK with the old key, wraps it with the new one,
+writes a new authenticated header and copies the payload byte for byte. Each
+upgraded file is verified by decrypting it fully before it replaces the
+original. Full specification: [spec/RWP-v1.md](./spec/RWP-v1.md).
+
+The default recipient type, `X25519MLKEM768`, combines X25519 with ML-KEM-768
+(FIPS 203) so the data stays safe if either algorithm holds.
+
+## Use it from Go
+
+```go
+import (
+    "github.com/miteshpant/rewrap"
+    "github.com/miteshpant/rewrap/pkg/keyring"
+    "github.com/miteshpant/rewrap/pkg/policy"
+)
+
+kr, _ := keyring.Open(keyring.DefaultPath())
+c := rewrap.New(kr, policy.Builtin())
+
+ct, err := c.Encrypt(record, "pq-hybrid-25y") // name a policy, not an algorithm
+pt, err := c.Decrypt(ct)
+newer, err := c.Rewrap(ct, "pq-hybrid")       // upgrade without touching the payload
+ok, why, err := c.Compliant(ct, "pq-hybrid")  // header-only check, no key needed
+```
+
+Streaming variants (`EncryptStream`, `DecryptStream`, `RewrapStream`) work on
+files of any size in constant memory. A KMS can be plugged in with
+`c.Register("kms:aws", provider)`.
+
+## CLI
+
+| Command | What it does |
+| --- | --- |
+| `rewrap scan <path\|s3://bucket/prefix>` | Inventory and score. `-o report.html`, `--format json\|sarif\|csv`, `--secrecy-years`, `--fail-on high` (exit 3, for CI) |
+| `rewrap plan <location>` | What `migrate` would do |
+| `rewrap migrate <location>` | Upgrade to `--policy`; `--pgp-key` to import OpenPGP, `--journal` to resume, `--replace-original` |
+| `rewrap encrypt` / `decrypt` | Files or stdin/stdout |
+| `rewrap inspect <file>` | Show an RWP header (no key needed) |
+| `rewrap keygen` / `keys` / `policies` | Manage the local keyring and list policies |
+| `rewrap report <scan.json>` | Convert a saved scan |
+| `rewrap demo [dir]` | Generate sample data |
+
+S3 uses the standard AWS credential chain. Set `REWRAP_S3_ENDPOINT` for MinIO
+or other S3-compatible stores.
+
+## Use it in CI
+
+```yaml
+- run: go install github.com/miteshpant/rewrap/cmd/rewrap@latest
+- run: rewrap scan . --format sarif -o rewrap.sarif --fail-on critical
+- uses: github/codeql-action/upload-sarif@v3
+  if: always()
+  with: { sarif_file: rewrap.sarif }
+```
+
+Findings then show up under the repository's **Security → Code scanning** tab.
+
+## Feature status
+
+| Area | Status |
+| --- | --- |
+| RWP format, hybrid X25519 + ML-KEM-768, streaming, header-only rewrap | Done |
+| Go SDK: encrypt/decrypt/rewrap by policy, pluggable KMS providers | Done |
+| Local keyring with rotation, public-key import/export | Done |
+| Scanner: 14 formats, filesystem and S3, HTML/JSON/SARIF/CSV reports | Done |
+| Migration: verified rewrap and OpenPGP import, dry run, resumable journal | Done |
+| Control plane (server, web UI, agent), KMS backends, Python/TypeScript SDKs | Planned (phase 2) |
+| SSO, roles, audit trail, compliance packs, CBOM export | Planned (phase 3) |
+| TLS/SSH endpoint inventory, code and database scanners, hybrid signatures, Java SDK, FIPS build | Planned (phase 4) |
+| External cryptographic audit | Not started |
+
+## Licensing
+
+Libraries, SDKs, CLI and spec code are **Apache-2.0**; the self-hosted server
+and agent are **AGPL-3.0**; enterprise features in `ee/` are commercial. See
+[LICENSING.md](./LICENSING.md). Contributions need the [CLA](./CLA.md).

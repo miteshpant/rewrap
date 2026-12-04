@@ -1,0 +1,11 @@
+{
+  "name": "Rewrap demo",
+  "image": "mcr.microsoft.com/devcontainers/go:1",
+  "postCreateCommand": "go install ./cmd/rewrap && rewrap demo /workspaces/rewrap-demo && rewrap scan /workspaces/rewrap-demo/data -o /workspaces/rewrap-demo/report.html",
+  "postAttachCommand": "echo 'Rewrap is installed. Try: rewrap scan /workspaces/rewrap-demo/data  (report: /workspaces/rewrap-demo/report.html)'",
+  "customizations": {
+    "vscode": {
+      "extensions": ["golang.go"]
+    }
+  }
+}

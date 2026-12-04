@@ -177,6 +177,12 @@ var funcs = template.FuncMap{
 		}
 		return "Manual (rotate / reissue)"
 	},
+	"rel": func(source, loc string) string {
+		if r := strings.TrimPrefix(loc, strings.TrimSuffix(source, "/")); r != loc && r != "" {
+			return strings.TrimLeft(r, "/\\")
+		}
+		return loc
+	},
 	"risks": func() []string { return []string{"critical", "high", "medium", "low", "none"} },
 }
 

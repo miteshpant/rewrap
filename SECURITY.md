@@ -1,0 +1,39 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Please report vulnerabilities privately through GitHub:
+**Security → Report a vulnerability** on this repository
+(https://github.com/miteshpant/rewrap/security/advisories/new).
+Do not open public issues for security problems.
+
+You will get an acknowledgement within 3 working days. Fixes for confirmed
+issues are released as soon as they are ready, with an advisory crediting the
+reporter (unless you prefer otherwise).
+
+## Scope
+
+In scope: the RWP format and its implementations, key handling, the scanner
+(including crashes on malicious input), migration safety (any path that can
+lose or corrupt data), the server and agent.
+
+## Current status
+
+- No external cryptographic audit has been done yet. One is planned before 1.0.
+- All primitives come from the Go standard library: `crypto/mlkem`
+  (ML-KEM-768, FIPS 203), `crypto/ecdh` (X25519), `crypto/aes` +
+  `crypto/cipher` (AES-256-GCM), `crypto/sha3`, `crypto/hkdf`, `crypto/hmac`.
+  Rewrap implements no primitive itself.
+- The local keyring stores private keys unencrypted in a file with mode 0600.
+  It is meant for development and single hosts; use a KMS-backed provider in
+  production.
+- Header metadata (`meta`) is authenticated but **not encrypted**.
+
+## Design choices you may want to review
+
+- Hybrid KEM combiner: `SHA3-256(label || ss_mlkem || ss_x25519 || eph_pk || pk_x25519)`,
+  modelled on X-Wing (spec/RWP-v1.md).
+- DEK wrapping uses AES-256-GCM with a fixed nonce under a key that is fresh
+  for every wrap.
+- Payload chunks use a counter nonce with a last-chunk flag (STREAM), so
+  truncation and extension are detected.

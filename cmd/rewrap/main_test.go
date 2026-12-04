@@ -1,0 +1,194 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/johannesboyne/gofakes3"
+	"github.com/johannesboyne/gofakes3/backend/s3mem"
+)
+
+type result struct {
+	code           int
+	stdout, stderr string
+}
+
+func cli(t *testing.T, stdin string, args ...string) result {
+	t.Helper()
+	var out, errb bytes.Buffer
+	code := run(args, strings.NewReader(stdin), &out, &errb)
+	return result{code, out.String(), errb.String()}
+}
+
+func TestVersionAndHelp(t *testing.T) {
+	if r := cli(t, "", "version"); r.code != 0 || !strings.Contains(r.stdout, "rewrap") {
+		t.Fatalf("version: %+v", r)
+	}
+	if r := cli(t, ""); r.code != 2 || !strings.Contains(r.stderr, "Usage") {
+		t.Fatalf("no args: %+v", r)
+	}
+	if r := cli(t, "", "frobnicate"); r.code != 2 {
+		t.Fatalf("unknown command: %+v", r)
+	}
+}
+
+func TestKeygenEncryptDecrypt(t *testing.T) {
+	dir := t.TempDir()
+	kr := filepath.Join(dir, "keyring.json")
+	if r := cli(t, "", "keygen", "--keyring", kr); r.code != 0 || !strings.Contains(r.stdout, "rk_") {
+		t.Fatalf("keygen: %+v", r)
+	}
+	in := filepath.Join(dir, "plain.txt")
+	os.WriteFile(in, []byte("top secret"), 0o644)
+	enc := filepath.Join(dir, "plain.txt.rwp")
+	if r := cli(t, "", "encrypt", "--keyring", kr, "-p", "pq-hybrid-25y", "-o", enc, in); r.code != 0 {
+		t.Fatalf("encrypt: %+v", r)
+	}
+	r := cli(t, "", "inspect", enc)
+	if r.code != 0 || !strings.Contains(r.stdout, "pq-hybrid-25y") || !strings.Contains(r.stdout, "X25519MLKEM768") {
+		t.Fatalf("inspect: %+v", r)
+	}
+	// decrypt to stdout, flags after the positional argument
+	r = cli(t, "", "decrypt", enc, "--keyring", kr)
+	if r.code != 0 || r.stdout != "top secret" {
+		t.Fatalf("decrypt: %+v", r)
+	}
+	// stdin -> stdout pipeline
+	r = cli(t, "piped", "encrypt", "--keyring", kr)
+	if r.code != 0 || !strings.HasPrefix(r.stdout, "RWP\x01") {
+		t.Fatalf("encrypt stdin: code=%d", r.code)
+	}
+	r2 := cli(t, r.stdout, "decrypt", "--keyring", kr)
+	if r2.code != 0 || r2.stdout != "piped" {
+		t.Fatalf("decrypt stdin: %+v", r2)
+	}
+}
+
+func TestKeysAndPolicies(t *testing.T) {
+	kr := filepath.Join(t.TempDir(), "k.json")
+	cli(t, "", "keygen", "--keyring", kr, "--scheme", "X25519", "--label", "old")
+	r := cli(t, "", "keys", "--keyring", kr)
+	if r.code != 0 || !strings.Contains(r.stdout, "X25519") || !strings.Contains(r.stdout, "old") {
+		t.Fatalf("keys: %+v", r)
+	}
+	r = cli(t, "", "policies")
+	if r.code != 0 || !strings.Contains(r.stdout, "pq-hybrid") || !strings.Contains(r.stdout, "deprecated") {
+		t.Fatalf("policies: %+v", r)
+	}
+}
+
+func TestDemoScanMigrateFlow(t *testing.T) {
+	dir := t.TempDir()
+	r := cli(t, "", "demo", dir)
+	if r.code != 0 {
+		t.Fatalf("demo: %+v", r)
+	}
+	data := filepath.Join(dir, "data")
+	kr := filepath.Join(dir, "keys", "keyring.json")
+	pgpKey := filepath.Join(dir, "keys", "pgp-private.asc")
+
+	report := filepath.Join(dir, "report.html")
+	r = cli(t, "", "scan", data, "-o", report)
+	if r.code != 0 {
+		t.Fatalf("scan: %+v", r)
+	}
+	html, _ := os.ReadFile(report)
+	if !bytes.Contains(html, []byte("Quantum Exposure Report")) {
+		t.Fatal("html report not written")
+	}
+
+	jsonOut := filepath.Join(dir, "scan.json")
+	cli(t, "", "scan", data, "--format", "json", "-o", jsonOut)
+	var res struct {
+		Score   int
+		Summary struct {
+			QuantumVulnerable int `json:"quantum_vulnerable"`
+		}
+	}
+	b, _ := os.ReadFile(jsonOut)
+	if err := json.Unmarshal(b, &res); err != nil || res.Summary.QuantumVulnerable < 4 {
+		t.Fatalf("scan json: %v %+v", err, res)
+	}
+
+	// CI gate: fail when anything is high or worse.
+	if r := cli(t, "", "scan", data, "--format", "json", "-o", filepath.Join(dir, "x.json"), "--fail-on", "high"); r.code != 3 {
+		t.Fatalf("--fail-on high: code %d", r.code)
+	}
+
+	r = cli(t, "", "plan", data, "--keyring", kr, "--pgp-key", pgpKey)
+	if r.code != 0 || !strings.Contains(r.stdout, "planned") {
+		t.Fatalf("plan: %+v", r)
+	}
+	r = cli(t, "", "migrate", data, "--keyring", kr, "--pgp-key", pgpKey, "--policy", "pq-hybrid", "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "done") {
+		t.Fatalf("migrate: %+v", r)
+	}
+
+	// After migrating, a re-scan scores better.
+	cli(t, "", "scan", data, "--format", "json", "-o", jsonOut)
+	var after struct{ Score int }
+	b, _ = os.ReadFile(jsonOut)
+	json.Unmarshal(b, &after)
+	if after.Score <= res.Score {
+		t.Fatalf("score did not improve: %d -> %d", res.Score, after.Score)
+	}
+
+	// report converts a saved scan.
+	out := filepath.Join(dir, "converted.sarif")
+	if r := cli(t, "", "report", jsonOut, "-o", out); r.code != 0 {
+		t.Fatalf("report: %+v", r)
+	}
+	if s, _ := os.ReadFile(out); !bytes.Contains(s, []byte(`"2.1.0"`)) {
+		t.Fatal("sarif not written")
+	}
+}
+
+func TestMigrateRequiresConfirmation(t *testing.T) {
+	dir := t.TempDir()
+	cli(t, "", "demo", dir)
+	r := cli(t, "n\n", "migrate", filepath.Join(dir, "data"), "--keyring", filepath.Join(dir, "keys", "keyring.json"))
+	if r.code == 0 || !strings.Contains(r.stderr, "aborted") {
+		t.Fatalf("migrate without --yes should ask: %+v", r)
+	}
+}
+
+func TestErrorsAreReadable(t *testing.T) {
+	r := cli(t, "", "decrypt", filepath.Join(t.TempDir(), "missing.rwp"))
+	if r.code != 1 || !strings.Contains(r.stderr, "rewrap:") {
+		t.Fatalf("missing file: %+v", r)
+	}
+	r = cli(t, "", "scan", "gs://bucket")
+	if r.code != 1 {
+		t.Fatalf("bad location: %+v", r)
+	}
+}
+
+func TestDemoUploadToS3(t *testing.T) {
+	srv := httptest.NewServer(gofakes3.New(s3mem.New()).Server())
+	defer srv.Close()
+	t.Setenv("AWS_ACCESS_KEY_ID", "test")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+	t.Setenv("AWS_REGION", "us-east-1")
+	t.Setenv("REWRAP_S3_ENDPOINT", srv.URL)
+
+	dir := t.TempDir()
+	r := cli(t, "", "demo", dir, "--upload", "s3://legacy-backups/prod")
+	if r.code != 0 || !strings.Contains(r.stdout, "Uploaded") {
+		t.Fatalf("demo --upload: %+v", r)
+	}
+	r = cli(t, "", "scan", "s3://legacy-backups/prod", "--format", "json")
+	if r.code != 0 || !strings.Contains(r.stdout, "s3://legacy-backups/prod/backups/") {
+		t.Fatalf("scan s3: code=%d stderr=%s", r.code, r.stderr)
+	}
+	kr := filepath.Join(dir, "keys", "keyring.json")
+	pk := filepath.Join(dir, "keys", "pgp-private.asc")
+	r = cli(t, "", "migrate", "s3://legacy-backups/prod", "--keyring", kr, "--pgp-key", pk, "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "5 done") {
+		t.Fatalf("migrate s3: %+v", r)
+	}
+}

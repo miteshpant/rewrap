@@ -1,0 +1,39 @@
+site_name: Rewrap
+site_description: Find the encryption that will break. Upgrade it with one command.
+site_url: https://miteshpant.github.io/rewrap/
+repo_url: https://github.com/miteshpant/rewrap
+repo_name: miteshpant/rewrap
+edit_uri: edit/main/docs/
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      toggle: { icon: material/brightness-7, name: Dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      toggle: { icon: material/brightness-4, name: Light mode }
+  features: [content.code.copy, navigation.sections]
+markdown_extensions:
+  - admonition
+  - attr_list
+  - pymdownx.tabbed:
+      alternate_style: true
+  - tables
+  - pymdownx.highlight
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Scanning: scanning.md
+  - Migrating: migrating.md
+  - Go SDK: sdk.md
+  - CI integration: ci.md
+  - RWP format spec: spec.md
+  - Live demo report: demo-report.html

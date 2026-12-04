@@ -12,3 +12,7 @@ __pycache__/
 .venv/
 target/
 /site/
+/demo/out/
+/docs/spec.md
+/docs/demo-report.html
+/docs/demo-report.json

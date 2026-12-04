@@ -75,12 +75,12 @@ footer{margin-top:40px;color:var(--muted);font-size:13px}
 <table id="findings">
 <thead><tr><th>Risk</th><th>Location</th><th>Format</th><th>Algorithms</th><th>Fix</th></tr></thead>
 <tbody>
-{{range .Findings}}<tr>
+{{$src := .Source}}{{range .Findings}}<tr>
 <td><span class="pill c-{{.Risk}}">{{.Risk}}</span>{{if .QuantumVulnerable}}<div class="muted" style="font-size:12px">quantum-vulnerable</div>{{end}}</td>
-<td class="loc"><code>{{.Location}}</code>{{if .Detail}}<div class="muted" style="font-size:12px">{{.Detail}}</div>{{end}}</td>
+<td class="loc"><code title="{{.Location}}">{{rel $src .Location}}</code>{{if .Detail}}<div class="muted" style="font-size:12px">{{.Detail}}</div>{{end}}</td>
 <td>{{.Format}}</td>
 <td>{{algos .Algorithms}}</td>
-<td>{{migrateLabel .Migrate}}{{if .Advice}}<div class="muted" style="font-size:12px">{{.Advice}}</div>{{end}}</td>
+<td>{{if eq .Risk.String "none"}}No action needed{{else}}{{migrateLabel .Migrate}}{{end}}{{if .Advice}}<div class="muted" style="font-size:12px">{{.Advice}}</div>{{end}}</td>
 </tr>{{else}}<tr><td colspan="5" class="muted">No cryptographic material found.</td></tr>{{end}}
 </tbody>
 </table>
