@@ -12,10 +12,16 @@ attestation, created by GitHub Actions when the release workflow built it. It
 proves the archive came from this repository's workflow at a specific commit.
 
 ```bash
-gh attestation verify rewrap_<version>_linux_amd64.tar.gz --repo miteshpant/rewrap
+gh attestation verify rewrap_<version>_linux_amd64.tar.gz --repo miteshpant/rewrap \
+  --signer-workflow miteshpant/rewrap/.github/workflows/release.yml \
+  --source-ref refs/tags/v<version>
 ```
 
-An SBOM attestation (SPDX) is attached the same way, and `rewrap.spdx.json`
+`--signer-workflow` and `--source-ref` matter: without them, an attestation
+made by any workflow in the repository, on any branch, would also pass.
+
+An SBOM attestation (SPDX) is attached the same way to every archive (Linux,
+macOS and Windows), and `rewrap.spdx.json`
 and `rewrap.cdx.json` (CycloneDX) are published with each release.
 
 ## 2. Signed checksums
@@ -26,17 +32,22 @@ transparency log. No long-lived signing key exists that could leak.
 
 ```bash
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity-regexp '^https://github.com/miteshpant/rewrap/.github/workflows/release.yml@' \
+  --certificate-identity https://github.com/miteshpant/rewrap/.github/workflows/release.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
+Use the exact identity, not a pattern: a pattern such as `release.yml@.*`
+also accepts a signature made by the workflow on a branch, before review.
+
 ## 3. Rebuild it yourself
 
-Release binaries are reproducible: built with `-trimpath`, without VCS
-stamping and with empty build IDs, so the same commit and Go version produce
-identical bytes on any machine. A CI workflow checks this on every change by
-building twice from different directories with separate caches.
+Release binaries and archives are reproducible: built by
+`scripts/release-build.sh` with `-trimpath`, without VCS stamping and with
+empty build IDs, and archived with fixed timestamps, owners, modes and file
+order. The same commit and Go version produce identical bytes on any machine.
+A CI workflow checks this on every change by building all six targets twice
+from different directories with separate caches.
 
 ```bash
 git clone https://github.com/miteshpant/rewrap && cd rewrap
@@ -44,8 +55,10 @@ git checkout v<version>
 ./scripts/repro-check.sh v<version>      # builds twice and compares
 ```
 
-Compare the printed hashes with the binaries in the release archive (use the
-Go version named in `go.mod`).
+Compare the printed hashes with `BINARIES-SHA256SUMS` from the release (use
+the Go version named in `go.mod`). `rewrap-server-ee` embeds the licence
+vendor key, so it matches only when you set `VENDOR_PUBKEY` to the published
+key; every other binary matches as is.
 
 ## Container images
 
@@ -54,10 +67,15 @@ build provenance and an SBOM:
 
 ```bash
 cosign verify ghcr.io/miteshpant/rewrap:<version> \
-  --certificate-identity-regexp '^https://github.com/miteshpant/rewrap/.github/workflows/docker.yml@' \
+  --certificate-identity https://github.com/miteshpant/rewrap/.github/workflows/docker.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-gh attestation verify oci://ghcr.io/miteshpant/rewrap:<version> --repo miteshpant/rewrap
+gh attestation verify oci://ghcr.io/miteshpant/rewrap:<version> --repo miteshpant/rewrap \
+  --signer-workflow miteshpant/rewrap/.github/workflows/docker.yml \
+  --source-ref refs/tags/v<version>
 ```
+
+The `latest` and `sha-…` images are built from `main`, so their identity ends
+in `@refs/heads/main` instead.
 
 ## What this does and does not prove
 

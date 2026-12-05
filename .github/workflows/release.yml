@@ -1,53 +1,44 @@
 name: Release
+# Runs once, when a release is published. Tags pushed without a release do
+# not build, so each release is built and signed exactly once.
 on:
-  push:
-    tags: ["v*"]
   release:
     types: [published]
 permissions:
-  contents: write
-  id-token: write      # keyless signing (Sigstore) and build provenance
-  attestations: write
+  contents: read
 concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: false
 jobs:
-  binaries:
+  # Builds and tests with read-only permissions: no signing identity and no
+  # write token is available to the build, its tests or its dependencies.
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - name: Test
-        run: go test ./...
-      - name: Build
+          cache: false
+      - name: Check release inputs
+        env:
+          VENDOR_PUBKEY: ${{ vars.REWRAP_VENDOR_PUBKEY }}
         run: |
           set -euo pipefail
-          mkdir -p dist
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-            os=${target%/*}; arch=${target#*/}; ext=""
-            [ "$os" = windows ] && ext=".exe"
-            name="rewrap_${GITHUB_REF_NAME#v}_${os}_${arch}"
-            mkdir -p "build/$name"
-            for cmd in rewrap rewrap-server rewrap-agent; do
-              CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
-                -ldflags "-s -w -buildid= -X github.com/miteshpant/rewrap.Version=${GITHUB_REF_NAME}" \
-                -o "build/$name/$cmd$ext" ./cmd/$cmd
-            done
-            if [ "$os" = linux ]; then
-              CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -tags ee -trimpath -buildvcs=false \
-                -ldflags "-s -w -buildid= -X github.com/miteshpant/rewrap.Version=${GITHUB_REF_NAME} -X github.com/miteshpant/rewrap/ee/license.VendorPublicKey=${{ vars.REWRAP_VENDOR_PUBKEY }}" \
-                -o "build/$name/rewrap-server-ee" ./cmd/rewrap-server
-              cp ee/LICENSE "build/$name/Rewrap-Enterprise-License.txt"
-            fi
-            mkdir -p "build/$name/licenses"
-            cp LICENSE LICENSING.md README.md "build/$name/"
-            cp licenses/* "build/$name/licenses/"
-            if [ "$os" = windows ]; then (cd build && zip -qr "../dist/$name.zip" "$name"); \
-            else tar -C build -czf "dist/$name.tar.gz" "$name"; fi
-          done
-          (cd dist && sha256sum * > SHA256SUMS)
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::not a version tag: $GITHUB_REF_NAME"; exit 1; }
+          # Without the vendor key the enterprise server would accept no
+          # licence at all; never publish such a build.
+          [ -n "$VENDOR_PUBKEY" ] || { echo "::error::repository variable REWRAP_VENDOR_PUBKEY is not set"; exit 1; }
+      - name: Test
+        run: go test ./...
+      - name: Build (reproducible; see scripts/release-build.sh)
+        env:
+          VENDOR_PUBKEY: ${{ vars.REWRAP_VENDOR_PUBKEY }}
+        run: ./scripts/release-build.sh "$GITHUB_REF_NAME" dist
       - name: SBOM (SPDX and CycloneDX) for Rewrap itself
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
@@ -63,14 +54,43 @@ jobs:
           output-file: dist/rewrap.cdx.json
           upload-artifact: false
           upload-release-assets: false
+      - name: Checksums
+        run: cd dist && sha256sum *.tar.gz *.zip BINARIES-SHA256SUMS rewrap.spdx.json rewrap.cdx.json > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Signs and publishes what the build job produced. Only this job holds the
+  # signing identity and write access, and it runs no project code.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # upload release assets
+      id-token: write      # keyless signing (Sigstore) and build provenance
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist
+          path: dist
+      - name: Re-check checksums
+        run: cd dist && sha256sum --check --strict SHA256SUMS
       - name: SLSA build provenance
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
-          subject-path: dist/*
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
       - name: SBOM attestation
         uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
         with:
-          subject-path: dist/*.tar.gz
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
           sbom-path: dist/rewrap.spdx.json
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
       - name: Sign checksums (Sigstore keyless)
@@ -78,4 +98,4 @@ jobs:
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: dist/*
-          generate_release_notes: true
+          fail_on_unmatched_files: true

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -474,9 +475,22 @@ func TestVersionVerify(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("version --verify: %+v", r)
 	}
-	for _, want := range []string{"SHA-256", "gh attestation verify", "--repo miteshpant/rewrap", "cosign verify-blob", "SHA256SUMS.sigstore.json", "repro-check.sh"} {
+	for _, want := range []string{"SHA-256", "gh attestation verify", "--repo miteshpant/rewrap", "cosign verify-blob", "SHA256SUMS.sigstore.json", "repro-check.sh",
+		// Exact signer identities: a regexp ending in "@" accepts a
+		// signature made by the workflow on any branch or tag.
+		"--signer-workflow miteshpant/rewrap/.github/workflows/release.yml",
+		"--certificate-identity https://github.com/miteshpant/rewrap/.github/workflows/release.yml@refs/tags/v0.1.0-dev",
+		"--source-ref refs/tags/v0.1.0-dev",
+		"rewrap_0.1.0-dev_" + runtime.GOOS + "_" + runtime.GOARCH,
+		"development build",
+	} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("missing %q in:\n%s", want, r.stdout)
+		}
+	}
+	for _, bad := range []string{"identity-regexp", "<version>", "<os>"} {
+		if strings.Contains(r.stdout, bad) {
+			t.Errorf("unexpected %q in:\n%s", bad, r.stdout)
 		}
 	}
 }

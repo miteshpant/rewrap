@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -288,27 +289,39 @@ func printVerify(e *env) error {
 			f.Close()
 		}
 	}
-	v := rewrap.Version
+	ver := strings.TrimPrefix(rewrap.Version, "v")
+	tag := "v" + ver
+	ext := "tar.gz"
+	if runtime.GOOS == "windows" {
+		ext = "zip"
+	}
+	archive := fmt.Sprintf("rewrap_%s_%s_%s.%s", ver, runtime.GOOS, runtime.GOARCH, ext)
+	if strings.Contains(ver, "-dev") {
+		fmt.Fprintf(e.stdout, "\nThis is a development build: no release %s exists, so the commands below\nonly show what to run for a released version.\n", tag)
+	}
+	const wf = "miteshpant/rewrap/.github/workflows/release.yml"
 	fmt.Fprintf(e.stdout, `
-This binary's SHA-256: %s
+This binary's SHA-256: %[1]s
 A binary cannot vouch for itself: check it with independent tools.
 
 1. Build provenance (GitHub CLI): the archive was built by this repository's
-   release workflow from a tagged commit.
-     gh attestation verify rewrap_<version>_<os>_<arch>.tar.gz --repo miteshpant/rewrap
+   release workflow from the tag %[2]s.
+     gh attestation verify %[3]s --repo miteshpant/rewrap \
+       --signer-workflow %[4]s --source-ref refs/tags/%[2]s
 
-2. Signed checksums (Sigstore cosign):
+2. Signed checksums (Sigstore cosign), bound to the release workflow at %[2]s:
      cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-       --certificate-identity-regexp '^https://github.com/miteshpant/rewrap/.github/workflows/release.yml@' \
+       --certificate-identity https://github.com/%[4]s@refs/tags/%[2]s \
        --certificate-oidc-issuer https://token.actions.githubusercontent.com
      sha256sum --check --ignore-missing SHA256SUMS
 
 3. Reproduce the build from source (same commit, same Go version):
-     git clone https://github.com/miteshpant/rewrap && cd rewrap && git checkout %s
-     ./scripts/repro-check.sh %s
+     git clone https://github.com/miteshpant/rewrap && cd rewrap && git checkout %[2]s
+     ./scripts/repro-check.sh %[2]s
+   Compare with BINARIES-SHA256SUMS from the release.
 
 Details: https://miteshpant.github.io/rewrap/verify/
-`, sum, v, v)
+`, sum, tag, archive, wf)
 	return nil
 }
 
