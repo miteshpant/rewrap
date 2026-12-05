@@ -13,6 +13,8 @@ RUN for c in rewrap rewrap-server rewrap-agent; do \
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/ /usr/local/bin/
+COPY --from=build /src/LICENSE /src/LICENSING.md /src/THIRD_PARTY_NOTICES.md /usr/share/doc/rewrap/
+COPY --from=build /src/licenses/ /usr/share/doc/rewrap/licenses/
 WORKDIR /work
 ENTRYPOINT ["rewrap"]
 CMD ["--help"]

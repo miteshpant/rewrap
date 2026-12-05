@@ -35,7 +35,7 @@ for target in $targets; do
       -o "$dir/rewrap-server-ee" ./cmd/rewrap-server
     cp ee/LICENSE "$dir/Rewrap-Enterprise-License.txt"
   fi
-  cp LICENSE LICENSING.md README.md "$dir/"
+  cp LICENSE LICENSING.md README.md THIRD_PARTY_NOTICES.md "$dir/"
   cp licenses/* "$dir/licenses/"
   (cd "$build" && find "$name" -maxdepth 1 -type f -name 'rewrap*' ! -name '*.txt' | sort | xargs sha256sum) >> "$out/BINARIES-SHA256SUMS"
   chmod -R u=rwX,go=rX "$dir"

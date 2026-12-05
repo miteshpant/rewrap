@@ -1,0 +1,29 @@
+Additional permission under section 7 of the GNU Affero General Public
+License, version 3, for Rewrap
+
+The AGPL-3.0-only parts of Rewrap (server/, agent/, cmd/rewrap-server/ and
+cmd/rewrap-agent/) are distributed with the following additional permission
+from their copyright holders, as allowed by section 7 of the AGPL-3.0:
+
+  If you modify this Program, or any covered work, by linking or combining it
+  with the Enterprise Software in the ee/ directory of the Rewrap repository
+  (or a modified version of it), which is licensed under the Rewrap
+  Enterprise License, the licensors of this Program grant you additional
+  permission to convey the resulting work. Corresponding Source for the
+  non-source form of such a combination need not include the source code of
+  the Enterprise Software, but the Enterprise Software's own source, as
+  published in the Rewrap repository, remains subject to the Rewrap
+  Enterprise License, and the AGPL-3.0 parts of the combination remain under
+  the AGPL-3.0.
+
+The rewrap-server-ee binary is such a combination. This permission does not
+change the terms of the Enterprise Software, and it does not extend to any
+other code. You may remove it from copies of the AGPL-3.0 parts you
+distribute, in which case those copies can no longer be combined with the
+Enterprise Software.
+
+Contributions to the AGPL-3.0 parts are accepted under the Contributor
+License Agreement (CLA.md), which lets the maintainers grant this permission
+for contributed code too.
+
+This text has not yet been reviewed by a lawyer.
