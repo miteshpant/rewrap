@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"github.com/miteshpant/rewrap/pkg/keyring"
+	"github.com/miteshpant/rewrap/pkg/sig"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -323,6 +325,47 @@ func TestSignVerifyAndReanchor(t *testing.T) {
 	}
 	if r := cli(t, "", "verify", "--keyring", other, "--embedded-key", doc+".rws"); r.code != 0 || !strings.Contains(r.stdout, "embedded") {
 		t.Fatalf("--embedded-key: %+v", r)
+	}
+}
+
+// An envelope signed with a classical-only key in the keyring verifies, but
+// is reported as classical, and --require-pq rejects it. An envelope whose
+// algorithm differs from the keyring key's scheme is rejected outright.
+func TestVerifyClassicalSignature(t *testing.T) {
+	dir := t.TempDir()
+	krPath := filepath.Join(dir, "k.json")
+	kr, err := keyring.Open(krPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := kr.Generate("Ed25519", "old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := kr.Save(); err != nil {
+		t.Fatal(err)
+	}
+	doc := filepath.Join(dir, "doc.txt")
+	os.WriteFile(doc, []byte("d"), 0o644)
+	env, err := sig.SignDocument(sig.SignRequest{Scheme: sig.Ed25519{}, KID: k.KID, Private: k.Private, Public: k.Public, Document: strings.NewReader("d")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := env.Marshal()
+	os.WriteFile(doc+".rws", raw, 0o644)
+	r := cli(t, "", "verify", "--keyring", krPath, doc+".rws")
+	if r.code != 0 || !strings.Contains(r.stdout, "classical") || !strings.Contains(r.stdout, "not quantum-safe") {
+		t.Fatalf("classical verify: %+v", r)
+	}
+	if r := cli(t, "", "verify", "--keyring", krPath, "--require-pq", doc+".rws"); r.code == 0 {
+		t.Fatalf("--require-pq accepted a classical signature: %+v", r)
+	}
+	// The envelope names a different algorithm from the key: refused.
+	env.Alg = sig.NameHybrid
+	raw, _ = env.Marshal()
+	os.WriteFile(doc+".rws", raw, 0o644)
+	if r := cli(t, "", "verify", "--keyring", krPath, doc+".rws"); r.code == 0 || !strings.Contains(r.stderr+r.stdout, "scheme") {
+		t.Fatalf("algorithm mismatch accepted: %+v", r)
 	}
 }
 

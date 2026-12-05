@@ -93,7 +93,7 @@ age
 Signatures
   sign [--anchor old.sig] <file>   Hybrid Ed25519 + ML-DSA-65 detached signature (<file>.rws);
                                    --anchor countersigns existing classical signatures
-  verify <file.rws> [file]         Verify a signature and its anchors
+  verify [--require-pq] <file.rws> [file]   Verify a signature and its anchors (says if it is classical-only)
 
 Keys and policies
   keygen [--scheme S] [--label L] [--rotate]   Create a key (X25519MLKEM768, X25519, Ed25519MLDSA65)
@@ -1309,6 +1309,7 @@ func cmdVerify(e *env, args []string) error {
 	fs := newFlags(e, "verify")
 	c := addCommon(fs)
 	embedded := fs.Bool("embedded-key", false, "verify with the public key inside the signature when the signer is not in the keyring (proves integrity, not identity)")
+	requirePQ := fs.Bool("require-pq", false, "fail unless the signature is post-quantum (reject classical-only algorithms such as Ed25519)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -1334,6 +1335,9 @@ func cmdVerify(e *env, args []string) error {
 	}
 	pub, trust := []byte(nil), "keyring"
 	if k, ok := kr.Get(env.KID); ok {
+		if k.Scheme != env.Alg {
+			return exitError{exitErr, fmt.Sprintf("INVALID: the signature says %s but key %s has scheme %s", env.Alg, k.KID, k.Scheme)}
+		}
 		pub = k.Public
 	} else if *embedded && len(env.Public) > 0 {
 		pub, trust = env.Public, "embedded key (integrity only: the signer is not in your keyring)"
@@ -1358,8 +1362,15 @@ func cmdVerify(e *env, args []string) error {
 	if !res.Valid {
 		return exitError{exitErr, "INVALID: " + res.Reason}
 	}
-	fmt.Fprintf(e.stdout, "valid: %s signed %s by %s (%s); %d anchor(s) checked, %d not found; trusted via %s\n",
-		docPath, res.Signed, res.KID, res.Alg, res.AnchorsChecked, res.AnchorsUnchecked, trust)
+	kind := "post-quantum"
+	if !res.PostQuantum {
+		if *requirePQ {
+			return exitError{exitErr, fmt.Sprintf("INVALID: %s is a classical signature, not quantum-safe (--require-pq)", res.Alg)}
+		}
+		kind = "classical, not quantum-safe: a quantum attacker could forge it"
+	}
+	fmt.Fprintf(e.stdout, "valid: %s signed %s by %s (%s, %s); %d anchor(s) checked, %d not found; trusted via %s\n",
+		docPath, res.Signed, res.KID, res.Alg, kind, res.AnchorsChecked, res.AnchorsUnchecked, trust)
 	return nil
 }
 

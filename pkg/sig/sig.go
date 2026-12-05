@@ -248,7 +248,10 @@ func ParseEnvelope(b []byte) (*Envelope, error) {
 
 // Result is the outcome of verification.
 type Result struct {
-	Valid            bool   `json:"valid"`
+	Valid bool `json:"valid"`
+	// PostQuantum is false for a classical-only algorithm (Ed25519): such a
+	// signature can be forged by a quantum attacker.
+	PostQuantum      bool   `json:"post_quantum"`
 	Alg              string `json:"alg"`
 	KID              string `json:"kid"`
 	Signed           string `json:"signed"`
@@ -265,6 +268,7 @@ func (e *Envelope) Verify(doc io.Reader, pub []byte, anchors map[string][]byte) 
 	if err != nil {
 		return res, err
 	}
+	res.PostQuantum = s.PostQuantum()
 	if !s.Verify(pub, e.statement(), e.Sig) {
 		res.Reason = "signature does not verify"
 		return res, nil
