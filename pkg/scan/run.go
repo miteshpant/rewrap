@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -255,17 +256,53 @@ func Assess(s Summary, truncated bool) string {
 // only on how many findings are at risk, never on how many are safe, so
 // harmless files cannot dilute real problems, and the worst finding caps it:
 // any critical finding keeps it below 40, any high below 70, any medium
-// below 90.
+// below 90. ScoreReason says which.
 func Score(s Summary) int {
 	c, h, m, l := s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"]
-	v := 100 - (25*c + 10*h + 3*m + l)
+	// The worst finding sets a ceiling, so no number of harmless files can
+	// make a critical key look fine; below it, the score decays smoothly
+	// with the weighted count of findings, so it keeps separating estates
+	// (4 critical findings from 40) and rises with every one fixed.
+	// Findings without risk never enter it: volume cannot dilute risk.
+	ceiling := 100.0
 	switch {
 	case c > 0:
-		v = min(v, 39)
+		ceiling = 39
 	case h > 0:
-		v = min(v, 69)
+		ceiling = 69
 	case m > 0:
-		v = min(v, 89)
+		ceiling = 89
+	case l > 0:
+		ceiling = 99
 	}
-	return max(v, 0)
+	points := float64(25*c + 10*h + 3*m + l)
+	return int(math.Floor(ceiling * math.Exp(-points/scoreScale)))
+}
+
+// scoreScale sets how fast the score falls: 4 critical findings keep about
+// 78% of the ceiling, 10 about 53%, 40 about 8%, 100 none.
+const scoreScale = 400
+
+// ScoreReason explains the score in one line: what holds it down, or that
+// nothing does. It is empty when nothing was found at all.
+func ScoreReason(s Summary) string {
+	plural := func(n int, what string) string {
+		if n == 1 {
+			return fmt.Sprintf("1 %s finding", what)
+		}
+		return fmt.Sprintf("%d %s findings", n, what)
+	}
+	switch {
+	case s.ByRisk["critical"] > 0:
+		return "Held below 40 by " + plural(s.ByRisk["critical"], "critical") + "; it rises as they are fixed."
+	case s.ByRisk["high"] > 0:
+		return "Held below 70 by " + plural(s.ByRisk["high"], "high") + "; it rises as they are fixed."
+	case s.ByRisk["medium"] > 0:
+		return "Held below 90 by " + plural(s.ByRisk["medium"], "medium") + "; it rises as they are fixed."
+	case s.ByRisk["low"] > 0:
+		return "Only low-risk findings remain (" + plural(s.ByRisk["low"], "low") + ")."
+	case s.Findings > 0:
+		return "No quantum-vulnerable or weak cryptography found."
+	}
+	return ""
 }

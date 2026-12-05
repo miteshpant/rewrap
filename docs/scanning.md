@@ -48,11 +48,21 @@ Every object's first 256 KiB identify its format. Beyond that, a scan also:
 Binary files are judged by their head only. `--shallow` turns the deep pass
 off for speed.
 
-The exposure score starts at 100 and loses 25 points per critical finding, 10
-per high, 3 per medium and 1 per low, down to 0. The worst finding also caps
-it: any critical keeps it below 40, any high below 70, any medium below 90.
-It counts only findings at risk, never safe ones, so a pile of harmless files
-cannot make real problems look small.
+The exposure score runs from 100 (nothing at risk) down to 0. The worst
+finding sets a ceiling: any critical finding keeps it below 40, any high below
+70, any medium below 90. Below that ceiling it falls smoothly with the
+weighted count of findings at risk (critical 25, high 10, medium 3, low 1):
+
+```text
+score = floor(ceiling × e^(−points / 400))
+```
+
+so 1 critical finding scores 36, 4 score 30, 10 score 20 and 40 score 3. The
+score keeps telling a small problem from a large one and rises with every
+finding fixed. It counts only findings at risk, never safe ones, so a pile of
+harmless files cannot make real problems look small. Every report prints the
+reason next to the score, for example "Held below 40 by 10 critical
+findings".
 
 Every result also says how complete its evidence is (`assessment`):
 

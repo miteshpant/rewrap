@@ -135,7 +135,8 @@ const views = {
       ov.assessment === 'none'
         ? h('div', { class: 'card kpi score' }, h('div', { class: 'v c-critical' }, '?'), h('div', { class: 'l' }, 'Not assessed: nothing could be read yet. This is not a clean result.'))
         : h('div', { class: 'card kpi score' }, h('div', { class: 'v c-' + scoreClass(ov.score) }, ov.score),
-            h('div', { class: 'l' }, 'Exposure score (100 = nothing at risk)' + (ov.assessment === 'partial' ? ` · incomplete evidence (${ov.errors} unreadable)` : ''))),
+            h('div', { class: 'l' }, 'Exposure score (100 = nothing at risk)' + (ov.assessment === 'partial' ? ` · incomplete evidence (${ov.errors} unreadable)` : '')),
+            ov.score_reason ? h('div', { class: 'l' }, ov.score_reason) : null),
       h('div', { class: 'card kpi' }, h('div', { class: 'v' }, ov.objects.toLocaleString()), h('div', { class: 'l' }, 'objects scanned')),
       h('div', { class: 'card kpi' }, h('div', { class: 'v' }, ov.findings.toLocaleString()), h('div', { class: 'l' }, 'objects with cryptography')),
       h('div', { class: 'card kpi' }, h('div', { class: 'v c-high' }, ov.quantum_vulnerable.toLocaleString()), h('div', { class: 'l' }, 'quantum-vulnerable')),

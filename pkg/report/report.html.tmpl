@@ -48,7 +48,7 @@ footer{margin-top:40px;color:var(--muted);font-size:13px}
     {{else}}<div class="big c-{{scoreClass .Score}}">{{.Score}}</div>
     <div><strong>Exposure score</strong> (100 = nothing at risk)
     {{if eq .Assessment "partial"}}<br><strong class="c-high">Incomplete evidence:</strong> {{.Summary.Errors}} of {{.Summary.Objects}} objects could not be read{{if .Truncated}}, and the scan stopped at its object limit{{end}}.{{end}}<br>{{end}}
-    <span class="muted">{{.Summary.QuantumVulnerable}} of {{.Summary.Findings}} protected objects rely on quantum-vulnerable cryptography.</span></div>
+    {{with scoreReason .Summary}}<span>{{.}}</span><br>{{end}}<span class="muted">{{.Summary.QuantumVulnerable}} of {{.Summary.Findings}} protected objects rely on quantum-vulnerable cryptography.</span></div>
   </div>
   <div class="card kpi"><div class="v">{{.Summary.Objects}}</div><div class="l">objects scanned ({{bytes .Summary.Bytes}})</div></div>
   <div class="card kpi"><div class="v">{{.Summary.Findings}}</div><div class="l">objects with cryptography</div></div>
