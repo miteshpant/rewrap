@@ -41,8 +41,13 @@ jobs:
           fi
           wc -l top.csv
       - name: Probe
+        env:
+          # Passed through the environment, never pasted into the script,
+          # so a dispatch input cannot inject shell code.
+          MAX_SITES: ${{ github.event.inputs.max_sites || '0' }}
         run: |
-          args=(--list index/sectors.csv --list top.csv:top --optout index/optout.txt --out out --max "${{ github.event.inputs.max_sites || 0 }}")
+          [[ "$MAX_SITES" =~ ^[0-9]+$ ]] || { echo "::error::max_sites must be a number"; exit 1; }
+          args=(--list index/sectors.csv --list top.csv:top --optout index/optout.txt --out out --max "$MAX_SITES")
           [ -s prev/latest.json ] && args+=(--previous prev/latest.json)
           [ -s prev/history.json ] && args+=(--history prev/history.json)
           go run ./cmd/rewrap index "${args[@]}"

@@ -11,7 +11,7 @@ version="${1:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}"
 out="${2:-dist}"
 name="rewrap-airgap-${version}"
 stage="${out}/${name}"
-ldflags="-s -w -X github.com/miteshpant/rewrap.Version=${version}"
+ldflags="-s -w -buildid= -X github.com/miteshpant/rewrap.Version=${version}"
 if [ -n "${REWRAP_VENDOR_PUBKEY:-}" ]; then
   ldflags="${ldflags} -X github.com/miteshpant/rewrap/ee/license.VendorPublicKey=${REWRAP_VENDOR_PUBKEY}"
 fi
@@ -19,11 +19,11 @@ fi
 mkdir -p "${stage}/bin" "${stage}/licenses"
 for arch in amd64 arm64; do
   for cmd in rewrap rewrap-server rewrap-agent; do
-    CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "${ldflags}" -o "${stage}/bin/linux-${arch}/${cmd}" "./cmd/${cmd}"
+    CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -buildvcs=false -ldflags "${ldflags}" -o "${stage}/bin/linux-${arch}/${cmd}" "./cmd/${cmd}"
   done
-  CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -tags ee -trimpath -ldflags "${ldflags}" -o "${stage}/bin/linux-${arch}/rewrap-server-ee" ./cmd/rewrap-server
+  CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -tags ee -trimpath -buildvcs=false -ldflags "${ldflags}" -o "${stage}/bin/linux-${arch}/rewrap-server-ee" ./cmd/rewrap-server
 done
-cp LICENSE LICENSING.md README.md SECURITY.md "${stage}/"
+cp LICENSE LICENSING.md README.md SECURITY.md THIRD_PARTY_NOTICES.md "${stage}/"
 cp licenses/* "${stage}/licenses/"
 cp ee/LICENSE "${stage}/licenses/Rewrap-Enterprise-License.txt"
 cp -r spec "${stage}/spec"
