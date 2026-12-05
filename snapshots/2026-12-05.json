@@ -1,12 +1,12 @@
 {
-  "date": "2026-12-05T05:33:45.990997293Z",
+  "date": "2026-12-05T06:50:35.067836646Z",
   "tool": "rewrap 0.1.0-dev",
   "summary": {
     "scanned": 1096,
-    "reachable": 864,
-    "post_quantum": 542,
+    "reachable": 865,
+    "post_quantum": 543,
     "legacy_tls": 189,
-    "percent_pq": 62.7,
+    "percent_pq": 62.8,
     "categories": {
       "bank": {
         "reachable": 42,
@@ -44,8 +44,8 @@
         "percent_pq": 58.3
       },
       "top": {
-        "reachable": 735,
-        "post_quantum": 462,
+        "reachable": 736,
+        "post_quantum": 463,
         "percent_pq": 62.9
       }
     },
@@ -54,7 +54,7 @@
       "ECDH-P384": 6,
       "ECDH-P521": 6,
       "X25519": 228,
-      "X25519MLKEM768": 542
+      "X25519MLKEM768": 543
     }
   },
   "results": [
@@ -2070,7 +2070,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "tls handshake: read tcp 10.1.0.153:47480-\u003e16.15.42.194:443: read: connection reset by peer"
+      "error": "tls handshake: read tcp 10.1.1.82:56630-\u003e16.15.32.219:443: read: connection reset by peer"
     },
     {
       "domain": "spotify.com",
@@ -4844,12 +4844,11 @@
       "domain": "gnu.org",
       "category": "top",
       "rank": 357,
-      "host": "www.gnu.org",
       "reachable": true,
       "post_quantum": false,
       "group": "X25519",
       "version": "TLS 1.3",
-      "legacy_tls": false,
+      "legacy_tls": true,
       "cert_key": "RSA-2048"
     },
     {
@@ -4892,7 +4891,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "tls handshake: read tcp 10.1.0.153:59010-\u003e16.15.172.237:443: read: connection reset by peer"
+      "error": "tls handshake: read tcp 10.1.1.82:33550-\u003e16.15.237.9:443: read: connection reset by peer"
     },
     {
       "domain": "bsky.app",
@@ -6100,10 +6099,13 @@
       "domain": "kwai.net",
       "category": "top",
       "rank": 478,
-      "reachable": false,
+      "host": "www.kwai.net",
+      "reachable": true,
       "post_quantum": false,
+      "group": "X25519",
+      "version": "TLS 1.2",
       "legacy_tls": false,
-      "error": "timed out"
+      "cert_key": "RSA-2048"
     },
     {
       "domain": "shein.com",
@@ -6147,7 +6149,7 @@
       "group": "X25519MLKEM768",
       "version": "TLS 1.3",
       "legacy_tls": false,
-      "cert_key": "ECDSA-P-256"
+      "cert_key": "RSA-2048"
     },
     {
       "domain": "footprintdns.com",
@@ -6343,8 +6345,8 @@
       "post_quantum": true,
       "group": "X25519MLKEM768",
       "version": "TLS 1.3",
-      "legacy_tls": false,
-      "cert_key": "RSA-2048"
+      "legacy_tls": true,
+      "cert_key": "ECDSA-P-256"
     },
     {
       "domain": "dropcatch.com",
@@ -6375,7 +6377,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "tls handshake: read tcp 10.1.0.153:35534-\u003e16.15.228.136:443: read: connection reset by peer"
+      "error": "tls handshake: read tcp 10.1.1.82:43812-\u003e16.15.183.89:443: read: connection reset by peer"
     },
     {
       "domain": "eventbrite.com",
@@ -6553,13 +6555,10 @@
       "domain": "chinamobile.com",
       "category": "top",
       "rank": 521,
-      "host": "www.chinamobile.com",
-      "reachable": true,
+      "reachable": false,
       "post_quantum": false,
-      "group": "ECDH-P256",
-      "version": "TLS 1.2",
-      "legacy_tls": true,
-      "cert_key": "RSA-2048"
+      "legacy_tls": false,
+      "error": "timed out"
     },
     {
       "domain": "inmobi.com",
@@ -8329,10 +8328,12 @@
       "domain": "gosuslugi.ru",
       "category": "top",
       "rank": 693,
-      "reachable": false,
+      "reachable": true,
       "post_quantum": false,
+      "group": "X25519",
+      "version": "TLS 1.3",
       "legacy_tls": false,
-      "error": "timed out"
+      "cert_key": "RSA-2048"
     },
     {
       "domain": "free.fr",
@@ -8531,9 +8532,9 @@
       "category": "top",
       "rank": 712,
       "reachable": true,
-      "post_quantum": false,
-      "group": "X25519",
-      "version": "TLS 1.2",
+      "post_quantum": true,
+      "group": "X25519MLKEM768",
+      "version": "TLS 1.3",
       "legacy_tls": false,
       "cert_key": "RSA-2048"
     },
@@ -9353,10 +9354,13 @@
       "domain": "crwdcntrl.net",
       "category": "top",
       "rank": 789,
-      "reachable": false,
+      "host": "www.crwdcntrl.net",
+      "reachable": true,
       "post_quantum": false,
+      "group": "ECDH-P256",
+      "version": "TLS 1.2",
       "legacy_tls": false,
-      "error": "timed out"
+      "cert_key": "RSA-2048"
     },
     {
       "domain": "prnewswire.com",
@@ -10942,7 +10946,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "tls handshake: read tcp 10.1.0.153:51622-\u003e94.139.253.29:443: read: connection reset by peer"
+      "error": "tls handshake: read tcp 10.1.1.82:56962-\u003e94.139.253.29:443: read: connection reset by peer"
     },
     {
       "domain": "onet.pl",
@@ -11272,13 +11276,10 @@
       "domain": "inkuai.com",
       "category": "top",
       "rank": 972,
-      "host": "www.inkuai.com",
-      "reachable": true,
+      "reachable": false,
       "post_quantum": false,
-      "group": "X25519",
-      "version": "TLS 1.2",
-      "legacy_tls": true,
-      "cert_key": "RSA-2048"
+      "legacy_tls": false,
+      "error": "DNS lookup failed"
     },
     {
       "domain": "jd.com",

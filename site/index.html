@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Quantum Readiness Index: 62.7% of sites support post-quantum TLS</title>
+<title>Quantum Readiness Index: 62.8% of sites support post-quantum TLS</title>
 <meta name="description" content="Which well-known websites can negotiate post-quantum key exchange today? Updated weekly by the open-source Rewrap project.">
-<meta property="og:title" content="Quantum Readiness Index: 62.7% of sites support post-quantum TLS">
-<meta property="og:description" content="542 of 864 sites negotiate a hybrid ML-KEM key exchange. Updated 2026-12-05.">
+<meta property="og:title" content="Quantum Readiness Index: 62.8% of sites support post-quantum TLS">
+<meta property="og:description" content="543 of 865 sites negotiate a hybrid ML-KEM key exchange. Updated 2026-12-05.">
 <style>
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1c1c1a;--muted:#5f5f5a;--line:#e4e3de;--yes:#15803d;--no:#b42318;--warn:#a16207;--accent:#3b3b8f;--bar:#3b3b8f}
 @media (prefers-color-scheme:dark){:root{--bg:#121211;--panel:#1b1b19;--ink:#ecebe6;--muted:#a3a29b;--line:#302f2c;--yes:#4ade80;--no:#f87171;--warn:#facc15;--accent:#a5b4fc;--bar:#a5b4fc}}
@@ -46,14 +46,14 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <p class="muted" style="font-size:14px">In December 2026 the Office of the National Cyber Director, NSA and CISA called on industry and government to "expeditiously upgrade our digital infrastructure", building on Executive Order 14412 on post-quantum readiness, while assessing that recent advances "do not present an immediate and widespread threat" (<a href="https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities">joint statement</a>). This index tracks that upgrade for key exchange. It is independent and not affiliated with any government agency.</p>
 
 <div class="hero">
-  <div class="big yes">62.7%</div>
-  <div><strong>542 of 864</strong> reachable sites negotiate a post-quantum key exchange.
-  </div>
+  <div class="big yes">62.8%</div>
+  <div><strong>543 of 865</strong> reachable sites negotiate a post-quantum key exchange.
+  <br><span class="muted">&#43;0.1 points since 2026-12-05.</span></div>
 </div>
 
 <div class="grid">
   <div class="card kpi"><div class="v">1096</div><div class="l">sites checked</div></div>
-  <div class="card kpi"><div class="v yes">542</div><div class="l">post-quantum ready</div></div>
+  <div class="card kpi"><div class="v yes">543</div><div class="l">post-quantum ready</div></div>
   <div class="card kpi"><div class="v no">322</div><div class="l">not yet post-quantum</div></div>
   <div class="card kpi"><div class="v warn">189</div><div class="l">still accept TLS 1.0 / 1.1</div></div>
 </div>
@@ -65,14 +65,18 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <div class="cat"><div>Cloud and SaaS <span class="muted">(15)</span></div><div class="track"><div class="fill" style="width:80.0%"></div></div><div class="num">80.0%</div></div>
 <div class="cat"><div>Security vendors <span class="muted">(13)</span></div><div class="track"><div class="fill" style="width:69.2%"></div></div><div class="num">69.2%</div></div>
 <div class="cat"><div>Banks <span class="muted">(42)</span></div><div class="track"><div class="fill" style="width:64.3%"></div></div><div class="num">64.3%</div></div>
-<div class="cat"><div>Top sites <span class="muted">(735)</span></div><div class="track"><div class="fill" style="width:62.9%"></div></div><div class="num">62.9%</div></div>
+<div class="cat"><div>Top sites <span class="muted">(736)</span></div><div class="track"><div class="fill" style="width:62.9%"></div></div><div class="num">62.9%</div></div>
 <div class="cat"><div>Communications <span class="muted">(12)</span></div><div class="track"><div class="fill" style="width:58.3%"></div></div><div class="num">58.3%</div></div>
 <div class="cat"><div>Government <span class="muted">(19)</span></div><div class="track"><div class="fill" style="width:57.9%"></div></div><div class="num">57.9%</div></div>
 <div class="cat"><div>Healthcare <span class="muted">(14)</span></div><div class="track"><div class="fill" style="width:57.1%"></div></div><div class="num">57.1%</div></div>
 <div class="cat"><div>Energy <span class="muted">(14)</span></div><div class="track"><div class="fill" style="width:42.9%"></div></div><div class="num">42.9%</div></div>
 </div>
 
-
+<h2>Changes since 2026-12-05</h2>
+<div class="grid">
+  <div class="card"><strong class="yes">Adopted post-quantum (1)</strong><div class="muted" style="font-size:14px;margin-top:6px">globalsign.com</div></div>
+  <div class="card"><strong class="no">Dropped it (0)</strong><div class="muted" style="font-size:14px;margin-top:6px">none</div></div>
+</div>
 
 <h2>All sites</h2>
 <div class="controls">
@@ -2260,13 +2264,13 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td>TLS 1.3 <span class="pill warn">1.0/1.1</span></td>
 <td>ECDSA-P-256</td>
 </tr>
-<tr data-pq="no" data-legacy="">
+<tr data-pq="no" data-legacy="legacy">
 <td class="num muted">357</td>
 <td><code>gnu.org</code></td>
 <td>Top sites</td>
 <td><span class="pill no">no</span></td>
 <td><code>X25519</code></td>
-<td>TLS 1.3</td>
+<td>TLS 1.3 <span class="pill warn">1.0/1.1</span></td>
 <td>RSA-2048</td>
 </tr>
 <tr data-pq="yes" data-legacy="">
@@ -3053,6 +3057,15 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td>RSA-2048</td>
 </tr>
 <tr data-pq="no" data-legacy="">
+<td class="num muted">478</td>
+<td><code>kwai.net</code></td>
+<td>Top sites</td>
+<td><span class="pill no">no</span></td>
+<td><code>X25519</code></td>
+<td>TLS 1.2</td>
+<td>RSA-2048</td>
+</tr>
+<tr data-pq="no" data-legacy="">
 <td class="num muted">479</td>
 <td><code>shein.com</code></td>
 <td>Top sites</td>
@@ -3086,7 +3099,7 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td><span class="pill yes">yes</span></td>
 <td><code>X25519MLKEM768</code></td>
 <td>TLS 1.3</td>
-<td>ECDSA-P-256</td>
+<td>RSA-2048</td>
 </tr>
 <tr data-pq="no" data-legacy="">
 <td class="num muted">484</td>
@@ -3196,14 +3209,14 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td>TLS 1.2</td>
 <td>RSA-2048</td>
 </tr>
-<tr data-pq="yes" data-legacy="">
+<tr data-pq="yes" data-legacy="legacy">
 <td class="num muted">501</td>
 <td><code>foxnews.com</code></td>
 <td>Top sites</td>
 <td><span class="pill yes">yes</span></td>
 <td><code>X25519MLKEM768</code></td>
-<td>TLS 1.3</td>
-<td>RSA-2048</td>
+<td>TLS 1.3 <span class="pill warn">1.0/1.1</span></td>
+<td>ECDSA-P-256</td>
 </tr>
 <tr data-pq="yes" data-legacy="">
 <td class="num muted">502</td>
@@ -3348,15 +3361,6 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td><code>X25519MLKEM768</code></td>
 <td>TLS 1.3 <span class="pill warn">1.0/1.1</span></td>
 <td>ECDSA-P-256</td>
-</tr>
-<tr data-pq="no" data-legacy="legacy">
-<td class="num muted">521</td>
-<td><code>chinamobile.com</code></td>
-<td>Top sites</td>
-<td><span class="pill no">no</span></td>
-<td><code>ECDH-P256</code></td>
-<td>TLS 1.2 <span class="pill warn">1.0/1.1</span></td>
-<td>RSA-2048</td>
 </tr>
 <tr data-pq="yes" data-legacy="legacy">
 <td class="num muted">522</td>
@@ -4429,6 +4433,15 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td>TLS 1.3 <span class="pill warn">1.0/1.1</span></td>
 <td>ECDSA-P-256</td>
 </tr>
+<tr data-pq="no" data-legacy="">
+<td class="num muted">693</td>
+<td><code>gosuslugi.ru</code></td>
+<td>Top sites</td>
+<td><span class="pill no">no</span></td>
+<td><code>X25519</code></td>
+<td>TLS 1.3</td>
+<td>RSA-2048</td>
+</tr>
 <tr data-pq="yes" data-legacy="">
 <td class="num muted">694</td>
 <td><code>free.fr</code></td>
@@ -4564,13 +4577,13 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td>TLS 1.3</td>
 <td>RSA-2048</td>
 </tr>
-<tr data-pq="no" data-legacy="">
+<tr data-pq="yes" data-legacy="">
 <td class="num muted">712</td>
 <td><code>globalsign.com</code></td>
 <td>Top sites</td>
-<td><span class="pill no">no</span></td>
-<td><code>X25519</code></td>
-<td>TLS 1.2</td>
+<td><span class="pill yes">yes</span></td>
+<td><code>X25519MLKEM768</code></td>
+<td>TLS 1.3</td>
 <td>RSA-2048</td>
 </tr>
 <tr data-pq="yes" data-legacy="">
@@ -5112,6 +5125,15 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td><code>X25519</code></td>
 <td>TLS 1.2</td>
 <td>RSA-4096</td>
+</tr>
+<tr data-pq="no" data-legacy="">
+<td class="num muted">789</td>
+<td><code>crwdcntrl.net</code></td>
+<td>Top sites</td>
+<td><span class="pill no">no</span></td>
+<td><code>ECDH-P256</code></td>
+<td>TLS 1.2</td>
+<td>RSA-2048</td>
 </tr>
 <tr data-pq="yes" data-legacy="">
 <td class="num muted">790</td>
@@ -6470,15 +6492,6 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td><span class="pill no">no</span></td>
 <td><code>ECDH-P384</code></td>
 <td>TLS 1.3</td>
-<td>RSA-2048</td>
-</tr>
-<tr data-pq="no" data-legacy="legacy">
-<td class="num muted">972</td>
-<td><code>inkuai.com</code></td>
-<td>Top sites</td>
-<td><span class="pill no">no</span></td>
-<td><code>X25519</code></td>
-<td>TLS 1.2 <span class="pill warn">1.0/1.1</span></td>
 <td>RSA-2048</td>
 </tr>
 <tr data-pq="no" data-legacy="legacy">
@@ -8033,7 +8046,7 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td class="num muted">77</td>
 <td><code>lsrelayaccess.com</code></td>
 <td>Top sites</td>
-<td><span class="muted">tls handshake: read tcp 10.1.0.153:47480-&gt;16.15.42.194:443: read: connection reset by peer</span></td>
+<td><span class="muted">tls handshake: read tcp 10.1.1.82:56630-&gt;16.15.32.219:443: read: connection reset by peer</span></td>
 <td><code></code></td>
 <td></td>
 <td></td>
@@ -8672,7 +8685,7 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td class="num muted">361</td>
 <td><code>elasticbeanstalk.com</code></td>
 <td>Top sites</td>
-<td><span class="muted">tls handshake: read tcp 10.1.0.153:59010-&gt;16.15.172.237:443: read: connection reset by peer</span></td>
+<td><span class="muted">tls handshake: read tcp 10.1.1.82:33550-&gt;16.15.237.9:443: read: connection reset by peer</span></td>
 <td><code></code></td>
 <td></td>
 <td></td>
@@ -8948,15 +8961,6 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td></td>
 </tr>
 <tr data-pq="" data-legacy="">
-<td class="num muted">478</td>
-<td><code>kwai.net</code></td>
-<td>Top sites</td>
-<td><span class="muted">timed out</span></td>
-<td><code></code></td>
-<td></td>
-<td></td>
-</tr>
-<tr data-pq="" data-legacy="">
 <td class="num muted">483</td>
 <td><code>footprintdns.com</code></td>
 <td>Top sites</td>
@@ -9014,7 +9018,7 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td class="num muted">504</td>
 <td><code>amagi.tv</code></td>
 <td>Top sites</td>
-<td><span class="muted">tls handshake: read tcp 10.1.0.153:35534-&gt;16.15.228.136:443: read: connection reset by peer</span></td>
+<td><span class="muted">tls handshake: read tcp 10.1.1.82:43812-&gt;16.15.183.89:443: read: connection reset by peer</span></td>
 <td><code></code></td>
 <td></td>
 <td></td>
@@ -9033,6 +9037,15 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td><code>e2ro.com</code></td>
 <td>Top sites</td>
 <td><span class="muted">DNS lookup failed</span></td>
+<td><code></code></td>
+<td></td>
+<td></td>
+</tr>
+<tr data-pq="" data-legacy="">
+<td class="num muted">521</td>
+<td><code>chinamobile.com</code></td>
+<td>Top sites</td>
+<td><span class="muted">timed out</span></td>
 <td><code></code></td>
 <td></td>
 <td></td>
@@ -9488,15 +9501,6 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td></td>
 </tr>
 <tr data-pq="" data-legacy="">
-<td class="num muted">693</td>
-<td><code>gosuslugi.ru</code></td>
-<td>Top sites</td>
-<td><span class="muted">timed out</span></td>
-<td><code></code></td>
-<td></td>
-<td></td>
-</tr>
-<tr data-pq="" data-legacy="">
 <td class="num muted">701</td>
 <td><code>dnse0.com</code></td>
 <td>Top sites</td>
@@ -9663,15 +9667,6 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td><code>gpcloudservice.com</code></td>
 <td>Top sites</td>
 <td><span class="muted">DNS lookup failed</span></td>
-<td><code></code></td>
-<td></td>
-<td></td>
-</tr>
-<tr data-pq="" data-legacy="">
-<td class="num muted">789</td>
-<td><code>crwdcntrl.net</code></td>
-<td>Top sites</td>
-<td><span class="muted">timed out</span></td>
 <td><code></code></td>
 <td></td>
 <td></td>
@@ -9878,7 +9873,7 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td class="num muted">940</td>
 <td><code>ad-tech.ru</code></td>
 <td>Top sites</td>
-<td><span class="muted">tls handshake: read tcp 10.1.0.153:51622-&gt;94.139.253.29:443: read: connection reset by peer</span></td>
+<td><span class="muted">tls handshake: read tcp 10.1.1.82:56962-&gt;94.139.253.29:443: read: connection reset by peer</span></td>
 <td><code></code></td>
 <td></td>
 <td></td>
@@ -9913,6 +9908,15 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <tr data-pq="" data-legacy="">
 <td class="num muted">970</td>
 <td><code>usgovtrafficmanager.net</code></td>
+<td>Top sites</td>
+<td><span class="muted">DNS lookup failed</span></td>
+<td><code></code></td>
+<td></td>
+<td></td>
+</tr>
+<tr data-pq="" data-legacy="">
+<td class="num muted">972</td>
+<td><code>inkuai.com</code></td>
 <td>Top sites</td>
 <td><span class="muted">DNS lookup failed</span></td>
 <td><code></code></td>
