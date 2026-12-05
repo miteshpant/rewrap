@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"net/http"
 	"os"
 	"strings"
 
@@ -38,9 +37,8 @@ func GCPDefaultToken(ctx context.Context) (string, error) {
 	if t := os.Getenv("GOOGLE_OAUTH_ACCESS_TOKEN"); t != "" {
 		return t, nil
 	}
-	req, _ := http.NewRequestWithContext(ctx, "GET", "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token", nil)
-	req.Header.Set("Metadata-Flavor", "Google")
-	return metadataToken(req)
+	return cachedMetadataToken(ctx, "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+		map[string]string{"Metadata-Flavor": "Google"})
 }
 
 // Type implements Provider.

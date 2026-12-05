@@ -290,10 +290,14 @@ func openHeader(src io.Reader, ids []Unwrapper) (*Header, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	var transient error
 	for _, r := range h.Recipients {
 		for _, id := range ids {
 			dek, err := id.Unwrap(r)
 			if err != nil {
+				if !errors.Is(err, ErrNotForMe) && transient == nil {
+					transient = err // e.g. KMS throttling: report it, not "no key"
+				}
 				continue
 			}
 			if !hmac.Equal(mac, headerMAC(dek, h.Salt, authed)) {
@@ -301,6 +305,9 @@ func openHeader(src io.Reader, ids []Unwrapper) (*Header, []byte, error) {
 			}
 			return h, dek, nil
 		}
+	}
+	if transient != nil {
+		return h, nil, fmt.Errorf("rwp: unwrapping the data key failed: %w", transient)
 	}
 	return h, nil, ErrNoIdentity
 }

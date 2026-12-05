@@ -2,6 +2,7 @@ package kms
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/keyring"
@@ -308,5 +310,70 @@ func TestFactoryRegistry(t *testing.T) {
 	ps, err := LoadConfig(cfg)
 	if err != nil || len(ps) != 1 || ps[0].Type() != "kms:hsm-a" {
 		t.Fatalf("plugin provider: %v %v", ps, err)
+	}
+}
+
+func TestThrottledCallsAreRetried(t *testing.T) {
+	old := retryBase
+	retryBase = time.Millisecond
+	defer func() { retryBase = old }()
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls < 3 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			w.Write([]byte(`{"errors":["rate limit"]}`))
+			return
+		}
+		w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+	var out map[string]bool
+	if err := doJSON(context.Background(), "POST", srv.URL, nil, map[string]string{}, &out); err != nil || !out["ok"] || calls != 3 {
+		t.Fatalf("err %v calls %d", err, calls)
+	}
+	// Permanent errors are not retried.
+	calls = 0
+	deny := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer deny.Close()
+	if err := doJSON(context.Background(), "POST", deny.URL, nil, nil, nil); err == nil || calls != 1 {
+		t.Fatalf("403 retried %d times: %v", calls, err)
+	}
+	// Cancellation stops retries.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	calls = 0
+	if err := doJSON(ctx, "POST", srv.URL, nil, nil, nil); err == nil {
+		t.Fatal("cancelled call succeeded")
+	}
+}
+
+func TestMetadataTokensAreCached(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Write([]byte(`{"access_token":"t1","expires_in":3600}`))
+	}))
+	defer srv.Close()
+	for i := 0; i < 100; i++ {
+		tok, err := cachedMetadataToken(context.Background(), srv.URL, map[string]string{"Metadata": "true"})
+		if err != nil || tok != "t1" {
+			t.Fatalf("%v %q", err, tok)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("100 KMS calls fetched the token %d times", calls)
+	}
+	// Azure sends expires_in as a string.
+	az := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"access_token":"t2","expires_in":"60"}`))
+	}))
+	defer az.Close()
+	if tok, err := cachedMetadataToken(context.Background(), az.URL, nil); err != nil || tok != "t2" {
+		t.Fatalf("%v %q", err, tok)
 	}
 }
