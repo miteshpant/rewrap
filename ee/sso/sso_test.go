@@ -275,3 +275,32 @@ func TestLosingTheRoleDisablesTheAccount(t *testing.T) {
 		t.Fatalf("token of a user whose role was removed still works: %d", resp.StatusCode)
 	}
 }
+
+// Microsoft Entra ID sends no email_verified claim, and its email claim is
+// not verified by default. With email_verified_claim set to "xms_edov"
+// (Entra's "email domain owner verified" optional claim), sign-in works
+// only when Entra vouches for the address.
+func TestEntraVerifiedEmailClaim(t *testing.T) {
+	entra := map[string]any{"sub": "e1", "email": "ops@example.com", "groups": []string{"rewrap-ops"}, "xms_edov": true}
+	e := setup(t, nil)
+	if resp := e.login(entra); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("default config accepted a token without email_verified: %d", resp.StatusCode)
+	}
+	e = setup(t, func(c *Config) { c.EmailVerifiedClaim = "xms_edov" })
+	if resp := e.login(entra); resp.StatusCode == http.StatusForbidden {
+		t.Fatal("xms_edov=true refused")
+	}
+	if code, p := e.me(); code != 200 || p.Email != "ops@example.com" {
+		t.Fatalf("not signed in: %d %+v", code, p)
+	}
+	for i, c := range []map[string]any{
+		{"sub": "e2", "email": "x@example.com", "groups": []string{"rewrap-ops"}},                         // claim missing
+		{"sub": "e3", "email": "x@example.com", "groups": []string{"rewrap-ops"}, "xms_edov": false},      // not verified
+		{"sub": "e4", "email": "x@example.com", "groups": []string{"rewrap-ops"}, "email_verified": true}, // wrong claim
+	} {
+		e := setup(t, func(c *Config) { c.EmailVerifiedClaim = "xms_edov" })
+		if resp := e.login(c); resp.StatusCode != http.StatusForbidden {
+			t.Errorf("case %d accepted: %d", i, resp.StatusCode)
+		}
+	}
+}

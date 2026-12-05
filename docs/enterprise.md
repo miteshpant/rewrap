@@ -49,6 +49,13 @@ Release archives include a prebuilt `rewrap-server-ee` for Linux.
 - The OIDC client secret comes from `REWRAP_OIDC_CLIENT_SECRET` (keep it out
   of the file). Register the redirect URL with your IdP.
 - Leave `default_role` empty to refuse sign-in to users without a mapped group.
+- Sign-in requires a verified email address: the claim named by
+  `email_verified_claim` (default `email_verified`) must be true.
+  **Microsoft Entra ID** sends no `email_verified`, and its `email` claim can
+  be set to an address the user does not own. Add the optional claim
+  `xms_edov` (email domain owner verified) to the ID token in the app
+  registration and set `"email_verified_claim": "xms_edov"`. Never point this
+  setting at a claim that is always true.
 - Browser sessions use a Secure, HttpOnly, SameSite=Lax cookie;
   state-changing requests also require the `X-Rewrap-CSRF` header, which the
   UI sends. Serve the control plane over HTTPS; for a local plain-HTTP trial

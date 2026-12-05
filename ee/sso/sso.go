@@ -40,6 +40,11 @@ type Config struct {
 	DefaultRole    string            `json:"default_role,omitempty"`
 	Admins         []string          `json:"admins,omitempty"` // emails that are always admin (bootstrap)
 	AllowedDomains []string          `json:"allowed_domains,omitempty"`
+	// EmailVerifiedClaim names the boolean claim that must be true for the
+	// email address to be trusted. Default "email_verified". Microsoft Entra
+	// ID sends none: add the optional claim xms_edov (email domain owner
+	// verified) to the app registration and set this to "xms_edov".
+	EmailVerifiedClaim string `json:"email_verified_claim,omitempty"`
 }
 
 // SSO is a server extension.
@@ -54,6 +59,9 @@ type SSO struct {
 
 // New returns the extension; users must be registered too.
 func New(cfg Config, u *users.Users) *SSO {
+	if cfg.EmailVerifiedClaim == "" {
+		cfg.EmailVerifiedClaim = "email_verified"
+	}
 	if cfg.RoleClaim == "" {
 		cfg.RoleClaim = "groups"
 	}
@@ -185,7 +193,7 @@ func (s *SSO) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	email, _ := claims["email"].(string)
 	name, _ := claims["name"].(string)
-	verified, _ := claims["email_verified"].(bool)
+	verified := isTrue(claims[s.cfg.EmailVerifiedClaim])
 	if email == "" || !verified {
 		page(w, http.StatusForbidden, "Your account has no verified email address.")
 		return
@@ -260,4 +268,16 @@ func (s *SSO) role(email string, claims map[string]any) string {
 		}
 	}
 	return best
+}
+
+// isTrue accepts a JSON boolean true, or the strings "true" and "1" that
+// some identity providers send for boolean claims.
+func isTrue(v any) bool {
+	switch v := v.(type) {
+	case bool:
+		return v
+	case string:
+		return v == "true" || v == "1"
+	}
+	return false
 }
