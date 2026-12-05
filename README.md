@@ -73,7 +73,10 @@ sign-on, compliance evidence (NIST, CNSA 2.0, PCI DSS, DORA) and a
 tamper-evident audit log, all free. [Control plane](docs/control-plane.md)
 
 **Gate it in CI.** A GitHub Action reports findings to code scanning and can
-fail a build when critical findings appear. [CI integration](docs/ci.md)
+fail a build when critical findings appear. There is also a GitLab CI
+template, pre-commit hooks, a Helm chart, and CBOM exchange with
+Dependency-Track and CBOMkit. [CI integration](docs/ci.md) ·
+[Integrations](docs/integrations.md)
 
 ## Why now
 

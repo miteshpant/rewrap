@@ -45,10 +45,15 @@ check fails the step fails. If neither tool is available it builds from
 source instead; it never installs a binary checked only against a checksum
 downloaded from the same place. Supported on Linux and macOS runners.
 
+## GitLab CI and pre-commit
+
+See [Integrations](integrations.md) for the GitLab CI template and the
+pre-commit hooks.
+
 ## Any CI system
 
 ```bash
-go install github.com/miteshpant/rewrap/cmd/rewrap@latest
+curl -fsSL https://miteshpant.github.io/rewrap/install.sh | sh   # or: go install github.com/miteshpant/rewrap/cmd/rewrap@latest
 rewrap scan . --format sarif -o rewrap.sarif --fail-on critical
 rewrap scan . --format markdown -o rewrap.md   # human-readable summary
 ```

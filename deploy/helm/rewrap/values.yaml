@@ -1,0 +1,130 @@
+# Rewrap Helm chart. See docs/integrations.md#kubernetes-helm.
+
+image:
+  repository: ghcr.io/miteshpant/rewrap
+  # Defaults to the chart's appVersion. Prefer pinning a digest in production:
+  # set digest to the sha256 of the release image.
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+server:
+  enabled: true
+  # SQLite runs one server only. For several replicas use PostgreSQL
+  # (database.url) and an audit key shared by every replica (auditKey).
+  replicas: 1
+
+  database:
+    # Empty: SQLite on the persistent volume below.
+    # Or a PostgreSQL URL without the password, e.g.
+    # postgres://rewrap@db.internal:5432/rewrap?sslmode=verify-full
+    url: ""
+    # Secret holding the PostgreSQL password, read into PGPASSWORD.
+    passwordSecret:
+      name: ""
+      key: password
+
+  # Secret holding the key that seals the audit log. Required with
+  # PostgreSQL; with SQLite it defaults to a file next to the database.
+  # Create it with: kubectl create secret generic rewrap-audit-key --from-file=audit-key=<(openssl rand 32)
+  auditKey:
+    secretName: ""
+    key: audit-key
+
+  # Bootstrap admin token. Leave existingSecret empty to have the chart create
+  # one (kept across upgrades); read it with the command in the install notes.
+  adminToken:
+    existingSecret: ""
+    key: admin-token
+    # Remove the bootstrap token once SSO administrators exist.
+    disable: false
+
+  # Team features config (REWRAP_EE_CONFIG): SSO, SIEM forwarding, ...
+  # Name of a Secret with a key "ee.json". Optional.
+  teamConfigSecret: ""
+  # Secret with the OIDC client secret (REWRAP_OIDC_CLIENT_SECRET). Optional.
+  oidcClientSecret:
+    name: ""
+    key: client-secret
+
+  # Serve HTTPS from the server itself (a kubernetes.io/tls Secret). Agents
+  # need HTTPS unless they reach the server on loopback.
+  tls:
+    secretName: ""
+
+  persistence:
+    # Holds the SQLite database and its audit key. Not used with PostgreSQL.
+    enabled: true
+    size: 5Gi
+    storageClass: ""
+    accessModes: [ReadWriteOnce]
+    existingClaim: ""
+
+  service:
+    type: ClusterIP
+    port: 8080
+
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts:
+      - host: rewrap.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+    #  - secretName: rewrap-tls
+    #    hosts: [rewrap.example.com]
+
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  extraEnv: []
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+
+agent:
+  # Agents usually run next to the data, often outside this cluster. Enable
+  # this to run one in the cluster, for data it can reach from here.
+  enabled: false
+  # Register the agent in the server UI (Agents page), then store its token:
+  #   kubectl create secret generic rewrap-agent-token --from-literal=token=rwa_...
+  tokenSecret:
+    name: rewrap-agent-token
+    key: token
+  # agent.json. The agent only touches these sources, whatever the server asks.
+  config:
+    # https:// URL of the server; plain http:// is refused except on loopback.
+    server: https://rewrap.example.com
+    sources: []
+    allow_migrate: false
+    secrecy_years: 10
+    poll_interval: 15s
+  # Secret with a "kms.json" key, mounted as the agent's KMS config. Optional.
+  kmsConfigSecret: ""
+  # Secret with a "keyring.json" key, mounted as the agent's keyring. Optional.
+  keyringSecret: ""
+  # Migration journals. Use a persistent claim if the agent migrates.
+  stateVolume:
+    existingClaim: ""
+  # Volumes holding the data to scan, and where to mount them. Mount them
+  # read-only unless allow_migrate is true.
+  extraVolumes: []
+  extraVolumeMounts: []
+  extraEnv: []
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 1Gi}
+  serviceAccount:
+    # Annotations for cloud workload identity (e.g. AWS IRSA, GKE Workload
+    # Identity) so the agent reads S3 or KMS without stored keys.
+    annotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}

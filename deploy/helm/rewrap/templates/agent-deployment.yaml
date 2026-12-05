@@ -1,0 +1,130 @@
+{{- if .Values.agent.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "rewrap.fullname" . }}-agent
+  labels:
+    {{- include "rewrap.labels" . | nindent 4 }}
+    app.kubernetes.io/component: agent
+  {{- with .Values.agent.serviceAccount.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "rewrap.fullname" . }}-agent
+  labels:
+    {{- include "rewrap.labels" . | nindent 4 }}
+    app.kubernetes.io/component: agent
+spec:
+  replicas: 1   # one agent per registration token
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "rewrap.selector" (dict "root" . "component" "agent") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "rewrap.labels" . | nindent 8 }}
+        app.kubernetes.io/component: agent
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/agent-configmap.yaml") . | sha256sum }}
+        {{- with .Values.agent.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "rewrap.fullname" . }}-agent
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "rewrap.podSecurity" . | nindent 8 }}
+      containers:
+        - name: agent
+          image: {{ include "rewrap.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["rewrap-agent"]
+          args: ["--config=/etc/rewrap/agent/agent.json"]
+          env:
+            - name: HOME
+              value: /tmp
+            - name: REWRAP_AGENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.agent.tokenSecret.name }}
+                  key: {{ .Values.agent.tokenSecret.key }}
+            {{- with .Values.agent.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          securityContext:
+            {{- include "rewrap.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.agent.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: config
+              mountPath: /etc/rewrap/agent
+              readOnly: true
+            - name: state
+              mountPath: /var/lib/rewrap-agent
+            {{- if .Values.agent.keyringSecret }}
+            - name: keyring
+              mountPath: /etc/rewrap/keyring
+              readOnly: true
+            {{- end }}
+            {{- if .Values.agent.kmsConfigSecret }}
+            - name: kms
+              mountPath: /etc/rewrap/kms
+              readOnly: true
+            {{- end }}
+            {{- with .Values.agent.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: {{ include "rewrap.fullname" . }}-agent
+        - name: state
+          {{- if .Values.agent.stateVolume.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.agent.stateVolume.existingClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if .Values.agent.keyringSecret }}
+        - name: keyring
+          secret:
+            secretName: {{ .Values.agent.keyringSecret }}
+            defaultMode: 0400
+        {{- end }}
+        {{- if .Values.agent.kmsConfigSecret }}
+        - name: kms
+          secret:
+            secretName: {{ .Values.agent.kmsConfigSecret }}
+            defaultMode: 0400
+        {{- end }}
+        {{- with .Values.agent.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.agent.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.agent.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.agent.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

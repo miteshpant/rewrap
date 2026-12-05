@@ -15,6 +15,12 @@ All notable changes to Rewrap. Dates are release dates.
   downloaded next to the archive.
 - **Homebrew:** `brew install miteshpant/tap/rewrap`, with the formula
   updated by each release.
+- **Integrations** ([docs](docs/integrations.md)): pre-commit hooks
+  (`rewrap-scan`, `rewrap-misuse`), a GitLab CI template, a Helm chart for
+  the server and agents, and a Dependency-Track upload example. CBOMs from
+  other tools, such as the CycloneDX project's examples, import with the
+  right verdicts. Rewrap's CBOM output is checked against the official
+  CycloneDX 1.6 schema in CI.
 
 ### Changed
 

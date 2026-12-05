@@ -1,0 +1,48 @@
+# Rewrap for GitLab CI. Include it from your .gitlab-ci.yml, pinned to a
+# release tag of miteshpant/rewrap:
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/miteshpant/rewrap/v0.3.0/ci/gitlab/rewrap.gitlab-ci.yml
+#
+#   rewrap-scan:
+#     variables:
+#       REWRAP_FAIL_ON: high
+#
+# The job installs rewrap with install.sh, which checks that the release was
+# built and signed by the project before installing it. It writes HTML,
+# SARIF, CycloneDX (CBOM) and JSON reports as job artifacts, and fails when a
+# finding reaches REWRAP_FAIL_ON (set it to "" to never fail). See
+# docs/integrations.md.
+
+rewrap-scan:
+  stage: test
+  image: alpine:3.22
+  variables:
+    REWRAP_VERSION: ""            # release to install, e.g. v0.2.0 (default: latest)
+    REWRAP_PATH: "."              # directory, s3://..., tls://host or a database URL
+    REWRAP_FAIL_ON: "critical"    # critical, high, medium, low, or "" for never
+    REWRAP_SECRECY_YEARS: "10"    # how long the data must stay confidential
+    REWRAP_ARGS: ""               # extra arguments for rewrap scan
+  script:
+    - apk add --no-cache curl >/dev/null
+    - curl -fsSL --proto '=https' https://miteshpant.github.io/rewrap/install.sh | REWRAP_INSTALL_DIR=/usr/local/bin sh
+    - |
+      set -- scan "$REWRAP_PATH" --secrecy-years "$REWRAP_SECRECY_YEARS" --format json -o rewrap.json
+      [ -n "$REWRAP_FAIL_ON" ] && set -- "$@" --fail-on "$REWRAP_FAIL_ON"
+      # Word-split REWRAP_ARGS on purpose: it holds several arguments.
+      # shellcheck disable=SC2086
+      rc=0; rewrap "$@" $REWRAP_ARGS || rc=$?
+      [ -f rewrap.json ] || exit "${rc:-1}"
+      rewrap report rewrap.json -o rewrap.html
+      rewrap report rewrap.json --format sarif -o rewrap.sarif
+      rewrap report rewrap.json --format cyclonedx -o rewrap.cdx.json
+      exit "$rc"
+  artifacts:
+    when: always
+    expose_as: "Rewrap report"
+    paths:
+      - rewrap.html
+      - rewrap.sarif
+      - rewrap.cdx.json
+      - rewrap.json
+    expire_in: 30 days

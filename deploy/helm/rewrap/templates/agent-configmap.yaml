@@ -1,0 +1,19 @@
+{{- if .Values.agent.enabled }}
+{{- $cfg := deepCopy .Values.agent.config }}
+{{- $_ := set $cfg "state_dir" "/var/lib/rewrap-agent" }}
+{{- if .Values.agent.keyringSecret }}{{ $_ := set $cfg "keyring" "/etc/rewrap/keyring/keyring.json" }}{{ end }}
+{{- if .Values.agent.kmsConfigSecret }}{{ $_ := set $cfg "kms_config" "/etc/rewrap/kms/kms.json" }}{{ end }}
+{{- if not $cfg.sources }}
+{{- fail "agent.config.sources must list the locations the agent may touch" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "rewrap.fullname" . }}-agent
+  labels:
+    {{- include "rewrap.labels" . | nindent 4 }}
+    app.kubernetes.io/component: agent
+data:
+  agent.json: |
+    {{- toPrettyJson $cfg | nindent 4 }}
+{{- end }}
