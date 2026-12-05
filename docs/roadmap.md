@@ -102,9 +102,14 @@ export to existing tools (CSV, Jira) rather than replacing them.
 **Problem.** Rewrap touches keys and sensitive data. Buyers need evidence
 that it is safe, not promises.
 
-*Status: done, except the external review (a maintainer decision; scope and
-materials are prepared in the [threat model](threat-model.md)). Signing and
-provenance apply from the next release; see [Verify a release](verify.md).
+*Status: done for binaries and container images, except the external review
+(a maintainer decision; scope and materials are prepared in the
+[threat model](threat-model.md)). Signing and provenance apply from the next
+release; see [Verify a release](verify.md). **Not done:** SDK packages are not
+published to PyPI, npm or Maven Central yet, so nothing signs them; install
+the SDKs from this repository until they are (see [SDKs](sdks.md)). Fuzzing
+covers the format and the file parsers, not every input (see the
+[threat model](threat-model.md)).*
 Threat modelling found that a compromised server could push a downgrade
 migration; agents now refuse non-post-quantum targets by default.*
 

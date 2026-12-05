@@ -6,6 +6,9 @@ re-encrypting them. Reads and writes the same files and keyrings as the Go
 CLI and the Python and TypeScript SDKs. Java 17+, Bouncy Castle for ML-KEM and
 X25519, the JDK for AES-GCM, SHA3 and HMAC.
 
+> **Not on Maven Central yet.** Build and install it locally with
+> `cd sdk/java && mvn install`, then use the coordinates below.
+
 ```xml
 <dependency>
   <groupId>io.github.miteshpant</groupId>

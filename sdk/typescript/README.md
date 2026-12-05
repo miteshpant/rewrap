@@ -5,9 +5,10 @@ policy with hybrid X25519 + ML-KEM-768, and upgrade ciphertexts later without
 re-encrypting them. Interoperates with the Go CLI and the Python SDK (same
 files, same keyring format). Built on the audited `@noble` libraries.
 
-```bash
-npm install rewrap-sdk
-```
+> **Not on npm yet.** No `rewrap-sdk` package has been published, and the
+> name is not reserved: a package of that name on npm is not ours. Build it
+> from this repository (`cd sdk/typescript && npm ci && npm run build`) and
+> depend on the local path or a packed tarball (`npm pack`).
 
 ```ts
 import { Client } from 'rewrap-sdk';

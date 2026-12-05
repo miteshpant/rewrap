@@ -108,6 +108,11 @@ jobs:
         run: |
           pip install -q -e ".[test]"
           pytest -q
+      - name: Python SDK with the oldest allowed dependencies
+        working-directory: sdk/python
+        run: |
+          python -m venv /tmp/min && . /tmp/min/bin/activate
+          bash min-deps.sh
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22

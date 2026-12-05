@@ -5,9 +5,15 @@ policy with hybrid X25519 + ML-KEM-768, and upgrade ciphertexts later without
 re-encrypting them. Reads and writes the same files and keyrings as the Go
 CLI.
 
-```bash
-pip install rewrap-sdk     # needs cryptography >= 46 (ML-KEM support)
-```
+> **Not on PyPI yet.** No `rewrap-sdk` package has been published, and the
+> name is not reserved: a package of that name on PyPI is not ours. Install
+> from this repository:
+>
+> ```bash
+> pip install "git+https://github.com/miteshpant/rewrap@<commit SHA>#subdirectory=sdk/python"
+> ```
+
+Needs `cryptography` >= 48 (the first release whose wheels support ML-KEM).
 
 ```python
 from rewrap import Client, Keyring
