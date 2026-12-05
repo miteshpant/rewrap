@@ -55,7 +55,7 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
       run: bash "$GITHUB_ACTION_PATH/action/install.sh"
     - if: steps.install.outputs.found != 'true'
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
       with:
         go-version-file: ${{ github.action_path }}/go.mod
         cache-dependency-path: ${{ github.action_path }}/go.sum
@@ -71,7 +71,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/action/scan.sh"
     - if: inputs.upload-sarif == 'true'
       continue-on-error: true
-      uses: github/codeql-action/upload-sarif@v3
+      uses: github/codeql-action/upload-sarif@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
       with:
         sarif_file: ${{ steps.scan.outputs.sarif-file }}
         category: rewrap
