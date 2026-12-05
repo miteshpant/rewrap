@@ -239,3 +239,16 @@ func TestDistributionAndBundledCopies(t *testing.T) {
 		t.Fatalf("library that only references OpenSSL: %+v", user.Labels)
 	}
 }
+
+func TestScanRefusesDevices(t *testing.T) {
+	done := make(chan error, 1)
+	go func() { _, err := Scan(context.Background(), "/dev/zero", Options{}); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("scanning /dev/zero must fail")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("scanning /dev/zero ran away")
+	}
+}

@@ -60,6 +60,9 @@ func (s *FS) Walk(ctx context.Context, fn func(Object) error) error {
 		if err != nil {
 			return err
 		}
+		if !st.Mode().IsRegular() {
+			return fn(Object{Key: s.single, Err: ErrNotRegular})
+		}
 		return fn(Object{Key: s.single, Size: st.Size()})
 	}
 	return filepath.WalkDir(s.root, func(p string, d fs.DirEntry, err error) error {
@@ -108,13 +111,36 @@ func (s *FS) walkError(p string, d fs.DirEntry, err error, fn func(Object) error
 	return nil
 }
 
+// ErrNotRegular is returned for FIFOs, devices, sockets and directories:
+// reading them can block forever or never end.
+var ErrNotRegular = errors.New("store: not a regular file")
+
+// OpenRegular opens a regular file for reading without ever blocking on a
+// FIFO or reading a device.
+func OpenRegular(p string) (*os.File, error) {
+	f, err := os.OpenFile(p, openFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		f.Close()
+		return nil, fmt.Errorf("%w: %s", ErrNotRegular, p)
+	}
+	return f, nil
+}
+
 // ReadHead implements Store.
 func (s *FS) ReadHead(_ context.Context, key string, n int) ([]byte, map[string]string, error) {
 	p, err := s.path(key)
 	if err != nil {
 		return nil, nil, err
 	}
-	f, err := os.Open(p)
+	f, err := OpenRegular(p)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -133,7 +159,7 @@ func (s *FS) Open(_ context.Context, key string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.Open(p)
+	return OpenRegular(p)
 }
 
 // Put implements Store: it writes a temporary file and renames it over the

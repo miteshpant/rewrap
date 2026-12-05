@@ -30,6 +30,7 @@ import (
 
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/pkg/store"
 )
 
 // FormatLibrary is the finding format for cryptographic libraries.
@@ -211,6 +212,9 @@ func Scan(ctx context.Context, target string, o Options) (*scan.Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !st.IsDir() && !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("libscan: %s is not a regular file or directory", target)
+	}
 	switch {
 	case st.IsDir():
 		err = filepath.WalkDir(target, func(p string, d fs.DirEntry, err error) error {
@@ -229,7 +233,7 @@ func Scan(ctx context.Context, target string, o Options) (*scan.Result, error) {
 				return nil
 			}
 			res.Summary.Objects++
-			data, err := os.ReadFile(p)
+			data, err := readRegular(p, o.MaxFileSize)
 			if err != nil {
 				res.ErrorList = append(res.ErrorList, err.Error())
 				return nil
@@ -238,7 +242,7 @@ func Scan(ctx context.Context, target string, o Options) (*scan.Result, error) {
 			return nil
 		})
 	default:
-		f, ferr := os.Open(target)
+		f, ferr := store.OpenRegular(target)
 		if ferr != nil {
 			return nil, ferr
 		}
@@ -249,7 +253,7 @@ func Scan(ctx context.Context, target string, o Options) (*scan.Result, error) {
 		if isTar(head[:n]) || isGzip(head[:n]) {
 			err = scanArchive(ctx, f, target, "", o, res, 0)
 		} else if st.Size() <= o.MaxFileSize {
-			data, rerr := io.ReadAll(f)
+			data, rerr := io.ReadAll(io.LimitReader(f, o.MaxFileSize))
 			if rerr != nil {
 				return nil, rerr
 			}
@@ -262,6 +266,15 @@ func Scan(ctx context.Context, target string, o Options) (*scan.Result, error) {
 	}
 	finish(res)
 	return res, nil
+}
+
+func readRegular(p string, max int64) ([]byte, error) {
+	f, err := store.OpenRegular(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, max))
 }
 
 func isTar(b []byte) bool  { return len(b) >= 262 && string(b[257:262]) == "ustar" }
