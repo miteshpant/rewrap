@@ -48,7 +48,7 @@ th{background:#f6f8fa}.bar{display:inline-block;vertical-align:middle;margin-rig
 <table><tr><th>System</th><th>Owner</th><th>Target</th><th>Progress</th><th>At risk</th><th>Status</th></tr>
 {{range .P.Systems}}<tr><td>{{.System.Name}}</td><td>{{.System.Owner}}</td><td class="nw">{{date .System.TargetDate}}</td>
 <td class="nw"><div class="bar"><i style="width:{{.Progress}}%"></i></div>{{.Progress}}%</td><td>{{.AtRisk}}</td>
-<td>{{if .Overdue}}<span class="overdue">overdue</span>{{else if eq .AtRisk 0}}done{{else}}on track{{end}}</td></tr>
+<td>{{if .NoEvidence}}<span class="overdue">no evidence</span>{{else if .Overdue}}<span class="overdue">overdue</span>{{else if and (eq .AtRisk 0) (eq .Excepted 0)}}done{{else if eq .AtRisk 0}}accepted risks only{{else}}on track{{end}}</td></tr>
 {{else}}<tr><td colspan="6">No systems defined yet. Group findings into systems with owners and target dates.</td></tr>{{end}}
 </table>
 

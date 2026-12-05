@@ -3,6 +3,7 @@ package plan
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -99,7 +100,7 @@ func TestBuild(t *testing.T) {
 			web = &p.Systems[i]
 		}
 	}
-	if payroll.AtRisk != 2 || payroll.Ready != 1 || payroll.Progress != 33 || payroll.Overdue {
+	if payroll.AtRisk != 2 || payroll.Ready != 1 || payroll.Progress != 25 || payroll.Overdue { // 1 ready of 4: the accepted risk is not progress
 		t.Fatalf("payroll %+v", payroll)
 	}
 	if !web.Overdue {
@@ -200,5 +201,66 @@ func TestVendors(t *testing.T) {
 	}
 	if _, err := ParseConfig([]byte(`{"vendors":[{"id":"v","name":"V","status":"maybe"}]}`)); err == nil {
 		t.Fatal("invalid vendor status accepted")
+	}
+}
+
+func TestExceptionsCannotHideEverything(t *testing.T) {
+	for _, pat := range []string{"*", "/", "**", "s3://", "s3://*", "?*", "tls://*", " "} {
+		cfg := fmt.Sprintf(`{"exceptions":[{"id":"e","pattern":%q,"reason":"r","approver":"a","expires":"2027-01-01"}]}`, pat)
+		if _, err := ParseConfig([]byte(cfg)); err == nil {
+			t.Errorf("blanket exception pattern %q accepted", pat)
+		}
+	}
+	far := time.Now().AddDate(2, 0, 0).Format("2006-01-02")
+	if _, err := ParseConfig([]byte(`{"exceptions":[{"id":"e","pattern":"/data/x","reason":"r","approver":"a","expires":"` + far + `"}]}`)); err == nil {
+		t.Error("exception expiring in two years accepted; the maximum is one year")
+	}
+	if _, err := ParseConfig([]byte(`{"exceptions":[{"id":"e","pattern":"s3://bucket/legacy/","reason":"r","approver":"a","expires":"2027-01-01"}]}`)); err != nil {
+		t.Errorf("specific exception rejected: %v", err)
+	}
+}
+
+func TestAcceptedRiskIsNotProgress(t *testing.T) {
+	res := &scan.Result{Findings: []scan.Finding{
+		f("s3://backups/payroll/a.gpg", algo.RiskCritical, true, scan.MigrateWithKey),
+		f("s3://backups/payroll/b.gpg", algo.RiskCritical, true, scan.MigrateWithKey),
+	}}
+	ex := []Exception{{ID: "ex", Pattern: "s3://backups/payroll/", Reason: "r", Approver: "a", Expires: "2027-03-01"}}
+	ss := systems()
+	ss[0].TargetDate = "2026-11-01" // already past
+	p := Build([]*scan.Result{res}, ss, ex, now)
+	var payroll SystemStatus
+	for _, s := range p.Systems {
+		if s.System.ID == "payroll" {
+			payroll = s
+		}
+	}
+	if payroll.Progress != 0 || p.Totals.Progress != 0 {
+		t.Fatalf("accepted risks counted as progress: system %d%%, total %d%%", payroll.Progress, p.Totals.Progress)
+	}
+	if !payroll.Overdue {
+		t.Fatal("a system past its target date with only accepted risks left is still overdue: nothing was migrated")
+	}
+	var buf bytes.Buffer
+	Board(&buf, p, BoardOptions{})
+	if strings.Contains(buf.String(), ">done<") {
+		t.Fatal("board calls a system with accepted risks done")
+	}
+}
+
+func TestEmptySystemIsNoEvidence(t *testing.T) {
+	p := Build(nil, systems(), nil, now)
+	for _, s := range p.Systems {
+		if !s.NoEvidence || s.Progress != 0 {
+			t.Fatalf("system without findings: %+v", s)
+		}
+	}
+	if p.Totals.Progress != 0 || !p.Totals.NoEvidence {
+		t.Fatalf("plan without findings: %+v", p.Totals)
+	}
+	var buf bytes.Buffer
+	Board(&buf, p, BoardOptions{})
+	if !strings.Contains(buf.String(), "no evidence") || strings.Contains(buf.String(), ">done<") {
+		t.Fatal("board must say 'no evidence' for systems nothing was found in")
 	}
 }

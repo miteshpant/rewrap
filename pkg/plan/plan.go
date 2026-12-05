@@ -142,8 +142,15 @@ func (c *Config) Validate() error {
 		}
 	}
 	exIDs := map[string]bool{}
+	maxExpiry := time.Now().UTC().AddDate(1, 0, 1).Format(dateLayout)
 	for i, e := range c.Exceptions {
 		where := fmt.Sprintf("exceptions[%d] (%s)", i, e.ID)
+		if blanket(e.Pattern) {
+			errs = append(errs, fmt.Errorf("%s: pattern %q would cover everything; name the specific location the risk was accepted for", where, e.Pattern))
+		}
+		if validDate(e.Expires) && e.Expires > maxExpiry {
+			errs = append(errs, fmt.Errorf("%s: expires %s is more than a year away; accepted risks must be reviewed at least yearly", where, e.Expires))
+		}
 		if e.ID == "" || e.Pattern == "" || e.Reason == "" {
 			errs = append(errs, fmt.Errorf("%s: id, pattern and reason are required", where))
 		}
@@ -159,6 +166,16 @@ func (c *Config) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// blanket reports whether an exception pattern would cover everything: empty,
+// only wildcards and separators, or a bare scheme such as "s3://".
+func blanket(p string) bool {
+	rest := strings.TrimSpace(p)
+	if i := strings.Index(rest, "://"); i >= 0 {
+		rest = rest[i+3:]
+	}
+	return strings.Trim(rest, "*?/ ") == "" || strings.HasPrefix(strings.TrimLeft(p, "/"), "*")
 }
 
 // ParseConfig decodes and validates a JSON configuration.
@@ -343,17 +360,21 @@ type SystemStatus struct {
 	Progress int    `json:"progress"` // percent of in-scope findings that are ready
 	Overdue  bool   `json:"overdue"`
 	TopScore int    `json:"top_score"`
+	// NoEvidence is set when no finding matched the system: its patterns
+	// may be wrong or it was never scanned. It is not "done".
+	NoEvidence bool `json:"no_evidence"`
 }
 
 // Totals summarize the plan.
 type Totals struct {
-	Findings   int `json:"findings"`
-	AtRisk     int `json:"at_risk"`
-	Ready      int `json:"ready"`
-	Excepted   int `json:"excepted"`
-	Unassigned int `json:"unassigned"` // at-risk findings outside any system
-	Overdue    int `json:"overdue_systems"`
-	Progress   int `json:"progress"`
+	Findings   int  `json:"findings"`
+	AtRisk     int  `json:"at_risk"`
+	Ready      int  `json:"ready"`
+	Excepted   int  `json:"excepted"`
+	Unassigned int  `json:"unassigned"` // at-risk findings outside any system
+	Overdue    int  `json:"overdue_systems"`
+	Progress   int  `json:"progress"`
+	NoEvidence bool `json:"no_evidence"` // nothing was found at all
 	// VendorsWithoutPlan counts suppliers with findings at risk and no
 	// stated post-quantum plan.
 	VendorsWithoutPlan int `json:"vendors_without_plan"`
@@ -455,11 +476,15 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 			p.Items = append(p.Items, it)
 		}
 	}
-	p.Totals.Progress = percent(p.Totals.Ready, p.Totals.Ready+p.Totals.AtRisk)
+	// Accepted risks stay in the denominator: accepting a risk is not
+	// migrating it.
+	p.Totals.Progress = percent(p.Totals.Ready, p.Totals.Ready+p.Totals.AtRisk+p.Totals.Excepted)
+	p.Totals.NoEvidence = p.Totals.Findings == 0
 	for _, s := range systems {
 		st := status[s.ID]
-		st.Progress = percent(st.Ready, st.Ready+st.AtRisk)
-		st.Overdue = st.AtRisk > 0 && s.TargetDate != "" && s.TargetDate < today
+		st.Progress = percent(st.Ready, st.Ready+st.AtRisk+st.Excepted)
+		st.NoEvidence = st.Findings == 0
+		st.Overdue = st.AtRisk+st.Excepted > 0 && s.TargetDate != "" && s.TargetDate < today
 		if st.Overdue {
 			p.Totals.Overdue++
 		}
@@ -504,7 +529,7 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 
 func percent(n, d int) int {
 	if d == 0 {
-		return 100
+		return 0 // no evidence is not progress
 	}
 	return n * 100 / d
 }

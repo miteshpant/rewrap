@@ -331,7 +331,8 @@ const views = {
       { label: 'Target', cls: 'nowrap', render: s => s.system.target_date || 'not set' },
       { label: 'Progress', num: true, render: s => s.progress + '%' },
       { label: 'At risk', num: true, render: s => s.at_risk },
-      { label: 'Status', render: s => s.overdue ? pill('overdue', 'c-critical') : s.at_risk === 0 ? pill('done', 'c-none') : pill('on track', 'c-low') },
+      { label: 'Status', render: s => s.no_evidence ? pill('no evidence', 'c-high') : s.overdue ? pill('overdue', 'c-critical')
+          : s.at_risk === 0 && s.excepted === 0 ? pill('done', 'c-none') : s.at_risk === 0 ? pill('accepted risks only', 'c-medium') : pill('on track', 'c-low') },
     ], p.systems, 'No systems yet. Define them below to assign owners and target dates.'));
     v.append(h('h2', {}, 'Top risks'), table([
       { label: 'Score', num: true, render: i => h('strong', {}, String(i.priority.score)) },

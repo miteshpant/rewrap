@@ -64,7 +64,7 @@ The board report:
 | `secrecy_years` | How long the data must stay confidential; overrides the classification default. |
 | `exposure` | `internet`, `third-party`, `backup` or `internal`. |
 | `target_date` | The system's migration milestone. A system with work left after this date is **overdue**. |
-| Exceptions | Documented risk acceptances. An approver and an expiry date are required: exceptions cannot be permanent. Expired exceptions are listed and their findings return to the plan. |
+| Exceptions | Documented risk acceptances. An approver and an expiry date at most one year away are required, and the pattern must name a specific location (`*`, `/` or a bare `s3://` are refused). Expired exceptions are listed and their findings return to the plan. |
 
 Suppliers go in a `vendors` list; see
 [The cryptography you don't own](supply-chain.md#vendor-register).
@@ -84,7 +84,12 @@ next to it, so anyone can see why one item comes first and challenge it.
 | Cryptographic risk | 0–30 | The finding's risk level (critical 30, high 22, medium 12, low 5). |
 | Effort | 3–15 | Quick wins first: header-only rewraps 15, re-encryption with the current key 8, manual changes 3. |
 
-Findings with no cryptographic risk score 0 and count as **ready**. Findings
+Findings with no cryptographic risk score 0 and count as **ready**.
+Progress is ready items out of all items, *including accepted risks*:
+accepting a risk is not migrating it, so a system whose only remaining items
+are accepted risks is shown as such, not "done", and is still overdue after
+its target date. A system that no finding matched shows **no evidence** (its
+patterns may be wrong, or it was never scanned), never 100%. Findings
 outside every system are scored with an assumed 10-year horizon and counted as
 **at risk without an owner**, so gaps in ownership are visible rather than
 hidden.
