@@ -29,6 +29,19 @@ type inComponent struct {
 			Primitive                string `json:"primitive"`
 			NISTQuantumSecurityLevel *int   `json:"nistQuantumSecurityLevel"`
 		} `json:"algorithmProperties"`
+		ProtocolProperties *struct {
+			Type    string `json:"type"`
+			Version string `json:"version"`
+		} `json:"protocolProperties"`
+		CertificateProperties *struct {
+			SignatureAlgorithmRef string `json:"signatureAlgorithmRef"`
+			SubjectPublicKeyRef   string `json:"subjectPublicKeyRef"`
+			NotValidAfter         string `json:"notValidAfter"`
+		} `json:"certificateProperties"`
+		RelatedCryptoMaterialProperties *struct {
+			Type         string `json:"type"`
+			AlgorithmRef string `json:"algorithmRef"`
+		} `json:"relatedCryptoMaterialProperties"`
 	} `json:"cryptoProperties"`
 	Components []inComponent `json:"components"`
 }
@@ -103,7 +116,45 @@ func Read(r io.Reader, o ReadOptions) (*scan.Result, error) {
 	walk(b.Components)
 	res0 := len(all)
 	isAlgo := func(c inComponent) bool {
-		return c.Type == "cryptographic-asset" && c.CryptoProperties != nil && c.CryptoProperties.AssetType == "algorithm"
+		return c.Type == "cryptographic-asset" && c.CryptoProperties != nil
+	}
+	// assetInfos turns any cryptographic asset into algorithms: algorithms
+	// directly; protocols by version; certificates and keys through the
+	// algorithms they reference.
+	assetInfos := func(c inComponent) []algo.Info {
+		cp := c.CryptoProperties
+		ref := func(r string) []algo.Info {
+			if a, ok := all[r]; ok && a.CryptoProperties != nil && a.CryptoProperties.AssetType == "algorithm" {
+				return []algo.Info{classify(a)}
+			}
+			return nil
+		}
+		switch cp.AssetType {
+		case "protocol":
+			if pp := cp.ProtocolProperties; pp != nil {
+				name := strings.ToUpper(pp.Type) + " " + pp.Version
+				if strings.EqualFold(pp.Type, "tls") || strings.EqualFold(pp.Type, "ssl") {
+					name = "TLS " + pp.Version
+					if strings.EqualFold(pp.Type, "ssl") {
+						name = "SSL " + pp.Version
+					}
+				}
+				return []algo.Info{algo.Classify(name)}
+			}
+		case "certificate":
+			if pr := cp.CertificateProperties; pr != nil {
+				out := append(ref(pr.SignatureAlgorithmRef), ref(pr.SubjectPublicKeyRef)...)
+				if t, err := time.Parse(time.RFC3339, pr.NotValidAfter); err == nil && t.Before(time.Now()) {
+					out = append(out, algo.Info{Name: "expired certificate " + c.Name, Kind: algo.Unknown, Risk: algo.RiskMedium, Advice: "The supplier's CBOM lists an expired certificate."})
+				}
+				return out
+			}
+		case "related-crypto-material":
+			if pr := cp.RelatedCryptoMaterialProperties; pr != nil {
+				return ref(pr.AlgorithmRef)
+			}
+		}
+		return []algo.Info{classify(c)}
 	}
 	res := &scan.Result{Tool: "rewrap", Version: scan.ToolVersion, Source: "cbom://" + o.Vendor, Started: time.Now().UTC(),
 		Summary: scan.Summary{ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}}}
@@ -140,8 +191,13 @@ func Read(r io.Reader, o ReadOptions) (*scan.Result, error) {
 		var algos []algo.Info
 		for _, ref := range d.DependsOn {
 			if c, ok := all[ref]; ok && isAlgo(c) {
-				algos = append(algos, classify(c))
+				algos = append(algos, assetInfos(c)...)
 				used[ref] = true
+				if cp := c.CryptoProperties; cp.CertificateProperties != nil {
+					used[cp.CertificateProperties.SignatureAlgorithmRef], used[cp.CertificateProperties.SubjectPublicKeyRef] = true, true
+				} else if cp.RelatedCryptoMaterialProperties != nil {
+					used[cp.RelatedCryptoMaterialProperties.AlgorithmRef] = true
+				}
 			}
 		}
 		if len(algos) > 0 {
@@ -155,7 +211,7 @@ func Read(r io.Reader, o ReadOptions) (*scan.Result, error) {
 	sort.Strings(refs)
 	for _, ref := range refs {
 		if c := all[ref]; isAlgo(c) && !used[ref] {
-			add(base+"/"+label(c), []algo.Info{classify(c)}, "cryptographic asset declared in the supplier's CBOM")
+			add(base+"/"+label(c), assetInfos(c), "cryptographic asset declared in the supplier's CBOM")
 		}
 	}
 	res.Summary.Objects = res0
