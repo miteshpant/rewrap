@@ -253,9 +253,11 @@ jobs:
   rewrap:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: miteshpant/rewrap@v0.1.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Pin the commit of a release (v0.2.0 or later; v0.1.0 has no Action)
+      - uses: miteshpant/rewrap@<release commit SHA>
         with:
+          version: v0.2.0        # the release that commit belongs to
           fail-on: critical      # optional gate
           comment: true          # optional PR comment
 ```

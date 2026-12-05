@@ -13,9 +13,11 @@ jobs:
   rewrap:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: miteshpant/rewrap@v0.1.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Pin the commit of a release (v0.2.0 or later; v0.1.0 has no Action)
+      - uses: miteshpant/rewrap@<release commit SHA>
         with:
+          version: v0.2.0        # the release that commit belongs to
           fail-on: critical
           comment: true
 ```
@@ -30,8 +32,18 @@ jobs:
 | `version` | the action's tag | Release to download; anything that is not a release tag builds from source |
 
 Outputs: `score`, `findings`, `quantum-vulnerable`, `sarif-file`, `report-file`.
-The action downloads the matching release binary (checksum verified) and falls
-back to building from source. Supported on Linux and macOS runners.
+Pin the action by commit SHA, as for any action: a tag can be moved by whoever
+controls the repository, a commit cannot. With a SHA, set `version` to the
+matching release tag, or the action builds from source.
+
+The action downloads the release binary only if it can verify where it came
+from: with the GitHub build attestation (`gh attestation verify`, available on
+GitHub-hosted runners, using the job's token), checking that the archive was
+built by this repository's release workflow at that exact tag; or, if `gh` is
+missing, with `cosign` against the Sigstore signature on `SHA256SUMS`. If the
+check fails the step fails. If neither tool is available it builds from
+source instead; it never installs a binary checked only against a checksum
+downloaded from the same place. Supported on Linux and macOS runners.
 
 ## Any CI system
 
