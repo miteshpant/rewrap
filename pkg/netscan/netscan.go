@@ -260,7 +260,9 @@ func weakSuites(ctx context.Context, t Target) []string {
 	var found []string
 	for i := 0; i < 8 && len(offer) > 0; i++ {
 		cfg := baseConfig(t)
-		cfg.MinVersion, cfg.MaxVersion, cfg.CipherSuites = tls.VersionTLS10, tls.VersionTLS12, offer
+		// Inventory only: offering old versions is how the probe finds servers
+		// that still accept them; no data is protected with this config.
+		cfg.MinVersion, cfg.MaxVersion, cfg.CipherSuites = tls.VersionTLS10, tls.VersionTLS12, offer //rewrap:ignore go-tls-old-version probe
 		st, err := handshake(ctx, t, cfg)
 		if err != nil {
 			break
