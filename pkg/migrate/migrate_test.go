@@ -407,3 +407,36 @@ func TestVersionedBucketWarning(t *testing.T) {
 		t.Fatalf("no warning about previous object versions: %+v", rep.Warnings)
 	}
 }
+
+type tmpWatch struct {
+	*store.FS
+	tmp  string
+	seen *int
+}
+
+func (w tmpWatch) PutIf(ctx context.Context, key string, r io.Reader, size int64, v string) error {
+	if left, _ := os.ReadDir(w.tmp); len(left) != 0 {
+		*w.seen += len(left)
+	}
+	return w.FS.PutIf(ctx, key, r, size, v)
+}
+
+func TestFilesystemMigrationAvoidsTmpdir(t *testing.T) {
+	f := setup(t)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	seen := 0
+	st := tmpWatch{FS: f.st.(*store.FS), tmp: tmp, seen: &seen}
+	if _, err := Run(context.Background(), st, f.client, Options{Target: "pq-hybrid"}); err != nil {
+		t.Fatal(err)
+	}
+	if seen != 0 {
+		t.Fatalf("filesystem migration staged files in $TMPDIR (often RAM-backed): %d", seen)
+	}
+	filepath.WalkDir(f.root, func(p string, d os.DirEntry, err error) error {
+		if strings.HasPrefix(d.Name(), ".rewrap-") {
+			t.Errorf("temporary file left behind: %s", p)
+		}
+		return nil
+	})
+}

@@ -345,7 +345,18 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 	return it, true
 }
 
-func tempFile() (*os.File, error) { return os.CreateTemp("", "rewrap-migrate-*") }
+// tempFile stages a candidate: next to the target when the store says
+// where (a rename then replaces it), otherwise in $TMPDIR.
+func (r *runner) tempFile(key string) (*os.File, error) {
+	if s, ok := r.st.(store.Stager); ok {
+		if dir := s.TempDir(key); dir != "" {
+			if f, err := os.CreateTemp(dir, ".rewrap-*"); err == nil {
+				return f, nil
+			}
+		}
+	}
+	return os.CreateTemp("", "rewrap-migrate-*")
+}
 
 func cleanup(f *os.File) {
 	f.Close()
@@ -361,7 +372,7 @@ func (r *runner) rekey(ctx context.Context, it Item) Item {
 	if err != nil {
 		return fail(it, err)
 	}
-	tmp, err := tempFile()
+	tmp, err := r.tempFile(it.Key)
 	if err != nil {
 		src.Close()
 		return fail(it, err)
@@ -388,7 +399,7 @@ func (r *runner) rewrap(ctx context.Context, it Item) Item {
 	if err != nil {
 		return fail(it, err)
 	}
-	tmp, err := tempFile()
+	tmp, err := r.tempFile(it.Key)
 	if err != nil {
 		src.Close()
 		return fail(it, err)
@@ -429,7 +440,7 @@ func (r *runner) importPGP(ctx context.Context, it Item) Item {
 	if err != nil {
 		return fail(it, fmt.Errorf("pgp: %w", err))
 	}
-	tmp, err := tempFile()
+	tmp, err := r.tempFile(it.Key)
 	if err != nil {
 		return fail(it, err)
 	}
@@ -564,7 +575,7 @@ func (r *runner) upgradePGP(ctx context.Context, it Item) Item {
 	if err != nil {
 		return fail(it, fmt.Errorf("pgp: cannot decrypt with the keys given: %w", err))
 	}
-	tmp, err := tempFile()
+	tmp, err := r.tempFile(it.Key)
 	if err != nil {
 		return fail(it, err)
 	}
@@ -682,7 +693,7 @@ func (r *runner) upgradeAge(ctx context.Context, it Item) Item {
 	if err != nil {
 		return fail(it, fmt.Errorf("age: cannot decrypt with the identities given: %w", err))
 	}
-	tmp, err := tempFile()
+	tmp, err := r.tempFile(it.Key)
 	if err != nil {
 		return fail(it, err)
 	}

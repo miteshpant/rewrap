@@ -24,3 +24,9 @@ type Versioned interface {
 	// (ErrChanged otherwise), keeping its attributes.
 	PutIf(ctx context.Context, key string, r io.Reader, size int64, version string) error
 }
+
+// Stager stores say where to stage a candidate file for key, so that
+// replacing it is cheap (a rename on the same filesystem).
+type Stager interface {
+	TempDir(key string) string
+}

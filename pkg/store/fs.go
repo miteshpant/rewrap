@@ -82,8 +82,8 @@ func (s *FS) Walk(ctx context.Context, fn func(Object) error) error {
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() {
-			return nil
+		if !d.Type().IsRegular() || strings.HasPrefix(d.Name(), ".rewrap-") {
+			return nil // special files, and migration's own staging files
 		}
 		info, err := d.Info()
 		if err != nil {
@@ -145,6 +145,9 @@ func (s *FS) ReadHead(_ context.Context, key string, n int) ([]byte, map[string]
 		return nil, nil, err
 	}
 	defer f.Close()
+	if st, err := f.Stat(); err == nil && st.Size() < int64(n) {
+		n = int(st.Size()) // small files: no 256 KiB buffer per object
+	}
 	buf := make([]byte, n)
 	m, err := io.ReadFull(f, buf)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
@@ -183,6 +186,17 @@ func (s *FS) Version(_ context.Context, key string) (string, error) {
 	return fileVersion(fi)
 }
 
+// TempDir implements Stager: candidate files are staged next to their
+// target, so replacing is a rename on the same filesystem instead of a second
+// full copy (and $TMPDIR, often RAM-backed, is not filled with large files).
+func (s *FS) TempDir(key string) string {
+	p, err := s.path(key)
+	if err != nil {
+		return ""
+	}
+	return filepath.Dir(p)
+}
+
 // PutIf implements Versioned. An empty version replaces unconditionally.
 func (s *FS) PutIf(_ context.Context, key string, r io.Reader, _ int64, version string) error {
 	p, err := s.path(key)
@@ -198,21 +212,25 @@ func (s *FS) PutIf(_ context.Context, key string, r io.Reader, _ int64, version 
 			return err
 		}
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(p), ".rewrap-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := io.Copy(tmp, r); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
+	var tmp *os.File
+	if f, ok := r.(*os.File); ok && filepath.Dir(f.Name()) == filepath.Dir(p) && strings.HasPrefix(filepath.Base(f.Name()), ".rewrap-") {
+		tmp = f // already staged next to the target: rename it into place
+		if err := tmp.Sync(); err != nil {
+			return err
+		}
+	} else {
+		tmp, err = os.CreateTemp(filepath.Dir(p), ".rewrap-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(tmp.Name())
+		defer tmp.Close()
+		if _, err := io.Copy(tmp, r); err != nil {
+			return err
+		}
+		if err := tmp.Sync(); err != nil {
+			return err
+		}
 	}
 	mode := os.FileMode(0o644)
 	if statErr == nil {

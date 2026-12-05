@@ -319,3 +319,15 @@ func TestS3EmptyObjectsAndVersioning(t *testing.T) {
 		t.Fatalf("versioning not detected: %v", err)
 	}
 }
+
+func TestWalkSkipsStagingFiles(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "a.rwp"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(dir, ".rewrap-123"), []byte("staged"), 0o600)
+	st, _ := OpenFS(dir)
+	var keys []string
+	st.Walk(context.Background(), func(o Object) error { keys = append(keys, o.Key); return nil })
+	if len(keys) != 1 || keys[0] != "a.rwp" {
+		t.Fatalf("walk saw %v", keys)
+	}
+}
