@@ -392,3 +392,18 @@ func TestHardLinkedFilesAreNotSplit(t *testing.T) {
 		t.Fatal("hard-linked file replaced")
 	}
 }
+
+type versionedBucket struct{ store.Store }
+
+func (versionedBucket) VersioningEnabled(context.Context) (bool, error) { return true, nil }
+
+func TestVersionedBucketWarning(t *testing.T) {
+	f := setup(t)
+	rep, err := Run(context.Background(), versionedBucket{f.st}, f.client, Options{Target: "pq-hybrid", DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Warnings) == 0 || !strings.Contains(rep.Warnings[0], "previous versions") {
+		t.Fatalf("no warning about previous object versions: %+v", rep.Warnings)
+	}
+}

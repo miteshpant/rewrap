@@ -58,7 +58,13 @@ backups and previous object versions of data that must stay secret.
   one name would split them). Running as a different user than the file's
   owner fails rather than handing the file to another user.
 - Writes are atomic (temporary file + rename locally, made durable with a
-  directory sync; single PUT on S3). With
+  directory sync; on S3 a single PUT, or a multipart upload above 1 GiB, so
+  objects over 5 GB work).
+- S3 replacements keep the object's content type and other headers, user
+  metadata, tags, storage class, server-side encryption settings (including
+  the KMS key) and Object Lock retention. Archived objects (Glacier, Deep
+  Archive) are reported: restore them first. When bucket versioning is on,
+  the report warns that previous versions keep the old copies. With
   S3 versioning enabled, the previous version is kept, and it is still
   protected only by the old key: see "Old copies" above.
 - Imports keep the original unless `--replace-original` is given.

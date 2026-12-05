@@ -1152,6 +1152,9 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	tw.Flush()
 	fmt.Fprintf(e.stdout, "\nTarget policy %q: %d done, %d planned, %d skipped, %d failed\n", rep.Target,
 		rep.Counts[migrate.StatusDone], rep.Counts[migrate.StatusPlanned], rep.Counts[migrate.StatusSkipped], rep.Counts[migrate.StatusFailed])
+	for _, w := range rep.Warnings {
+		fmt.Fprintf(e.stderr, "warning: %s\n", w)
+	}
 	if rep.Counts[migrate.StatusFailed] > 0 {
 		return exitError{exitErr, fmt.Sprintf("%d objects failed (originals left untouched)", rep.Counts[migrate.StatusFailed])}
 	}

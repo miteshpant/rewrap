@@ -105,6 +105,7 @@ type Item struct {
 // Report summarizes a migration.
 type Report struct {
 	Target   string         `json:"target"`
+	Warnings []string       `json:"warnings,omitempty"`
 	DryRun   bool           `json:"dry_run"`
 	Started  time.Time      `json:"started"`
 	Finished time.Time      `json:"finished"`
@@ -180,6 +181,13 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 				}
 			}
 		}()
+	}
+	if v, ok := st.(interface {
+		VersioningEnabled(context.Context) (bool, error)
+	}); ok {
+		if on, err := v.VersioningEnabled(ctx); err == nil && on {
+			r.rep.Warnings = append(r.rep.Warnings, "bucket versioning is on: previous versions of every migrated object keep the old, quantum-vulnerable copies; delete or expire noncurrent versions of data that must stay secret")
+		}
 	}
 	err := st.Walk(ctx, func(obj store.Object) error {
 		select {

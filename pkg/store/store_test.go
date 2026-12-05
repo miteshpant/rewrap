@@ -12,6 +12,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
 )
@@ -231,5 +234,88 @@ func TestOpenFSResolvesSymlinks(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(real); string(b) != "new" {
 		t.Fatalf("target not updated: %q", b)
+	}
+}
+
+func s3store(t *testing.T) *S3 {
+	t.Helper()
+	newFakeS3(t)
+	st, err := OpenS3(context.Background(), "s3://data/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateBucket(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func TestS3ReplacementKeepsAttributes(t *testing.T) {
+	st := s3store(t)
+	ctx := context.Background()
+	_, err := st.client.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String("data"), Key: aws.String("a.rwp"), Body: strings.NewReader("old"),
+		ContentType: aws.String("application/x-rwp"), Metadata: map[string]string{"owner": "finance"}, CacheControl: aws.String("no-store")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := st.Version(ctx, "a.rwp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutIf(ctx, "a.rwp", strings.NewReader("new!"), 4, v); err != nil {
+		t.Fatal(err)
+	}
+	h, err := st.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String("data"), Key: aws.String("a.rwp")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if aws.ToString(h.ContentType) != "application/x-rwp" || h.Metadata["owner"] != "finance" || aws.ToString(h.CacheControl) != "no-store" {
+		t.Fatalf("attributes lost: type %q meta %v cache %q", aws.ToString(h.ContentType), h.Metadata, aws.ToString(h.CacheControl))
+	}
+	if err := st.PutIf(ctx, "a.rwp", strings.NewReader("x"), 1, v); err != ErrChanged {
+		t.Fatalf("stale ETag accepted: %v", err)
+	}
+}
+
+func TestS3LargeObjectsUseMultipart(t *testing.T) {
+	st := s3store(t)
+	old := multipartThreshold
+	multipartThreshold = 6 << 20
+	defer func() { multipartThreshold = old }()
+	data := bytes.Repeat([]byte("0123456789abcdef"), (13<<20)/16) // 13 MiB: three parts
+	f := filepath.Join(t.TempDir(), "big")
+	os.WriteFile(f, data, 0o644)
+	r, _ := os.Open(f)
+	defer r.Close()
+	if err := st.Put(context.Background(), "big.rwp", r, int64(len(data))); err != nil {
+		t.Fatal(err)
+	}
+	rc, err := st.Open(context.Background(), "big.rwp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(rc)
+	if !bytes.Equal(got, data) {
+		t.Fatalf("multipart upload corrupted the object (%d bytes back)", len(got))
+	}
+	if st.lastUploadParts < 2 {
+		t.Fatalf("large object was not uploaded in parts (%d)", st.lastUploadParts)
+	}
+}
+
+func TestS3EmptyObjectsAndVersioning(t *testing.T) {
+	st := s3store(t)
+	ctx := context.Background()
+	st.Put(ctx, "empty.rwp", bytes.NewReader(nil), 0)
+	if b, _, err := st.ReadHead(ctx, "empty.rwp", 1024); err != nil || len(b) != 0 {
+		t.Fatalf("empty object: %v %d", err, len(b))
+	}
+	if on, _ := st.VersioningEnabled(ctx); on {
+		t.Fatal("versioning reported on a fresh bucket")
+	}
+	st.client.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{Bucket: aws.String("data"),
+		VersioningConfiguration: &s3types.VersioningConfiguration{Status: s3types.BucketVersioningStatusEnabled}})
+	if on, err := st.VersioningEnabled(ctx); err != nil || !on {
+		t.Fatalf("versioning not detected: %v", err)
 	}
 }
