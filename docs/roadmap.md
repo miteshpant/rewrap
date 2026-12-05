@@ -203,6 +203,12 @@ fixtures and a clear "last verified" date.
 predictable randomness, weak key derivation) long before it breaks the
 mathematics.
 
+*Status: done for Go (`rewrap misuse`): nine rules, function-level data
+flow, suppressions, SARIF, autofixes for the two mechanical cases, a labeled
+benchmark enforced in CI and a hand-reviewed run on about 22,700 files of real
+Go code ([results](misuse.md)). Not yet: Python, Java and TypeScript;
+cross-function data flow; opening fix pull requests automatically.*
+
 **Build.**
 
 1. **Misuse detection** beyond API names: nonce or IV reuse, ECB mode, static

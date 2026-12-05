@@ -530,3 +530,32 @@ func TestRemediateAndPQCheck(t *testing.T) {
 		t.Fatalf("aws without region: %+v", r)
 	}
 }
+
+func TestMisuseCommand(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m\n\ngo 1.24\n"), 0o644)
+	src := "package m\n\nimport (\n\t\"crypto/cipher\"\n\t\"math/rand\"\n)\n\nfunc Key() []byte {\n\tkey := make([]byte, 32)\n\trand.Read(key)\n\treturn key\n}\n\nfunc Seal(a cipher.AEAD, m []byte) []byte {\n\treturn a.Seal(nil, make([]byte, 12), m, nil)\n}\n"
+	os.WriteFile(filepath.Join(dir, "k.go"), []byte(src), 0o644)
+	r := cli(t, "", "misuse", dir, "--format", "sarif")
+	if r.code != 0 || !strings.Contains(r.stdout, "rewrap/go-static-nonce") || !strings.Contains(r.stdout, "rewrap/go-math-rand-secret") {
+		t.Fatalf("misuse sarif: %+v", r)
+	}
+	if r := cli(t, "", "misuse", dir, "--fail-on", "critical"); r.code != 3 {
+		t.Fatalf("gate: %+v", r)
+	}
+	r = cli(t, "", "misuse", dir, "--fix")
+	if r.code != 0 || !strings.Contains(r.stderr, "fixed 1") {
+		t.Fatalf("fix: %+v", r)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "k.go"))
+	if !strings.Contains(string(b), `"crypto/rand"`) || strings.Contains(string(b), `"math/rand"`) {
+		t.Fatalf("not fixed:\n%s", b)
+	}
+	// The static nonce needs a human: still reported.
+	if r := cli(t, "", "misuse", dir, "--fail-on", "critical"); r.code != 3 || !strings.Contains(r.stdout, "nonce") {
+		t.Fatalf("after fix: %+v", r)
+	}
+	if r := cli(t, "", "misuse", "--rules"); r.code != 0 || !strings.Contains(r.stdout, "go-ecb-mode") {
+		t.Fatalf("rules: %+v", r)
+	}
+}

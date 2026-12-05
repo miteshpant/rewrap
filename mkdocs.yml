@@ -40,6 +40,7 @@ nav:
   - Capability matrix: capabilities.md
   - Vendor questionnaire: vendor-questionnaire.md
   - Safe rollout: rollout.md
+  - Crypto misuse detection: misuse.md
   - Go SDK: sdk.md
   - Python and TypeScript SDKs: sdks.md
   - Key management (KMS): kms.md

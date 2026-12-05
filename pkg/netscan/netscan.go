@@ -216,7 +216,8 @@ func handshake(ctx context.Context, t Target, cfg *tls.Config) (*tls.ConnectionS
 }
 
 func baseConfig(t Target) *tls.Config {
-	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} // inventory, not trust: verification is reported separately
+	// Inventory, not trust: certificate verification is done and reported separately.
+	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} //rewrap:ignore go-tls-insecure see above
 	if net.ParseIP(t.Host) == nil {
 		cfg.ServerName = t.Host
 	}

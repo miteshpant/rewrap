@@ -126,6 +126,14 @@ func SARIF(w io.Writer, r *scan.Result) error {
 		}
 		rules[id] = rule{ID: id, Name: f.Format, ShortDescription: msg{f.Format + " protected by at-risk cryptography"},
 			HelpURI: "https://github.com/miteshpant/rewrap#what-rewrap-detects"}
+		if r := f.Labels["rule"]; r != "" { // misuse findings carry their own rule
+			id = "rewrap/" + r
+			title := r
+			if len(f.Algorithms) > 0 {
+				title = f.Algorithms[0].Name
+			}
+			rules[id] = rule{ID: id, Name: r, ShortDescription: msg{title}, HelpURI: "https://miteshpant.github.io/rewrap/misuse/#" + r}
+		}
 		level := "note"
 		switch {
 		case f.Risk >= algo.RiskHigh:

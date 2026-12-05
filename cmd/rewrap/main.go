@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	iofs "io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -34,6 +35,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/kms"
 	"github.com/miteshpant/rewrap/pkg/libscan"
 	"github.com/miteshpant/rewrap/pkg/migrate"
+	"github.com/miteshpant/rewrap/pkg/misuse"
 	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/pkg/pgp"
 	"github.com/miteshpant/rewrap/pkg/plan"
@@ -59,6 +61,8 @@ Inventory
   board --config plan.json <scan.json>...   Prioritized migration plan and board report
                                    (html, json or csv): systems, owners, target dates, exceptions
   inspect <file>                   Show the header of an RWP file (no key needed)
+  misuse <dir> [--fix]             Find crypto misuse in Go code (static nonces, math/rand keys, disabled
+                                   TLS verification, hardcoded keys, weak KDFs, ECB); --fix the safe ones
   libs <dir|image.tar|file>        Find cryptographic libraries (OpenSSL, Go, Java, Bouncy Castle) in
                                    binaries, root filesystems and docker save images; --matrix lists versions
 
@@ -143,6 +147,7 @@ var commands = map[string]command{
 	"pqcheck":     cmdPQCheck,
 	"remediate":   cmdRemediate,
 	"aws":         cmdAWS,
+	"misuse":      cmdMisuse,
 	"migrate":     cmdMigrate,
 	"demo":        cmdDemo,
 	"sign":        cmdSign,
@@ -611,6 +616,10 @@ func summary(w io.Writer, res *scan.Result) {
 	fmt.Fprintf(w, "Scanned %s: %d objects, %d with cryptography, %d quantum-vulnerable\n", res.Source, s.Objects, s.Findings, s.QuantumVulnerable)
 	fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\n\n",
 		res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"])
+	if len(res.Findings) == 0 {
+		fmt.Fprintln(w, "No findings.")
+		return
+	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "RISK\tFORMAT\tALGORITHMS\tLOCATION")
 	for _, f := range res.Findings {
@@ -618,12 +627,14 @@ func summary(w io.Writer, res *scan.Result) {
 		for _, a := range f.Algorithms {
 			names = append(names, a.Name)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.Risk, f.Format, strings.Join(names, ", "), f.Location)
+		loc := f.Location
+		if f.Line > 0 {
+			loc = fmt.Sprintf("%s:%d", loc, f.Line)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.Risk, f.Format, strings.Join(names, ", "), loc)
 	}
 	tw.Flush()
-	if len(res.Findings) > 0 {
-		fmt.Fprintln(w, "\nWrite a shareable report with: rewrap scan <location> -o report.html")
-	}
+	fmt.Fprintln(w, "\nAdd -o report.html for a shareable report (or -o report.sarif for code scanning).")
 }
 
 func cmdReport(e *env, args []string) error {
@@ -778,6 +789,78 @@ func cmdAWS(e *env, args []string) error {
 	}
 	scan.ToolVersion = rewrap.Version
 	res := cloudscan.ScanAWS(e.ctx, clients, scan.Options{SecrecyYears: *secrecy})
+	if err := emit(e, res, *format, *out); err != nil {
+		return err
+	}
+	if *failOn != "" {
+		gate, err := algo.ParseRisk(*failOn)
+		if err != nil {
+			return err
+		}
+		for _, f := range res.Findings {
+			if f.Risk >= gate {
+				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
+			}
+		}
+	}
+	return nil
+}
+
+func cmdMisuse(e *env, args []string) error {
+	fs := newFlags(e, "misuse")
+	format := fs.String("format", "", "html, json, sarif or csv (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	fix := fs.Bool("fix", false, "rewrite the findings that have a safe mechanical fix (math/rand.Read, old TLS versions)")
+	tests := fs.Bool("include-tests", false, "also check _test.go files and test helper packages")
+	rules := fs.Bool("rules", false, "list the rules and exit")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if *rules {
+		tw := tabwriter.NewWriter(e.stdout, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "RULE\tRISK\tTITLE\tAUTOFIX")
+		for _, r := range misuse.Rules() {
+			_, auto := misuse.Fixable[r.ID]
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%v\n", r.ID, r.Risk, r.Title, auto)
+		}
+		return tw.Flush()
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, "misuse needs one directory of Go code"}
+	}
+	scan.ToolVersion = rewrap.Version
+	if *fix {
+		n := 0
+		err := filepath.WalkDir(pos[0], func(p string, d iofs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") {
+				return err
+			}
+			src, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			out, fixed, err := misuse.Fix(p, src)
+			if err != nil || len(fixed) == 0 {
+				return nil // unparsable files are reported by the check below
+			}
+			n += len(fixed)
+			for _, f := range fixed {
+				fmt.Fprintf(e.stderr, "fixed %s:%d %s\n", f.File, f.Line, f.Rule)
+			}
+			info, _ := d.Info()
+			return os.WriteFile(p, out, info.Mode().Perm())
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(e.stderr, "fixed %d finding(s); review the changes and run your tests\n", n)
+	}
+	res, err := misuse.CheckDir(e.ctx, pos[0], misuse.Options{IncludeTests: *tests})
+	if err != nil {
+		return err
+	}
 	if err := emit(e, res, *format, *out); err != nil {
 		return err
 	}

@@ -21,6 +21,9 @@ jobs:
         run: make lint
       - name: Test
         run: go test -race ./...
+      - name: Crypto misuse check (Rewrap's own code)
+        if: runner.os == 'Linux'
+        run: go run ./cmd/rewrap misuse . --fail-on medium
       - name: End-to-end demo
         run: make demo
 
