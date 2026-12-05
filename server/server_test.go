@@ -636,3 +636,86 @@ func TestOldScansArePruned(t *testing.T) {
 		t.Fatalf("kept %d scans of /a and %d of /b", n, nb)
 	}
 }
+
+// The inventory is served from the findings index, not by parsing every
+// latest scan's full result on each request.
+func TestInventoryUsesFindingsIndex(t *testing.T) {
+	h := newHarness(t)
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskCritical), nil, 201)
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/b", algo.RiskHigh), nil, 201)
+	h.s.DB().Exec(`UPDATE scans SET result = '{"findings": "not parsed"}'`)
+	var inv []scan.Finding
+	h.json("GET", "/api/v1/inventory", admin, nil, &inv, 200)
+	if len(inv) != 4 || inv[0].Risk != algo.RiskCritical || inv[0].Location != "/a/a.gpg" || inv[1].Risk != algo.RiskHigh {
+		t.Fatalf("inventory: %+v", inv)
+	}
+	for q, want := range map[string]int{
+		"risk=high": 2, "q=B.RWP": 2, "format=RWP": 2, "quantum_vulnerable=true": 2,
+		"q=rsa": 2, "q=%25": 0, "q=_": 0, // LIKE wildcards are literal
+		"risk=critical&q=/a/": 1,
+	} {
+		h.json("GET", "/api/v1/inventory?"+q, admin, nil, &inv, 200)
+		if len(inv) != want {
+			t.Errorf("%s: %d findings, want %d", q, len(inv), want)
+		}
+	}
+	// A newer scan of /a replaces its findings; pruned scans leave none behind.
+	h.json("POST", "/api/v1/scans/import", admin, &scan.Result{Tool: "rewrap", Source: "/a", Finished: time.Now().UTC().Add(time.Second)}, nil, 201)
+	h.json("GET", "/api/v1/inventory?q=/a/", admin, nil, &inv, 200)
+	if len(inv) != 0 {
+		t.Fatalf("old scan's findings still listed: %+v", inv)
+	}
+	h.s.DB().Exec(`DELETE FROM scans WHERE location = '/b'`)
+	h.s.pruneFindings()
+	var n int
+	h.s.DB().QueryRow(`SELECT COUNT(*) FROM findings WHERE scan_id NOT IN (SELECT id FROM scans)`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d orphaned findings", n)
+	}
+}
+
+// Scans stored before the index existed are indexed when the server starts.
+func TestFindingsIndexBackfill(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rewrap.db")
+	s, err := New(Config{DBPath: path, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.storeScan(api.Job{AgentID: "import", Location: "/old"}, sampleScan("/old", algo.RiskCritical)); err != nil {
+		t.Fatal(err)
+	}
+	s.DB().Exec(`DELETE FROM findings`)
+	s.DB().Exec(`UPDATE scans SET indexed = 0`)
+	s.Close()
+	s, err = New(Config{DBPath: path, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var n int
+	s.DB().QueryRow(`SELECT COUNT(*) FROM findings`).Scan(&n)
+	if n != 2 {
+		t.Fatalf("backfill indexed %d findings", n)
+	}
+}
+
+// LatestResults decodes each scan once and reuses it while it stays the
+// latest for its source.
+func TestLatestResultsAreCached(t *testing.T) {
+	h := newHarness(t)
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskCritical), nil, 201)
+	r1, _, err := h.s.LatestResults()
+	if err != nil || len(r1) != 1 {
+		t.Fatal(r1, err)
+	}
+	h.s.DB().Exec(`UPDATE scans SET result = '{"findings": "not parsed"}'`)
+	r2, _, err := h.s.LatestResults()
+	if err != nil || len(r2) != 1 || r2[0] != r1[0] {
+		t.Fatalf("not served from cache: %v", err)
+	}
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskHigh), nil, 201)
+	r3, _, err := h.s.LatestResults()
+	if err != nil || len(r3) != 1 || r3[0].Findings[0].Risk != algo.RiskHigh {
+		t.Fatalf("new scan not picked up: %+v %v", r3, err)
+	}
+}

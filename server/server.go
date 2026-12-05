@@ -31,6 +31,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/miteshpant/rewrap/pkg/policy"
+	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/server/api"
 )
 
@@ -67,6 +68,9 @@ type Server struct {
 	auditErr atomic.Value // last audit write failure (string), surfaced by /healthz
 	auths    []Authenticator
 	ext      []string // names of loaded extensions
+
+	cacheMu sync.Mutex
+	cache   map[string]*scan.Result // decoded latest scans, by scan ID
 }
 
 // Authenticator turns a request into a principal. It returns (nil, nil) when
@@ -136,6 +140,10 @@ func New(cfg Config) (*Server, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := s.backfillFindings(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("server: indexing stored scans: %w", err)
+	}
 	s.auths = []Authenticator{s.tokenAuth}
 	s.routes()
 	return s, nil
@@ -153,6 +161,12 @@ var migrations = []string{
 	`ALTER TABLE scans ADD COLUMN summary TEXT`, // the scan's Summary, so overviews need not parse full results
 	`ALTER TABLE jobs ADD COLUMN counts TEXT`,   // migration outcome counts, so job lists need not parse reports
 	`CREATE INDEX IF NOT EXISTS scans_finished ON scans(finished)`,
+	// One row per finding of each stored scan, so the inventory is a query
+	// instead of a parse of every latest result.
+	`CREATE TABLE IF NOT EXISTS findings (scan_id TEXT NOT NULL, risk INTEGER NOT NULL, qv INTEGER NOT NULL,
+  format TEXT NOT NULL, location TEXT NOT NULL, search TEXT NOT NULL, data TEXT NOT NULL)`,
+	`CREATE INDEX IF NOT EXISTS findings_scan ON findings(scan_id, risk)`,
+	`ALTER TABLE scans ADD COLUMN indexed INTEGER NOT NULL DEFAULT 0`,
 }
 
 func migrateSchema(db *sql.DB) error {

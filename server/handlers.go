@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
@@ -569,18 +568,100 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	}
 	sm := res.Summary
 	sumJSON, _ := json.Marshal(sm)
-	_, err = s.db.Exec(`INSERT INTO scans(id, job_id, agent_id, location, finished, score, objects, findings, qv, critical, high, result, errors, assessment, summary) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`INSERT INTO scans(id, job_id, agent_id, location, finished, score, objects, findings, qv, critical, high, result, errors, assessment, summary, indexed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
 		id, j.ID, j.AgentID, j.Location, fin.UTC().Format(time.RFC3339Nano), res.Score, sm.Objects, sm.Findings, sm.QuantumVulnerable,
 		sm.ByRisk["critical"], sm.ByRisk["high"], string(b), sm.Errors, res.Assessment, string(sumJSON))
-	if err == nil {
-		keep := s.cfg.KeepScans
-		if keep <= 0 {
-			keep = 100
-		}
-		s.db.Exec(`DELETE FROM scans WHERE agent_id = ? AND location = ? AND id NOT IN
-			(SELECT id FROM scans WHERE agent_id = ? AND location = ? ORDER BY finished DESC LIMIT ?)`, j.AgentID, j.Location, j.AgentID, j.Location, keep)
+	if err != nil {
+		return "", err
 	}
-	return id, err
+	if err := indexFindings(tx, id, res.Findings); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	keep := s.cfg.KeepScans
+	if keep <= 0 {
+		keep = 100
+	}
+	s.db.Exec(`DELETE FROM scans WHERE agent_id = ? AND location = ? AND id NOT IN
+		(SELECT id FROM scans WHERE agent_id = ? AND location = ? ORDER BY finished DESC LIMIT ?)`, j.AgentID, j.Location, j.AgentID, j.Location, keep)
+	s.pruneFindings()
+	return id, nil
+}
+
+// indexFindings writes one findings row per finding of a scan.
+func indexFindings(tx *sql.Tx, scanID string, fs []scan.Finding) error {
+	st, err := tx.Prepare(`INSERT INTO findings(scan_id, risk, qv, format, location, search, data) VALUES(?,?,?,?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	for _, f := range fs {
+		data, err := json.Marshal(f)
+		if err != nil {
+			return err
+		}
+		hay := f.Location + " " + f.Format + " " + f.Detail
+		for _, a := range f.Algorithms {
+			hay += " " + a.Name
+		}
+		qv := 0
+		if f.QuantumVulnerable {
+			qv = 1
+		}
+		if _, err := st.Exec(scanID, int(f.Risk), qv, f.Format, f.Location, strings.ToLower(hay), string(data)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pruneFindings deletes index rows of scans that no longer exist.
+func (s *Server) pruneFindings() {
+	s.db.Exec(`DELETE FROM findings WHERE scan_id NOT IN (SELECT id FROM scans)`)
+}
+
+// backfillFindings indexes scans stored before the findings index existed.
+func (s *Server) backfillFindings() error {
+	rows, err := s.db.Query(`SELECT id FROM scans WHERE indexed = 0`)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	for _, id := range ids {
+		res, err := s.loadScan(id)
+		if err != nil {
+			s.db.Exec(`UPDATE scans SET indexed = 1 WHERE id = ?`, id) // unreadable: nothing to index
+			continue
+		}
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		tx.Exec(`DELETE FROM findings WHERE scan_id = ?`, id)
+		if err := indexFindings(tx, id, res.Findings); err != nil {
+			tx.Rollback()
+			return err
+		}
+		tx.Exec(`UPDATE scans SET indexed = 1 WHERE id = ?`, id)
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------- scans
@@ -686,9 +767,18 @@ func (s *Server) scanReport(w http.ResponseWriter, r *http.Request, _ *api.Princ
 }
 
 // latestScans returns the newest scan of every (agent, location).
+// latestCond selects, in a query over scans s, the newest scan of each
+// (agent, location).
+const latestCond = `s.finished = (SELECT MAX(s2.finished) FROM scans s2 WHERE s2.agent_id = s.agent_id AND s2.location = s.location)`
+
+// likeEscape makes s match literally in a LIKE pattern with ESCAPE '\'.
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
 func (s *Server) latestScans() ([]api.ScanSummary, []string, error) {
 	rows, err := s.db.Query(`SELECT ` + scanCols + ` FROM scans s LEFT JOIN agents a ON a.id = s.agent_id
-		WHERE s.finished = (SELECT MAX(s2.finished) FROM scans s2 WHERE s2.agent_id = s.agent_id AND s2.location = s.location)
+		WHERE ` + latestCond + `
 		ORDER BY s.location`)
 	if err != nil {
 		return nil, nil, err
@@ -790,44 +880,31 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request, _ *api.Princi
 		}
 		minRisk = rk
 	}
-	search := strings.ToLower(q.Get("q"))
-	format := q.Get("format")
-	qvOnly := q.Get("quantum_vulnerable") == "true"
-	_, ids, err := s.latestScans()
+	where := []string{`f.scan_id IN (SELECT s.id FROM scans s WHERE ` + latestCond + `)`, `f.risk >= ?`}
+	args := []any{int(minRisk)}
+	if v := q.Get("format"); v != "" {
+		where, args = append(where, `f.format = ?`), append(args, v)
+	}
+	if q.Get("quantum_vulnerable") == "true" {
+		where = append(where, `f.qv = 1`)
+	}
+	if v := strings.ToLower(q.Get("q")); v != "" {
+		where, args = append(where, `f.search LIKE ? ESCAPE '\'`), append(args, "%"+likeEscape(v)+"%")
+	}
+	rows, err := s.db.Query(`SELECT f.data FROM findings f WHERE `+strings.Join(where, " AND ")+
+		` ORDER BY f.risk DESC, f.location LIMIT 5000`, args...)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	defer rows.Close()
 	out := []scan.Finding{}
-	for _, id := range ids {
-		res, err := s.loadScan(id)
-		if err != nil {
-			continue
-		}
-		for _, f := range res.Findings {
-			if f.Risk < minRisk || (format != "" && f.Format != format) || (qvOnly && !f.QuantumVulnerable) {
-				continue
-			}
-			if search != "" {
-				hay := strings.ToLower(f.Location + " " + f.Format + " " + f.Detail)
-				for _, a := range f.Algorithms {
-					hay += " " + strings.ToLower(a.Name)
-				}
-				if !strings.Contains(hay, search) {
-					continue
-				}
-			}
+	for rows.Next() {
+		var raw string
+		var f scan.Finding
+		if rows.Scan(&raw) == nil && json.Unmarshal([]byte(raw), &f) == nil {
 			out = append(out, f)
 		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Risk != out[j].Risk {
-			return out[i].Risk > out[j].Risk
-		}
-		return out[i].Location < out[j].Location
-	})
-	if len(out) > 5000 {
-		out = out[:5000]
 	}
 	writeJSON(w, 200, out)
 }
@@ -890,13 +967,22 @@ func (s *Server) LatestResults() ([]*scan.Result, []api.ScanSummary, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	// Each scan is decoded once and reused while it stays the latest for its
+	// source; stored results never change. Callers must not modify them.
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	next := make(map[string]*scan.Result, len(ids))
 	var out []*scan.Result
 	for _, id := range ids {
-		r, err := s.loadScan(id)
-		if err != nil {
-			return nil, nil, err
+		r := s.cache[id]
+		if r == nil {
+			if r, err = s.loadScan(id); err != nil {
+				return nil, nil, err
+			}
 		}
+		next[id] = r
 		out = append(out, r)
 	}
+	s.cache = next
 	return out, sums, nil
 }
