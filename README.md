@@ -78,7 +78,7 @@ A live sample report is published at
 | Encrypted ZIP | ZipCrypto vs WinZip AES | Planned |
 | `openssl enc` output | Password-based, weak legacy key derivation | Planned |
 | OpenPGP / CMS signatures, RWS signatures | Signature algorithm; classical ones get re-anchoring advice | `rewrap sign --anchor` |
-| Source code (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust) | Crypto API calls with line numbers, private keys hardcoded in source | Manual |
+| Source code (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust, PHP, Ruby, Swift) | Crypto API calls with line numbers, private keys hardcoded in source | Manual |
 | Databases (SQLite, PostgreSQL, MySQL) | Any of the above stored in text/binary columns, including base64-wrapped values | n/a (read-only) |
 | TLS endpoints | Post-quantum key exchange support, TLS 1.0/1.1, cipher suites, certificate | Server configuration |
 | SSH endpoints | ML-KEM / sntrup key exchange, weak kex, host keys and ciphers | Server configuration |
@@ -295,7 +295,7 @@ post-quantum TLS key exchange:
 | CycloneDX 1.6 CBOM export (`--format cyclonedx`) | Done |
 | Enterprise (`ee/`, source-available): OIDC SSO, users and roles, personal API tokens, compliance packs (NIST PQC, CNSA 2.0, PCI DSS 4.0, DORA), org-wide CBOM, audit export and SIEM forwarding, PKCS#11 HSM provider (build from source with cgo; not in the prebuilt binaries), license keys, air-gapped bundle | Done |
 | TLS and SSH endpoint inventory (post-quantum key exchange, legacy TLS, weak SSH algorithms) | Done |
-| Source code scanner (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust; hardcoded keys) with SARIF line numbers | Done |
+| Source code scanner (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust, PHP, Ruby, Swift; hardcoded keys) with SARIF line numbers | Done |
 | Database scanner (SQLite, PostgreSQL, MySQL; read-only sampling) | Done |
 | Hybrid Ed25519 + ML-DSA-65 signatures with re-anchoring of classical signatures | Done |
 | Java SDK (Bouncy Castle), interoperable with Go/Python/TypeScript | Done |
