@@ -30,6 +30,9 @@ type Config struct {
 	SessionTTL   string                `json:"session_ttl,omitempty"`
 	SecureCookie *bool                 `json:"secure_cookie,omitempty"` // default true; false only for local plain HTTP
 	AuditForward *auditx.ForwardConfig `json:"audit_forward,omitempty"`
+	// LicenseFile is ignored: every feature is free since v0.2.0. It is still
+	// accepted so configuration files written for v0.1.0 keep loading.
+	LicenseFile string `json:"license_file,omitempty"`
 }
 
 // Load reads a JSON config. The SSO client secret may be left empty and
