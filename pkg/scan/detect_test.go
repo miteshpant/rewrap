@@ -25,6 +25,7 @@ import (
 
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/kem"
+	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/rwp"
 )
 
@@ -423,5 +424,24 @@ func TestSignatureFormats(t *testing.T) {
 	rws := []byte(`{"rws": 1, "alg": "Ed25519MLDSA65", "signed": "2026-12-01T00:00:00Z", "sha512": "AA==", "sig": "AA=="}`)
 	if f := mustDetect(t, "contract.pdf.rws", rws); f.Format != FormatRWS || f.QuantumVulnerable || f.Risk != algo.RiskNone {
 		t.Fatalf("RWS: %+v", f)
+	}
+}
+
+func TestTargetPolicyForOtherFormats(t *testing.T) {
+	ps := policy.Builtin()
+	e := pgpEntity(t, &packet.Config{Algorithm: packet.PubKeyAlgoRSA, RSABits: 2048})
+	f := Detect("a.gpg", pgpEncrypt(t, e, false), Options{SecrecyYears: 5, Policies: ps, Target: "openpgp-pq"})
+	if !strings.Contains(f.Advice, "--policy openpgp-pq") || !strings.Contains(f.Detail, "not compliant") {
+		t.Fatalf("OpenPGP under openpgp-pq: advice=%q detail=%q", f.Advice, f.Detail)
+	}
+	classical := "age-encryption.org/v1\n-> X25519 abc\nxyz\n--- mac\n"
+	f = Detect("b.age", []byte(classical), Options{Policies: ps, Target: "age-pq"})
+	if !strings.Contains(f.Advice, "--policy age-pq") {
+		t.Fatalf("age under age-pq: %q", f.Advice)
+	}
+	// A format the policy does not cover gets no policy advice.
+	f = Detect("b.age", []byte(classical), Options{Policies: ps, Target: "openpgp-pq"})
+	if strings.Contains(f.Advice, "--policy") {
+		t.Fatalf("unrelated policy advice: %q", f.Advice)
 	}
 }
