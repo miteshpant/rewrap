@@ -41,7 +41,7 @@ Policies for regulated environments:
   revision (random per-chunk nonces); it is on the roadmap.
 - The default `pq-hybrid` policy uses X25519, which is not FIPS-approved.
   Use `pq-fips` where approved key establishment is required.
-- Network endpoint scanning should run with the standard build: in FIPS mode
+- Network endpoint scanning and the Quantum Readiness Index should run with the standard build: in FIPS mode
   Go's TLS and SSH clients refuse to negotiate the legacy algorithms the probe
   needs to detect (X25519-only servers, TLS 1.0/1.1, weak SSH key exchange).
 - `P256MLKEM768` and `MLKEM1024` are implemented in the Go SDK and CLI; the

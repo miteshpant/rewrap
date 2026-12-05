@@ -1,0 +1,89 @@
+name: Rewrap quantum crypto scan
+description: Find quantum-vulnerable and broken cryptography in your repository; results in code scanning, the job summary and pull request comments.
+author: miteshpant
+branding:
+  icon: shield
+  color: purple
+inputs:
+  path:
+    description: What to scan (a directory, s3://bucket/prefix, tls://host or a database URL)
+    default: "."
+  fail-on:
+    description: Fail the step when a finding reaches this risk (critical, high, medium, low). Empty never fails.
+    default: ""
+  secrecy-years:
+    description: How long the data must stay confidential; 10+ makes quantum-vulnerable findings critical
+    default: "5"
+  upload-sarif:
+    description: Upload results to GitHub code scanning (needs permissions security-events write)
+    default: "true"
+  comment:
+    description: Post or update a summary comment on pull requests (needs permissions pull-requests write)
+    default: "false"
+  version:
+    description: Rewrap release to use (for example v0.1.0). Defaults to the version of this action; falls back to building from source.
+    default: ""
+  token:
+    description: Token for downloading releases and commenting
+    default: ${{ github.token }}
+outputs:
+  score:
+    description: Exposure score, 100 means nothing at risk
+    value: ${{ steps.scan.outputs.score }}
+  findings:
+    description: Objects with cryptographic material
+    value: ${{ steps.scan.outputs.findings }}
+  quantum-vulnerable:
+    description: Objects relying on quantum-vulnerable cryptography
+    value: ${{ steps.scan.outputs.quantum-vulnerable }}
+  sarif-file:
+    description: Path of the SARIF report
+    value: ${{ steps.scan.outputs.sarif-file }}
+  report-file:
+    description: Path of the JSON report
+    value: ${{ steps.scan.outputs.report-file }}
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        REWRAP_VERSION: ${{ inputs.version || github.action_ref }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/action/install.sh"
+    - if: steps.install.outputs.found != 'true'
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: ${{ github.action_path }}/go.mod
+        cache-dependency-path: ${{ github.action_path }}/go.sum
+    - if: steps.install.outputs.found != 'true'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/action/build.sh"
+    - id: scan
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_SECRECY_YEARS: ${{ inputs.secrecy-years }}
+      run: bash "$GITHUB_ACTION_PATH/action/scan.sh"
+    - if: inputs.upload-sarif == 'true'
+      continue-on-error: true
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
+        category: rewrap
+    - if: inputs.comment == 'true' && github.event_name == 'pull_request'
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        SUMMARY_FILE: ${{ steps.scan.outputs.summary-file }}
+      run: bash "$GITHUB_ACTION_PATH/action/comment.sh"
+    - if: steps.scan.outputs.gate == 'tripped'
+      shell: bash
+      env:
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        echo "::error title=Rewrap::Findings at or above '$INPUT_FAIL_ON' risk. See the job summary or code scanning."
+        exit 1

@@ -153,3 +153,24 @@ func TestSARIFRegionsAndRelativePaths(t *testing.T) {
 		t.Fatalf("sarif location %+v region %+v", loc.ArtifactLocation, loc.Region)
 	}
 }
+
+func TestMarkdown(t *testing.T) {
+	r := sample()
+	r.Findings[0].Location = "s3://backups/a|b.gpg"
+	var buf bytes.Buffer
+	if err := Write(&buf, "markdown", r); err != nil {
+		t.Fatal(err)
+	}
+	md := buf.String()
+	for _, want := range []string{"<!-- rewrap-report -->", "**Exposure score: 42/100**", "| critical | 1 |", "RSA-2048", `a\|b.gpg`, "quantum-vulnerable"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("markdown missing %q:\n%s", want, md)
+		}
+	}
+	if strings.Contains(md, "<script>") {
+		t.Fatal("HTML not neutralized in markdown")
+	}
+	if FormatForPath("summary.md") != "markdown" {
+		t.Fatal("FormatForPath md")
+	}
+}

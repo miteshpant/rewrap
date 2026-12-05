@@ -1,0 +1,72 @@
+name: Quantum Readiness Index
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      max_sites:
+        description: "Probe at most this many sites (0 = all)"
+        default: "0"
+permissions:
+  contents: write
+concurrency:
+  group: readiness-index
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Previous results
+        run: |
+          mkdir -p prev
+          if git ls-remote --exit-code --heads origin readiness-data >/dev/null; then
+            git fetch -q origin readiness-data
+            git show origin/readiness-data:latest.json > prev/latest.json || true
+            git show origin/readiness-data:history.json > prev/history.json || true
+          fi
+      - name: Top sites list (Tranco)
+        run: |
+          if curl -fsSL --retry 3 https://tranco-list.eu/top-1m.csv.zip -o tranco.zip; then
+            unzip -p tranco.zip | head -n 1000 > top.csv
+          else
+            echo "Tranco list unavailable; scanning sector lists only" >&2
+            : > top.csv
+          fi
+          wc -l top.csv
+      - name: Probe
+        run: |
+          args=(--list index/sectors.csv --list top.csv:top --optout index/optout.txt --out out --max "${{ github.event.inputs.max_sites || 0 }}")
+          [ -s prev/latest.json ] && args+=(--previous prev/latest.json)
+          [ -s prev/history.json ] && args+=(--history prev/history.json)
+          go run ./cmd/rewrap index "${args[@]}"
+      - name: Store results on the readiness-data branch
+        run: |
+          day=$(date -u +%F)
+          git config user.name "rewrap-index"
+          git config user.email "rewrap-index@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin readiness-data >/dev/null; then
+            git worktree add data origin/readiness-data
+            git -C data checkout -B readiness-data
+          else
+            git worktree add --detach data
+            git -C data checkout --orphan readiness-data
+            git -C data rm -rfq .
+          fi
+          mkdir -p data/snapshots data/site
+          cp out/latest.json out/history.json data/
+          cp out/latest.json "data/snapshots/$day.json"
+          cp out/* data/site/
+          git -C data add -A
+          git -C data commit -qm "Readiness index $day" || echo "no changes"
+          git -C data push -q origin readiness-data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: readiness-index
+          path: out

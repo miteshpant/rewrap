@@ -31,6 +31,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Getting started: getting-started.md
+  - U.S. government guidance: guidance.md
   - Scanning: scanning.md
   - Migrating: migrating.md
   - Go SDK: sdk.md
@@ -42,3 +43,4 @@ nav:
   - FIPS 140-3: fips.md
   - RWP format spec: spec.md
   - Live demo report: demo-report.html
+  - Quantum Readiness Index: readiness/index.html
