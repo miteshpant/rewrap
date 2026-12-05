@@ -648,6 +648,11 @@ func summary(w io.Writer, res *scan.Result) {
 		fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\n\n",
 			res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"])
 	}
+	if res.Assessment != scan.AssessmentNone {
+		if why := scan.ScoreReason(s); why != "" {
+			fmt.Fprintf(w, "%s\n\n", why)
+		}
+	}
 	summaryTable(w, res)
 }
 

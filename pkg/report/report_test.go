@@ -212,3 +212,26 @@ func TestReportsShowIncompleteEvidence(t *testing.T) {
 		t.Fatal("html report hides partial evidence")
 	}
 }
+
+// Every report says what holds the score down, so a low number never reads
+// as a rendering bug.
+func TestReportsExplainTheScore(t *testing.T) {
+	r := sample()
+	want := scan.ScoreReason(r.Summary)
+	if want == "" {
+		t.Fatal("sample has no score reason")
+	}
+	var h, m bytes.Buffer
+	if err := HTML(&h, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := Markdown(&m, r); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.String(), want) {
+		t.Errorf("HTML report lacks %q", want)
+	}
+	if !strings.Contains(m.String(), want) {
+		t.Errorf("Markdown report lacks %q", want)
+	}
+}
