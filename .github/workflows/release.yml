@@ -54,8 +54,12 @@ jobs:
           output-file: dist/rewrap.cdx.json
           upload-artifact: false
           upload-release-assets: false
+      - name: Publish the licence vendor key (needed to reproduce rewrap-server-ee)
+        env:
+          VENDOR_PUBKEY: ${{ vars.REWRAP_VENDOR_PUBKEY }}
+        run: printf '%s\n' "$VENDOR_PUBKEY" > dist/VENDOR-PUBKEY.txt
       - name: Checksums
-        run: cd dist && sha256sum *.tar.gz *.zip BINARIES-SHA256SUMS rewrap.spdx.json rewrap.cdx.json > SHA256SUMS
+        run: cd dist && sha256sum *.tar.gz *.zip BINARIES-SHA256SUMS VENDOR-PUBKEY.txt rewrap.spdx.json rewrap.cdx.json > SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist
