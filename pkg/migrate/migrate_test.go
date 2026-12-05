@@ -302,3 +302,66 @@ func TestHeaderOnlyIsExplicitAndWarns(t *testing.T) {
 		}
 	}
 }
+
+// racyStore simulates an application writing to a file while it is being
+// migrated: the write lands after migration read the file.
+type racyStore struct {
+	store.Store
+	root string
+	key  string
+	data []byte
+}
+
+func (r racyStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	rc, err := r.Store.Open(ctx, key)
+	if err == nil && key == r.key {
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		os.WriteFile(filepath.Join(r.root, filepath.FromSlash(key)), r.data, 0o644) // concurrent writer
+		return io.NopCloser(bytes.NewReader(b)), nil
+	}
+	return rc, err
+}
+
+func (r racyStore) Version(ctx context.Context, key string) (string, error) {
+	return r.Store.(store.Versioned).Version(ctx, key)
+}
+
+func (r racyStore) PutIf(ctx context.Context, key string, rd io.Reader, size int64, v string) error {
+	return r.Store.(store.Versioned).PutIf(ctx, key, rd, size, v)
+}
+
+func TestConcurrentWriteIsNotLost(t *testing.T) {
+	f := setup(t)
+	newer, _ := f.client.Encrypt([]byte("written by the application during migration"), "legacy-x25519")
+	st := racyStore{Store: f.st, root: f.root, key: "backups/2019.rwp", data: newer}
+	rep, err := Run(context.Background(), st, f.client, Options{Target: "pq-hybrid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range rep.Items {
+		if it.Key == "backups/2019.rwp" && (it.Status != StatusFailed || !strings.Contains(it.Reason, "changed")) {
+			t.Fatalf("item %+v", it)
+		}
+	}
+	if got := read(t, f, "backups/2019.rwp"); !bytes.Equal(got, newer) {
+		t.Fatal("the application's newer write was overwritten with stale content")
+	}
+}
+
+func TestHardLinkedFilesAreNotSplit(t *testing.T) {
+	f := setup(t)
+	orig := read(t, f, "backups/2020.rwp")
+	if err := os.Link(filepath.Join(f.root, "backups/2020.rwp"), filepath.Join(t.TempDir(), "other-name.rwp")); err != nil {
+		t.Skip(err)
+	}
+	rep, _ := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid"})
+	for _, it := range rep.Items {
+		if it.Key == "backups/2020.rwp" && (it.Status != StatusFailed || !strings.Contains(it.Reason, "hard link")) {
+			t.Fatalf("item %+v", it)
+		}
+	}
+	if !bytes.Equal(read(t, f, "backups/2020.rwp"), orig) {
+		t.Fatal("hard-linked file replaced")
+	}
+}

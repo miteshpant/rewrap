@@ -49,7 +49,16 @@ backups and previous object versions of data that must stay secret.
   replaces anything; for imports the plaintext hash must match too.
 - On any error the original is left untouched and the item is reported as
   failed. Corrupted inputs are caught by this verification.
-- Writes are atomic (temporary file + rename locally; single PUT on S3). With
+- An object is replaced only if it is unchanged since migration read it
+  (size, inode and modification time locally; ETag with a conditional
+  `If-Match` PUT on S3). If an application wrote to it in the meantime, the
+  item fails with "changed during migration" and the newer content stays.
+- Local replacements keep mode, owner, group and extended attributes. Files
+  with more than one hard link are reported instead of replaced (replacing
+  one name would split them). Running as a different user than the file's
+  owner fails rather than handing the file to another user.
+- Writes are atomic (temporary file + rename locally, made durable with a
+  directory sync; single PUT on S3). With
   S3 versioning enabled, the previous version is kept, and it is still
   protected only by the old key: see "Old copies" above.
 - Imports keep the original unless `--replace-original` is given.

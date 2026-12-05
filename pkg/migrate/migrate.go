@@ -93,6 +93,9 @@ type Item struct {
 	Reason   string `json:"reason,omitempty"`
 	Output   string `json:"output,omitempty"`
 	Time     string `json:"time,omitempty"`
+
+	version    string // content version read before migrating (in-place replacement only if unchanged)
+	versionErr error
 }
 
 // Report summarizes a migration.
@@ -239,6 +242,11 @@ func (r *runner) record(it Item) {
 // holds no cryptography and is not reported.
 func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 	it := Item{Key: obj.Key, Location: r.st.URL(obj.Key)}
+	if vs, ok := r.st.(store.Versioned); ok && obj.Err == nil {
+		// Read the version first: anything written after this point must
+		// not be overwritten with content migrated from the older version.
+		it.version, it.versionErr = vs.Version(ctx, obj.Key)
+	}
 	if obj.Err != nil {
 		it.Status, it.Reason = StatusFailed, "cannot read: "+obj.Err.Error()
 		return it, true
@@ -354,7 +362,7 @@ func (r *runner) rekey(ctx context.Context, it Item) Item {
 	if err := r.verify(tmp, sum); err != nil {
 		return fail(it, fmt.Errorf("verification failed, original left untouched: %w", err))
 	}
-	if err := r.put(ctx, it.Key, tmp); err != nil {
+	if err := r.replace(ctx, it, it.Key, tmp); err != nil {
 		return fail(it, err)
 	}
 	it.Status, it.Output = StatusDone, it.Location
@@ -381,7 +389,7 @@ func (r *runner) rewrap(ctx context.Context, it Item) Item {
 	if err := r.verify(tmp, nil); err != nil {
 		return fail(it, fmt.Errorf("verification failed, original left untouched: %w", err))
 	}
-	if err := r.put(ctx, it.Key, tmp); err != nil {
+	if err := r.replace(ctx, it, it.Key, tmp); err != nil {
 		return fail(it, err)
 	}
 	it.Status, it.Output = StatusDone, it.Location
@@ -455,6 +463,27 @@ func (r *runner) verify(f *os.File, wantHash []byte) error {
 		return errors.New("plaintext hash mismatch")
 	}
 	return nil
+}
+
+// replace writes the candidate to dest. When dest is the item's own key
+// (in-place upgrade) on a versioned store, it is replaced only if unchanged
+// since migration started, keeping its attributes.
+func (r *runner) replace(ctx context.Context, it Item, dest string, f *os.File) error {
+	vs, ok := r.st.(store.Versioned)
+	if !ok || dest != it.Key {
+		return r.put(ctx, dest, f)
+	}
+	if it.versionErr != nil {
+		return it.versionErr
+	}
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return vs.PutIf(ctx, dest, f, st.Size(), it.version)
 }
 
 func (r *runner) put(ctx context.Context, key string, f *os.File) error {
@@ -539,7 +568,7 @@ func (r *runner) upgradePGP(ctx context.Context, it Item) Item {
 		return fail(it, err)
 	}
 	dest := r.upgradeDest(it.Key)
-	if err := r.put(ctx, dest, tmp); err != nil {
+	if err := r.replace(ctx, it, dest, tmp); err != nil {
 		return fail(it, err)
 	}
 	it.Status, it.Output, it.Reason = StatusDone, r.st.URL(dest), note
@@ -662,7 +691,7 @@ func (r *runner) upgradeAge(ctx context.Context, it Item) Item {
 		return fail(it, errors.New("verification failed: content differs; original left untouched"))
 	}
 	dest := r.upgradeDest(it.Key)
-	if err := r.put(ctx, dest, tmp); err != nil {
+	if err := r.replace(ctx, it, dest, tmp); err != nil {
 		return fail(it, err)
 	}
 	it.Status, it.Output = StatusDone, r.st.URL(dest)

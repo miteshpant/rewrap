@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -122,7 +123,14 @@ func (s *S3) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 // object, never a partial one. With bucket versioning on, the old version is
 // kept.
 func (s *S3) Put(ctx context.Context, key string, r io.Reader, size int64) error {
+	return s.put(ctx, key, r, size, "")
+}
+
+func (s *S3) put(ctx context.Context, key string, r io.Reader, size int64, ifMatch string) error {
 	in := &s3.PutObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(s.prefix + key), Body: r}
+	if ifMatch != "" {
+		in.IfMatch = aws.String(ifMatch)
+	}
 	if size >= 0 {
 		in.ContentLength = aws.Int64(size)
 	}
@@ -137,7 +145,32 @@ func (s *S3) Put(ctx context.Context, key string, r io.Reader, size int64) error
 		in.ContentLength = aws.Int64(int64(len(b)))
 	}
 	_, err := s.client.PutObject(ctx, in)
+	var ae interface{ ErrorCode() string }
+	if errors.As(err, &ae) && ae.ErrorCode() == "PreconditionFailed" {
+		return ErrChanged
+	}
 	return err
+}
+
+// Version implements Versioned: the object's ETag.
+func (s *S3) Version(ctx context.Context, key string) (string, error) {
+	out, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(s.prefix + key)})
+	if err != nil {
+		return "", err
+	}
+	return aws.ToString(out.ETag), nil
+}
+
+// PutIf implements Versioned with a conditional write (If-Match): S3 refuses
+// the PUT if the object changed since its ETag was read. Stores that ignore
+// If-Match are also checked just before writing.
+func (s *S3) PutIf(ctx context.Context, key string, r io.Reader, size int64, version string) error {
+	if version != "" {
+		if cur, err := s.Version(ctx, key); err != nil || cur != version {
+			return ErrChanged
+		}
+	}
+	return s.put(ctx, key, r, size, version)
 }
 
 // Delete implements Store.

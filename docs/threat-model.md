@@ -56,7 +56,11 @@ the security of third-party KMS and HSM services themselves.
 
 - Every write goes to a temporary object, is decrypted again with the new key
   and compared by SHA-256 with the original plaintext, and only then replaces
-  the original (atomic rename or conditional put). Any failure leaves the
+  the original (atomic rename, or a conditional `If-Match` PUT on S3), and only
+  if the original is unchanged since migration read it, so a concurrent
+  writer's newer content is never overwritten. Replacements keep the file's
+  mode, owner, group and extended attributes; hard-linked files are refused
+  rather than split. Any failure leaves the
   original untouched.
 - A journal makes interrupted runs resume without redoing work.
 - OpenPGP and age upgrades refuse classical recipients, and refuse to replace

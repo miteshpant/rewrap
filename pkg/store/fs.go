@@ -163,8 +163,28 @@ func (s *FS) Open(_ context.Context, key string) (io.ReadCloser, error) {
 }
 
 // Put implements Store: it writes a temporary file and renames it over the
-// target, so readers never see a partial object.
-func (s *FS) Put(_ context.Context, key string, r io.Reader, _ int64) error {
+// target, so readers never see a partial object. The replacement keeps the
+// original's mode, owner, group and extended attributes, and the rename is
+// made durable.
+func (s *FS) Put(ctx context.Context, key string, r io.Reader, size int64) error {
+	return s.PutIf(ctx, key, r, size, "")
+}
+
+// Version implements Versioned.
+func (s *FS) Version(_ context.Context, key string) (string, error) {
+	p, err := s.path(key)
+	if err != nil {
+		return "", err
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		return "", err
+	}
+	return fileVersion(fi)
+}
+
+// PutIf implements Versioned. An empty version replaces unconditionally.
+func (s *FS) PutIf(_ context.Context, key string, r io.Reader, _ int64, version string) error {
 	p, err := s.path(key)
 	if err != nil {
 		return err
@@ -172,9 +192,11 @@ func (s *FS) Put(_ context.Context, key string, r io.Reader, _ int64) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	mode := os.FileMode(0o644)
-	if st, err := os.Stat(p); err == nil {
-		mode = st.Mode().Perm()
+	orig, statErr := os.Stat(p)
+	if statErr == nil {
+		if _, err := fileVersion(orig); err == ErrHardLinked {
+			return err
+		}
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(p), ".rewrap-*")
 	if err != nil {
@@ -192,10 +214,33 @@ func (s *FS) Put(_ context.Context, key string, r io.Reader, _ int64) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
+	mode := os.FileMode(0o644)
+	if statErr == nil {
+		mode = orig.Mode().Perm()
+		if err := copyOwner(orig, tmp.Name()); err != nil {
+			return err
+		}
+		if err := copyXattrs(p, tmp.Name()); err != nil {
+			return err
+		}
+	}
 	if err := os.Chmod(tmp.Name(), mode); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), p)
+	if version != "" {
+		// Last check before the rename: a concurrent writer's content wins.
+		cur, err := os.Stat(p)
+		if err != nil {
+			return ErrChanged
+		}
+		if v, err := fileVersion(cur); err != nil || v != version {
+			return ErrChanged
+		}
+	}
+	if err := os.Rename(tmp.Name(), p); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(p))
 }
 
 // Delete implements Store.
