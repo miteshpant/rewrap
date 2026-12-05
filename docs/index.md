@@ -1,21 +1,24 @@
 # Rewrap
 
-**Find the encryption that will break. Upgrade it with one command.**
+**Find every quantum-vulnerable key, certificate, endpoint and encrypted file you own. Free, in five minutes.**
 
-Rewrap is an open-source toolkit for moving stored data off cryptography that
-quantum computers, and plain old age, will break.
+Data encrypted today with RSA or elliptic-curve keys can be copied now and
+decrypted once a large quantum computer exists. Rewrap finds that
+cryptography in files and buckets, on TLS and SSH endpoints, in source code,
+databases and cloud accounts, and rates each finding by how long the data
+must stay secret. Scanning is read-only: no keys needed, nothing decrypted,
+nothing uploaded. When you are ready, it also upgrades what it found, plans
+the work and gives a team one view of it.
 
-- **Scan** folders and S3 buckets for encrypted files, keys and certificates,
-  and get a shareable *Quantum Exposure Report*. Only file headers are read:
-  no keys, nothing decrypted, nothing uploaded.
-- **Upgrade** them. Rewrap's format separates the payload from the key
-  wrapping, so moving to post-quantum crypto rewrites a small header instead
-  of re-encrypting the data.
-- **Encrypt by policy, not by algorithm**, so the next change is a policy
-  update instead of a code change.
+```bash
+go install github.com/miteshpant/rewrap/cmd/rewrap@latest
+rewrap scan ~/Documents -o report.html
+rewrap scan tls://example.com
+```
 
 [See a live sample report](demo-report.html){ .md-button .md-button--primary }
 [Get started](getting-started.md){ .md-button }
+[Everything Rewrap does](features.md){ .md-button }
 
 !!! warning "Early and unaudited"
     Rewrap uses only Go standard-library primitives (ML-KEM-768, X25519,
