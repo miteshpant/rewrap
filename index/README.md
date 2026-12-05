@@ -4,7 +4,9 @@ A weekly check of which well-known sites can negotiate post-quantum key
 exchange for TLS. Published at https://miteshpant.github.io/rewrap/readiness/.
 
 - `sectors.csv`: curated `domain,category` lists (banks, government,
-  healthcare, cloud and SaaS, security vendors). Edit by pull request.
+  healthcare, communications, energy, cloud and SaaS, security vendors),
+  covering the critical sectors named in the December 2026 ONCD/NSA/CISA
+  joint statement. Edit by pull request.
 - The top-sites list is the public [Tranco](https://tranco-list.eu) ranking
   (top 1,000), downloaded at scan time.
 - `optout.txt`: domains that are never probed. Site owners can ask to be

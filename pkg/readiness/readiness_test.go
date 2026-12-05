@@ -141,7 +141,8 @@ func TestWriteSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Quantum Readiness Index", "50", "pq.example", "Methodology", "opt-out", "2026-12-07"} {
+	for _, want := range []string{"Quantum Readiness Index", "50", "pq.example", "Methodology", "opt-out", "2026-12-07",
+		"joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities", "Executive Order 14412"} {
 		if !bytes.Contains(html, []byte(want)) {
 			t.Errorf("dashboard missing %q", want)
 		}
@@ -160,5 +161,31 @@ func TestWriteSite(t *testing.T) {
 	snap2, err := Load(filepath.Join(dir, "latest.json"))
 	if err != nil || snap2.Summary.PostQuantum != 1 {
 		t.Fatalf("Load: %+v %v", snap2, err)
+	}
+}
+
+func TestSectorNames(t *testing.T) {
+	for k, want := range map[string]string{"telecom": "Communications", "energy": "Energy", "bank": "Banks", "": "Other"} {
+		if got := categoryName(k); got != want {
+			t.Errorf("categoryName(%q) = %q, want %q", k, got, want)
+		}
+	}
+}
+
+func TestSectorListCoversNamedSectors(t *testing.T) {
+	// The December 2026 joint statement names technology, communications,
+	// financial services, energy and healthcare.
+	ts, err := LoadTargets("../../index/sectors.csv", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := map[string]int{}
+	for _, x := range ts {
+		count[x.Category]++
+	}
+	for _, c := range []string{"cloud", "telecom", "bank", "energy", "health"} {
+		if count[c] < 10 {
+			t.Errorf("sector %s has %d sites, want at least 10", c, count[c])
+		}
 	}
 }

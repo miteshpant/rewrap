@@ -31,6 +31,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Getting started: getting-started.md
+  - U.S. government guidance: guidance.md
   - Scanning: scanning.md
   - Migrating: migrating.md
   - Go SDK: sdk.md

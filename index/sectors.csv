@@ -108,3 +108,31 @@ rapid7.com,security
 tenable.com,security
 akamai.com,security
 proofpoint.com,security
+# --- communications
+att.com,telecom
+verizon.com,telecom
+t-mobile.com,telecom
+comcast.com,telecom
+charter.com,telecom
+lumen.com,telecom
+vodafone.com,telecom
+bt.com,telecom
+orange.com,telecom
+telekom.com,telecom
+telefonica.com,telecom
+ntt.com,telecom
+# --- energy
+exxonmobil.com,energy
+chevron.com,energy
+conocophillips.com,energy
+shell.com,energy
+bp.com,energy
+totalenergies.com,energy
+duke-energy.com,energy
+nexteraenergy.com,energy
+southerncompany.com,energy
+dominionenergy.com,energy
+pge.com,energy
+coned.com,energy
+nationalgrid.com,energy
+edf.fr,energy

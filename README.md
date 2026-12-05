@@ -20,6 +20,18 @@ quantum computers (and plain old age) will break:
   `Encrypt(data, "pq-hybrid-25y")`; the algorithm behind the policy can change
   without a code change.
 
+### Why now
+
+On December 2, 2026, ONCD, NSA and CISA issued a [joint statement](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities)
+noting that AI developers "have disclosed discoveries that impact the security
+of some cryptography currently in use". It assesses that this does "not
+present an immediate and widespread threat", and calls on industry and
+government to "expeditiously upgrade our digital infrastructure", building on
+Executive Order 14412's push toward post-quantum readiness. Rewrap covers the
+practical steps: inventory, prioritization, migration to NIST post-quantum
+algorithms, and evidence of progress ([how it maps](docs/guidance.md)). Rewrap is
+independent and not affiliated with any government agency.
+
 ![Quantum Exposure Report](docs/assets/report.png)
 
 > **Status: early, unaudited.** The cryptography uses only Go standard-library
@@ -200,7 +212,7 @@ code), in the job summary, and optionally as a pull request comment. Outputs:
 ## Quantum Readiness Index
 
 A weekly public scorecard of which well-known sites (top 1,000 plus banks,
-government, healthcare, cloud and security vendors) can negotiate
+government, healthcare, communications, energy, cloud and security vendors) can negotiate
 post-quantum TLS key exchange:
 **https://miteshpant.github.io/rewrap/readiness/**. Built with
 `rewrap index`; lists and opt-out in [index/](index/).

@@ -17,6 +17,7 @@ var dashboardTmpl string
 var categoryNames = map[string]string{
 	"top": "Top sites", "bank": "Banks", "government": "Government", "health": "Healthcare",
 	"security": "Security vendors", "cloud": "Cloud and SaaS", "retail": "Retail", "media": "News and media",
+	"telecom": "Communications", "energy": "Energy",
 }
 
 func categoryName(c string) string {

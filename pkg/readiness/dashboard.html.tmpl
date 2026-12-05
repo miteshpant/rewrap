@@ -43,6 +43,7 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <div class="eyebrow">Quantum Readiness Index · updated {{date .Snapshot}}</div>
 <h1>Can the web's key exchange survive a quantum computer?</h1>
 <p class="muted">Traffic recorded today can be decrypted later once a large quantum computer exists ("harvest now, decrypt later"). The fix is a hybrid post-quantum key exchange such as <code>X25519MLKEM768</code>. This index checks which well-known sites can negotiate one.</p>
+<p class="muted" style="font-size:14px">In December 2026 the Office of the National Cyber Director, NSA and CISA called on industry and government to "expeditiously upgrade our digital infrastructure", building on Executive Order 14412 on post-quantum readiness, while assessing that recent advances "do not present an immediate and widespread threat" (<a href="https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities">joint statement</a>). This index tracks that upgrade for key exchange. It is independent and not affiliated with any government agency.</p>
 
 <div class="hero">
   <div class="big {{if ge .Summary.PercentPQ 50.0}}yes{{else}}no{{end}}">{{width .Summary.PercentPQ}}</div>
