@@ -175,7 +175,9 @@ Preparation for an independent review:
 - **Materials:** the [specification](spec.md), this threat model, test
   vectors (`spec/vectors`), fuzz targets, and cross-language interoperability
   tests.
-- **Status:** not yet commissioned. This page and the README will link the
+- **Status:** not yet commissioned. The review package, with the scope in
+  priority order and the questions we want answered, is in
+  [Independent review](audit.md). This page and the README will link the
   report when one is published.
 
 ## Threats turned into tests

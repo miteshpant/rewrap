@@ -52,8 +52,9 @@ clean score. The complete list is in [Everything Rewrap does](docs/features.md).
 > **Status: early, unaudited.** Scanning is read-only and safe to run
 > anywhere. Migration rewrites data: the cryptography uses only Go
 > standard-library primitives and every file is verified before it is
-> replaced, but no independent audit has happened yet. Try migrations on
-> copies first. See [SECURITY.md](./SECURITY.md).
+> replaced, but no independent audit has happened yet
+> ([what it would cover](docs/audit.md)). Try migrations on copies first.
+> See [SECURITY.md](./SECURITY.md).
 
 ## Then what?
 
@@ -112,8 +113,9 @@ lists and opt-out in [index/](index/).
 Rewrap is free for everyone, every feature included. If it helps your
 organization, please consider
 **[sponsoring its development on GitHub](https://github.com/sponsors/miteshpant)**.
-Sponsorship pays for maintenance, new scanners and an independent
-cryptographic audit.
+Sponsorship pays for maintenance, new scanners and an
+[independent cryptographic audit](docs/audit.md). Rewrap is looking for
+co-maintainers too: see [GOVERNANCE.md](GOVERNANCE.md).
 
 **Commercial support.** Support contracts, help rolling out Rewrap,
 post-quantum migration assessments, custom integrations and training are

@@ -27,6 +27,13 @@ All notable changes to Rewrap. Dates are release dates.
   12 languages, look-alikes) and live local TLS and SSH servers. It is
   regenerated in CI, which fails on a regression or a stale table. The
   corpus can be exported with labels for scoring other scanners.
+- **Governance:** `MAINTAINERS.md`, `GOVERNANCE.md` (roles, how to become
+  a maintainer, two approvals for format and cryptography changes once
+  there are two maintainers), and a "where to start" section in
+  `CONTRIBUTING.md`.
+- **Independent review package** ([docs](docs/audit.md)): the scope in
+  priority order, nine questions for reviewers (from the KEM combiner to
+  the audit chain), and the materials that already exist.
 
 ### Fixed
 
