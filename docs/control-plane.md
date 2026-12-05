@@ -63,6 +63,9 @@ REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
 - It only touches locations listed in its own `sources`, even if the server
   asks for something else.
 - It only migrates when `allow_migrate` is `true` in its local config.
+- It refuses migrations to policies that are not post-quantum (deprecated or
+  classical, such as `legacy-x25519`) unless `allow_classical_targets` is
+  `true` in its local config, so a compromised server cannot push a downgrade.
 - Keys never leave the agent host. Policies come from the server, so a policy
   change in the UI applies to the next migration everywhere.
 

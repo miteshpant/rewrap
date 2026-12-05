@@ -17,9 +17,23 @@ In scope: the RWP format and its implementations, key handling, the scanner
 (including crashes on malicious input), migration safety (any path that can
 lose or corrupt data), the server and agent.
 
+## Crashes found by fuzzing
+
+Every parser of untrusted input is fuzzed daily. Crashes reachable from
+input on disk, the network or the API are treated as security issues: fixed
+first, disclosed in an advisory with the fix, and added to the seed corpus as
+regression tests. Maintainers triage fuzzing failures within 3 working days.
+
+## Verifying releases
+
+Releases carry SLSA build provenance, an SBOM, and Sigstore-signed checksums,
+and binaries are reproducible. See docs/verify.md or run
+`rewrap version --verify`.
+
 ## Current status
 
-- No external cryptographic audit has been done yet. One is planned before 1.0.
+- No external cryptographic audit has been done yet. One is planned before 1.0;
+  scope and materials are in docs/threat-model.md.
 - All primitives come from the Go standard library: `crypto/mlkem`
   (ML-KEM-768, FIPS 203), `crypto/ecdh` (X25519), `crypto/aes` +
   `crypto/cipher` (AES-256-GCM), `crypto/sha3`, `crypto/hkdf`, `crypto/hmac`.

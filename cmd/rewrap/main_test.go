@@ -461,3 +461,15 @@ func TestBoardCommand(t *testing.T) {
 		t.Fatalf("invalid config accepted: %+v", r)
 	}
 }
+
+func TestVersionVerify(t *testing.T) {
+	r := cli(t, "", "version", "--verify")
+	if r.code != 0 {
+		t.Fatalf("version --verify: %+v", r)
+	}
+	for _, want := range []string{"SHA-256", "gh attestation verify", "--repo miteshpant/rewrap", "cosign verify-blob", "SHA256SUMS.sigstore.json", "repro-check.sh"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("missing %q in:\n%s", want, r.stdout)
+		}
+	}
+}

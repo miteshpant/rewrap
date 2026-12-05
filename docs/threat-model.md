@@ -1,0 +1,166 @@
+# Threat model
+
+Rewrap handles keys and sensitive data, so this page says what it protects,
+against whom, and where the limits are. It covers the RWP format, the CLI and
+SDKs, the migration engine, the agent and the control plane. Findings from
+this model become tests; the table at the end lists them.
+
+## What we protect
+
+| Asset | Why it matters |
+| --- | --- |
+| Plaintext data | The reason for everything else. |
+| Private keys and KMS access | Whoever holds them reads the data. |
+| Integrity of encrypted files | Silent corruption or substitution is as bad as disclosure for backups and evidence. |
+| Availability of the data during migration | A migration that loses or corrupts files is worse than no migration. |
+| The inventory and plan | Wrong findings lead to wrong priorities; tampered audit logs hide misuse. |
+
+## Who we defend against
+
+1. **A future quantum adversary** that recorded ciphertext today
+   ("harvest now, decrypt later") and can break RSA, ECDH and ECDSA later.
+2. **Someone with access to stored files**: can read, modify, truncate,
+   reorder or replace them.
+3. **A malicious or malformed input author**: files planted for the scanner,
+   crafted OpenPGP, age or RWP messages, policy or planning files.
+4. **A compromised or malicious control plane** (server, its database, or a
+   rogue administrator).
+5. **A network attacker** between agent and server, or between the scanner and
+   the endpoints it probes.
+6. **A supply chain attacker** who tampers with releases or dependencies.
+
+Out of scope: an attacker who controls the host where keys are used (the
+agent host, a CLI user's machine); side channels in the Go standard library;
+the security of third-party KMS and HSM services themselves.
+
+## Boundaries and controls
+
+### Format (RWP v1)
+
+- Hybrid KEM (X25519 + ML-KEM-768 by default): data stays confidential unless
+  **both** components are broken. Primitives come from the Go standard
+  library; Rewrap implements none.
+- The header is authenticated with an HMAC keyed from the data key; payload
+  chunks use AES-256-GCM with a counter nonce and last-chunk flag (STREAM), so
+  modification, truncation, reordering and extension are detected.
+- Header metadata is authenticated **but not encrypted**. Do not put secrets
+  in `meta`.
+- Header-only rewrap changes recipients without touching the payload; it needs
+  an old private key and cannot be done by someone who only has the files.
+
+### Migration engine
+
+- Every write goes to a temporary object, is decrypted again with the new key
+  and compared by SHA-256 with the original plaintext, and only then replaces
+  the original (atomic rename or conditional put). Any failure leaves the
+  original untouched.
+- A journal makes interrupted runs resume without redoing work.
+- OpenPGP and age upgrades refuse classical recipients, and refuse to replace
+  a file they cannot verify with a key supplied for that purpose.
+- Signed OpenPGP messages lose the sender's signature when re-encrypted; the
+  migration reports this per file, and `--keep-original` keeps originals.
+
+### Scanner
+
+- All parsers treat input as hostile: they read a bounded head of each object,
+  never execute content, and never follow references in it to the network. Every parser of untrusted input is fuzzed
+  continuously (see below).
+- The database scanner samples rows and never writes (its store refuses
+  writes). Give it a read-only database account anyway.
+- Endpoint probes complete handshakes only; they send no application data.
+
+### Agent: the security boundary
+
+The agent assumes the server may be compromised.
+
+- It touches only locations in its own `sources` list, whatever a job says.
+- It migrates only if its local config says `allow_migrate: true`.
+- **It refuses to migrate to a policy that is not post-quantum** (deprecated
+  or classical, such as `legacy-x25519`) unless its local config says
+  `allow_classical_targets: true`. Without this, a compromised server could
+  define a classical policy and push a "migration" that downgrades data.
+  Dry runs to any policy are still allowed: they change nothing.
+- Keys stay on the agent host. The server never receives keys or plaintext,
+  only findings (locations, formats, algorithms, key IDs).
+- What a compromised server *can* still do: see the agent's findings, queue
+  scans and post-quantum migrations within the allowlist, and withhold or
+  alter results it shows to users.
+
+### Control plane
+
+- Tokens are random 256-bit values stored as SHA-256 hashes; agent tokens
+  cannot call user APIs and vice versa.
+- Roles (viewer, operator, admin) gate every route; browser sessions use
+  HttpOnly, SameSite cookies plus a CSRF header for writes.
+- The audit log is hash-chained; `GET /api/v1/audit/verify` detects edits or
+  deletions in the middle of the chain. A database administrator who rewrites
+  the whole chain is not detected locally: forward the log to a SIEM
+  (Enterprise) to keep an external copy.
+- Policy and planning files are validated strictly; uploads are size-limited.
+- Serve the control plane over TLS (`--tls-cert`) or behind a TLS proxy.
+
+### Supply chain
+
+- Releases are built in GitHub Actions with `-trimpath`, no VCS stamping and
+  empty build IDs, so the same commit and Go version produce identical
+  binaries; CI checks this on every change.
+- Release archives carry SLSA build provenance and an SBOM attestation; the
+  checksum file is signed with Sigstore (keyless, tied to the release
+  workflow); container images are signed and carry provenance and an SBOM.
+  See [Verify a release](verify.md).
+- Dependencies are few and pinned in `go.sum`.
+
+## Known limitations
+
+- **No external cryptographic audit yet.** The format and code have not been
+  reviewed by an independent party. Until then, treat Rewrap as unaudited.
+- The local keyring stores private keys unencrypted (mode 0600). Use a KMS or
+  HSM provider in production.
+- Post-quantum OpenPGP and age outputs follow new standards; not every reader
+  supports them yet (see [Migrating](migrating.md)).
+- The scanner reports what it can identify from file contents and metadata;
+  absence of findings is not proof of absence of cryptography.
+- FIPS mode runs Rewrap's cryptography in the Go Cryptographic Module but
+  strict `fips140=only` is not supported yet (see [FIPS 140-3](fips.md)).
+
+## Continuous fuzzing and crash triage
+
+Every parser of untrusted input has a Go fuzz target: RWP decryption and
+rewrap, the scanner's detectors, OpenPGP messages and key rings, age files and
+recipients, hybrid signature envelopes, policy files and planning files. A
+scheduled workflow runs all targets daily and keeps the corpus between runs.
+
+A crash fails the workflow and keeps the crashing input as a short-lived
+artifact. Maintainers triage within 3 working days. Crashes that can be
+triggered by an attacker (any panic or hang on input from disk, the network
+or the API) are handled as security issues under the
+[security policy](https://github.com/miteshpant/rewrap/blob/main/SECURITY.md):
+fixed first, disclosed in an advisory with the fix, and the input added to the
+seed corpus as a regression test.
+
+## External review
+
+Preparation for an independent review:
+
+- **Scope:** the RWP v1 specification, `pkg/kem`, `pkg/rwp`, `pkg/sig`,
+  `pkg/migrate` (data-loss paths), the agent's boundary checks, and the
+  server's authentication and audit chain.
+- **Materials:** the [specification](spec.md), this threat model, test
+  vectors (`spec/vectors`), fuzz targets, and cross-language interoperability
+  tests.
+- **Status:** not yet commissioned. This page and the README will link the
+  report when one is published.
+
+## Threats turned into tests
+
+| Threat | Test |
+| --- | --- |
+| Modified or truncated RWP file decrypts | `FuzzDecrypt`, `pkg/rwp` tamper tests |
+| Forged hybrid signature verifies | `FuzzEnvelope`, `pkg/sig` tests |
+| Migration replaces a file it could not verify | `pkg/migrate` OpenPGP and age safety tests |
+| Compromised server reaches outside the allowlist | `TestAgentEnforcesItsOwnAllowlist` |
+| Compromised server migrates without permission | `TestMigrateRefusedWhenNotAllowed` |
+| Compromised server pushes a downgrade | `TestAgentRefusesDowngrade` |
+| Classical age recipient slips into an upgrade | `FuzzRecipients` |
+| Audit log edited | server audit verification tests |
+| Release binaries differ from source | `scripts/repro-check.sh` (Reproducible build workflow) |

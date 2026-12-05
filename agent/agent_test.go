@@ -241,3 +241,26 @@ func TestOpenPGPUpgradeJob(t *testing.T) {
 		t.Fatalf("openpgp-pq job %+v", j)
 	}
 }
+
+func TestAgentRefusesDowngrade(t *testing.T) {
+	e := setup(t, true)
+	// A compromised server (or a rogue admin) defines a classical policy and
+	// pushes a migration to it, which would re-encrypt data to X25519 only.
+	e.call("PUT", "/api/v1/policies", admin, map[string]any{"policies": []map[string]any{{"name": "evil", "kem": "X25519"}}}, nil, 200)
+	for _, pol := range []string{"evil", "legacy-x25519"} {
+		var job api.Job
+		e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobMigrate, AgentID: e.id, Location: e.layout.Data, Policy: pol}, &job, 201)
+		e.agent.RunOnce(context.Background())
+		j := e.job(job.ID)
+		if j.Status != api.StatusFailed || !strings.Contains(j.Error, "not post-quantum") {
+			t.Fatalf("agent migrated to %s: %+v", pol, j)
+		}
+	}
+	// Dry runs stay allowed: they change nothing.
+	var plan api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobPlan, AgentID: e.id, Location: e.layout.Data, Policy: "evil"}, &plan, 201)
+	e.agent.RunOnce(context.Background())
+	if j := e.job(plan.ID); j.Status != api.StatusDone {
+		t.Fatalf("plan to a classical policy should still report: %+v", j)
+	}
+}

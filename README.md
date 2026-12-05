@@ -229,6 +229,7 @@ post-quantum TLS key exchange:
 | Migration: verified rewrap and OpenPGP import, dry run, resumable journal | Done |
 | Standards-first migration: OpenPGP and age files upgraded in place to post-quantum OpenPGP / age (`rewrap pgp keygen`, `rewrap age keygen`, `openpgp-pq` / `age-pq` policies, `--keep-original`) | Done (roadmap phase 1.1, 1.2) |
 | Migration planning: systems, owners, target dates, explained priority scores, exceptions with approver and expiry, board report, CSV work list (`rewrap board`; Plan page in Enterprise) | Done (roadmap phase 2) |
+| Trust: SLSA provenance, SBOM, Sigstore-signed releases and images, reproducible builds checked in CI, daily fuzzing of every parser, published [threat model](docs/threat-model.md) (`rewrap version --verify`) | Done (roadmap phase 3; external audit not yet done) |
 | Control plane: server, web UI, agents with local allowlists, central policies, hash-chained audit log | Done |
 | KMS backends: Vault/OpenBao Transit, AWS KMS, Google Cloud KMS, Azure Key Vault | Done |
 | Python and TypeScript SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done |

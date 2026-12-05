@@ -42,6 +42,25 @@ func (p Policy) EffectiveFormat() string {
 	return p.Format
 }
 
+// PostQuantum reports whether data migrated to this policy is protected
+// against quantum attacks: post-quantum or hybrid recipients, or wrapping by a
+// KMS (a symmetric key held in the KMS). Deprecated policies are never
+// post-quantum targets.
+func (p Policy) PostQuantum() bool {
+	if p.Deprecated {
+		return false
+	}
+	switch p.EffectiveFormat() {
+	case FormatOpenPGP, FormatAge:
+		return true // validate() accepts only post-quantum KEMs for these formats
+	}
+	if strings.HasPrefix(p.KEM, "kms:") {
+		return true
+	}
+	sc, err := kem.Lookup(p.KEM)
+	return err == nil && sc.PostQuantum()
+}
+
 func (p Policy) validate() error {
 	switch p.EffectiveFormat() {
 	case FormatRWP:

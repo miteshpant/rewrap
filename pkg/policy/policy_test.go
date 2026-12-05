@@ -144,3 +144,22 @@ func TestAgeFormat(t *testing.T) {
 		t.Fatal("classical age policy accepted")
 	}
 }
+
+func TestPostQuantum(t *testing.T) {
+	s := Builtin()
+	for name, want := range map[string]bool{"pq-hybrid": true, "pq-fips": true, "cnsa2": true, "openpgp-pq": true, "age-pq": true, "legacy-x25519": false} {
+		p, ok := s.Get(name)
+		if !ok {
+			t.Fatalf("%s missing", name)
+		}
+		if got := p.PostQuantum(); got != want {
+			t.Errorf("%s: PostQuantum() = %v", name, got)
+		}
+	}
+	if (Policy{Name: "x", KEM: "kms:aws"}).PostQuantum() != true {
+		t.Error("KMS wrapping (symmetric AES-256 key in the KMS) counts as post-quantum")
+	}
+	if (Policy{Name: "x", KEM: "X25519MLKEM768", Deprecated: true}).PostQuantum() {
+		t.Error("deprecated policies are not migration targets")
+	}
+}

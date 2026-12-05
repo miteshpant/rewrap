@@ -60,6 +60,10 @@ type Config struct {
 	PollInterval  string   `json:"poll_interval,omitempty"`
 	SecrecyYears  int      `json:"secrecy_years,omitempty"` // default for scans
 	Workers       int      `json:"workers,omitempty"`
+	// AllowClassicalTargets permits migrations to policies that are not
+	// post-quantum (for example legacy-x25519). Off by default, so a
+	// compromised server cannot push a downgrade.
+	AllowClassicalTargets bool `json:"allow_classical_targets,omitempty"`
 }
 
 // LoadConfig reads a JSON config file.
@@ -236,6 +240,15 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 		}
 		return api.Completion{Status: api.StatusDone, Scan: res}
 	case api.JobPlan, api.JobMigrate:
+		if job.Kind == api.JobMigrate && !a.cfg.AllowClassicalTargets {
+			name := job.Policy
+			if name == "" {
+				name = ps.Default
+			}
+			if p, ok := ps.Get(name); ok && !p.PostQuantum() {
+				return failed("refusing to migrate to policy %q: it is not post-quantum (deprecated or classical recipients); set allow_classical_targets in the agent config to permit it", name)
+			}
+		}
 		client, keys, err := a.client(ps)
 		if err != nil {
 			return failed("%v", err)

@@ -1,0 +1,21 @@
+name: Reproducible build
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: ["go.mod", "go.sum", "cmd/**", ".github/workflows/release.yml", "scripts/repro-check.sh"]
+  schedule:
+    - cron: "41 4 * * 1"
+permissions:
+  contents: read
+jobs:
+  repro:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build twice from different directories and caches, compare
+        run: ./scripts/repro-check.sh
