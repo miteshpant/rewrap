@@ -91,20 +91,22 @@ func attempt(ctx context.Context, t Target, groups []tls.CurveID, minVersion uin
 }
 
 // Compat checks whether the path to a TLS endpoint tolerates a post-quantum
-// ClientHello. It makes a small classical handshake (X25519 only), then a
+// ClientHello. It makes a small classical handshake (X25519, or P-256 in FIPS mode), then a
 // large one offering X25519MLKEM768 (about 1.2 kB more key share, so the
 // ClientHello usually spans two TCP segments). The large handshake tests the
 // path even when the server itself has no post-quantum support: such a
 // server simply picks X25519.
 func Compat(ctx context.Context, t Target) CompatResult {
 	r := CompatResult{Target: t.String()}
-	r.Classical = attempt(ctx, t, []tls.CurveID{tls.X25519}, tls.VersionTLS12)
+	// P-256 is offered too so the check works in FIPS 140-3 mode, where Go
+	// does not allow X25519; only the first group gets a key share.
+	r.Classical = attempt(ctx, t, []tls.CurveID{tls.X25519, tls.CurveP256}, tls.VersionTLS12)
 	if !r.Classical.OK {
 		r.Verdict = CompatUnreachable
 		r.Summary = "no classical TLS handshake either (" + r.Classical.Error + "); the path cannot be judged"
 		return r
 	}
-	large := []tls.CurveID{tls.X25519MLKEM768, tls.X25519}
+	large := []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.X25519, tls.CurveP256}
 	r.Large = attempt(ctx, t, large, tls.VersionTLS13)
 	if !r.Large.OK { // one retry, to rule out a transient failure
 		r.Large = attempt(ctx, t, large, tls.VersionTLS13)
