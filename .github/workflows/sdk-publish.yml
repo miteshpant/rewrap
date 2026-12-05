@@ -1,0 +1,99 @@
+name: Publish SDKs
+# Publishes the Python, TypeScript and Java SDKs when a release is
+# published, with the release's version. Off until the repository variable
+# PUBLISH_SDKS is "true" and the registries are set up (docs/sdks.md,
+# "Publishing").
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+concurrency:
+  group: sdk-publish-${{ github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  pypi:
+    if: vars.PUBLISH_SDKS == 'true'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write      # PyPI trusted publishing and attestations; no API token
+    defaults:
+      run:
+        working-directory: sdk/python
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Set the version from the release tag
+        run: sed -i "s/^version = \".*\"/version = \"${GITHUB_REF_NAME#v}\"/" pyproject.toml
+      - name: Test and build
+        run: |
+          pip install -q -e ".[test]" build
+          pytest -q
+          python -m build
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: sdk/python/dist
+
+  npm:
+    if: vars.PUBLISH_SDKS == 'true'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write      # npm provenance
+    defaults:
+      run:
+        working-directory: sdk/typescript
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Test and publish with provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          npm version --no-git-tag-version "${GITHUB_REF_NAME#v}"
+          npm ci
+          npm test
+          npm publish --provenance --access public
+
+  maven:
+    if: vars.PUBLISH_SDKS == 'true'
+    runs-on: ubuntu-latest
+    environment: maven-central
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: sdk/java
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_TOKEN
+          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+      - name: Test, sign and publish to Maven Central
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: |
+          sed -i "0,/<version>.*<\/version>/s//<version>${GITHUB_REF_NAME#v}<\/version>/" pom.xml
+          mvn -B -P release deploy
