@@ -320,11 +320,12 @@ const views = {
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/plan', 'rewrap-plan.json') }, 'JSON'))));
     v.append(h('div', { class: 'tiles' },
       [[t.progress + '%', 'ready'], [t.at_risk, 'at risk'], [t.overdue_systems, 'systems overdue'], [t.excepted, 'accepted risks'], [t.unassigned, 'at risk without an owner']]
+        .concat((p.vendors || []).length ? [[t.vendors_without_plan, 'vendors without a plan']] : [])
         .map(([n, l]) => h('div', { class: 'card tile' }, h('strong', {}, String(n)), h('div', { class: 'muted' }, l)))));
     v.append(h('h2', {}, 'Systems'), table([
       { label: 'System', render: s => [h('strong', {}, s.system.name), h('div', { class: 'muted' }, (s.system.patterns || []).join(', '))] },
       { label: 'Owner', render: s => s.system.owner || '' },
-      { label: 'Target', render: s => s.system.target_date || 'not set' },
+      { label: 'Target', cls: 'nowrap', render: s => s.system.target_date || 'not set' },
       { label: 'Progress', num: true, render: s => s.progress + '%' },
       { label: 'At risk', num: true, render: s => s.at_risk },
       { label: 'Status', render: s => s.overdue ? pill('overdue', 'c-critical') : s.at_risk === 0 ? pill('done', 'c-none') : pill('on track', 'c-low') },
@@ -340,7 +341,7 @@ const views = {
         { label: 'Vendor', render: x => [h('strong', {}, x.vendor.name), h('div', { class: 'muted' }, x.vendor.contact || '')] },
         { label: 'Post-quantum status', render: x => x.no_plan ? pill('no plan', 'c-critical') : x.vendor.status },
         { label: 'At risk', num: true, render: x => x.at_risk },
-        { label: 'Committed', render: x => x.vendor.due_date || '' },
+        { label: 'Committed', cls: 'nowrap', render: x => x.vendor.due_date || '' },
         { label: 'Notes', cls: 'wrap', render: x => [x.mismatch ? 'claims deployed, but findings are quantum-vulnerable' : '', x.overdue ? 'overdue' : '', x.stale ? 'not reviewed in the last year' : ''].filter(Boolean).join('; ') },
       ], p.vendors));
       if (can('operator')) {

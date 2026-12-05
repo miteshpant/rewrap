@@ -59,3 +59,4 @@ svg.trend .grid{stroke:var(--line)}svg.trend text{fill:var(--muted);font-size:10
 .actions{display:flex;gap:8px;flex-wrap:wrap}
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 12px 0; }
 .tile strong { display: block; font-size: 24px; }
+.nowrap { white-space: nowrap; }

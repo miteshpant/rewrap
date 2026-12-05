@@ -27,7 +27,7 @@ h1{font-size:1.6rem;margin:0}h2{font-size:1.15rem;margin:2rem 0 .5rem;border-bot
 .sub{color:#57606a}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.75rem;margin:1.25rem 0}
 .tile{border:1px solid #d0d7de;border-radius:8px;padding:.75rem}.tile b{display:block;font-size:1.6rem}
 table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:.4rem .5rem;border-bottom:1px solid #eaeef2;vertical-align:top}
-th{background:#f6f8fa}.bar{background:#eaeef2;border-radius:4px;height:8px;width:120px}.bar i{display:block;height:8px;border-radius:4px;background:#1a7f37}
+th{background:#f6f8fa}.bar{display:inline-block;vertical-align:middle;margin-right:.5rem;background:#eaeef2;border-radius:4px;height:8px;width:100px}.nw{white-space:nowrap}.bar i{display:block;height:8px;border-radius:4px;background:#1a7f37}
 .overdue{color:#cf222e;font-weight:600}.mono{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}.why{color:#57606a;font-size:13px}
 @media print{body{margin:0}}
 </style></head><body>
@@ -46,8 +46,8 @@ th{background:#f6f8fa}.bar{background:#eaeef2;border-radius:4px;height:8px;width
 
 <h2>Systems</h2>
 <table><tr><th>System</th><th>Owner</th><th>Target</th><th>Progress</th><th>At risk</th><th>Status</th></tr>
-{{range .P.Systems}}<tr><td>{{.System.Name}}</td><td>{{.System.Owner}}</td><td>{{date .System.TargetDate}}</td>
-<td><div class="bar"><i style="width:{{.Progress}}%"></i></div>{{.Progress}}%</td><td>{{.AtRisk}}</td>
+{{range .P.Systems}}<tr><td>{{.System.Name}}</td><td>{{.System.Owner}}</td><td class="nw">{{date .System.TargetDate}}</td>
+<td class="nw"><div class="bar"><i style="width:{{.Progress}}%"></i></div>{{.Progress}}%</td><td>{{.AtRisk}}</td>
 <td>{{if .Overdue}}<span class="overdue">overdue</span>{{else if eq .AtRisk 0}}done{{else}}on track{{end}}</td></tr>
 {{else}}<tr><td colspan="6">No systems defined yet. Group findings into systems with owners and target dates.</td></tr>{{end}}
 </table>
@@ -62,14 +62,14 @@ th{background:#f6f8fa}.bar{background:#eaeef2;border-radius:4px;height:8px;width
 {{with .P.Vendors}}<h2>Vendor dependencies</h2>
 <table><tr><th>Vendor</th><th>Post-quantum status</th><th>At risk</th><th>Committed date</th><th>Evidence</th><th>Notes</th></tr>
 {{range .}}<tr><td>{{.Vendor.Name}}</td><td>{{if .NoPlan}}<span class="overdue">no plan</span>{{else}}{{.Vendor.Status}}{{end}}</td><td>{{.AtRisk}}</td>
-<td>{{date .Vendor.DueDate}}</td><td class="why">{{.Vendor.Evidence}}</td>
+<td class="nw">{{date .Vendor.DueDate}}</td><td class="why">{{.Vendor.Evidence}}</td>
 <td class="why">{{if .Mismatch}}<span class="overdue">claims deployed, but findings are quantum-vulnerable</span>; {{end}}{{if .Overdue}}<span class="overdue">overdue</span>; {{end}}{{if .Stale}}not reviewed in the last year{{end}}</td></tr>{{end}}
 </table>{{end}}
 
 {{if or .P.Exceptions .P.ExpiredExceptions}}<h2>Accepted risks</h2>
 <table><tr><th>ID</th><th>Scope</th><th>Reason</th><th>Approver</th><th>Expires</th></tr>
-{{range .P.Exceptions}}<tr><td>{{.ID}}</td><td class="mono">{{.Pattern}}</td><td>{{.Reason}}</td><td>{{.Approver}}</td><td>{{.Expires}}</td></tr>{{end}}
-{{range .P.ExpiredExceptions}}<tr><td>{{.ID}}</td><td class="mono">{{.Pattern}}</td><td>{{.Reason}}</td><td>{{.Approver}}</td><td class="overdue">expired {{.Expires}}</td></tr>{{end}}
+{{range .P.Exceptions}}<tr><td class="nw">{{.ID}}</td><td class="mono">{{.Pattern}}</td><td>{{.Reason}}</td><td>{{.Approver}}</td><td class="nw">{{.Expires}}</td></tr>{{end}}
+{{range .P.ExpiredExceptions}}<tr><td class="nw">{{.ID}}</td><td class="mono">{{.Pattern}}</td><td>{{.Reason}}</td><td>{{.Approver}}</td><td class="overdue">expired {{.Expires}}</td></tr>{{end}}
 </table>{{end}}
 
 <h2>How priorities are scored</h2>
@@ -90,18 +90,28 @@ func sparkline(points []TrendPoint) template.HTML {
 		top = max(top, p.AtRisk)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg role="img" aria-label="quantum-vulnerable findings over time" width="%.0f" height="%.0f" viewBox="0 0 %.0f %.0f"><polyline fill="none" stroke="#cf222e" stroke-width="2" points="`, w, h+20, w, h+20)
-	for i, p := range points {
+	fmt.Fprintf(&b, `<svg role="img" aria-label="quantum-vulnerable findings over time" width="100%%" viewBox="0 0 %.0f %.0f">`, w, h+24)
+	fmt.Fprintf(&b, `<line x1="5" x2="%.0f" y1="%.0f" y2="%.0f" stroke="#d0d7de"/>`, w-5, h+5, h+5)
+	pos := func(i int, n int) (float64, float64) {
 		x := 0.0
 		if len(points) > 1 {
-			x = float64(i) * (w - 10) / float64(len(points)-1)
+			x = float64(i) * (w - 20) / float64(len(points)-1)
 		}
-		y := h - float64(p.AtRisk)*h/float64(top) + 5
-		fmt.Fprintf(&b, "%.1f,%.1f ", x+5, y)
+		return x + 10, h - float64(n)*h/float64(top) + 5
+	}
+	b.WriteString(`<polyline fill="none" stroke="#cf222e" stroke-width="2.5" points="`)
+	for i, p := range points {
+		x, y := pos(i, p.AtRisk)
+		fmt.Fprintf(&b, "%.1f,%.1f ", x, y)
+	}
+	b.WriteString(`"/>`)
+	for i, p := range points {
+		x, y := pos(i, p.AtRisk)
+		fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="4" fill="#cf222e"><title>%s: %d</title></circle>`, x, y, template.HTMLEscapeString(p.Date), p.AtRisk)
 	}
 	first, last := points[0], points[len(points)-1]
-	fmt.Fprintf(&b, `"/><text x="5" y="%.0f" font-size="12">%s: %d</text><text x="%.0f" y="%.0f" font-size="12" text-anchor="end">%s: %d</text></svg>`,
-		h+18, template.HTMLEscapeString(first.Date), first.AtRisk, w-5, h+18, template.HTMLEscapeString(last.Date), last.AtRisk)
+	fmt.Fprintf(&b, `<text x="10" y="%.0f" font-size="9">%s: %d</text><text x="%.0f" y="%.0f" font-size="9" text-anchor="end">%s: %d</text></svg>`,
+		h+22, template.HTMLEscapeString(first.Date), first.AtRisk, w-10, h+22, template.HTMLEscapeString(last.Date), last.AtRisk)
 	return template.HTML(b.String())
 }
 

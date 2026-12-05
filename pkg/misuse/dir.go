@@ -25,7 +25,7 @@ var skipDirs = map[string]bool{"vendor": true, "testdata": true, "node_modules":
 // CheckDir analyzes every Go file under root and returns a scan result
 // (one finding per misuse, with line numbers, for SARIF and reports).
 func CheckDir(ctx context.Context, root string, o Options) (*scan.Result, error) {
-	res := &scan.Result{Tool: "rewrap", Version: scan.ToolVersion, Source: root, Started: time.Now().UTC(),
+	res := &scan.Result{Tool: "rewrap misuse", Version: scan.ToolVersion, Source: root, Started: time.Now().UTC(),
 		Summary: scan.Summary{ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}}}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {

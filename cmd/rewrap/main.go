@@ -613,9 +613,19 @@ func emit(e *env, res *scan.Result, format, out string) error {
 
 func summary(w io.Writer, res *scan.Result) {
 	s := res.Summary
+	if len(res.Findings) > 0 && s.ByFormat[misuse.FormatMisuse] == len(res.Findings) || (len(res.Findings) == 0 && strings.HasSuffix(res.Tool, "misuse")) {
+		fmt.Fprintf(w, "Checked %s: %d Go files, %d findings (critical %d, high %d, medium %d)\n\n", res.Source, s.Objects, s.Findings,
+			s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"])
+		summaryTable(w, res)
+		return
+	}
 	fmt.Fprintf(w, "Scanned %s: %d objects, %d with cryptography, %d quantum-vulnerable\n", res.Source, s.Objects, s.Findings, s.QuantumVulnerable)
 	fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\n\n",
 		res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"])
+	summaryTable(w, res)
+}
+
+func summaryTable(w io.Writer, res *scan.Result) {
 	if len(res.Findings) == 0 {
 		fmt.Fprintln(w, "No findings.")
 		return
@@ -723,7 +733,10 @@ func cmdPQCheck(e *env, args []string) error {
 		enc.Encode(results)
 	} else {
 		for _, r := range results {
-			fmt.Fprintf(e.stdout, "%-11s %s\n            %s\n", r.Verdict, r.Target, r.Summary)
+			fmt.Fprintf(e.stdout, "%-11s %s\n", r.Verdict, r.Target)
+			for _, l := range wrapText(r.Summary, 88) {
+				fmt.Fprintf(e.stdout, "            %s\n", l)
+			}
 		}
 	}
 	switch {
@@ -733,6 +746,26 @@ func cmdPQCheck(e *env, args []string) error {
 		return exitError{exitErr, fmt.Sprintf("%d target(s) unreachable", unreachable)}
 	}
 	return nil
+}
+
+// wrapText splits text into lines of at most width characters at spaces.
+func wrapText(s string, width int) []string {
+	var lines []string
+	line := ""
+	for _, w := range strings.Fields(s) {
+		if line != "" && len(line)+1+len(w) > width {
+			lines = append(lines, line)
+			line = ""
+		}
+		if line != "" {
+			line += " "
+		}
+		line += w
+	}
+	if line != "" {
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 func cmdRemediate(e *env, args []string) error {
@@ -762,7 +795,7 @@ func cmdRemediate(e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "%s\n\nRequires: %s\n\n%s\n", p.Name, p.Requires, p.Config)
 	if p.Notes != "" {
-		fmt.Fprintf(e.stdout, "\n%s\n", p.Notes)
+		fmt.Fprintf(e.stdout, "\n%s\n", strings.Join(wrapText(p.Notes, 100), "\n"))
 	}
 	fmt.Fprintf(e.stdout, "\nVerify:\n%s\n", p.Verify)
 	return nil
