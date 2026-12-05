@@ -59,8 +59,16 @@ Every finding states how the version was found:
 | OpenSSL version string in a binary | medium: distributions backport fixes without changing the version, and a binary can contain a version string it does not use |
 | Bouncy Castle classes without a version | low |
 
+## Found but not in the matrix
+
+LibreSSL, BoringSSL, wolfSSL, GnuTLS and mbed TLS are found and reported as
+medium risk with "post-quantum support unknown": their versions are not yet
+in the matrix. Check the library's release notes. Distribution version
+strings (`OpenSSL 3.0.9-fips`, `1.1.1k  FIPS`) are recognised. Go programs
+are checked for a linked OpenSSL too (cgo), and nested jars (Spring Boot
+`BOOT-INF/lib`, `WEB-INF/lib`) are opened.
+
 ## Not detected yet
 
-BoringSSL and AWS-LC (no reliable version marker), LibreSSL, libgcrypt,
-GnuTLS, NSS, .NET, Python's `cryptography` wheels (they embed OpenSSL, which
-is detected), and Windows CNG. Contributions with test fixtures are welcome.
+AWS-LC, libgcrypt, NSS, .NET and Windows CNG. Contributions with test
+fixtures are welcome.

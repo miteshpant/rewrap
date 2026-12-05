@@ -53,9 +53,23 @@ func (o Options) withDefaults() Options {
 }
 
 var (
-	opensslRe = regexp.MustCompile(`OpenSSL (\d+\.\d+\.\d+[a-z]?)\s+\d{1,2} [A-Z][a-z]{2} \d{4}`)
-	javaRe    = regexp.MustCompile(`(?m)^JAVA_VERSION="([0-9][0-9._+-]*)"`)
-	bcNameRe  = regexp.MustCompile(`bcprov-[a-z0-9]+-(\d+\.\d+(?:\.\d+)?)\.jar$`)
+	// "OpenSSL 3.0.13 30 Jan 2024", and distribution builds such as
+	// "OpenSSL 3.0.9-fips 30 May 2023" or "OpenSSL 1.1.1k  FIPS 25 Mar 2021".
+	opensslRe = regexp.MustCompile(`OpenSSL (\d+\.\d+\.\d+[a-z]?)(?:-[A-Za-z0-9.]+)?(?:\s+FIPS)?\s+\d{1,2} [A-Z][a-z]{2} \d{4}`)
+	// Other TLS libraries: found and reported, though not (yet) in the
+	// capability matrix.
+	otherTLS = []struct {
+		name string
+		re   *regexp.Regexp
+	}{
+		{"LibreSSL", regexp.MustCompile(`LibreSSL (\d+\.\d+\.\d+)`)},
+		{"BoringSSL", regexp.MustCompile(`BoringSSL()`)},
+		{"wolfSSL", regexp.MustCompile(`wolfSSL (\d+\.\d+\.\d+)`)},
+		{"GnuTLS", regexp.MustCompile(`GnuTLS (\d+\.\d+\.\d+)`)},
+		{"mbed TLS", regexp.MustCompile(`[Mm]bed ?TLS (\d+\.\d+\.\d+)`)},
+	}
+	javaRe   = regexp.MustCompile(`(?m)^JAVA_VERSION="([0-9][0-9._+-]*)"`)
+	bcNameRe = regexp.MustCompile(`bcprov-[a-z0-9]+-(\d+\.\d+(?:\.\d+)?)\.jar$`)
 )
 
 func isExecutable(data []byte) bool {
@@ -113,7 +127,8 @@ func Inspect(name string, data []byte, o Options) []scan.Finding {
 	var out []scan.Finding
 	if bi, err := buildinfo.Read(bytes.NewReader(data)); err == nil {
 		out = append(out, finding(name, "Go "+strings.TrimPrefix(bi.GoVersion, "go"), "Go build information ("+bi.GoVersion+")", "high", goCapability(bi.GoVersion)))
-		return out // Go's TLS does not use a linked OpenSSL
+		// crypto/tls never uses OpenSSL, but cgo programs can link it too:
+		// keep looking.
 	}
 	if m := opensslRe.FindSubmatch(data); m != nil {
 		v := string(m[1])
@@ -129,6 +144,17 @@ func Inspect(name string, data []byte, o Options) []scan.Finding {
 			lib += " (built against or statically linked)"
 		}
 		out = append(out, finding(name, lib, "version string \""+string(m[0])+"\"", "medium", c))
+	}
+	for _, l := range otherTLS {
+		if m := l.re.FindSubmatch(data); m != nil {
+			lib := l.name
+			if len(m) > 1 && len(m[1]) > 0 {
+				lib += " " + string(m[1])
+			}
+			c := capability{algo.RiskMedium, false, "not in the capability matrix: post-quantum support unknown",
+				"Check this library version's post-quantum support (hybrid ML-KEM key exchange) in its release notes, or replace it with one that has it."}
+			out = append(out, finding(name, lib, "string \""+string(m[0])+"\"", "low", c))
+		}
 	}
 	return out
 }
@@ -146,9 +172,33 @@ func systemLibrary(name string) bool {
 }
 
 func inspectJar(name string, data []byte) []scan.Finding {
+	return inspectJarDepth(name, data, 0)
+}
+
+const maxNestedJar = 256 << 20
+
+func inspectJarDepth(name string, data []byte, depth int) []scan.Finding {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil
+	}
+	// Fat jars (Spring Boot BOOT-INF/lib, WEB-INF/lib in wars) carry their
+	// dependencies as nested jars.
+	var nested []scan.Finding
+	if depth < 2 {
+		for _, f := range zr.File {
+			if strings.HasSuffix(f.Name, ".jar") && f.UncompressedSize64 < maxNestedJar {
+				rc, err := f.Open()
+				if err != nil {
+					continue
+				}
+				b, err := io.ReadAll(io.LimitReader(rc, maxNestedJar))
+				rc.Close()
+				if err == nil {
+					nested = append(nested, inspectJarDepth(name+"!"+f.Name, b, depth+1)...)
+				}
+			}
+		}
 	}
 	hasBC := false
 	var bcVersion, evidence string
@@ -163,7 +213,7 @@ func inspectJar(name string, data []byte) []scan.Finding {
 		}
 	}
 	if !hasBC {
-		return nil
+		return nested
 	}
 	if bcVersion == "" {
 		for _, f := range zr.File {
@@ -181,9 +231,9 @@ func inspectJar(name string, data []byte) []scan.Finding {
 	}
 	if bcVersion == "" {
 		c := capability{algo.RiskMedium, true, "Bouncy Castle of unknown version", "Find the Bouncy Castle version; 1.79 or later has ML-KEM and ML-DSA."}
-		return []scan.Finding{finding(name, "Bouncy Castle (unknown version)", "org/bouncycastle classes", "low", c)}
+		return append(nested, finding(name, "Bouncy Castle (unknown version)", "org/bouncycastle classes", "low", c))
 	}
-	return []scan.Finding{finding(name, "Bouncy Castle "+bcVersion, evidence, "high", bouncyCastleCapability(bcVersion))}
+	return append(nested, finding(name, "Bouncy Castle "+bcVersion, evidence, "high", bouncyCastleCapability(bcVersion)))
 }
 
 func readProp(f *zip.File, prefix string) string {

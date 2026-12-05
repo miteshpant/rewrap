@@ -252,3 +252,60 @@ func TestScanRefusesDevices(t *testing.T) {
 		t.Fatal("scanning /dev/zero ran away")
 	}
 }
+
+func elf(s string) []byte {
+	b := bytes.Repeat([]byte{0x7f, 'E', 'L', 'F', 0}, 50)
+	return append(append(b, []byte("\x00"+s+"\x00")...), bytes.Repeat([]byte{0}, 100)...)
+}
+
+func TestDistroAndOtherLibraries(t *testing.T) {
+	o := Options{Now: time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)}
+	for _, v := range []string{"OpenSSL 3.0.9-fips 30 May 2023", "OpenSSL 1.1.1k  FIPS 25 Mar 2021", "OpenSSL 1.0.2k-fips  26 Jan 2017"} {
+		fs := Inspect("/opt/app/lib/libcrypto.so", elf(v), o)
+		if len(fs) != 1 || !strings.HasPrefix(fs[0].Labels["library"], "OpenSSL ") {
+			t.Errorf("%q not recognised: %+v", v, fs)
+		}
+	}
+	for s, lib := range map[string]string{
+		"LibreSSL 3.8.2": "LibreSSL",
+		"BoringSSL":      "BoringSSL",
+		"wolfSSL 5.6.6":  "wolfSSL",
+		"GnuTLS 3.8.3":   "GnuTLS",
+		"mbed TLS 3.5.1": "mbed TLS",
+	} {
+		fs := Inspect("/opt/app/lib/libtls.so", elf(s), o)
+		if len(fs) != 1 || !strings.HasPrefix(fs[0].Labels["library"], lib) || fs[0].Risk == algo.RiskNone {
+			t.Errorf("%q: %+v", s, fs)
+		}
+	}
+}
+
+func TestGoBinaryWithLinkedOpenSSL(t *testing.T) {
+	exe, _ := os.Executable()
+	data, _ := os.ReadFile(exe)
+	data = append(data, []byte("\x00OpenSSL 1.1.1w  11 Sep 2023\x00")...) // cgo-linked
+	fs := Inspect("/opt/app/bin/server", data, Options{})
+	var gofound, ssl bool
+	for _, f := range fs {
+		gofound = gofound || strings.HasPrefix(f.Labels["library"], "Go ")
+		ssl = ssl || strings.HasPrefix(f.Labels["library"], "OpenSSL ")
+	}
+	if !gofound || !ssl {
+		t.Fatalf("Go binary with OpenSSL linked in: %+v", fs)
+	}
+}
+
+func TestNestedJars(t *testing.T) {
+	inner := jar(t, "Manifest-Version: 1.0\nBundle-Version: 1.60.0\n", "org/bouncycastle/crypto/Digest.class")
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	m, _ := w.Create("META-INF/MANIFEST.MF")
+	m.Write([]byte("Main-Class: org.springframework.boot.loader.JarLauncher\n"))
+	e, _ := w.Create("BOOT-INF/lib/bcprov-jdk15on-1.60.jar")
+	e.Write(inner)
+	w.Close()
+	fs := Inspect("app.jar", buf.Bytes(), Options{})
+	if len(fs) != 1 || fs[0].Labels["library"] != "Bouncy Castle 1.60" || !strings.Contains(fs[0].Location, "BOOT-INF/lib/bcprov") {
+		t.Fatalf("Bouncy Castle inside a Spring Boot jar: %+v", fs)
+	}
+}
