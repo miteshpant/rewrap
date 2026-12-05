@@ -1,22 +1,45 @@
 # Keeps the SHA-pinned actions and the dependency lockfiles current.
 # Every update arrives as a pull request and needs an owner's approval.
+#
+# Minor and patch updates arrive as one grouped pull request per ecosystem
+# each week. Major updates arrive one per pull request, because each can
+# need code changes (TypeScript 7 and Bouncy Castle 1.87 did) or can change
+# release signing (sigstore/cosign-installer), and deserves its own review.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: weekly}
+    groups:
+      actions:
+        update-types: [minor, patch]
   - package-ecosystem: gomod
     directory: /
     schedule: {interval: weekly}
+    groups:
+      go:
+        update-types: [minor, patch]
   - package-ecosystem: pip
     directory: /sdk/python
     schedule: {interval: weekly}
+    groups:
+      python-sdk:
+        update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /sdk/typescript
     schedule: {interval: weekly}
+    groups:
+      typescript-sdk:
+        update-types: [minor, patch]
   - package-ecosystem: maven
     directory: /sdk/java
     schedule: {interval: weekly}
+    groups:
+      java-sdk:
+        update-types: [minor, patch]
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}
+    groups:
+      docker:
+        update-types: [minor, patch]
