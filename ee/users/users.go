@@ -216,10 +216,41 @@ func (u *Users) user(id string) (User, error) {
 	return scanUser(u.db.QueryRow(`SELECT `+userCols+` FROM ee_users WHERE id = ?`, id))
 }
 
-// NewSession starts a browser session and returns the cookie value.
+// purge deletes expired sessions, and API tokens that expired more than 30
+// days ago (they stay listed for a while so their owners see why they
+// stopped working). Timestamps are compared after parsing, because
+// RFC 3339 strings with fractional seconds do not sort as text.
+func (u *Users) purge(now time.Time) {
+	del := func(sel, delq string, cutoff time.Time) {
+		rows, err := u.db.Query(sel)
+		if err != nil {
+			return
+		}
+		var stale []string
+		for rows.Next() {
+			var key string
+			var exp sql.NullString
+			if rows.Scan(&key, &exp) == nil {
+				if e := parse(exp); e != nil && e.Before(cutoff) {
+					stale = append(stale, key)
+				}
+			}
+		}
+		rows.Close()
+		for _, k := range stale {
+			u.db.Exec(delq, k)
+		}
+	}
+	del(`SELECT id_hash, expires FROM ee_sessions`, `DELETE FROM ee_sessions WHERE id_hash = ?`, now)
+	del(`SELECT id, expires FROM ee_tokens WHERE expires IS NOT NULL`, `DELETE FROM ee_tokens WHERE id = ?`, now.AddDate(0, 0, -30))
+}
+
+// NewSession starts a browser session and returns the cookie value. It
+// also clears out expired sessions and long-expired tokens.
 func (u *Users) NewSession(userID string) (string, error) {
 	sid := random("rws_")
 	now := time.Now()
+	u.purge(now)
 	_, err := u.db.Exec(`INSERT INTO ee_sessions(id_hash, user_id, created, expires) VALUES(?,?,?,?)`,
 		hash(sid), userID, ts(now), ts(now.Add(u.cfg.SessionTTL)))
 	return sid, err
