@@ -10,6 +10,10 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.26
 	github.com/aws/aws-sdk-go-v2/service/acm v1.53.1
+	github.com/aws/aws-sdk-go-v2/service/apigateway v1.53.3
+	github.com/aws/aws-sdk-go-v2/service/apigatewayv2 v1.46.12
+	github.com/aws/aws-sdk-go-v2/service/cloudfront v1.78.3
+	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing v1.42.3
 	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.65.3
 	github.com/aws/aws-sdk-go-v2/service/kms v1.63.3
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1

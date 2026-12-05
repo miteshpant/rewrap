@@ -13,6 +13,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/acm"
 	acmtypes "github.com/aws/aws-sdk-go-v2/service/acm/types"
+	apigw "github.com/aws/aws-sdk-go-v2/service/apigateway"
+	apigw2 "github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
+	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
+	clb "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing"
 	elb "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	elbtypes "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
@@ -27,7 +31,7 @@ const (
 	FormatKMSKey      = "Cloud KMS key"
 	FormatCloudCert   = "Cloud certificate"
 	FormatLBListener  = "Load balancer TLS listener"
-	AWSPermissionsDoc = "kms:ListKeys, kms:DescribeKey, acm:ListCertificates, elasticloadbalancing:DescribeLoadBalancers, elasticloadbalancing:DescribeListeners, elasticloadbalancing:DescribeSSLPolicies"
+	AWSPermissionsDoc = "kms:ListKeys, kms:DescribeKey, acm:ListCertificates, elasticloadbalancing:DescribeLoadBalancers, elasticloadbalancing:DescribeListeners, elasticloadbalancing:DescribeSSLPolicies, elasticloadbalancing:DescribeLoadBalancerPolicies, cloudfront:ListDistributions, apigateway:GET"
 )
 
 // KMSAPI is the subset of the KMS client used (read-only).
@@ -54,6 +58,13 @@ type AWSRegion struct {
 	KMS    KMSAPI
 	ACM    ACMAPI
 	ELB    ELBAPI
+	// Classic Load Balancers, API Gateway custom domains (REST, and HTTP
+	// and WebSocket APIs), and CloudFront, which is global: set it on one
+	// region only.
+	CLB          ClassicELBAPI
+	APIGateway   APIGatewayAPI
+	APIGatewayV2 APIGatewayV2API
+	CloudFront   CloudFrontAPI
 }
 
 // NewAWS builds clients for the given regions from the default credential
@@ -65,7 +76,12 @@ func NewAWS(ctx context.Context, regions []string) ([]AWSRegion, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, AWSRegion{Region: r, KMS: kms.NewFromConfig(cfg), ACM: acm.NewFromConfig(cfg), ELB: elb.NewFromConfig(cfg)})
+		reg := AWSRegion{Region: r, KMS: kms.NewFromConfig(cfg), ACM: acm.NewFromConfig(cfg), ELB: elb.NewFromConfig(cfg),
+			CLB: clb.NewFromConfig(cfg), APIGateway: apigw.NewFromConfig(cfg), APIGatewayV2: apigw2.NewFromConfig(cfg)}
+		if len(out) == 0 {
+			reg.CloudFront = cloudfront.NewFromConfig(cfg)
+		}
+		out = append(out, reg)
 	}
 	return out, nil
 }
@@ -91,6 +107,18 @@ func ScanAWS(ctx context.Context, regions []AWSRegion, o scan.Options) *scan.Res
 		}
 		if r.ELB != nil {
 			scanELB(ctx, r, add, seen, fail)
+		}
+		if r.CLB != nil {
+			scanClassicELB(ctx, r, add, seen, fail)
+		}
+		if r.APIGateway != nil {
+			scanAPIGateway(ctx, r, add, seen, fail)
+		}
+		if r.APIGatewayV2 != nil {
+			scanAPIGatewayV2(ctx, r, add, seen, fail)
+		}
+		if r.CloudFront != nil {
+			scanCloudFront(ctx, r, add, seen, fail)
 		}
 	}
 	res.Finish()

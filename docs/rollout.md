@@ -70,11 +70,16 @@ A read-only inventory using the default AWS credential chain:
 | KMS | Every key's spec and usage: RSA and elliptic-curve keys are quantum-vulnerable; symmetric, HMAC, ML-KEM and ML-DSA keys are not. Keys pending deletion are skipped. |
 | Certificate Manager | Every certificate's key algorithm, domain, expiry and whether it is in use (all key types are requested; by default the API returns only RSA). |
 | Elastic Load Balancing v2 | Every HTTPS and TLS listener's security policy, and whether the load balancer is internet-facing. The policy's protocols and suites are checked (TLS 1.0/1.1 and RSA key transport are flagged whatever the name says). Post-quantum key exchange is judged from the policy name (`PQ`), since the API does not list key-exchange groups: confirm with `rewrap scan tls://<dns-name>:<port>`. |
+| Classic Load Balancers | Every HTTPS and SSL listener: always quantum-vulnerable (Classic Load Balancers cannot negotiate post-quantum key exchange), plus the SSL 3.0, TLS 1.0/1.1 and RSA key transport ciphers its negotiation policy enables. |
+| API Gateway | Every custom domain name of REST APIs and of HTTP and WebSocket APIs, judged by its security policy: `TLS_1_0` allows TLS 1.0 and 1.1; only the `*_PQ_*` policies (REST APIs) offer post-quantum key exchange. |
+| CloudFront | Every distribution's minimum viewer protocol version (the default `*.cloudfront.net` certificate allows TLS 1.0). The API does not say which key exchange viewers get, so the finding asks you to confirm with `rewrap scan tls://<domain>`. |
 
 Required permissions (all read-only): `kms:ListKeys`, `kms:DescribeKey`,
 `acm:ListCertificates`, `elasticloadbalancing:DescribeLoadBalancers`,
 `elasticloadbalancing:DescribeListeners`,
-`elasticloadbalancing:DescribeSSLPolicies`. A missing permission is reported as
+`elasticloadbalancing:DescribeSSLPolicies`,
+`elasticloadbalancing:DescribeLoadBalancerPolicies`, `cloudfront:ListDistributions`,
+`apigateway:GET` (on `/domainnames` and `/v2/domainnames`). A missing permission is reported as
 an error for that part only; the rest of the scan continues.
 
 Results use the same formats as other scans (`-o aws.json`, `--format sarif`,
