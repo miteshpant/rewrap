@@ -16,7 +16,8 @@ var DefaultExcludes = []string{".git", "node_modules", ".hg", ".svn", "__pycache
 
 // FS is a local directory (or a single file).
 type FS struct {
-	root     string
+	root     string // the real directory: every read and write happens here
+	shown    string // the directory as the user named it, for reported locations
 	single   string // set when the location is a single file
 	Excludes []string
 }
@@ -28,7 +29,10 @@ func OpenFS(path string) (*FS, error) {
 		return nil, err
 	}
 	// Work on the real path: replacing a file reached through a symlink
-	// must update the target, not turn the link into a regular file.
+	// must update the target, not turn the link into a regular file. Report
+	// locations under the path the user gave, so plans and allowlists
+	// written with it still match (on macOS, /var is a link to /private/var).
+	given := abs
 	if real, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = real
 	}
@@ -37,9 +41,15 @@ func OpenFS(path string) (*FS, error) {
 		return nil, err
 	}
 	if !st.IsDir() {
-		return &FS{root: filepath.Dir(abs), single: filepath.Base(abs), Excludes: DefaultExcludes}, nil
+		// A single file: show its directory as given only when the file
+		// itself is not a link (its real name is what we report).
+		shown := filepath.Dir(abs)
+		if real, err := filepath.EvalSymlinks(filepath.Dir(given)); err == nil && real == filepath.Dir(abs) {
+			shown = filepath.Dir(given)
+		}
+		return &FS{root: filepath.Dir(abs), shown: shown, single: filepath.Base(abs), Excludes: DefaultExcludes}, nil
 	}
-	return &FS{root: abs, Excludes: DefaultExcludes}, nil
+	return &FS{root: abs, shown: given, Excludes: DefaultExcludes}, nil
 }
 
 func (s *FS) path(key string) (string, error) {
@@ -51,7 +61,13 @@ func (s *FS) path(key string) (string, error) {
 }
 
 // URL implements Store.
-func (s *FS) URL(key string) string { return filepath.Join(s.root, filepath.FromSlash(key)) }
+func (s *FS) URL(key string) string {
+	base := s.shown
+	if base == "" {
+		base = s.root
+	}
+	return filepath.Join(base, filepath.FromSlash(key))
+}
 
 // Walk implements Store. Symlinks are not followed.
 func (s *FS) Walk(ctx context.Context, fn func(Object) error) error {

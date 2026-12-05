@@ -207,7 +207,9 @@ func TestFSWalkErrorIsReported(t *testing.T) {
 	st, _ := OpenFS(dir)
 	entries, _ := os.ReadDir(dir)
 	var got []Object
-	err := st.walkError(filepath.Join(dir, "sub"), entries[0], fs.ErrPermission, func(o Object) error { got = append(got, o); return nil })
+	// WalkDir hands walkError paths under the resolved root (on macOS the
+	// temp dir /var/... resolves to /private/var/...).
+	err := st.walkError(filepath.Join(st.root, "sub"), entries[0], fs.ErrPermission, func(o Object) error { got = append(got, o); return nil })
 	if err != filepath.SkipDir || len(got) != 1 || got[0].Key != "sub" || got[0].Err == nil {
 		t.Fatalf("err %v objects %+v", err, got)
 	}
