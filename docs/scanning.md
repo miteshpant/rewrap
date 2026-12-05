@@ -75,3 +75,8 @@ Every result also says how complete its evidence is (`assessment`):
 Compliance controls never pass on missing evidence: with no readable sources
 they are "not assessed", and with partial sources a clean result becomes a
 warning that names the incomplete sources.
+
+## How accurate is it?
+
+See the [detection benchmark](benchmark.md): precision and recall per
+category, measured in CI on a labelled corpus.

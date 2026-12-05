@@ -1,0 +1,10 @@
+apiVersion: v2
+name: rewrap
+description: Rewrap control plane (server) and agents for post-quantum crypto inventory and migration
+type: application
+version: 0.1.0
+appVersion: "0.2.0"
+home: https://github.com/miteshpant/rewrap
+sources:
+  - https://github.com/miteshpant/rewrap
+keywords: [post-quantum, cryptography, cbom, inventory, migration]

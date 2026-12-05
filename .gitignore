@@ -21,3 +21,4 @@ target/
 /rewrap
 /rewrap-server
 /rewrap-agent
+/docs/install.sh

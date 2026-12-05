@@ -162,6 +162,9 @@ var codeRules = map[string][]codeRule{
 	"c": {
 		rule(`\bRSA_generate_key(?:_ex)?\(|\bEVP_PKEY_RSA\b`, fixed("RSA")),
 		rule(`\bEC_KEY_new_by_curve_name\(|\bEVP_PKEY_EC\b`, fixed("ECDSA")),
+		// OpenSSL 3 key generation by name.
+		rule(`\bEVP_RSA_gen\(|\bEVP_PKEY_(?:Q_keygen|CTX_new_from_name)\([^;]*?"RSA(?:-PSS)?"`, fixed("RSA")),
+		rule(`\bEVP_EC_gen\(|\bEVP_PKEY_(?:Q_keygen|CTX_new_from_name)\([^;]*?"EC"`, fixed("ECDSA")),
 		rule(`\bEVP_des_ede3?_\w+\(`, fixed("3DES")),
 		rule(`\bEVP_rc4\(`, fixed("RC4")),
 		rule(`\bEVP_aes_\d+_ecb\(`, fixed("AES-ECB")),

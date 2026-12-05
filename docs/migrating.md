@@ -15,6 +15,31 @@ rewrap migrate <location> [flags]    # asks for confirmation unless --yes
 | `--header-only` | RWP: rewrite only the header instead of re-encrypting (see below) |
 | `--json` | Machine-readable report |
 
+## Choose a path
+
+Rewrap does not ask you to adopt a new file format. Pick the first path that
+fits your data:
+
+1. **Keep your standard format.** OpenPGP and age files are upgraded in place
+   to post-quantum OpenPGP and post-quantum age: same names, same formats,
+   readable by any tool that supports the new standards
+   ([OpenPGP](#upgrading-openpgp-archives-in-place), [age](#upgrading-age-files-in-place)).
+2. **Keep the keys in your KMS or HSM.** For data you encrypt yourselves, an
+   RWP policy can wrap each file's data key with AWS KMS, Google Cloud KMS,
+   Azure Key Vault, Vault/OpenBao or a PKCS#11 HSM, so the keys never leave
+   the service you already run ([KMS](kms.md)).
+3. **Use RWP with hybrid keys** when applications should encrypt by policy and
+   stay crypto-agile, with X25519 + ML-KEM-768 keys in a Rewrap keyring.
+
+CMS (S/MIME) files are detected and reported today. In-place upgrades to
+post-quantum CMS (RFC 9629) will follow once an independent implementation
+can verify the output.
+
+RWP is an open format: the specification is CC-BY-4.0, four independent
+implementations (Go, Python, TypeScript, Java) read it and are checked
+against shared test vectors, and [leaving it](#leaving-rwp) takes one command
+per file.
+
 ## What happens to each object
 
 | Object | Action |
@@ -136,3 +161,42 @@ original. Passphrase-protected (scrypt) files need their passphrase identity
 and are upgraded the same way. Readers need age v1.3 or later, or another
 implementation with post-quantum hybrid support. Agents use `age_identities`,
 `age_recipients` and `keep_original`.
+
+## How an RWP upgrade works
+
+```mermaid
+flowchart LR
+    subgraph RWP file
+      H[Header: policy, recipients<br/>DEK wrapped per key] --> M[Header MAC]
+      M --> P[Payload: AES-256-GCM chunks<br/>keyed by the DEK]
+    end
+    P -. migrate: decrypt, re-encrypt .-> N[New file: fresh DEK<br/>wrapped with X25519 + ML-KEM-768]
+```
+
+Every file has its own random data key (DEK). The payload is encrypted with
+it; the header carries the DEK wrapped for each recipient key. To upgrade,
+Rewrap decrypts the file with the old key and re-encrypts it with a fresh
+data key wrapped for the post-quantum key, then verifies the result before
+replacing the original. The full format is in the [specification](spec.md).
+
+## Leaving RWP
+
+Nothing about RWP locks you in. Any of the four SDKs, or the CLI, decrypts a
+file with the keys in your keyring or KMS:
+
+```bash
+rewrap decrypt --keyring keys.json -o report.pdf report.pdf.rwp
+```
+
+To convert a folder back to plain files, for example before re-encrypting
+with another tool:
+
+```bash
+find /data -name '*.rwp' -print0 | while IFS= read -r -d '' f; do
+  rewrap decrypt --keyring keys.json -o "${f%.rwp}" "$f" && rm "$f"
+done
+```
+
+Files wrapped with a KMS or HSM key need the same `--kms-config` that wrote
+them. The format specification is published under CC-BY-4.0, so another
+implementation can always read files Rewrap wrote.

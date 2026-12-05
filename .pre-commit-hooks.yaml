@@ -1,0 +1,17 @@
+# Hooks for https://pre-commit.com. See docs/integrations.md.
+- id: rewrap-scan
+  name: rewrap scan (quantum-vulnerable cryptography)
+  description: Fails the commit when the repository holds cryptography at or above the given risk.
+  language: golang
+  entry: rewrap scan .
+  args: ["--fail-on", "critical"]
+  pass_filenames: false
+  always_run: true
+- id: rewrap-misuse
+  name: rewrap misuse (Go crypto misuse)
+  description: Fails the commit on Go crypto misuse at or above the given risk.
+  language: golang
+  entry: rewrap misuse .
+  args: ["--fail-on", "high"]
+  types: [go]
+  pass_filenames: false

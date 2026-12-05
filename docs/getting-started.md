@@ -2,17 +2,43 @@
 
 ## Install
 
+=== "Linux and macOS"
+
+    ```bash
+    curl -fsSL https://miteshpant.github.io/rewrap/install.sh | sh
+    ```
+
+    Installs the latest release to `~/.local/bin` (or `/usr/local/bin` as
+    root). The script only installs a release it can prove came from this
+    project's release workflow: it checks the Sigstore signature if you have
+    `cosign`, the GitHub build attestation if you have `gh` signed in, and
+    otherwise checksums that the docs site copied from a release it had
+    verified. Set `REWRAP_VERSION=v0.2.0` for a specific release, or
+    `REWRAP_INSTALL_DIR` to install elsewhere.
+    [Read the script](https://github.com/miteshpant/rewrap/blob/main/install.sh)
+    before you run it.
+
+=== "Homebrew"
+
+    ```bash
+    brew install miteshpant/tap/rewrap
+    ```
+
+    The formula is updated by the release workflow and pins the checksum
+    of each archive.
+
 === "Go"
 
     ```bash
     go install github.com/miteshpant/rewrap/cmd/rewrap@latest
     ```
 
-=== "Binary"
+=== "Windows"
 
-    Download an archive for your platform from
-    [Releases](https://github.com/miteshpant/rewrap/releases) and put
-    `rewrap` on your `PATH`. Checksums are in `SHA256SUMS`.
+    Download `rewrap_<version>_windows_amd64.zip` (or `arm64`) from
+    [Releases](https://github.com/miteshpant/rewrap/releases), check it as
+    in [Verify a release](verify.md), and put `rewrap.exe` on your `PATH`.
+    Or use Docker.
 
 === "Docker"
 

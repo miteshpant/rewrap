@@ -1,0 +1,161 @@
+#!/bin/sh
+# Installs the rewrap command-line tool on Linux or macOS, after checking
+# that the release really came from this project's release workflow.
+#
+#   curl -fsSL https://miteshpant.github.io/rewrap/install.sh | sh
+#
+# Options (environment variables):
+#   REWRAP_VERSION=v0.2.0      install this release instead of the latest
+#   REWRAP_INSTALL_DIR=DIR     install here (default ~/.local/bin, or
+#                              /usr/local/bin when run as root)
+#
+# How the download is checked, strongest first:
+#   1. cosign installed: the Sigstore signature on SHA256SUMS must name this
+#      repository's release workflow at the release tag.
+#   2. gh installed and signed in: the GitHub build attestation must name
+#      the same workflow and tag.
+#   3. Neither: the checksums below, which the docs site build copied from a
+#      release it had verified with cosign. They only cover the release that
+#      was current when the site was built.
+# A checksum downloaded next to the archive proves nothing on its own, so
+# with none of the three the script stops instead of installing.
+set -eu
+
+repo=miteshpant/rewrap
+workflow="$repo/.github/workflows/release.yml"
+base="https://github.com/$repo/releases/download"
+
+# Filled in by the docs site build (scripts/pin-install.sh). Empty in the
+# copy kept in the repository.
+PINNED_VERSION=""
+PINNED_SUMS=""
+
+say() { printf '%s\n' "$*" >&2; }
+die() { say "rewrap install: $*"; exit 1; }
+
+need() { command -v "$1" >/dev/null 2>&1 || die "this script needs $1"; }
+need curl
+need tar
+need uname
+
+case "$(uname -s)" in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) die "unsupported system $(uname -s). On Windows, download the zip from https://github.com/$repo/releases or use Docker." ;;
+esac
+case "$(uname -m)" in
+  x86_64 | amd64) arch=amd64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) die "unsupported processor $(uname -m)" ;;
+esac
+
+version="${REWRAP_VERSION:-}"
+if [ -z "$version" ]; then
+  if [ -n "$PINNED_VERSION" ]; then
+    version="$PINNED_VERSION"
+  else
+    # The latest-release page redirects to /releases/tag/vX.Y.Z.
+    url=$(curl -fsSIL -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest") \
+      || die "could not find the latest release"
+    version="${url##*/}"
+  fi
+fi
+case "$version" in
+  v[0-9]*.[0-9]*.[0-9]*) ;;
+  *) die "'$version' is not a release version (expected vX.Y.Z)" ;;
+esac
+case "$version" in
+  *[!0-9A-Za-z.v-]*) die "'$version' is not a release version" ;;
+esac
+
+name="rewrap_${version#v}_${os}_${arch}"
+archive="$name.tar.gz"
+
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256() { sha256sum "$1" | cut -d' ' -f1; }
+elif command -v shasum >/dev/null 2>&1; then
+  sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
+else
+  die "this script needs sha256sum or shasum"
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT INT TERM
+fetch() {
+  curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$tmp/$1" "$base/$version/$1" \
+    || die "could not download $1 for $version"
+}
+
+method=""
+if command -v cosign >/dev/null 2>&1; then
+  method=cosign
+elif command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+  method=gh
+elif [ -n "$PINNED_SUMS" ] && [ "$version" = "$PINNED_VERSION" ]; then
+  method=pinned
+else
+  say "rewrap install: cannot check where the download would come from."
+  say "Install cosign (https://docs.sigstore.dev/cosign/system_config/installation/)"
+  say "or the GitHub CLI (signed in), then run this again. Or install with"
+  say "Homebrew (brew install miteshpant/tap/rewrap) or Docker (ghcr.io/$repo)."
+  if [ -n "$PINNED_VERSION" ]; then
+    say "On its own, this script can only check $PINNED_VERSION; you asked for $version."
+  fi
+  exit 1
+fi
+
+say "Downloading rewrap $version for $os/$arch..."
+fetch "$archive"
+fetch SHA256SUMS
+
+expected=""
+case "$method" in
+  cosign)
+    fetch SHA256SUMS.sigstore.json
+    cosign verify-blob "$tmp/SHA256SUMS" --bundle "$tmp/SHA256SUMS.sigstore.json" \
+      --certificate-identity "https://github.com/$workflow@refs/tags/$version" \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null 2>&1 \
+      || die "SHA256SUMS for $version is not signed by $workflow. Not installing."
+    checked="Sigstore signature (cosign)"
+    ;;
+  gh)
+    gh attestation verify "$tmp/$archive" --repo "$repo" \
+      --signer-workflow "$workflow" --source-ref "refs/tags/$version" >/dev/null 2>&1 \
+      || die "$archive is not attested by $workflow at $version. Not installing."
+    checked="GitHub build attestation (gh)"
+    ;;
+  pinned)
+    expected=$(printf '%s\n' "$PINNED_SUMS" | awk -v f="$archive" '$2 == f { print $1 }')
+    [ -n "$expected" ] || die "no pinned checksum for $archive"
+    checked="checksum published with the docs site, verified there with Sigstore"
+    ;;
+esac
+
+if [ -z "$expected" ]; then
+  expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/SHA256SUMS")
+  [ -n "$expected" ] || die "$archive is not listed in SHA256SUMS"
+fi
+[ "$(sha256 "$tmp/$archive")" = "$expected" ] || die "checksum mismatch for $archive. Not installing."
+
+tar -xzf "$tmp/$archive" -C "$tmp"
+[ -f "$tmp/$name/rewrap" ] || die "$archive does not contain rewrap"
+
+dir="${REWRAP_INSTALL_DIR:-}"
+if [ -z "$dir" ]; then
+  if [ "$(id -u)" = 0 ]; then dir=/usr/local/bin; else dir="$HOME/.local/bin"; fi
+fi
+mkdir -p "$dir"
+# Copy to a temporary name and rename, so a running rewrap is never left
+# half-written.
+cp "$tmp/$name/rewrap" "$dir/.rewrap.new"
+chmod 755 "$dir/.rewrap.new"
+mv -f "$dir/.rewrap.new" "$dir/rewrap"
+
+say "Installed rewrap $version to $dir/rewrap"
+say "Checked with: $checked"
+case ":$PATH:" in
+  *":$dir:"*) ;;
+  *) say "Add $dir to your PATH, for example: export PATH=\"$dir:\$PATH\"" ;;
+esac
+say ""
+say "Try it:  rewrap scan ~/Documents -o report.html"

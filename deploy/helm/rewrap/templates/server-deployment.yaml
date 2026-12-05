@@ -1,0 +1,170 @@
+{{- if .Values.server.enabled }}
+{{- $pg := eq (include "rewrap.postgres" .) "true" }}
+{{- if and $pg (not .Values.server.auditKey.secretName) }}
+{{- fail "server.auditKey.secretName is required with PostgreSQL: every replica must seal the audit log with the same key" }}
+{{- end }}
+{{- if and (not $pg) (gt (int .Values.server.replicas) 1) }}
+{{- fail "SQLite supports one server replica; set server.database.url to PostgreSQL for more" }}
+{{- end }}
+{{- if and (not $pg) (not .Values.server.persistence.enabled) }}
+{{- fail "SQLite needs server.persistence.enabled (or use PostgreSQL): without it the inventory and audit log are lost on restart" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "rewrap.fullname" . }}-server
+  labels:
+    {{- include "rewrap.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  replicas: {{ .Values.server.replicas }}
+  {{- if not $pg }}
+  strategy:
+    type: Recreate   # one writer for the SQLite file
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "rewrap.selector" (dict "root" . "component" "server") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "rewrap.labels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+      {{- with .Values.server.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "rewrap.podSecurity" . | nindent 8 }}
+      containers:
+        - name: server
+          image: {{ include "rewrap.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["rewrap-server"]
+          args:
+            - --addr=:8080
+            {{- if $pg }}
+            - --db={{ .Values.server.database.url }}
+            {{- else }}
+            - --db=/data/rewrap.db
+            {{- end }}
+            {{- if .Values.server.auditKey.secretName }}
+            - --audit-key=/etc/rewrap/audit/{{ .Values.server.auditKey.key }}
+            {{- end }}
+            {{- if .Values.server.tls.secretName }}
+            - --tls-cert=/etc/rewrap/tls/tls.crt
+            - --tls-key=/etc/rewrap/tls/tls.key
+            {{- end }}
+          env:
+            - name: REWRAP_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "rewrap.adminSecret" . }}
+                  key: {{ .Values.server.adminToken.key }}
+            {{- if .Values.server.adminToken.disable }}
+            - name: REWRAP_DISABLE_ADMIN_TOKEN
+              value: "1"
+            {{- end }}
+            {{- if and $pg .Values.server.database.passwordSecret.name }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.server.database.passwordSecret.name }}
+                  key: {{ .Values.server.database.passwordSecret.key }}
+            {{- end }}
+            {{- if .Values.server.teamConfigSecret }}
+            - name: REWRAP_EE_CONFIG
+              value: /etc/rewrap/team/ee.json
+            {{- end }}
+            {{- if .Values.server.oidcClientSecret.name }}
+            - name: REWRAP_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.server.oidcClientSecret.name }}
+                  key: {{ .Values.server.oidcClientSecret.key }}
+            {{- end }}
+            {{- with .Values.server.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+          {{- $scheme := ternary "HTTPS" "HTTP" (ne .Values.server.tls.secretName "") }}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http, scheme: {{ $scheme }}}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http, scheme: {{ $scheme }}}
+            periodSeconds: 30
+            failureThreshold: 5
+          securityContext:
+            {{- include "rewrap.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.server.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if not $pg }}
+            - name: data
+              mountPath: /data
+            {{- end }}
+            {{- if .Values.server.auditKey.secretName }}
+            - name: audit-key
+              mountPath: /etc/rewrap/audit
+              readOnly: true
+            {{- end }}
+            {{- if .Values.server.tls.secretName }}
+            - name: tls
+              mountPath: /etc/rewrap/tls
+              readOnly: true
+            {{- end }}
+            {{- if .Values.server.teamConfigSecret }}
+            - name: team
+              mountPath: /etc/rewrap/team
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if not $pg }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Values.server.persistence.existingClaim | default (printf "%s-data" (include "rewrap.fullname" .)) }}
+        {{- end }}
+        {{- if .Values.server.auditKey.secretName }}
+        - name: audit-key
+          secret:
+            secretName: {{ .Values.server.auditKey.secretName }}
+            defaultMode: 0400
+        {{- end }}
+        {{- if .Values.server.tls.secretName }}
+        - name: tls
+          secret:
+            secretName: {{ .Values.server.tls.secretName }}
+            defaultMode: 0400
+        {{- end }}
+        {{- if .Values.server.teamConfigSecret }}
+        - name: team
+          secret:
+            secretName: {{ .Values.server.teamConfigSecret }}
+            defaultMode: 0400
+        {{- end }}
+      {{- with .Values.server.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.server.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.server.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

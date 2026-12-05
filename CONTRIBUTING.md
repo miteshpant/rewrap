@@ -25,6 +25,19 @@ Go 1.26 or newer is required.
   add a test with malformed input for every new parser.
 - Keep the CLI output and reports honest: say what was checked and what was not.
 
+## Where to start
+
+- Issues labelled
+  [`good first issue`](https://github.com/miteshpant/rewrap/labels/good%20first%20issue)
+  are small and self-contained.
+- **Benchmark samples** are a good first contribution: a file that
+  `rewrap scan` gets wrong (missed, misread or falsely flagged), added to
+  `internal/scanbench` with its correct label. See
+  [docs/benchmark.md](docs/benchmark.md).
+- **Code scanning rules** for a library or language we miss, in
+  `pkg/scan/code.go`, with a positive and a negative test.
+- If you want to become a maintainer, see [GOVERNANCE.md](GOVERNANCE.md).
+
 ## Pull requests
 
 1. Open an issue first for anything larger than a bug fix.

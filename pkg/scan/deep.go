@@ -72,7 +72,7 @@ func embeddedKeys(text []byte) [][]byte {
 			continue
 		}
 		if secretBlocks[typ] {
-			out = append(out, rest[:j+len(end)])
+			out = append(out, dedent(rest[:j+len(end)]))
 		}
 		rest = rest[j+len(end):]
 	}
@@ -91,6 +91,16 @@ func embeddedKeys(text []byte) [][]byte {
 		}
 	}
 	return out
+}
+
+// dedent removes the indentation of a PEM block embedded in YAML or code,
+// where every line after the first is indented.
+func dedent(block []byte) []byte {
+	lines := bytes.Split(block, []byte("\n"))
+	for i := range lines {
+		lines[i] = bytes.TrimLeft(lines[i], " \t")
+	}
+	return bytes.Join(lines, []byte("\n"))
 }
 
 // deepFindings returns findings beyond the head-based one for an object

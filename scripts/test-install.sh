@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Runs install.sh against the latest real release, once for each way it can
+# check a download: the Sigstore signature (cosign), the GitHub attestation
+# (gh), and the checksums built into the copy the docs site serves. Then
+# checks that it refuses a tampered archive and a missing verifier.
+#   GH_TOKEN=... scripts/test-install.sh     (needs cosign and gh)
+set -euo pipefail
+src=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+tag=$(gh api repos/miteshpant/rewrap/releases/latest --jq .tag_name)
+echo "Latest release: $tag"
+
+# A PATH with only the tools install.sh needs, without cosign or gh.
+bare="$work/bare"
+mkdir -p "$bare"
+for t in sh curl tar gzip uname awk mktemp id cut mkdir cp chmod mv rm printf sha256sum shasum cat; do
+  p=""
+  for d in /bin /usr/bin; do [ -x "$d/$t" ] && { p="$d/$t"; break; }; done
+  [ -n "$p" ] || p=$(command -v "$t" || true)
+  if [ -n "$p" ]; then ln -s "$p" "$bare/$t"; fi
+done
+
+run() { # name, PATH, script, [extra env...]
+  local name=$1 path=$2 script=$3; shift 3
+  rm -rf "$work/bin"
+  env -i HOME="$work" PATH="$path" REWRAP_INSTALL_DIR="$work/bin" "$@" sh "$script" 2> "$work/log" \
+    || { cat "$work/log"; echo "FAIL: $name: install failed"; exit 1; }
+  "$work/bin/rewrap" version | grep -q "^rewrap $tag" || { echo "FAIL: $name: wrong version"; exit 1; }
+  grep "Checked with" "$work/log"
+  echo "ok: $name"
+}
+
+run cosign "$(dirname "$(command -v cosign)"):$bare" "$src/install.sh"
+run gh "$(dirname "$(command -v gh)"):$bare" "$src/install.sh" GH_TOKEN="$GH_TOKEN"
+
+gh release download "$tag" -R miteshpant/rewrap -D "$work/rel" -p SHA256SUMS -p SHA256SUMS.sigstore.json
+cosign verify-blob "$work/rel/SHA256SUMS" --bundle "$work/rel/SHA256SUMS.sigstore.json" \
+  --certificate-identity "https://github.com/miteshpant/rewrap/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
+"$src/scripts/pin-install.sh" "$tag" "$work/rel/SHA256SUMS" "$work/pinned.sh"
+run pinned "$bare" "$work/pinned.sh"
+
+# Refusals: no verifier for the repository copy, and a wrong pinned checksum.
+if env -i HOME="$work" PATH="$bare" REWRAP_INSTALL_DIR="$work/no" sh "$src/install.sh" 2>/dev/null; then
+  echo "FAIL: installed without any way to check the download"; exit 1
+fi
+sed -E "s/[0-9a-f]{64}/$(printf '0%.0s' $(seq 64))/g" "$work/pinned.sh" > "$work/bad.sh"
+if env -i HOME="$work" PATH="$bare" REWRAP_INSTALL_DIR="$work/no" sh "$work/bad.sh" 2>/dev/null; then
+  echo "FAIL: installed an archive whose checksum does not match"; exit 1
+fi
+[ ! -e "$work/no/rewrap" ] || { echo "FAIL: a refused install left a binary"; exit 1; }
+echo "ok: refusals"

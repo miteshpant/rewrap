@@ -30,6 +30,35 @@ jobs:
       - name: End-to-end demo
         run: make demo
 
+  install-script:
+    # install.sh against the latest real release, with each way it checks a
+    # download, on Linux and macOS.
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+      - name: Test install.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/test-install.sh
+
+  integrations:
+    # pre-commit hooks, GitLab CI template, Helm chart, and the CBOM against
+    # the official CycloneDX 1.6 schema.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Integrations
+        run: scripts/test-integrations.sh
+      - name: CBOM schema
+        run: scripts/validate-cbom.sh
+
   postgres:
     # The control plane tests again, against PostgreSQL.
     runs-on: ubuntu-latest

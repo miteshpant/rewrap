@@ -4,6 +4,52 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+### Added
+
+- **One-command install without Go.**
+  `curl -fsSL https://miteshpant.github.io/rewrap/install.sh | sh` installs
+  the latest release on Linux and macOS, and only after proving it came from
+  the release workflow: by its Sigstore signature (cosign), its GitHub
+  attestation (gh), or checksums the docs site copied from a release it had
+  verified. With none of these it refuses instead of trusting a checksum
+  downloaded next to the archive.
+- **Homebrew:** `brew install miteshpant/tap/rewrap`, with the formula
+  updated by each release.
+- **Integrations** ([docs](docs/integrations.md)): pre-commit hooks
+  (`rewrap-scan`, `rewrap-misuse`), a GitLab CI template, a Helm chart for
+  the server and agents, and a Dependency-Track upload example. CBOMs from
+  other tools, such as the CycloneDX project's examples, import with the
+  right verdicts. Rewrap's CBOM output is checked against the official
+  CycloneDX 1.6 schema in CI.
+- **Detection benchmark** ([docs](docs/benchmark.md)): precision, recall
+  and verdict accuracy per category, on a labelled corpus of real files
+  (keys, certificates, keystores, encrypted files, archives, source code in
+  12 languages, look-alikes) and live local TLS and SSH servers. It is
+  regenerated in CI, which fails on a regression or a stale table. The
+  corpus can be exported with labels for scoring other scanners.
+- **Governance:** `MAINTAINERS.md`, `GOVERNANCE.md` (roles, how to become
+  a maintainer, two approvals for format and cryptography changes once
+  there are two maintainers), and a "where to start" section in
+  `CONTRIBUTING.md`.
+- **Independent review package** ([docs](docs/audit.md)): the scope in
+  priority order, nine questions for reviewers (from the KEM combiner to
+  the audit chain), and the materials that already exist.
+
+### Fixed
+
+Gaps found by the first run of the detection benchmark:
+- PKCS#8, PKCS#1 and SEC 1 private keys stored as DER are now detected.
+- PEM keys indented inside YAML or code are now detected.
+- C code using OpenSSL 3 key generation (`EVP_RSA_gen`, `EVP_EC_gen`,
+  `EVP_PKEY_Q_keygen`, `EVP_PKEY_CTX_new_from_name`) is now detected.
+- An empty PEM block (header and footer only) is no longer reported as a
+  key.
+- Java keystores: the certificates inside are read, so an RSA or EC
+  keystore is rated quantum-vulnerable.
+- PKCS#12 files holding a private key are rated quantum-vulnerable, like
+  encrypted PKCS#8 keys: the key type is hidden by the password, but such
+  keys are RSA or EC in practice.
+
 ### Changed
 
 - **Exposure score no longer saturates.** In v0.2.0 any four critical

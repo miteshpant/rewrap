@@ -1,0 +1,17 @@
+{{- if .Values.server.enabled }}
+Rewrap server: {{ include "rewrap.fullname" . }}-server (port {{ .Values.server.service.port }})
+
+Sign in with the admin token:
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "rewrap.adminSecret" . }} -o jsonpath='{.data.{{ .Values.server.adminToken.key }}}' | base64 -d; echo
+
+Try it locally:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "rewrap.fullname" . }}-server 8080:{{ .Values.server.service.port }}
+  open {{ if .Values.server.tls.secretName }}https{{ else }}http{{ end }}://localhost:8080
+
+Register agents on the Agents page. Agents need an https:// server URL.
+{{- end }}
+{{- if .Values.agent.enabled }}
+
+Agent: {{ include "rewrap.fullname" . }}-agent, reporting to {{ .Values.agent.config.server }}
+Sources: {{ join ", " .Values.agent.config.sources }}
+{{- end }}
