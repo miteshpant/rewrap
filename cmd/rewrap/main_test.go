@@ -347,3 +347,46 @@ func TestIndexCommand(t *testing.T) {
 		t.Fatalf("index without lists: %+v", r)
 	}
 }
+
+func TestPGPUpgradeFlow(t *testing.T) {
+	dir := t.TempDir()
+	cli(t, "", "demo", dir)
+	data := filepath.Join(dir, "data")
+	priv := filepath.Join(dir, "pq-private.asc")
+	pub := filepath.Join(dir, "pq-public.asc")
+	r := cli(t, "", "pgp", "keygen", "--name", "Archive PQ", "--email", "archive@example.com", "-o", priv, "--public", pub)
+	if r.code != 0 || !strings.Contains(r.stdout, "ML-KEM-768") {
+		t.Fatalf("pgp keygen: %+v", r)
+	}
+	if st, _ := os.Stat(priv); st.Mode().Perm() != 0o600 {
+		t.Fatalf("private key mode %v", st.Mode().Perm())
+	}
+	old := filepath.Join(dir, "keys", "pgp-private.asc")
+	r = cli(t, "", "migrate", data, "--policy", "openpgp-pq", "--pgp-key", old, "--pgp-key", priv, "--pgp-recipient", pub, "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "2 done") || !strings.Contains(r.stdout, "upgrade-openpgp") {
+		t.Fatalf("migrate to openpgp-pq: %+v", r)
+	}
+	// The archives are still .gpg files, now post-quantum.
+	r = cli(t, "", "scan", filepath.Join(data, "archive"), "--format", "json")
+	if r.code != 0 || !strings.Contains(r.stdout, "ML-KEM-768+X25519") || strings.Contains(r.stdout, `"quantum_vulnerable": true`) {
+		t.Fatalf("rescan: %s", r.stdout)
+	}
+	if r := cli(t, "", "migrate", data, "--policy", "openpgp-pq", "--pgp-key", priv, "--yes"); r.code == 0 {
+		t.Fatal("openpgp policy without --pgp-recipient accepted")
+	}
+}
+
+func TestPGPKeepOriginalFlag(t *testing.T) {
+	dir := t.TempDir()
+	cli(t, "", "demo", dir)
+	priv, pub := filepath.Join(dir, "k.asc"), filepath.Join(dir, "k.pub.asc")
+	cli(t, "", "pgp", "keygen", "--email", "a@example.com", "-o", priv, "--public", pub)
+	r := cli(t, "", "migrate", filepath.Join(dir, "data"), "--policy", "openpgp-pq", "--keep-original",
+		"--pgp-key", filepath.Join(dir, "keys", "pgp-private.asc"), "--pgp-key", priv, "--pgp-recipient", pub, "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, ".pq.gpg") {
+		t.Fatalf("--keep-original: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "data", "archive", "finance-2018.tar.gpg")); err != nil {
+		t.Fatal("original removed")
+	}
+}

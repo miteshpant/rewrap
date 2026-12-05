@@ -7,12 +7,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/demo"
+	"github.com/miteshpant/rewrap/pkg/pgp"
 	"github.com/miteshpant/rewrap/server"
 	"github.com/miteshpant/rewrap/server/api"
 )
@@ -217,5 +219,25 @@ func TestTLSEndpointJob(t *testing.T) {
 	e.agent.RunOnce(context.Background())
 	if j := e.job(job.ID); j.Status != api.StatusDone || j.ScanID == "" {
 		t.Fatalf("tls job %+v", j)
+	}
+}
+
+func TestOpenPGPUpgradeJob(t *testing.T) {
+	e := setup(t, true)
+	k, err := pgp.GenerateKey("PQ", "pq@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	priv, pub := filepath.Join(dir, "pq.asc"), filepath.Join(dir, "pq.pub.asc")
+	os.WriteFile(priv, k.PrivateArmored, 0o600)
+	os.WriteFile(pub, k.PublicArmored, 0o644)
+	e.agent.cfg.PGPKeys = []string{priv}
+	e.agent.cfg.PGPRecipients = []string{pub}
+	var job api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobMigrate, AgentID: e.id, Location: e.layout.Data, Policy: "openpgp-pq"}, &job, 201)
+	e.agent.RunOnce(context.Background())
+	if j := e.job(job.ID); j.Status != api.StatusDone || j.Counts["done"] != 2 {
+		t.Fatalf("openpgp-pq job %+v", j)
 	}
 }

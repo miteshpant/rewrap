@@ -106,3 +106,31 @@ func TestLoadValidation(t *testing.T) {
 		t.Error("missing file accepted")
 	}
 }
+
+func TestFormats(t *testing.T) {
+	s := Builtin()
+	p, ok := s.Get("openpgp-pq")
+	if !ok || p.Format != FormatOpenPGP || p.KEM != "ML-KEM-768+X25519" {
+		t.Fatalf("openpgp-pq = %+v", p)
+	}
+	if q, _ := s.Get("pq-hybrid"); q.EffectiveFormat() != FormatRWP {
+		t.Fatalf("default format = %q", q.EffectiveFormat())
+	}
+	// RWP files never satisfy an OpenPGP policy.
+	if ok, reason := s.Compliant(hdr("openpgp-pq", "X25519MLKEM768"), "openpgp-pq"); ok || reason == "" {
+		t.Fatal("RWP header accepted under an OpenPGP policy")
+	}
+	good := `{"policies":[{"name":"archive-pgp","format":"openpgp","kem":"ML-KEM-1024+X448","secrecy_years":30}]}`
+	if _, err := Parse([]byte(good)); err != nil {
+		t.Fatalf("valid OpenPGP policy rejected: %v", err)
+	}
+	for _, bad := range []string{
+		`{"policies":[{"name":"x","format":"openpgp","kem":"X25519MLKEM768"}]}`, // RWP KEM name under OpenPGP
+		`{"policies":[{"name":"x","format":"zip","kem":"X25519MLKEM768"}]}`,
+		`{"policies":[{"name":"x","format":"rwp","kem":"ML-KEM-768+X25519"}]}`,
+	} {
+		if _, err := Parse([]byte(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

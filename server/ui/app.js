@@ -271,20 +271,21 @@ const views = {
     v.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Policies'), h('div', { class: 'muted' }, 'Applications and migrations name a policy; the algorithm behind it is decided here.'))),
       table([
         { label: 'Name', render: p => [h('strong', {}, p.name), p.name === ps.default ? h('span', { class: 'muted' }, ' (default)') : null] },
+        { label: 'Format', render: p => p.format === 'openpgp' ? 'OpenPGP' : 'RWP' },
         { label: 'Recipient type', render: p => h('code', {}, p.kem) },
         { label: 'Secrecy', num: true, render: p => (p.secrecy_years || 0) + ' y' },
         { label: 'Status', render: p => p.deprecated ? pill('deprecated', 'c-high') : pill('active', 'c-none') },
         { label: 'Description', render: p => p.description || '' },
       ], ps.policies));
     if (can('admin')) {
-      const custom = { default: ps.default, policies: ps.policies.filter(p => !['pq-hybrid', 'pq-hybrid-25y', 'legacy-x25519'].includes(p.name)) };
+      const custom = { default: ps.default, policies: ps.policies.filter(p => !['pq-hybrid', 'pq-hybrid-25y', 'pq-fips', 'cnsa2', 'openpgp-pq', 'legacy-x25519'].includes(p.name)) };
       const ta = h('textarea', { id: 'pjson', class: 'mono', spellcheck: 'false' });
       ta.value = JSON.stringify(custom, null, 2);
       v.append(h('h2', {}, 'Custom policies'), h('form', { class: 'card', onsubmit: async e => {
         e.preventDefault();
         let body; try { body = JSON.parse(ta.value); } catch (err) { toast('Invalid JSON: ' + err.message); return; }
         try { await api('PUT', '/api/v1/policies', body); toast('Policies saved'); route(); } catch (err) { toast(err.message); }
-      } }, h('label', { for: 'pjson' }, 'JSON, merged over the built-in policies. Recipient types: X25519MLKEM768, kms:aws, kms:gcp, kms:azure, kms:vault.'), ta,
+      } }, h('label', { for: 'pjson' }, 'JSON, merged over the built-in policies. RWP recipient types: X25519MLKEM768, P256MLKEM768, MLKEM1024, kms:aws, kms:gcp, kms:azure, kms:vault. OpenPGP policies: "format": "openpgp" with kem ML-KEM-768+X25519 or ML-KEM-1024+X448.'), ta,
         h('button', { class: 'btn primary', type: 'submit', style: 'margin-top:10px' }, 'Save policies')));
     }
   },

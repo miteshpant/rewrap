@@ -27,6 +27,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/kms"
 	"github.com/miteshpant/rewrap/pkg/migrate"
 	"github.com/miteshpant/rewrap/pkg/netscan"
+	"github.com/miteshpant/rewrap/pkg/pgp"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/readiness"
 	"github.com/miteshpant/rewrap/pkg/report"
@@ -53,6 +54,11 @@ Upgrade
 Encryption
   encrypt [-p policy] [-o out] [file]   Encrypt a file or stdin by policy
   decrypt [-o out] [file]               Decrypt a file or stdin
+
+OpenPGP
+  pgp keygen --name N --email E -o key.asc --public pub.asc   Create a post-quantum OpenPGP key
+  migrate <location> --policy openpgp-pq --pgp-key old.asc --pgp-key key.asc --pgp-recipient pub.asc
+                                   Upgrade PGP archives in place, keeping the OpenPGP format
 
 Signatures
   sign [--anchor old.sig] <file>   Hybrid Ed25519 + ML-DSA-65 detached signature (<file>.rws);
@@ -110,6 +116,7 @@ var commands = map[string]command{
 	"demo":     cmdDemo,
 	"sign":     cmdSign,
 	"index":    cmdIndex,
+	"pgp":      cmdPGP,
 	"verify":   cmdVerify,
 }
 
@@ -567,42 +574,16 @@ func cmdReport(e *env, args []string) error {
 	return emit(e, &res, f, *out)
 }
 
-func loadPGPKeys(path, passphrase string) (openpgp.EntityList, error) {
-	if path == "" {
-		return nil, nil
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	br := bufio.NewReader(f)
-	var el openpgp.EntityList
-	if peek, _ := br.Peek(32); strings.Contains(string(peek), "-----BEGIN") {
-		el, err = openpgp.ReadArmoredKeyRing(br)
-	} else {
-		el, err = openpgp.ReadKeyRing(br)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("pgp key %s: %w", path, err)
-	}
-	if passphrase != "" {
-		for _, ent := range el {
-			if ent.PrivateKey != nil && ent.PrivateKey.Encrypted {
-				if err := ent.PrivateKey.Decrypt([]byte(passphrase)); err != nil {
-					return nil, fmt.Errorf("pgp key %s: %w", path, err)
-				}
-			}
-			for _, sk := range ent.Subkeys {
-				if sk.PrivateKey != nil && sk.PrivateKey.Encrypted {
-					if err := sk.PrivateKey.Decrypt([]byte(passphrase)); err != nil {
-						return nil, err
-					}
-				}
-			}
+func loadPGPKeys(paths []string, passphrase string) (openpgp.EntityList, error) {
+	var all openpgp.EntityList
+	for _, p := range paths {
+		el, err := pgp.ReadKeyRingFile(p, passphrase)
+		if err != nil {
+			return nil, err
 		}
+		all = append(all, el...)
 	}
-	return el, nil
+	return all, nil
 }
 
 func cmdPlan(e *env, args []string) error {
@@ -618,9 +599,12 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	c := addCommon(fs)
 	pol := fs.String("policy", "", "target policy (default: the default policy)")
 	dry := fs.Bool("dry-run", false, "plan only, change nothing")
-	pgpKey := fs.String("pgp-key", "", "OpenPGP private key file, to import .gpg/.pgp messages")
+	var pgpKeys, pgpRecipients multiFlag
+	fs.Var(&pgpKeys, "pgp-key", "OpenPGP private key file (repeatable): current keys to decrypt, and new keys to verify upgrades")
+	fs.Var(&pgpRecipients, "pgp-recipient", "post-quantum OpenPGP public key to upgrade messages to (repeatable; openpgp policies)")
 	journal := fs.String("journal", "", "progress journal (JSONL) used to resume interrupted runs")
 	replace := fs.Bool("replace-original", false, "delete imported originals after a verified write")
+	keep := fs.Bool("keep-original", false, "openpgp policies: write the post-quantum copy next to the original (name.pq.gpg) instead of replacing it")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	jsonOut := fs.Bool("json", false, "print the migration report as JSON")
 	workers := fs.Int("workers", 4, "concurrent objects")
@@ -635,7 +619,11 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	if err != nil {
 		return err
 	}
-	keys, err := loadPGPKeys(*pgpKey, os.Getenv("REWRAP_PGP_PASSPHRASE"))
+	keys, err := loadPGPKeys(pgpKeys, os.Getenv("REWRAP_PGP_PASSPHRASE"))
+	if err != nil {
+		return err
+	}
+	recipients, err := loadPGPKeys(pgpRecipients, "")
 	if err != nil {
 		return err
 	}
@@ -652,7 +640,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 		}
 	}
 	rep, err := migrate.Run(e.ctx, st, cl, migrate.Options{
-		Target: *pol, DryRun: dryRun, PGPKeys: keys, Journal: *journal,
+		Target: *pol, DryRun: dryRun, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: *keep, Journal: *journal,
 		ReplaceOriginal: *replace, Workers: *workers,
 	})
 	if err != nil {
@@ -947,5 +935,35 @@ func cmdIndex(e *env, args []string) error {
 	s := snap.Summary
 	fmt.Fprintf(e.stdout, "%d of %d reachable sites (%.1f%%) negotiate post-quantum key exchange; %d unreachable; %d accept TLS 1.0/1.1. Dashboard: %s\n",
 		s.PostQuantum, s.Reachable, s.PercentPQ, s.Scanned-s.Reachable, s.LegacyTLS, filepath.Join(*out, "index.html"))
+	return nil
+}
+
+func cmdPGP(e *env, args []string) error {
+	if len(args) == 0 || args[0] != "keygen" {
+		return exitError{exitUsage, "usage: rewrap pgp keygen --name N --email E -o private.asc --public public.asc"}
+	}
+	fs := newFlags(e, "pgp keygen")
+	name := fs.String("name", "", "user ID name")
+	email := fs.String("email", "", "user ID email")
+	out := fs.String("o", "", "private key file (written with mode 0600)")
+	pubOut := fs.String("public", "", "public key file to share with senders and migrations")
+	if _, err := parse(fs, args[1:]); err != nil {
+		return err
+	}
+	if *email == "" || *out == "" || *pubOut == "" {
+		return exitError{exitUsage, "pgp keygen needs --email, -o and --public"}
+	}
+	k, err := pgp.GenerateKey(*name, *email)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out, k.PrivateArmored, 0o600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(*pubOut, k.PublicArmored, 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Created post-quantum OpenPGP key %s\n  signing:    ML-DSA-65 + Ed25519 (v6 key)\n  encryption: ML-KEM-768 + X25519\nPrivate key: %s (keep it safe; it is not passphrase-protected)\nPublic key:  %s\n\nReaders need OpenPGP software with post-quantum support to open messages encrypted to this key.\n",
+		k.Fingerprint, *out, *pubOut)
 	return nil
 }

@@ -32,6 +32,7 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - U.S. government guidance: guidance.md
+  - Roadmap: roadmap.md
   - Scanning: scanning.md
   - Migrating: migrating.md
   - Go SDK: sdk.md

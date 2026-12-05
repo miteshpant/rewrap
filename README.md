@@ -66,7 +66,7 @@ A live sample report is published at
 | Format | What it reports | Automatic upgrade |
 | --- | --- | --- |
 | RWP (Rewrap) | Policy, recipient algorithms, key IDs | Header-only rewrap |
-| OpenPGP messages (binary and armored) | RSA / ECDH / ElGamal / ML-KEM recipients, symmetric ciphers, missing integrity protection | Decrypt with your key, re-encrypt as RWP |
+| OpenPGP messages (binary and armored) | RSA / ECDH / ElGamal / ML-KEM recipients, symmetric ciphers, missing integrity protection | **In place to post-quantum OpenPGP** (`--policy openpgp-pq`), or import to RWP |
 | OpenPGP keys | Algorithm and size, unencrypted secret keys | Manual (rotate) |
 | age | X25519, ssh-rsa, ssh-ed25519, ML-KEM-768 hybrid, scrypt recipients | Planned |
 | JWE (compact and JSON) | Key management (`RSA1_5`, `RSA-OAEP`, `ECDH-ES`, `A*KW`, `dir`) and content encryption | Manual |
@@ -226,6 +226,7 @@ post-quantum TLS key exchange:
 | Local keyring with rotation, public-key import/export | Done |
 | Scanner: 17 file formats, filesystem and S3, HTML/JSON/SARIF/CSV/CycloneDX reports | Done |
 | Migration: verified rewrap and OpenPGP import, dry run, resumable journal | Done |
+| Standards-first migration: OpenPGP archives upgraded in place to post-quantum OpenPGP (`rewrap pgp keygen`, `openpgp-pq` policy, `--keep-original`) | Done (roadmap phase 1.1) |
 | Control plane: server, web UI, agents with local allowlists, central policies, hash-chained audit log | Done |
 | KMS backends: Vault/OpenBao Transit, AWS KMS, Google Cloud KMS, Azure Key Vault | Done |
 | Python and TypeScript SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done |
@@ -238,6 +239,11 @@ post-quantum TLS key exchange:
 | Java SDK (Bouncy Castle), interoperable with Go/Python/TypeScript | Done |
 | FIPS 140-3 build on the Go Cryptographic Module; `pq-fips` (P-256 + ML-KEM-768) and `cnsa2` (ML-KEM-1024) policies | Done (`fips140=on`; strict `fips140=only` needs a format revision, see [docs/fips.md](docs/fips.md)) |
 | External cryptographic audit | Not started |
+
+## Roadmap
+
+Six phases, from standards-first migration to AI-era misuse detection: see
+[docs/roadmap.md](docs/roadmap.md).
 
 ## Licensing
 
