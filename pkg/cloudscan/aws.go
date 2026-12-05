@@ -27,7 +27,7 @@ const (
 	FormatKMSKey      = "Cloud KMS key"
 	FormatCloudCert   = "Cloud certificate"
 	FormatLBListener  = "Load balancer TLS listener"
-	AWSPermissionsDoc = "kms:ListKeys, kms:DescribeKey, acm:ListCertificates, elasticloadbalancing:DescribeLoadBalancers, elasticloadbalancing:DescribeListeners"
+	AWSPermissionsDoc = "kms:ListKeys, kms:DescribeKey, acm:ListCertificates, elasticloadbalancing:DescribeLoadBalancers, elasticloadbalancing:DescribeListeners, elasticloadbalancing:DescribeSSLPolicies"
 )
 
 // KMSAPI is the subset of the KMS client used (read-only).
@@ -45,6 +45,7 @@ type ACMAPI interface {
 type ELBAPI interface {
 	DescribeLoadBalancers(context.Context, *elb.DescribeLoadBalancersInput, ...func(*elb.Options)) (*elb.DescribeLoadBalancersOutput, error)
 	DescribeListeners(context.Context, *elb.DescribeListenersInput, ...func(*elb.Options)) (*elb.DescribeListenersOutput, error)
+	DescribeSSLPolicies(context.Context, *elb.DescribeSSLPoliciesInput, ...func(*elb.Options)) (*elb.DescribeSSLPoliciesOutput, error)
 }
 
 // AWSRegion holds the clients for one region. Nil clients are skipped.
@@ -209,8 +210,53 @@ func scanACM(ctx context.Context, r AWSRegion, add func(*scan.Finding), seen fun
 	}
 }
 
+// policyDetails adds what a TLS security policy allows: old protocol
+// versions and RSA key transport suites are reported whatever its name says.
+func policyDetails(ctx context.Context, r AWSRegion, name string, cache map[string]*elbtypes.SslPolicy, f *scan.Finding) {
+	p, ok := cache[name]
+	if !ok {
+		out, err := r.ELB.DescribeSSLPolicies(ctx, &elb.DescribeSSLPoliciesInput{Names: []string{name}})
+		if err == nil && len(out.SslPolicies) > 0 {
+			p = &out.SslPolicies[0]
+		}
+		cache[name] = p
+	}
+	if p == nil {
+		f.Labels["policy_details"] = "unavailable (needs elasticloadbalancing:DescribeSSLPolicies)"
+		return
+	}
+	f.Labels["ssl_protocols"] = strings.Join(p.SslProtocols, ",")
+	for _, v := range p.SslProtocols {
+		switch v {
+		case "TLSv1", "TLSv1.0":
+			f.Algorithms = append(f.Algorithms, algo.Classify("TLS 1.0"))
+		case "TLSv1.1":
+			f.Algorithms = append(f.Algorithms, algo.Classify("TLS 1.1"))
+		case "SSLv3":
+			f.Algorithms = append(f.Algorithms, algo.Classify("SSL 3.0"))
+		}
+	}
+	var rsaKex []string
+	for _, c := range p.Ciphers {
+		n := aws.ToString(c.Name)
+		// OpenSSL-style names: ECDHE-/DHE- prefixes are ephemeral key
+		// exchange, TLS_ names are TLS 1.3 suites; the rest are RSA key
+		// transport.
+		if n != "" && !strings.HasPrefix(n, "ECDHE-") && !strings.HasPrefix(n, "DHE-") && !strings.HasPrefix(n, "TLS_") {
+			rsaKex = append(rsaKex, n)
+		}
+	}
+	if len(rsaKex) > 0 {
+		a := algo.Classify("RSA")
+		a.Advice = "The policy allows RSA key transport suites (" + strings.Join(rsaKex, ", ") + "): no forward secrecy, quantum-vulnerable. Choose a policy without them."
+		f.Algorithms = append(f.Algorithms, a)
+		f.Labels["rsa_key_transport"] = strings.Join(rsaKex, ",")
+	}
+}
+
 func scanELB(ctx context.Context, r AWSRegion, add func(*scan.Finding), seen func(), fail func(string, string, error)) {
 	in := &elb.DescribeLoadBalancersInput{}
+	policies := map[string]*elbtypes.SslPolicy{}
 	for {
 		out, err := r.ELB.DescribeLoadBalancers(ctx, in)
 		if err != nil {
@@ -243,7 +289,8 @@ func scanELB(ctx context.Context, r AWSRegion, add func(*scan.Finding), seen fun
 					Detail: fmt.Sprintf("%s listener on %s, policy %s", l.Protocol, aws.ToString(lb.DNSName), policy),
 					Labels: map[string]string{"ssl_policy": policy, "dns_name": aws.ToString(lb.DNSName), "listener_arn": aws.ToString(l.ListenerArn),
 						"internet_facing": yesNo(lb.Scheme == elbtypes.LoadBalancerSchemeEnumInternetFacing),
-						"confidence":      "medium: from the security policy name; confirm with rewrap scan tls://" + aws.ToString(lb.DNSName) + fmt.Sprintf(":%d", aws.ToInt32(l.Port))}}
+						"confidence":      "medium: post-quantum support from the security policy name; confirm with rewrap scan tls://" + aws.ToString(lb.DNSName) + fmt.Sprintf(":%d", aws.ToInt32(l.Port))}}
+				policyDetails(ctx, r, policy, policies, f)
 				add(f)
 			}
 		}

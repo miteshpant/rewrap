@@ -69,11 +69,12 @@ A read-only inventory using the default AWS credential chain:
 | --- | --- |
 | KMS | Every key's spec and usage: RSA and elliptic-curve keys are quantum-vulnerable; symmetric, HMAC, ML-KEM and ML-DSA keys are not. Keys pending deletion are skipped. |
 | Certificate Manager | Every certificate's key algorithm, domain, expiry and whether it is in use (all key types are requested; by default the API returns only RSA). |
-| Elastic Load Balancing v2 | Every HTTPS and TLS listener's security policy, and whether the load balancer is internet-facing. Post-quantum support is judged from the policy name (`PQ`); confirm with `rewrap scan tls://<dns-name>:<port>`. |
+| Elastic Load Balancing v2 | Every HTTPS and TLS listener's security policy, and whether the load balancer is internet-facing. The policy's protocols and suites are checked (TLS 1.0/1.1 and RSA key transport are flagged whatever the name says). Post-quantum key exchange is judged from the policy name (`PQ`), since the API does not list key-exchange groups: confirm with `rewrap scan tls://<dns-name>:<port>`. |
 
 Required permissions (all read-only): `kms:ListKeys`, `kms:DescribeKey`,
 `acm:ListCertificates`, `elasticloadbalancing:DescribeLoadBalancers`,
-`elasticloadbalancing:DescribeListeners`. A missing permission is reported as
+`elasticloadbalancing:DescribeListeners`,
+`elasticloadbalancing:DescribeSSLPolicies`. A missing permission is reported as
 an error for that part only; the rest of the scan continues.
 
 Results use the same formats as other scans (`-o aws.json`, `--format sarif`,
