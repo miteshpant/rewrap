@@ -1,0 +1,97 @@
+# Changelog
+
+All notable changes to Rewrap. Dates are release dates.
+
+## v0.2.0
+
+Rewrap is now free and open source, every feature included: the server
+includes single sign-on, users and roles, compliance packs, planning and
+audit export, with no license key. This release also fixes the findings of a
+full adversarial review of the project.
+
+### Upgrade notes
+
+- **Migration re-keys by default.** `rewrap migrate` now gives each file a
+  new data key and re-encrypts it. The old header-only rewrap kept the data
+  key, so copies taken before the upgrade stayed exposed. Pass
+  `--header-only` for the old behaviour (see docs/migrating.md).
+- **One server binary.** `rewrap-server-ee` is gone: `rewrap-server`
+  includes every feature, configured as before with `REWRAP_EE_CONFIG`.
+  `license_file` in that file is accepted and ignored.
+- **HSM builds** use `-tags hsm` (cgo) instead of `-tags ee`.
+- **Secure defaults.** Session cookies are `Secure` (set
+  `"secure_cookie": false` only for a local plain-HTTP trial); agents refuse
+  plain `http://` server URLs except on loopback; personal API tokens expire
+  after 90 days by default and one year at most.
+- **Audit key.** The server seals the audit log with a key stored in
+  `<db>.audit-key` (or `--audit-key`). Back it up with the database; with
+  PostgreSQL it is required.
+- **Scores change.** Incomplete scans are labelled "partial" or "not
+  assessed", and scores are capped by the worst finding, so expect lower
+  numbers than v0.1.0 for the same data.
+- **File scans** default to a 10-year secrecy horizon, like the rest of
+  Rewrap.
+- **Python SDK** needs `cryptography` 48 or later.
+- The database schema is upgraded automatically on start.
+
+### Added
+
+- PostgreSQL support for the control plane; several servers can share one
+  database.
+- `rewrap azure` (Key Vault, Application Gateway) and `rewrap gcp` (Cloud
+  KMS, load balancer SSL policies, certificates); `rewrap aws` adds Classic
+  Load Balancers, API Gateway and CloudFront.
+- SSLv3 detection, TLS servers that support but do not prefer post-quantum
+  key exchange, weak cipher suites, SSH MACs, legacy protocol versions in
+  cloud TLS policies.
+- Source code scanning for PHP, Ruby and Swift, and for key use (not only
+  generation) in Go.
+- Deep scanning of archives and keys embedded in text files (`--shallow` to
+  turn it off).
+- `rewrap verify --require-pq`, and a clear label on classical-only
+  signatures.
+- Microsoft Entra ID sign-in through its verified-email claim
+  (`email_verified_claim`).
+- Signed, reproducible releases with build provenance and SBOMs;
+  `rewrap version --verify` prints the exact verification commands.
+- The GitHub Action verifies release binaries before installing them.
+- Publishing workflow for the Python, TypeScript and Java SDKs (off until
+  enabled).
+- The Quantum Readiness Index (`rewrap index`) and the Rewrap GitHub Action.
+- Roadmap phases 1-6: post-quantum OpenPGP and age upgrades, migration
+  planning and board reports, supply-chain scanning, safe-rollout tooling and
+  crypto-misuse detection for Go.
+
+### Fixed
+
+- Migration replaces a file only if it is unchanged since it was read, keeps
+  owner, mode and extended attributes, refuses hard-linked files, stages
+  next to the target, and skips journal entries only when the file is
+  unchanged.
+- The agent checks paths after resolving symlinks, matches database sources
+  exactly and redacts credentials before reporting them.
+- The server recomputes uploaded scan summaries and stamps its own time;
+  jobs have leases, heartbeats and cancellation.
+- Deleting the newest audit entries is detected; audit write failures turn
+  `/healthz` unhealthy.
+- SSO login state is bound to the browser; users removed in the identity
+  provider are deprovisioned.
+- Inventory requests at 40 sources x 25,000 findings: from 9.1 s and 2.8 GB
+  to about 150-200 ms and 17 MB.
+- Many detection fixes: ECDH and encrypted private keys, expired
+  certificates, short DER certificates, TLS library versions, the algorithm
+  classifier, CycloneDX asset types.
+
+### Licensing
+
+- Libraries, SDKs, the CLI and the HSM provider: Apache-2.0. Server, agent
+  and team features: AGPL-3.0. Specification: CC-BY-4.0. See LICENSING.md.
+
+## v0.1.0
+
+First release: the RWP format, Go SDK and CLI, file, S3, TLS and SSH
+scanning, verified migration, hybrid signatures, CycloneDX CBOM export, the
+control plane with agents, KMS providers, the Python, TypeScript and Java
+SDKs, and an enterprise edition (SSO, roles, compliance packs) under a
+commercial license. Release archives carry checksums only (no signatures or
+provenance).

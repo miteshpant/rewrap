@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/sig"
 	"net/http"
@@ -514,26 +515,35 @@ func TestBoardCommand(t *testing.T) {
 }
 
 func TestVersionVerify(t *testing.T) {
-	r := cli(t, "", "version", "--verify")
-	if r.code != 0 {
-		t.Fatalf("version --verify: %+v", r)
-	}
-	for _, want := range []string{"SHA-256", "gh attestation verify", "--repo miteshpant/rewrap", "cosign verify-blob", "SHA256SUMS.sigstore.json", "repro-check.sh",
-		// Exact signer identities: a regexp ending in "@" accepts a
-		// signature made by the workflow on any branch or tag.
-		"--signer-workflow miteshpant/rewrap/.github/workflows/release.yml",
-		"--certificate-identity https://github.com/miteshpant/rewrap/.github/workflows/release.yml@refs/tags/v0.1.0-dev",
-		"--source-ref refs/tags/v0.1.0-dev",
-		"rewrap_0.1.0-dev_" + runtime.GOOS + "_" + runtime.GOARCH,
-		"development build",
-	} {
-		if !strings.Contains(r.stdout, want) {
-			t.Errorf("missing %q in:\n%s", want, r.stdout)
+	defer func(v string) { rewrap.Version = v }(rewrap.Version)
+	for _, c := range []struct {
+		version, tag string
+		dev          bool
+	}{{"0.2.0", "v0.2.0", false}, {"v0.2.0", "v0.2.0", false}, {"0.3.0-dev", "v0.3.0-dev", true}} {
+		rewrap.Version = c.version
+		r := cli(t, "", "version", "--verify")
+		if r.code != 0 {
+			t.Fatalf("version --verify: %+v", r)
 		}
-	}
-	for _, bad := range []string{"identity-regexp", "<version>", "<os>"} {
-		if strings.Contains(r.stdout, bad) {
-			t.Errorf("unexpected %q in:\n%s", bad, r.stdout)
+		for _, want := range []string{"SHA-256", "gh attestation verify", "--repo miteshpant/rewrap", "cosign verify-blob", "SHA256SUMS.sigstore.json", "repro-check.sh",
+			// Exact signer identities: a regexp ending in "@" accepts a
+			// signature made by the workflow on any branch or tag.
+			"--signer-workflow miteshpant/rewrap/.github/workflows/release.yml",
+			"--certificate-identity https://github.com/miteshpant/rewrap/.github/workflows/release.yml@refs/tags/" + c.tag,
+			"--source-ref refs/tags/" + c.tag,
+			"rewrap_" + strings.TrimPrefix(c.tag, "v") + "_" + runtime.GOOS + "_" + runtime.GOARCH,
+		} {
+			if !strings.Contains(r.stdout, want) {
+				t.Errorf("%s: missing %q in:\n%s", c.version, want, r.stdout)
+			}
+		}
+		if strings.Contains(r.stdout, "development build") != c.dev {
+			t.Errorf("%s: development-build notice should be %v", c.version, c.dev)
+		}
+		for _, bad := range []string{"identity-regexp", "<version>", "<os>"} {
+			if strings.Contains(r.stdout, bad) {
+				t.Errorf("unexpected %q in:\n%s", bad, r.stdout)
+			}
 		}
 	}
 }
