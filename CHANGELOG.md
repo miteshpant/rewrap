@@ -4,6 +4,18 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+### Added
+
+- **One-command install without Go.**
+  `curl -fsSL https://miteshpant.github.io/rewrap/install.sh | sh` installs
+  the latest release on Linux and macOS, and only after proving it came from
+  the release workflow: by its Sigstore signature (cosign), its GitHub
+  attestation (gh), or checksums the docs site copied from a release it had
+  verified. With none of these it refuses instead of trusting a checksum
+  downloaded next to the archive.
+- **Homebrew:** `brew install miteshpant/tap/rewrap`, with the formula
+  updated by each release.
+
 ### Changed
 
 - **Exposure score no longer saturates.** In v0.2.0 any four critical

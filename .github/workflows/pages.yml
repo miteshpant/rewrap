@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_run:
-    workflows: ["Quantum Readiness Index"]
+    workflows: ["Quantum Readiness Index", "Release"]
     types: [completed]
 permissions:
   contents: read
@@ -36,6 +36,25 @@ jobs:
             git fetch -q --depth 1 origin readiness-data
             git archive origin/readiness-data site | tar -x -C /tmp
             cp /tmp/site/* docs/readiness/
+          fi
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+      - name: Install script, with the latest release's verified checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Without verified checksums the served script still works, but
+          # only for people who have cosign or gh to check the download.
+          cp install.sh docs/install.sh
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
+          d=$(mktemp -d)
+          if gh release download "$tag" -R "$GITHUB_REPOSITORY" -D "$d" -p SHA256SUMS -p SHA256SUMS.sigstore.json &&
+             cosign verify-blob "$d/SHA256SUMS" --bundle "$d/SHA256SUMS.sigstore.json" \
+               --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$tag" \
+               --certificate-oidc-issuer https://token.actions.githubusercontent.com; then
+            scripts/pin-install.sh "$tag" "$d/SHA256SUMS" docs/install.sh
+          else
+            echo "::warning::Could not verify the checksums of $tag; install.sh is served without them"
           fi
       - name: Build docs
         run: |

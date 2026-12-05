@@ -11,7 +11,7 @@ nothing uploaded. When you are ready, it also upgrades what it found, plans
 the work and gives a team one view of it.
 
 ```bash
-go install github.com/miteshpant/rewrap/cmd/rewrap@latest
+curl -fsSL https://miteshpant.github.io/rewrap/install.sh | sh
 rewrap scan ~/Documents -o report.html
 rewrap scan tls://example.com
 ```

@@ -18,14 +18,16 @@ uploaded.
 ## Try it
 
 ```bash
-go install github.com/miteshpant/rewrap/cmd/rewrap@latest
+curl -fsSL https://miteshpant.github.io/rewrap/install.sh | sh   # or: brew install miteshpant/tap/rewrap
 
 rewrap scan ~/Documents -o report.html   # any folder, or s3://bucket/prefix
 rewrap scan tls://example.com            # does this site negotiate post-quantum TLS?
 ```
 
-No Go? Download a binary from [Releases](https://github.com/miteshpant/rewrap/releases)
-or use Docker: `docker run --rm -v "$PWD:/data" ghcr.io/miteshpant/rewrap scan /data`.
+The install script checks that the release was built and signed by this
+project before installing it. No install at all:
+`docker run --rm -v "$PWD:/data" ghcr.io/miteshpant/rewrap scan /data`.
+Windows, Go and other options are in [Getting started](docs/getting-started.md).
 No data to hand? `rewrap demo` creates a folder full of legacy crypto to scan,
 and a [live sample report](https://miteshpant.github.io/rewrap/demo-report.html)
 shows the result.
