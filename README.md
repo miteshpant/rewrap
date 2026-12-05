@@ -68,7 +68,7 @@ A live sample report is published at
 | RWP (Rewrap) | Policy, recipient algorithms, key IDs | Header-only rewrap |
 | OpenPGP messages (binary and armored) | RSA / ECDH / ElGamal / ML-KEM recipients, symmetric ciphers, missing integrity protection | **In place to post-quantum OpenPGP** (`--policy openpgp-pq`), or import to RWP |
 | OpenPGP keys | Algorithm and size, unencrypted secret keys | Manual (rotate) |
-| age | X25519, ssh-rsa, ssh-ed25519, ML-KEM-768 hybrid, scrypt recipients | Planned |
+| age | X25519, ssh-rsa, ssh-ed25519, ML-KEM-768 hybrid, scrypt recipients | **In place to post-quantum age** (`--policy age-pq`) |
 | JWE (compact and JSON) | Key management (`RSA1_5`, `RSA-OAEP`, `ECDH-ES`, `A*KW`, `dir`) and content encryption | Manual |
 | X.509 certificates (PEM, DER) | Key algorithm and size, SHA-1/MD5 signatures, expiry | Manual (reissue) |
 | Private keys (PKCS#1, PKCS#8, SEC1, legacy PEM encryption) | Algorithm, size, **unencrypted keys at rest** | Manual (rotate) |
@@ -226,7 +226,7 @@ post-quantum TLS key exchange:
 | Local keyring with rotation, public-key import/export | Done |
 | Scanner: 17 file formats, filesystem and S3, HTML/JSON/SARIF/CSV/CycloneDX reports | Done |
 | Migration: verified rewrap and OpenPGP import, dry run, resumable journal | Done |
-| Standards-first migration: OpenPGP archives upgraded in place to post-quantum OpenPGP (`rewrap pgp keygen`, `openpgp-pq` policy, `--keep-original`) | Done (roadmap phase 1.1) |
+| Standards-first migration: OpenPGP and age files upgraded in place to post-quantum OpenPGP / age (`rewrap pgp keygen`, `rewrap age keygen`, `openpgp-pq` / `age-pq` policies, `--keep-original`) | Done (roadmap phase 1.1, 1.2) |
 | Control plane: server, web UI, agents with local allowlists, central policies, hash-chained audit log | Done |
 | KMS backends: Vault/OpenBao Transit, AWS KMS, Google Cloud KMS, Azure Key Vault | Done |
 | Python and TypeScript SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done |

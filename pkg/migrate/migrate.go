@@ -29,7 +29,10 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
 
+	"filippo.io/age"
+
 	"github.com/miteshpant/rewrap"
+	"github.com/miteshpant/rewrap/pkg/agex"
 	"github.com/miteshpant/rewrap/pkg/pgp"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/rwp"
@@ -50,6 +53,7 @@ const (
 	ActionRewrap     = "rewrap"
 	ActionImportPGP  = "import-pgp"
 	ActionUpgradePGP = "upgrade-openpgp"
+	ActionUpgradeAge = "upgrade-age"
 	ActionNone       = "none"
 )
 
@@ -65,7 +69,9 @@ type Options struct {
 	Journal         string             // JSONL file recording progress, for resume
 	PGPKeys         openpgp.EntityList // private keys: the old ones to decrypt, and the new ones to verify upgrades
 	PGPRecipients   openpgp.EntityList // post-quantum public keys to upgrade OpenPGP messages to (openpgp policies)
-	KeepOriginal    bool               // openpgp policies: write the upgraded copy next to the original (name.pq.gpg)
+	KeepOriginal    bool               // openpgp/age policies: write the upgraded copy next to the original (name.pq.gpg)
+	AgeIdentities   []age.Identity     // age policies: current identities to decrypt, and the new one to verify
+	AgeRecipients   []age.Recipient    // age policies: post-quantum (age1pq1) recipients to upgrade to
 	ReplaceOriginal bool               // delete imported originals after a verified write
 	Progress        func(Item)
 }
@@ -119,6 +125,15 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 		for _, e := range o.PGPRecipients {
 			if !pgp.IsPostQuantumKey(e) {
 				return nil, fmt.Errorf("migrate: --pgp-recipient key %X is not post-quantum (create one with `rewrap pgp keygen`)", e.PrimaryKey.Fingerprint)
+			}
+		}
+	} else if target.EffectiveFormat() == policy.FormatAge {
+		if len(o.AgeRecipients) == 0 {
+			return nil, fmt.Errorf("migrate: policy %q upgrades age files: pass the post-quantum recipient with --age-recipient", o.Target)
+		}
+		for _, rc := range o.AgeRecipients {
+			if _, ok := rc.(*age.HybridRecipient); !ok {
+				return nil, fmt.Errorf("migrate: --age-recipient must be post-quantum (age1pq1…)")
 			}
 		}
 	} else if !o.DryRun {
@@ -236,7 +251,7 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 	case scan.FormatRWP:
 		if r.format != policy.FormatRWP {
 			it.Status, it.Action = StatusSkipped, ActionNone
-			it.Reason = "RWP file; the target policy uses OpenPGP format (files are not converted between formats)"
+			it.Reason = fmt.Sprintf("RWP file; the target policy uses %s format (files are not converted between formats)", formatName(r.format))
 			return it, true
 		}
 		h, err := rwp.ReadHeader(bytes.NewReader(head))
@@ -259,6 +274,11 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 		if r.format == policy.FormatOpenPGP {
 			return r.planPGPUpgrade(ctx, it, head), true
 		}
+		if r.format != policy.FormatRWP {
+			it.Status, it.Action = StatusSkipped, ActionNone
+			it.Reason = fmt.Sprintf("OpenPGP message; the target policy uses %s format (files are not converted between formats)", formatName(r.format))
+			return it, true
+		}
 		it.Action = ActionImportPGP
 		if len(r.o.PGPKeys) == 0 {
 			it.Status, it.Reason = StatusSkipped, "OpenPGP message: pass the private key (--pgp-key) to import it"
@@ -275,6 +295,9 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 		return r.importPGP(ctx, it), true
 	}
 
+	if f.Format == scan.FormatAge && r.format == policy.FormatAge {
+		return r.planAgeUpgrade(ctx, it, head), true
+	}
 	it.Status, it.Action = StatusSkipped, ActionNone
 	it.Reason = "not automated: " + f.Advice
 	if f.Advice == "" {
@@ -421,7 +444,7 @@ func (r *runner) planPGPUpgrade(ctx context.Context, it Item, head []byte) Item 
 		return it
 	}
 	if r.o.DryRun {
-		it.Status, it.Output = StatusPlanned, r.st.URL(r.pgpDest(it.Key))
+		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
 		return it
 	}
 	return r.upgradePGP(ctx, it)
@@ -467,7 +490,7 @@ func (r *runner) upgradePGP(ctx context.Context, it Item) Item {
 	if err := r.verifyPGP(tmp, h.Sum(nil)); err != nil {
 		return fail(it, err)
 	}
-	dest := r.pgpDest(it.Key)
+	dest := r.upgradeDest(it.Key)
 	if err := r.put(ctx, dest, tmp); err != nil {
 		return fail(it, err)
 	}
@@ -475,7 +498,7 @@ func (r *runner) upgradePGP(ctx context.Context, it Item) Item {
 	return it
 }
 
-func (r *runner) pgpDest(key string) string {
+func (r *runner) upgradeDest(key string) string {
 	if r.o.KeepOriginal {
 		return pqName(key)
 	}
@@ -515,4 +538,85 @@ func (r *runner) verifyPGP(f *os.File, want []byte) error {
 		return errors.New("verification failed: content differs; original left untouched")
 	}
 	return nil
+}
+
+func formatName(f string) string {
+	return map[string]string{policy.FormatRWP: "RWP", policy.FormatOpenPGP: "OpenPGP", policy.FormatAge: "age"}[f]
+}
+
+// planAgeUpgrade decides what to do with an age file under an age policy.
+func (r *runner) planAgeUpgrade(ctx context.Context, it Item, head []byte) Item {
+	if agex.IsPostQuantum(head) {
+		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "already post-quantum age"
+		return it
+	}
+	if r.o.KeepOriginal {
+		if _, _, err := r.st.ReadHead(ctx, pqName(it.Key), 1); err == nil {
+			it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "post-quantum copy already exists"
+			return it
+		}
+	}
+	it.Action = ActionUpgradeAge
+	if len(r.o.AgeIdentities) == 0 {
+		it.Status, it.Reason = StatusSkipped, "pass the current identity (--age-identity) to upgrade it"
+		return it
+	}
+	if r.o.DryRun {
+		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
+		return it
+	}
+	return r.upgradeAge(ctx, it)
+}
+
+// upgradeAge re-encrypts an age file to post-quantum recipients, streaming,
+// and replaces it only after decrypting the result with the identities
+// given and comparing the content hash.
+func (r *runner) upgradeAge(ctx context.Context, it Item) Item {
+	src, err := r.st.Open(ctx, it.Key)
+	if err != nil {
+		return fail(it, err)
+	}
+	defer src.Close()
+	br := bufio.NewReader(src)
+	peek, _ := br.Peek(64)
+	armored := agex.IsArmored(peek)
+	plain, err := agex.Decrypt(br, r.o.AgeIdentities)
+	if err != nil {
+		return fail(it, fmt.Errorf("age: cannot decrypt with the identities given: %w", err))
+	}
+	tmp, err := tempFile()
+	if err != nil {
+		return fail(it, err)
+	}
+	defer cleanup(tmp)
+	h := sha256.New()
+	if err := agex.Encrypt(tmp, io.TeeReader(plain, h), r.o.AgeRecipients, armored); err != nil {
+		return fail(it, fmt.Errorf("age: %w", err)) // includes integrity failures of the original
+	}
+	want := h.Sum(nil)
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return fail(it, err)
+	}
+	head := make([]byte, 64*1024)
+	n, _ := io.ReadFull(tmp, head)
+	if !agex.IsPostQuantum(head[:n]) {
+		return fail(it, errors.New("verification failed: the new file is not post-quantum"))
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return fail(it, err)
+	}
+	vr, err := agex.Decrypt(tmp, r.o.AgeIdentities)
+	if err != nil {
+		return fail(it, fmt.Errorf("cannot verify the upgraded file: include the new post-quantum identity in --age-identity (%v); original left untouched", err))
+	}
+	vh := sha256.New()
+	if _, err := io.Copy(vh, vr); err != nil || !bytes.Equal(vh.Sum(nil), want) {
+		return fail(it, errors.New("verification failed: content differs; original left untouched"))
+	}
+	dest := r.upgradeDest(it.Key)
+	if err := r.put(ctx, dest, tmp); err != nil {
+		return fail(it, err)
+	}
+	it.Status, it.Output = StatusDone, r.st.URL(dest)
+	return it
 }

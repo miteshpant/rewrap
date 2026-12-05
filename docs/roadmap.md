@@ -41,8 +41,13 @@ use OpenPGP, age and S/MIME today and want to keep their tools.
    - Clear compatibility guidance: post-quantum OpenPGP needs recent tools on
      every system that must read the archives; `--keep-original` writes the
      upgraded copy next to the original until readers are ready.
-2. **age files → age with hybrid post-quantum recipients.**
+2. **age files → age with hybrid post-quantum recipients.** *Status: done
+   (age v1.4 library; readers need age v1.3+).*
 3. **S/MIME / CMS → CMS with ML-KEM recipients** (KEMRecipientInfo).
+   *Status: on hold. No Go library writes post-quantum CMS yet, and shipping
+   a hand-written encoder without an independent reader to validate against
+   (for example OpenSSL 3.5 or later) would risk unreadable mail archives.
+   Resumes when CI can validate output with such a reader.*
 4. **Format-aware policies everywhere:** scan compliance, control plane jobs,
    reports and compliance packs understand `format`.
 5. **Interoperability evidence:** tests that read our output with an

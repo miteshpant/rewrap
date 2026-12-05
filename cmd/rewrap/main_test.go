@@ -11,8 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"filippo.io/age"
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
+
+	"github.com/miteshpant/rewrap/pkg/agex"
 )
 
 type result struct {
@@ -388,5 +391,38 @@ func TestPGPKeepOriginalFlag(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "data", "archive", "finance-2018.tar.gpg")); err != nil {
 		t.Fatal("original removed")
+	}
+}
+
+func TestAgeUpgradeFlow(t *testing.T) {
+	dir := t.TempDir()
+	cli(t, "", "demo", dir)
+	data := filepath.Join(dir, "data")
+	// Add a classical age file next to the demo data.
+	oldID := filepath.Join(dir, "old-id.txt")
+	r := cli(t, "", "age", "keygen", "--classical", "-o", oldID)
+	if r.code != 0 {
+		t.Fatalf("classical keygen: %+v", r)
+	}
+	oldRecipient := strings.TrimSpace(r.stdout[strings.Index(r.stdout, "age1"):])
+	oldRecipient = strings.Fields(oldRecipient)[0]
+	var buf bytes.Buffer
+	rc, _ := age.ParseX25519Recipient(oldRecipient)
+	agex.Encrypt(&buf, strings.NewReader("old secrets"), []age.Recipient{rc}, false)
+	os.WriteFile(filepath.Join(data, "backups", "secrets.age"), buf.Bytes(), 0o644)
+
+	newID := filepath.Join(dir, "pq-id.txt")
+	r = cli(t, "", "age", "keygen", "-o", newID)
+	if r.code != 0 || !strings.Contains(r.stdout, "age1pq1") {
+		t.Fatalf("age keygen: %+v", r)
+	}
+	recipient := strings.Fields(r.stdout[strings.Index(r.stdout, "age1pq1"):])[0]
+	r = cli(t, "", "migrate", data, "--policy", "age-pq", "--age-identity", oldID, "--age-identity", newID, "--age-recipient", recipient, "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "1 done") || !strings.Contains(r.stdout, "upgrade-age") {
+		t.Fatalf("migrate age-pq: %+v", r)
+	}
+	after, _ := os.ReadFile(filepath.Join(data, "backups", "secrets.age"))
+	if !agex.IsPostQuantum(after) {
+		t.Fatal("age file not upgraded")
 	}
 }

@@ -134,3 +134,13 @@ func TestFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestAgeFormat(t *testing.T) {
+	p, ok := Builtin().Get("age-pq")
+	if !ok || p.EffectiveFormat() != FormatAge || p.KEM != "mlkem768x25519" {
+		t.Fatalf("age-pq = %+v", p)
+	}
+	if _, err := Parse([]byte(`{"policies":[{"name":"x","format":"age","kem":"X25519"}]}`)); err == nil {
+		t.Fatal("classical age policy accepted")
+	}
+}

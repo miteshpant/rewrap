@@ -19,7 +19,10 @@ import (
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 
+	"filippo.io/age"
+
 	"github.com/miteshpant/rewrap"
+	"github.com/miteshpant/rewrap/pkg/agex"
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/demo"
 	"github.com/miteshpant/rewrap/pkg/kem"
@@ -59,6 +62,11 @@ OpenPGP
   pgp keygen --name N --email E -o key.asc --public pub.asc   Create a post-quantum OpenPGP key
   migrate <location> --policy openpgp-pq --pgp-key old.asc --pgp-key key.asc --pgp-recipient pub.asc
                                    Upgrade PGP archives in place, keeping the OpenPGP format
+
+age
+  age keygen -o id.txt             Create a post-quantum age identity (prints its age1pq1 recipient)
+  migrate <location> --policy age-pq --age-identity old.txt --age-identity id.txt --age-recipient age1pq1…
+                                   Upgrade age files in place, keeping the age format
 
 Signatures
   sign [--anchor old.sig] <file>   Hybrid Ed25519 + ML-DSA-65 detached signature (<file>.rws);
@@ -117,6 +125,7 @@ var commands = map[string]command{
 	"sign":     cmdSign,
 	"index":    cmdIndex,
 	"pgp":      cmdPGP,
+	"age":      cmdAge,
 	"verify":   cmdVerify,
 }
 
@@ -602,6 +611,9 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	var pgpKeys, pgpRecipients multiFlag
 	fs.Var(&pgpKeys, "pgp-key", "OpenPGP private key file (repeatable): current keys to decrypt, and new keys to verify upgrades")
 	fs.Var(&pgpRecipients, "pgp-recipient", "post-quantum OpenPGP public key to upgrade messages to (repeatable; openpgp policies)")
+	var ageIDs, ageRecipients multiFlag
+	fs.Var(&ageIDs, "age-identity", "age identity file (repeatable): current identities to decrypt, and the new one to verify upgrades")
+	fs.Var(&ageRecipients, "age-recipient", "post-quantum age recipient (age1pq1…) or a file of them (repeatable; age policies)")
 	journal := fs.String("journal", "", "progress journal (JSONL) used to resume interrupted runs")
 	replace := fs.Bool("replace-original", false, "delete imported originals after a verified write")
 	keep := fs.Bool("keep-original", false, "openpgp policies: write the post-quantum copy next to the original (name.pq.gpg) instead of replacing it")
@@ -627,6 +639,22 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	if err != nil {
 		return err
 	}
+	var ageIdentities []age.Identity
+	for _, p := range ageIDs {
+		ids, err := agex.ParseIdentitiesFile(p)
+		if err != nil {
+			return err
+		}
+		ageIdentities = append(ageIdentities, ids...)
+	}
+	var ageRcpts []age.Recipient
+	for _, s := range ageRecipients {
+		rs, err := agex.ParseRecipient(s)
+		if err != nil {
+			return err
+		}
+		ageRcpts = append(ageRcpts, rs...)
+	}
 	st, err := store.Open(e.ctx, pos[0])
 	if err != nil {
 		return err
@@ -640,7 +668,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 		}
 	}
 	rep, err := migrate.Run(e.ctx, st, cl, migrate.Options{
-		Target: *pol, DryRun: dryRun, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: *keep, Journal: *journal,
+		Target: *pol, DryRun: dryRun, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: *keep, AgeIdentities: ageIdentities, AgeRecipients: ageRcpts, Journal: *journal,
 		ReplaceOriginal: *replace, Workers: *workers,
 	})
 	if err != nil {
@@ -965,5 +993,40 @@ func cmdPGP(e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Created post-quantum OpenPGP key %s\n  signing:    ML-DSA-65 + Ed25519 (v6 key)\n  encryption: ML-KEM-768 + X25519\nPrivate key: %s (keep it safe; it is not passphrase-protected)\nPublic key:  %s\n\nReaders need OpenPGP software with post-quantum support to open messages encrypted to this key.\n",
 		k.Fingerprint, *out, *pubOut)
+	return nil
+}
+
+func cmdAge(e *env, args []string) error {
+	if len(args) == 0 || args[0] != "keygen" {
+		return exitError{exitUsage, "usage: rewrap age keygen -o identity.txt"}
+	}
+	fs := newFlags(e, "age keygen")
+	out := fs.String("o", "", "identity file (written with mode 0600)")
+	classical := fs.Bool("classical", false, "create a classical X25519 identity (for tests and legacy interop only)")
+	if _, err := parse(fs, args[1:]); err != nil {
+		return err
+	}
+	if *out == "" {
+		return exitError{exitUsage, "age keygen needs -o"}
+	}
+	var secret, recipient, kind string
+	if *classical {
+		id, err := age.GenerateX25519Identity()
+		if err != nil {
+			return err
+		}
+		secret, recipient, kind = id.String(), id.Recipient().String(), "classical X25519 (quantum-vulnerable)"
+	} else {
+		id, err := agex.GenerateIdentity()
+		if err != nil {
+			return err
+		}
+		secret, recipient, kind = id.String(), id.Recipient().String(), "post-quantum ML-KEM-768 + X25519"
+	}
+	content := fmt.Sprintf("# created by rewrap %s\n# public key: %s\n%s\n", time.Now().UTC().Format(time.RFC3339), recipient, secret)
+	if err := os.WriteFile(*out, []byte(content), 0o600); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Created %s age identity in %s\nRecipient: %s\n", kind, *out, recipient)
 	return nil
 }

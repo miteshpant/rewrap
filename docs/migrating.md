@@ -78,3 +78,23 @@ rewrap migrate /data/archive --policy openpgp-pq \
     reader is ready, use `--keep-original`: the post-quantum copy is written
     next to the original (`backup.tar.gpg` gets a `backup.tar.pq.gpg`), and
     the original stays untouched.
+
+## Upgrading age files in place
+
+age files can be upgraded to post-quantum hybrid recipients (ML-KEM-768 +
+X25519, `age1pq1…`), staying age files with the same name:
+
+```bash
+rewrap age keygen -o archive-pq.txt          # prints the age1pq1… recipient
+rewrap migrate /data/backups --policy age-pq \
+  --age-identity old-identity.txt --age-identity archive-pq.txt \
+  --age-recipient age1pq1…
+```
+
+The same rules apply as for OpenPGP: each file is verified with the new
+identity before it replaces the original, armored files stay armored, reruns
+skip finished files, and `--keep-original` writes `name.pq.age` next to the
+original. Passphrase-protected (scrypt) files need their passphrase identity
+and are upgraded the same way. Readers need age v1.3 or later, or another
+implementation with post-quantum hybrid support. Agents use `age_identities`,
+`age_recipients` and `keep_original`.

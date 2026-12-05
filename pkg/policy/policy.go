@@ -18,6 +18,7 @@ import (
 const (
 	FormatRWP     = "rwp"     // Rewrap's own format (default)
 	FormatOpenPGP = "openpgp" // OpenPGP messages (RFC 9580 + post-quantum keys)
+	FormatAge     = "age"     // age files (age-encryption.org/v1)
 )
 
 // OpenPGP key algorithms a policy can require (post-quantum OpenPGP).
@@ -51,8 +52,12 @@ func (p Policy) validate() error {
 		if !openpgpKEMs[p.KEM] {
 			return fmt.Errorf("policy %q: OpenPGP policies need kem ML-KEM-768+X25519 or ML-KEM-1024+X448, got %q", p.Name, p.KEM)
 		}
+	case FormatAge:
+		if p.KEM != "mlkem768x25519" {
+			return fmt.Errorf("policy %q: age policies need kem mlkem768x25519 (post-quantum hybrid recipients), got %q", p.Name, p.KEM)
+		}
 	default:
-		return fmt.Errorf("policy %q: unknown format %q (rwp, openpgp)", p.Name, p.Format)
+		return fmt.Errorf("policy %q: unknown format %q (rwp, openpgp, age)", p.Name, p.Format)
 	}
 	return nil
 }
@@ -78,6 +83,8 @@ func Builtin() *Set {
 				Description: "ML-KEM-1024, as CNSA 2.0 requires for National Security Systems."},
 			{Name: "openpgp-pq", Format: FormatOpenPGP, KEM: "ML-KEM-768+X25519", SecrecyYears: 10,
 				Description: "Keep OpenPGP, upgrade the keys: messages encrypted to post-quantum OpenPGP keys (ML-KEM-768 + X25519)."},
+			{Name: "age-pq", Format: FormatAge, KEM: "mlkem768x25519", SecrecyYears: 10,
+				Description: "Keep age, upgrade the recipients: files encrypted to post-quantum hybrid (age1pq1) recipients."},
 			{Name: "legacy-x25519", KEM: kem.NameX25519, SecrecyYears: 1, Deprecated: true,
 				Description: "Classical X25519 only. Quantum-vulnerable: kept so legacy data can be represented and upgraded."},
 		},

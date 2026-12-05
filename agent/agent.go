@@ -25,9 +25,11 @@ import (
 	"strings"
 	"time"
 
+	"filippo.io/age"
 	"github.com/ProtonMail/go-crypto/openpgp"
 
 	"github.com/miteshpant/rewrap"
+	"github.com/miteshpant/rewrap/pkg/agex"
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/kms"
 	"github.com/miteshpant/rewrap/pkg/migrate"
@@ -51,7 +53,9 @@ type Config struct {
 	PGPKey        string   `json:"pgp_key,omitempty"`        // current OpenPGP private key (passphrase: $REWRAP_PGP_PASSPHRASE)
 	PGPKeys       []string `json:"pgp_keys,omitempty"`       // more private keys, e.g. the new post-quantum key used to verify upgrades
 	PGPRecipients []string `json:"pgp_recipients,omitempty"` // post-quantum public keys for openpgp policies
-	KeepOriginal  bool     `json:"keep_original,omitempty"`  // openpgp policies: write upgraded copies next to originals
+	KeepOriginal  bool     `json:"keep_original,omitempty"`  // openpgp/age policies: write upgraded copies next to originals
+	AgeIdentities []string `json:"age_identities,omitempty"` // age identity files (current and new)
+	AgeRecipients []string `json:"age_recipients,omitempty"` // post-quantum age recipients (age1pq1…) or files of them
 	StateDir      string   `json:"state_dir,omitempty"`      // migration journals; default ~/.rewrap/agent
 	PollInterval  string   `json:"poll_interval,omitempty"`
 	SecrecyYears  int      `json:"secrecy_years,omitempty"` // default for scans
@@ -244,7 +248,23 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 			}
 			recipients = append(recipients, el...)
 		}
-		opts := migrate.Options{Target: job.Policy, DryRun: job.Kind == api.JobPlan, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: a.cfg.KeepOriginal, Workers: a.cfg.Workers}
+		var ageIDs []age.Identity
+		for _, p := range a.cfg.AgeIdentities {
+			ids, err := agex.ParseIdentitiesFile(p)
+			if err != nil {
+				return failed("%v", err)
+			}
+			ageIDs = append(ageIDs, ids...)
+		}
+		var ageRcpts []age.Recipient
+		for _, s := range a.cfg.AgeRecipients {
+			rs, err := agex.ParseRecipient(s)
+			if err != nil {
+				return failed("%v", err)
+			}
+			ageRcpts = append(ageRcpts, rs...)
+		}
+		opts := migrate.Options{AgeIdentities: ageIDs, AgeRecipients: ageRcpts, Target: job.Policy, DryRun: job.Kind == api.JobPlan, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: a.cfg.KeepOriginal, Workers: a.cfg.Workers}
 		if job.Kind == api.JobMigrate {
 			if err := os.MkdirAll(a.cfg.StateDir, 0o700); err != nil {
 				return failed("%v", err)
