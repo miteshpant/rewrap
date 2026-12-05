@@ -487,3 +487,25 @@ func TestPKCS12IsDetectedByContent(t *testing.T) {
 		t.Fatalf("PKCS#12 depends on the file name: %+v vs %+v", a, b)
 	}
 }
+
+// A DER certificate under 256 bytes uses the short length form (0x30 0x81)
+// and must be recognised like a longer one (0x30 0x82).
+func TestShortDERCertificate(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(der) >= 256 || der[1] != 0x81 {
+		t.Fatalf("fixture is %d bytes (%#x); want the short form", len(der), der[1])
+	}
+	f := Detect("tiny.der", der, Options{})
+	if f == nil || f.Format != FormatCertificate || !hasAlgo(f, "Ed25519") {
+		t.Fatalf("short DER certificate: %+v", f)
+	}
+	// Trailing bytes after the certificate are tolerated, as before.
+	if f := Detect("tiny.cer", append(der, 0, 0), Options{}); f == nil || f.Format != FormatCertificate {
+		t.Fatalf("with trailing bytes: %+v", f)
+	}
+}

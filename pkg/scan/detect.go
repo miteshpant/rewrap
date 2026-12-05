@@ -841,10 +841,17 @@ func detectJKS(_ string, data []byte, _ Options) *Finding {
 }
 
 func detectDERCert(_ string, data []byte, _ Options) *Finding {
-	if len(data) < 64 || data[0] != 0x30 || data[1] != 0x82 {
+	// SEQUENCE with a short (0x81, under 256 bytes) or two-byte (0x82)
+	// length; certificates over 64 KiB do not occur in practice.
+	if len(data) < 64 || data[0] != 0x30 || (data[1] != 0x81 && data[1] != 0x82) {
 		return nil
 	}
-	n := int(binary.BigEndian.Uint16(data[2:])) + 4
+	var n int
+	if data[1] == 0x81 {
+		n = int(data[2]) + 3
+	} else {
+		n = int(binary.BigEndian.Uint16(data[2:])) + 4
+	}
 	if n > len(data) {
 		return nil
 	}
