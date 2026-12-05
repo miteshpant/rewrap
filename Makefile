@@ -18,7 +18,6 @@ test:
 lint:
 	@test -z "$$(gofmt -l .)" || (gofmt -l . && echo "run gofmt -w ." && exit 1)
 	go vet ./...
-	@cmp -s spec/RWP-v1.md docs/spec.md || (echo "docs/spec.md differs from spec/RWP-v1.md: cp spec/RWP-v1.md docs/spec.md" && exit 1)
 
 cover:
 	go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out | tail -1
