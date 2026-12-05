@@ -128,7 +128,7 @@ the full counts; the server marks such evidence `partial`.
 | admin | Also register agents, edit policies, read the audit log |
 
 The admin token has the admin role. Single sign-on (OIDC) with role mapping
-is part of the enterprise edition.
+is one of the [team features](team-features.md).
 
 ## Audit log
 
@@ -138,7 +138,7 @@ length-prefixed. The newest entry is sealed with a key kept outside the
 database (`<db>.audit-key`, mode 0600), so editing, deleting or truncating
 entries is detected by `GET /api/v1/audit/verify`. Someone holding both the
 database and the key can still rewrite history: forward the log to a SIEM
-(Enterprise) to keep an independent copy. Entries name the actor by display
+(see [Team features](team-features.md)) to keep an independent copy. Entries name the actor by display
 name and immutable ID (`alice <usr_…>`). If audit writes fail, `/healthz`
 reports `503 degraded`. Repeated reads of reports and exports are recorded
 once per minute per person.

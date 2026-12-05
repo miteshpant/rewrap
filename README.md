@@ -222,7 +222,7 @@ REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
 
 ### From findings to a plan
 
-The **Plan** page (Enterprise) groups findings into systems with owners and
+The **Plan** page groups findings into systems with owners and
 target dates, ranks them with a score that explains itself, tracks accepted
 risks and suppliers, and updates as scans and migrations run
 ([guide](docs/planning.md)). The same plan is available from the open-source
@@ -285,7 +285,7 @@ post-quantum TLS key exchange:
 | Scanner: 17 file formats, filesystem and S3, HTML/JSON/SARIF/CSV/CycloneDX reports | Done |
 | Migration: verified rewrap and OpenPGP import, dry run, resumable journal | Done |
 | Standards-first migration: OpenPGP and age files upgraded in place to post-quantum OpenPGP / age (`rewrap pgp keygen`, `rewrap age keygen`, `openpgp-pq` / `age-pq` policies, `--keep-original`) | Done (roadmap phase 1.1, 1.2) |
-| Migration planning: systems, owners, target dates, explained priority scores, exceptions with approver and expiry, board report, CSV work list (`rewrap board`; Plan page in Enterprise) | Done (roadmap phase 2) |
+| Migration planning: systems, owners, target dates, explained priority scores, exceptions with approver and expiry, board report, CSV work list (`rewrap board`; Plan page in the control plane) | Done (roadmap phase 2) |
 | Trust: SLSA provenance, SBOM, Sigstore-signed releases and images, reproducible builds checked in CI, daily fuzzing of the file and protocol parsers, published [threat model](docs/threat-model.md) (`rewrap version --verify`) | Done (roadmap phase 3; external audit not yet done) |
 | Supply chain: cryptographic libraries in binaries, jars and container images (`rewrap libs`), [capability matrix](docs/capabilities.md), supplier CBOM import, vendor register with a [questionnaire](docs/vendor-questionnaire.md) | Done (roadmap phase 4) |
 | Safe rollout: network path test for large post-quantum handshakes (`rewrap pqcheck`), configuration for nginx, Apache, HAProxy, Caddy, Envoy, Go, ingress-nginx, AWS and CDNs (`rewrap remediate`), read-only cloud inventory of KMS keys, certificates and TLS endpoints in AWS, Azure and Google Cloud (`rewrap aws`, `rewrap azure`, `rewrap gcp`) | Done (roadmap phase 5) |
@@ -294,7 +294,7 @@ post-quantum TLS key exchange:
 | KMS backends: Vault/OpenBao Transit, AWS KMS, Google Cloud KMS, Azure Key Vault | Done |
 | Python, TypeScript and Java SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done (not yet published to package registries) |
 | CycloneDX 1.6 CBOM export (`--format cyclonedx`) | Done |
-| Enterprise (`ee/`, source-available): OIDC SSO, users and roles, personal API tokens, compliance packs (NIST PQC, CNSA 2.0, PCI DSS 4.0, DORA), org-wide CBOM, audit export and SIEM forwarding, PKCS#11 HSM provider (build from source with cgo; not in the prebuilt binaries), license keys, air-gapped bundle | Done |
+| Team features (`ee/`, free): OIDC SSO, users and roles, personal API tokens, compliance packs (NIST PQC, CNSA 2.0, PCI DSS 4.0, DORA), org-wide CBOM, audit export and SIEM forwarding, PKCS#11 HSM provider (build from source with cgo; not in the prebuilt binaries), air-gapped bundle | Done |
 | TLS and SSH endpoint inventory (post-quantum key exchange, legacy TLS, weak SSH algorithms) | Done |
 | Source code scanner (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust, PHP, Ruby, Swift; hardcoded keys) with SARIF line numbers | Done |
 | Database scanner (SQLite, PostgreSQL, MySQL; read-only sampling) | Done |
@@ -310,8 +310,9 @@ Six phases, from standards-first migration to AI-era misuse detection: see
 
 ## Licensing
 
-Libraries, SDKs, CLI and spec code are **Apache-2.0**; the self-hosted server
-and agent are **AGPL-3.0**; enterprise features in `ee/` are source-available
-under the [Rewrap Enterprise License](ee/LICENSE) (free for evaluation and
-testing, subscription for production; see [docs/enterprise.md](docs/enterprise.md)). See
+Rewrap is free and open source, every feature included. Libraries, SDKs,
+the CLI and the HSM provider are **Apache-2.0**; the server, agent and team
+features (`server/`, `agent/`, `ee/`) are **AGPL-3.0**: free to use and
+self-host, and anyone who offers a modified version as a network service
+must share their changes. The format specification is CC-BY-4.0. See
 [LICENSING.md](./LICENSING.md). Contributions need the [CLA](./CLA.md).

@@ -67,7 +67,7 @@ rewrap import-cbom --vendor acme acme-gateway.cdx.json -o acme.json
 Each component that depends on cryptographic assets becomes a finding listing
 them, at a location like `cbom://acme/Gateway 7.2/openssl 3.0.13`. Algorithms
 Rewrap does not recognize are rated from the CBOM's declared NIST quantum
-security level. In the control plane (Enterprise), use **Plan → Import a
+security level. In the control plane, use **Plan → Import a
 supplier's CycloneDX CBOM** or `POST /api/v1/ee/plan/cbom?vendor=acme`.
 
 ## Vendor register

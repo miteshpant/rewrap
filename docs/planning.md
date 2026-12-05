@@ -10,7 +10,7 @@ It works the same way in two places:
 
 - **CLI (open source):** `rewrap board` reads saved scans and a planning file
   and writes a board report (HTML), a work list (CSV) or the full plan (JSON).
-- **Control plane (Enterprise):** the **Plan** page uses the latest scan of
+- **Control plane:** the **Plan** page uses the latest scan of
   every source, keeps the planning file centrally, and adds a trend from the
   scan history.
 
@@ -111,7 +111,7 @@ The CSV lists every finding with its score, system, owner, migration path,
 exception and reasons, ready to import into a ticketing tool or spreadsheet.
 Values that a spreadsheet would treat as formulas are escaped.
 
-## Control plane (Enterprise)
+## Control plane
 
 | Route | Role | |
 | --- | --- | --- |

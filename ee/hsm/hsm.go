@@ -9,9 +9,9 @@
 //
 //	{"pkcs11": {"module": "/usr/lib/softhsm/libsofthsm2.so", "token_label": "rewrap", "key_label": "rewrap-kek"}}
 //
-// with the user PIN in $REWRAP_HSM_PIN. Build with -tags ee (cgo required).
+// with the user PIN in $REWRAP_HSM_PIN. Build the CLI or agent with -tags hsm (cgo required).
 //
-// Rewrap Enterprise. See ee/LICENSE.
+// SPDX-License-Identifier: Apache-2.0 (see ee/hsm/LICENSE).
 package hsm
 
 import (

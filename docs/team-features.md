@@ -1,9 +1,9 @@
-# Enterprise edition
+# Team features
 
-The enterprise features live in `ee/` under the
-[Rewrap Enterprise License](https://github.com/miteshpant/rewrap/blob/main/ee/LICENSE):
-free for evaluation, development and testing; production use needs a
-subscription. Everything else in Rewrap stays open source.
+Everything in Rewrap is free and open source, including the features teams
+need to run it across an organization. They are part of every
+`rewrap-server` build and live in `ee/` (AGPL-3.0, like the server; the HSM
+provider is Apache-2.0 like the CLI).
 
 | Feature | What it does |
 | --- | --- |
@@ -17,14 +17,15 @@ subscription. Everything else in Rewrap stays open source.
 | PKCS#11 HSM provider | Wrap data keys with an AES-256 key that never leaves the HSM (Thales Luna, Entrust nShield, Utimaco, AWS CloudHSM, YubiHSM 2) |
 | Air-gapped bundle | Offline installer with binaries, docs, image and checksums |
 
-## Build and run
+## Run
 
 ```bash
-go build -tags ee -o rewrap-server-ee ./cmd/rewrap-server
-REWRAP_ADMIN_TOKEN=... REWRAP_EE_CONFIG=/etc/rewrap/ee.json ./rewrap-server-ee
+REWRAP_ADMIN_TOKEN=... REWRAP_EE_CONFIG=/etc/rewrap/ee.json rewrap-server
 ```
 
-Release archives include a prebuilt `rewrap-server-ee` for Linux.
+Without `REWRAP_EE_CONFIG` the compliance packs, planning, users and audit
+export are still available; the file adds single sign-on, session settings
+and SIEM forwarding.
 
 ## Configuration (`ee.json`)
 
@@ -41,8 +42,7 @@ Release archives include a prebuilt `rewrap-server-ee` for Linux.
     "allowed_domains": ["example.com"]
   },
   "session_ttl": "12h",
-  "audit_forward": {"url": "https://siem.example.com/ingest", "format": "cef", "interval": "30s", "token_env": "SIEM_TOKEN"},
-  "license_file": "/etc/rewrap/license.key"
+  "audit_forward": {"url": "https://siem.example.com/ingest", "format": "cef", "interval": "30s", "token_env": "SIEM_TOKEN"}
 }
 ```
 
@@ -81,7 +81,7 @@ Note: CNSA 2.0 requires **ML-KEM-1024**. Rewrap's default hybrid
 
 The HSM provider is **not in the prebuilt binaries**: PKCS#11 needs cgo, and
 release binaries are built without it (so they run anywhere and build
-reproducibly). Build the CLI and agent yourself with `-tags ee` and cgo
+reproducibly). Build the CLI and agent yourself with `-tags hsm` and cgo
 enabled, then add a section to the KMS config:
 
 ```json
@@ -90,12 +90,6 @@ enabled, then add a section to the KMS config:
 
 The user PIN is read from `REWRAP_HSM_PIN`. Data keys are wrapped with
 `CKM_AES_GCM` and additional data `rewrap/v1`; recipient type `kms:pkcs11`.
-
-## License keys
-
-Licenses are JSON documents signed with the vendor's Ed25519 key
-(`ee/cmd/rewrap-license`). Servers built without a vendor public key, or
-running without a license file, show an evaluation banner and keep working.
 
 ## Air-gapped installation
 

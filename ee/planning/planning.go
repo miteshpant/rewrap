@@ -2,7 +2,7 @@
 // owners and target dates, documented exceptions, a prioritized plan built
 // from the latest scans, a trend from scan history, and a board report.
 //
-// Rewrap Enterprise. See ee/LICENSE.
+// SPDX-License-Identifier: AGPL-3.0-only (see ee/LICENSE).
 package planning
 
 import (

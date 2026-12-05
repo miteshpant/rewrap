@@ -11,7 +11,7 @@ import (
 
 // loaders build the server's extensions: single sign-on, users and roles,
 // compliance packs, planning, audit export and forwarding (configured with
-// REWRAP_EE_CONFIG; see docs/enterprise.md).
+// REWRAP_EE_CONFIG; see docs/team-features.md).
 var loaders []func() ([]server.Extension, error)
 
 func init() {

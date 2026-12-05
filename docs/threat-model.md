@@ -113,7 +113,7 @@ The agent assumes the server may be compromised.
   `GET /api/v1/audit/verify` detects edits, deletions anywhere in the chain
   including the newest entries, and a rewritten chain. Someone who can read
   both the database and the key file can still rewrite everything: forward
-  the log to a SIEM (Enterprise) to keep an external copy.
+  the log to a SIEM (audit forwarding) to keep an external copy.
 - Policy and planning files are validated strictly; uploads are size-limited.
 - Serve the control plane over TLS (`--tls-cert`) or behind a TLS proxy.
 

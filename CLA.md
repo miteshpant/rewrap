@@ -1,8 +1,8 @@
 # Rewrap Contributor License Agreement
 
 This agreement lets the Rewrap project accept your contributions while
-keeping the option to offer the code under more than one license (the open
-core model described in [LICENSING.md](./LICENSING.md)).
+keeping the option to offer the code under more than one license (see
+[LICENSING.md](./LICENSING.md)).
 
 By submitting a contribution (code, documentation or other material) to this
 repository, you agree that:
@@ -15,7 +15,7 @@ repository, you agree that:
    no-charge, royalty-free, irrevocable license to reproduce, prepare
    derivative works of, publicly display, sublicense and distribute your
    contribution and derivative works, under any license, including the
-   project's open-source and commercial licenses.
+   project's open-source licenses and any other license it may offer.
 3. **Patent license.** You grant the same parties a perpetual, worldwide,
    non-exclusive, no-charge, royalty-free, irrevocable patent license to make,
    use, sell, offer for sale, import and otherwise transfer your contribution,

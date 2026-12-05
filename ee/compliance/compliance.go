@@ -3,7 +3,7 @@
 // produces evidence reports for assessors. It is an aid for assessments,
 // not an attestation.
 //
-// Rewrap Enterprise. See ee/LICENSE.
+// SPDX-License-Identifier: AGPL-3.0-only (see ee/LICENSE).
 package compliance
 
 import (
