@@ -287,6 +287,9 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 		// everything, so it is reported instead of looking unreachable.
 		var lerr error
 		if st, lerr = handshake(ctx, t, legacyConfig(t, tls.VersionTLS10, tls.VersionTLS12)); lerr != nil {
+			if suite, ok := ssl3Reply(ctx, t); ok {
+				return ssl3OnlyFinding(t, suite, o), nil
+			}
 			return nil, fmt.Errorf("tls handshake: %w", err)
 		}
 	}
@@ -339,6 +342,11 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 			add(algo.Classify(versionName(v)))
 			notes = append(notes, versionName(v)+" still accepted")
 		}
+	}
+	if supportsSSL3(ctx, t) {
+		f.Labels["legacy_versions"] = "yes"
+		add(algo.Classify("SSL 3.0"))
+		notes = append(notes, "SSL 3.0 still accepted (POODLE, RFC 7568)")
 	}
 
 	if weak := weakSuites(ctx, t); len(weak) > 0 {

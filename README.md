@@ -183,7 +183,7 @@ files of any size in constant memory. A KMS can be plugged in with
 | Command | What it does |
 | --- | --- |
 | `rewrap scan <path\|s3://bucket/prefix>` | Inventory and score. `-o report.html`, `--format json\|sarif\|csv\|cyclonedx`, `--secrecy-years`, `--fail-on high` (exit 3, for CI) |
-| `rewrap scan tls://host[:port] ssh://host` | Endpoint inventory: post-quantum key exchange, legacy TLS, weak SSH (`--targets file` for many) |
+| `rewrap scan tls://host[:port] ssh://host` | Endpoint inventory: post-quantum key exchange, legacy TLS (SSL 3.0, TLS 1.0, 1.1) and weak suites, weak SSH (`--targets file` for many) |
 | `rewrap scan sqlite://… postgres://… mysql://…` | Sample database columns for encrypted values, tokens and keys (read-only) |
 | `rewrap sign [--anchor old.sig] <file>` / `rewrap verify <file.rws>` | Hybrid Ed25519 + ML-DSA-65 signatures; re-anchor classical signatures |
 | `rewrap plan <location>` | What `migrate` would do |

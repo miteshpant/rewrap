@@ -29,3 +29,13 @@ func FuzzParseTarget(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string) { ParseTarget(s) })
 }
+
+// FuzzSSL3Reply feeds what a probed server may answer to the SSL 3.0 hello.
+func FuzzSSL3Reply(f *testing.F) {
+	hello := []byte{2, 0, 0, 38, 3, 0}
+	hello = append(hello, make([]byte, 32)...)
+	hello = append(hello, 0, 0x00, 0x0a, 0)
+	f.Add(append([]byte{0x16, 3, 0, 0, byte(len(hello))}, hello...))
+	f.Add([]byte{0x15, 3, 0, 0, 2, 2, 40})
+	f.Fuzz(func(t *testing.T, b []byte) { parseSSL3Reply(bytes.NewReader(b)) })
+}
