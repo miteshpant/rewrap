@@ -183,11 +183,90 @@ func (a *Agent) RunOnce(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	a.Log.Info("job", "id", job.ID, "kind", job.Kind, "location", job.Location)
-	c := a.execute(ctx, job)
+	jobCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := a.keepAlive(jobCtx, job.ID, cancel)
+	c := a.execute(jobCtx, job)
+	stop()
+	if jobCtx.Err() != nil && ctx.Err() == nil && c.Status != api.StatusDone {
+		c.Error = "cancelled by an operator: " + c.Error
+	}
 	if c.Status == api.StatusFailed {
 		a.Log.Warn("job failed", "id", job.ID, "err", c.Error)
 	}
-	return true, a.call(ctx, "POST", "/api/v1/agent/jobs/"+job.ID+"/complete", c, nil)
+	return true, a.complete(ctx, job.ID, capCompletion(c))
+}
+
+// Upload caps: a scan lists at most MaxUploadFindings findings (highest
+// risk first; all are still counted) and a migration report at most
+// MaxUploadItems items (failures first), so huge sources can be reported.
+var (
+	MaxUploadFindings = 100_000
+	MaxUploadItems    = 50_000
+)
+
+func capCompletion(c api.Completion) api.Completion {
+	if c.Scan != nil && len(c.Scan.Findings) > MaxUploadFindings {
+		// Findings are sorted by risk, highest first; the summary keeps the
+		// full counts and the server marks the evidence partial.
+		c.Scan.Findings = c.Scan.Findings[:MaxUploadFindings]
+	}
+	if c.Migration != nil && len(c.Migration.Items) > MaxUploadItems {
+		c.Migration.Items = c.Migration.Items[:MaxUploadItems] // failures sort first
+	}
+	return c
+}
+
+// keepAlive sends heartbeats while a job runs, which keeps the agent online
+// and renews the job's lease, and cancels the job when an operator asks.
+func (a *Agent) keepAlive(ctx context.Context, jobID string, cancel context.CancelFunc) (stop func()) {
+	done := make(chan struct{})
+	every := min(a.interval, 30*time.Second)
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				var resp api.HeartbeatResponse
+				host, _ := os.Hostname()
+				if err := a.call(ctx, "POST", "/api/v1/agent/heartbeat", api.Heartbeat{Version: a.version, Hostname: host,
+					Sources: a.reportedSources(), CanMigrate: a.cfg.AllowMigrate, Running: []string{jobID}}, &resp); err != nil {
+					continue
+				}
+				for _, id := range resp.Cancel {
+					if id == jobID {
+						a.Log.Warn("job cancelled by an operator", "id", jobID)
+						cancel()
+					}
+				}
+			}
+		}
+	}()
+	return func() { close(done) }
+}
+
+// complete reports a job's outcome. It uses its own context with retries,
+// so a shutdown (cancelled run context) does not lose the result, and the
+// job does not hang in "running".
+func (a *Agent) complete(ctx context.Context, jobID string, c api.Completion) error {
+	var err error
+	for attempt := 0; attempt < 5; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Duration(1<<attempt) * 200 * time.Millisecond)
+		}
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		err = a.call(cctx, "POST", "/api/v1/agent/jobs/"+jobID+"/complete", c, nil)
+		cancel()
+		if err == nil || strings.Contains(err.Error(), "409") || strings.Contains(err.Error(), "404") {
+			return err
+		}
+	}
+	return err
 }
 
 func loopback(host string) bool {

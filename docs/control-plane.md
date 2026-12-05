@@ -87,8 +87,19 @@ testing.
 | `plan` | Dry-run migration to a policy; reports what would change |
 | `migrate` | Verified migration to a policy, then a rescan so the inventory updates |
 
-Migrations keep a journal on the agent host (`state_dir`) so an interrupted
-job resumes where it stopped.
+A claimed job is leased to its agent, which renews the lease with
+heartbeats while it works (so a long migration also keeps the agent shown
+as online). If the agent stops (crash, restart, lost network), the lease
+expires after 5 minutes and the job is queued again; after 3 lost leases it
+fails with a clear reason. Migrations keep a journal on the agent host
+(`state_dir`), so a re-run skips what was already migrated and unchanged.
+
+Queued and running jobs can be cancelled: a running job stops at the
+agent's next heartbeat and ends as `cancelled`. Completions are retried, so
+stopping an agent does not leave its job hanging.
+
+Very large scans upload at most 100,000 findings (highest risk first) with
+the full counts; the server marks such evidence `partial`.
 
 ## Roles
 

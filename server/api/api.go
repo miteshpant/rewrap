@@ -93,6 +93,15 @@ type Heartbeat struct {
 	Hostname   string   `json:"hostname,omitempty"`
 	Sources    []string `json:"sources"`
 	CanMigrate bool     `json:"can_migrate"`
+	// Running lists the jobs the agent is working on: their leases are
+	// renewed, and the response says which of them to cancel.
+	Running []string `json:"running,omitempty"`
+}
+
+// HeartbeatResponse answers a heartbeat.
+type HeartbeatResponse struct {
+	Status string   `json:"status"`
+	Cancel []string `json:"cancel,omitempty"` // running jobs an operator cancelled
 }
 
 // JobRequest creates a job.

@@ -180,7 +180,20 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request, p *api.Princi
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]string{"status": "ok"})
+	resp := api.HeartbeatResponse{Status: "ok"}
+	lease := time.Now().Add(JobLease).UTC().Format(time.RFC3339Nano)
+	for _, id := range hb.Running {
+		var cancel bool
+		err := s.db.QueryRow(`SELECT cancel_requested FROM jobs WHERE id = ? AND agent_id = ? AND status = ?`, id, p.ID, api.StatusRunning).Scan(&cancel)
+		if err != nil {
+			continue // not this agent's running job
+		}
+		s.db.Exec(`UPDATE jobs SET lease_until = ? WHERE id = ?`, lease, id)
+		if cancel {
+			resp.Cancel = append(resp.Cancel, id)
+		}
+	}
+	writeJSON(w, 200, resp)
 }
 
 func cleanSources(in []string) []string {
@@ -235,6 +248,7 @@ func (s *Server) job(id string) (api.Job, error) {
 }
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
+	s.SweepJobs(time.Now())
 	rows, err := s.db.Query(`SELECT ` + jobCols + ` FROM jobs j LEFT JOIN agents a ON a.id = j.agent_id ORDER BY j.created DESC LIMIT 200`)
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -328,15 +342,47 @@ func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request, p *api.Princi
 		writeErr(w, 500, err.Error())
 		return
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		writeErr(w, 409, "only queued jobs can be cancelled")
+	if n, _ := res.RowsAffected(); n == 1 {
+		s.Audit(api.Actor(p), "job.cancel", id, "")
+		writeJSON(w, 200, map[string]string{"status": api.StatusCancelled})
 		return
 	}
-	s.Audit(api.Actor(p), "job.cancel", id, "")
-	writeJSON(w, 200, map[string]string{"status": api.StatusCancelled})
+	// A running job: the agent learns about it with its next heartbeat and
+	// stops; the job then ends as cancelled.
+	res, err = s.db.Exec(`UPDATE jobs SET cancel_requested = 1 WHERE id = ? AND status = ?`, id, api.StatusRunning)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		writeErr(w, 409, "only queued or running jobs can be cancelled")
+		return
+	}
+	s.Audit(api.Actor(p), "job.cancel", id, "requested while running")
+	writeJSON(w, 202, map[string]string{"status": "cancelling"})
+}
+
+// Job leases: a claimed job belongs to its agent only while the agent keeps
+// renewing it (heartbeats while working). A job whose agent stopped is
+// re-queued, and failed after MaxJobAttempts lost leases.
+var (
+	JobLease       = 5 * time.Minute
+	MaxJobAttempts = 3
+)
+
+// SweepJobs re-queues (or fails, or cancels) running jobs whose lease
+// expired before now.
+func (s *Server) SweepJobs(at time.Time) {
+	cut := at.UTC().Format(time.RFC3339Nano)
+	s.db.Exec(`UPDATE jobs SET status = ?, finished = ?, error = 'cancelled; the agent stopped responding' WHERE status = ? AND lease_until < ? AND cancel_requested = 1`,
+		api.StatusCancelled, now(), api.StatusRunning, cut)
+	s.db.Exec(`UPDATE jobs SET status = ?, finished = ?, error = ? WHERE status = ? AND lease_until < ? AND attempts >= ?`,
+		api.StatusFailed, now(), fmt.Sprintf("the agent stopped responding %d times while running this job", MaxJobAttempts), api.StatusRunning, cut, MaxJobAttempts)
+	s.db.Exec(`UPDATE jobs SET status = ?, started = NULL, lease_until = NULL WHERE status = ? AND lease_until < ?`, api.StatusQueued, api.StatusRunning, cut)
 }
 
 func (s *Server) claimJob(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
+	s.SweepJobs(time.Now())
 	tx, err := s.db.Begin()
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -352,7 +398,8 @@ func (s *Server) claimJob(w http.ResponseWriter, _ *http.Request, p *api.Princip
 		writeErr(w, 500, err.Error())
 		return
 	}
-	if _, err := tx.Exec(`UPDATE jobs SET status = ?, started = ? WHERE id = ?`, api.StatusRunning, now(), id); err != nil {
+	if _, err := tx.Exec(`UPDATE jobs SET status = ?, started = ?, lease_until = ?, attempts = attempts + 1 WHERE id = ?`,
+		api.StatusRunning, now(), time.Now().Add(JobLease).UTC().Format(time.RFC3339Nano), id); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -403,8 +450,14 @@ func (s *Server) completeJob(w http.ResponseWriter, r *http.Request, p *api.Prin
 		b, _ := json.Marshal(c.Migration)
 		result = string(b)
 	}
-	_, err = s.db.Exec(`UPDATE jobs SET status = ?, finished = ?, error = ?, scan_id = ?, result = ? WHERE id = ?`,
-		c.Status, now(), c.Error, scanID, result, id)
+	status := c.Status
+	var cancelled bool
+	s.db.QueryRow(`SELECT cancel_requested FROM jobs WHERE id = ?`, id).Scan(&cancelled)
+	if cancelled {
+		status = api.StatusCancelled
+	}
+	_, err = s.db.Exec(`UPDATE jobs SET status = ?, finished = ?, error = ?, scan_id = ?, result = ?, lease_until = NULL WHERE id = ?`,
+		status, now(), c.Error, scanID, result, id)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -462,7 +515,7 @@ func (s *Server) importScan(w http.ResponseWriter, r *http.Request, p *api.Princ
 // is the server's. Clients (agents, importers) cannot forge a clean summary
 // or pin a scan as "latest" with a future date.
 func normalize(res *scan.Result) {
-	claimed := res.Summary.Findings
+	claimed := res.Summary
 	sm := scan.Summary{Objects: res.Summary.Objects, Bytes: res.Summary.Bytes, Errors: res.Summary.Errors,
 		ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, ByStorageSSE: res.Summary.ByStorageSSE}
 	for _, f := range res.Findings {
@@ -474,12 +527,24 @@ func normalize(res *scan.Result) {
 			sm.QuantumVulnerable++
 		}
 	}
+	// Counts beyond the listing (capped uploads, --min-risk) are kept, but
+	// a client can only raise counts, never lower them below what it lists.
+	listed := sm.Findings
+	if claimed.Findings > listed {
+		sm.Findings = claimed.Findings
+		sm.QuantumVulnerable = max(sm.QuantumVulnerable, claimed.QuantumVulnerable)
+		for _, m := range []struct{ dst, src map[string]int }{{sm.ByRisk, claimed.ByRisk}, {sm.ByFormat, claimed.ByFormat}, {sm.ByMigrate, claimed.ByMigrate}} {
+			for k, v := range m.src {
+				m.dst[k] = max(m.dst[k], v)
+			}
+		}
+	}
 	if sm.Objects < sm.Findings {
 		sm.Objects = sm.Findings
 	}
 	res.Summary = sm
 	res.Assessment = scan.Assess(sm, res.Truncated)
-	if claimed > len(res.Findings) && res.Assessment == scan.AssessmentComplete {
+	if claimed.Findings > listed && res.Assessment == scan.AssessmentComplete {
 		// Findings were counted but not listed (for example --min-risk):
 		// anything judged from this upload may miss them.
 		res.Assessment = scan.AssessmentPartial
@@ -614,6 +679,7 @@ func (s *Server) latestScans() ([]api.ScanSummary, []string, error) {
 }
 
 func (s *Server) overview(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+	s.SweepJobs(time.Now())
 	latest, ids, err := s.latestScans()
 	if err != nil {
 		writeErr(w, 500, err.Error())

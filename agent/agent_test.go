@@ -15,6 +15,7 @@ import (
 
 	"github.com/miteshpant/rewrap/pkg/demo"
 	"github.com/miteshpant/rewrap/pkg/pgp"
+	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/server"
 	"github.com/miteshpant/rewrap/server/api"
 )
@@ -349,5 +350,46 @@ func TestPlainHTTPServerIsRefused(t *testing.T) {
 	c.Server, c.InsecureHTTP = "http://rewrap.internal", true
 	if _, err := New(c, "t"); err != nil {
 		t.Fatalf("explicit insecure_http: %v", err)
+	}
+}
+
+// Completion must reach the server even when the agent is shutting down
+// (its run context is cancelled).
+func TestCompletionSurvivesShutdown(t *testing.T) {
+	e := setup(t, false)
+	var job api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: e.id, Location: e.layout.Data}, &job, 201)
+	e.call("POST", "/api/v1/agent/jobs/claim", e.agent.token, nil, &job, 200)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := e.agent.complete(ctx, job.ID, api.Completion{Status: api.StatusFailed, Error: "interrupted"}); err != nil {
+		t.Fatal(err)
+	}
+	if j := e.job(job.ID); j.Status != api.StatusFailed {
+		t.Fatalf("completion lost on shutdown: %+v", j)
+	}
+}
+
+func TestHugeScansAreCappedNotLost(t *testing.T) {
+	old := MaxUploadFindings
+	MaxUploadFindings = 3
+	defer func() { MaxUploadFindings = old }()
+	e := setup(t, false)
+	var job api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: e.id, Location: e.layout.Data}, &job, 201)
+	e.agent.RunOnce(context.Background())
+	j := e.job(job.ID)
+	if j.Status != api.StatusDone {
+		t.Fatalf("capped scan: %+v", j)
+	}
+	var scans []api.ScanSummary
+	e.call("GET", "/api/v1/scans", admin, nil, &scans, 200)
+	if len(scans) != 1 || scans[0].Findings <= 3 || scans[0].Assessment != "partial" {
+		t.Fatalf("capped upload must keep the real counts and be marked partial: %+v", scans)
+	}
+	var full scan.Result
+	e.call("GET", "/api/v1/scans/"+scans[0].ID, admin, nil, &full, 200)
+	if len(full.Findings) != 3 || full.Findings[0].Risk < full.Findings[2].Risk {
+		t.Fatalf("listed findings: %d (highest risk first expected)", len(full.Findings))
 	}
 }

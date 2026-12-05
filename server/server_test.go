@@ -502,3 +502,78 @@ func TestReadAuditIsDeduplicated(t *testing.T) {
 		t.Fatalf("50 identical reads within a minute wrote %d audit entries", n)
 	}
 }
+
+func TestLostAgentJobsAreRequeuedThenFailed(t *testing.T) {
+	h := newHarness(t)
+	agentID, tok := h.agent("a", []string{"/data"}, false)
+	var job api.Job
+	h.json("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: agentID, Location: "/data"}, &job, 201)
+	for attempt := 1; attempt <= MaxJobAttempts; attempt++ {
+		var claimed api.Job
+		h.json("POST", "/api/v1/agent/jobs/claim", tok, nil, &claimed, 200)
+		if claimed.ID != job.ID {
+			t.Fatalf("attempt %d: claimed %q", attempt, claimed.ID)
+		}
+		// The agent dies: its lease runs out.
+		h.s.SweepJobs(time.Now().Add(JobLease + time.Minute))
+	}
+	got, _ := h.s.job(job.ID)
+	if got.Status != api.StatusFailed || !strings.Contains(got.Error, "stopped responding") {
+		t.Fatalf("job after %d lost leases: %+v", MaxJobAttempts, got)
+	}
+}
+
+func TestHeartbeatRenewsLeaseAndCarriesCancellation(t *testing.T) {
+	h := newHarness(t)
+	agentID, tok := h.agent("a", []string{"/data"}, false)
+	var job api.Job
+	h.json("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: agentID, Location: "/data"}, &job, 201)
+	h.json("POST", "/api/v1/agent/jobs/claim", tok, nil, &job, 200)
+
+	// A long job: the agent keeps renewing; sweeping just after the
+	// original lease must not take the job away.
+	var hb api.HeartbeatResponse
+	h.json("POST", "/api/v1/agent/heartbeat", tok, api.Heartbeat{Sources: []string{"/data"}, Running: []string{job.ID}}, &hb, 200)
+	h.s.SweepJobs(time.Now().Add(JobLease - time.Second))
+	if got, _ := h.s.job(job.ID); got.Status != api.StatusRunning {
+		t.Fatalf("renewed job taken away: %+v", got)
+	}
+
+	// Cancelling a running job is accepted and delivered to the agent.
+	code, _ := h.do("POST", "/api/v1/jobs/"+job.ID+"/cancel", admin, nil)
+	if code != 202 {
+		t.Fatalf("cancel running job: %d", code)
+	}
+	h.json("POST", "/api/v1/agent/heartbeat", tok, api.Heartbeat{Sources: []string{"/data"}, Running: []string{job.ID}}, &hb, 200)
+	if len(hb.Cancel) != 1 || hb.Cancel[0] != job.ID {
+		t.Fatalf("heartbeat response does not carry the cancellation: %+v", hb)
+	}
+	h.json("POST", "/api/v1/agent/jobs/"+job.ID+"/complete", tok, api.Completion{Status: api.StatusFailed, Error: "cancelled"}, nil, 200)
+	if got, _ := h.s.job(job.ID); got.Status != api.StatusCancelled {
+		t.Fatalf("cancelled job ended as %q", got.Status)
+	}
+}
+
+func TestCountsCanBeRaisedNotLowered(t *testing.T) {
+	h := newHarness(t)
+	res := sampleScan("/x", algo.RiskCritical)
+	res.Summary.Findings, res.Summary.ByRisk = 500, map[string]int{"critical": 400, "none": 100} // more than listed
+	h.json("POST", "/api/v1/scans/import", admin, res, nil, 201)
+	low := sampleScan("/y", algo.RiskCritical)
+	low.Summary.Findings, low.Summary.ByRisk = 1, map[string]int{"none": 1} // fewer than listed: ignored
+	h.json("POST", "/api/v1/scans/import", admin, low, nil, 201)
+	var scans []api.ScanSummary
+	h.json("GET", "/api/v1/scans", admin, nil, &scans, 200)
+	for _, s := range scans {
+		switch s.Location {
+		case "/x":
+			if s.Findings != 500 || s.Critical != 400 || s.Assessment != "partial" {
+				t.Fatalf("claimed counts above the listing were lost: %+v", s)
+			}
+		case "/y":
+			if s.Findings != 2 || s.Critical != 1 {
+				t.Fatalf("claimed counts below the listing were trusted: %+v", s)
+			}
+		}
+	}
+}
