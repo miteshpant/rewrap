@@ -169,6 +169,12 @@ builds; findings will state their evidence and confidence.
 **Problem.** Post-quantum handshakes are larger. Old middleboxes and clients
 can fail, so teams hesitate to enable them.
 
+*Status: done for the path test (`rewrap pqcheck`), configuration guidance
+for nine platforms (`rewrap remediate`) and AWS (KMS, Certificate Manager,
+load balancers; `rewrap aws`). See [Safe rollout](rollout.md). Not yet:
+Azure and Google Cloud scanners, and a dedicated PKI view beyond the
+certificate inventory.*
+
 **Build.**
 
 1. **Compatibility test:** check that large post-quantum handshakes survive a

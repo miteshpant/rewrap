@@ -1,0 +1,90 @@
+# Turn it on without breaking things
+
+Hybrid post-quantum key exchange (X25519MLKEM768) adds about 1.2 kB to the
+TLS ClientHello. That usually pushes it past one TCP segment, and some older
+firewalls, proxies and load balancers mishandle a ClientHello split across
+segments: connections hang or reset. That fear, more than missing software,
+is why teams hesitate. Rewrap gives you three tools to remove it.
+
+## 1. Test the path first: `rewrap pqcheck`
+
+```bash
+rewrap pqcheck tls://www.example.com tls://10.0.4.12:8443
+```
+
+For each endpoint it makes two handshakes from where you run it:
+
+1. a small classical one (X25519 only), as a baseline;
+2. a large post-quantum one offering X25519MLKEM768 (retried once).
+
+| Verdict | Meaning |
+| --- | --- |
+| `ok` | The path carries the large ClientHello. If the server also negotiated X25519MLKEM768, you are done; if not, enabling it on the server is safe *for this path*. |
+| `broken` | The classical handshake works and the post-quantum one fails: something on the path, or the server, mishandles large ClientHellos. Fix or bypass it before enabling post-quantum key exchange for clients on this path. Exit code 3. |
+| `unreachable` | Not even the classical handshake works, so nothing can be concluded. |
+
+The large handshake tests the path even when the server has no post-quantum
+support yet (it simply picks X25519), so you can test before changing the
+server. Run it from where your clients are: the office network, a branch,
+a partner's network, a CI runner. A path that works from one place may not
+from another. `--json` gives the measured ClientHello sizes and handshake
+times.
+
+## 2. Change the configuration: `rewrap remediate`
+
+```bash
+rewrap remediate            # list platforms
+rewrap remediate nginx      # the configuration, requirements and how to verify
+```
+
+| Platform | Change |
+| --- | --- |
+| nginx | `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` (OpenSSL 3.5+) |
+| Apache httpd | `SSLOpenSSLConfCmd Curves X25519MLKEM768:X25519:prime256v1` (OpenSSL 3.5+) |
+| HAProxy | `ssl-default-bind-curves X25519MLKEM768:X25519:P-256` (OpenSSL 3.5+) |
+| Caddy | On by default when built with Go 1.24+; keep `x25519mlkem768` if you set `curves` |
+| Envoy | `ecdh_curves: ["X25519MLKEM768", "X25519", "P-256"]` |
+| Go programs | On by default from Go 1.24; do not set `CurvePreferences` without it |
+| Kubernetes ingress-nginx | ConfigMap `ssl-ecdh-curve: "X25519MLKEM768:X25519:prime256v1"` |
+| AWS ALB and NLB | A security policy with `PQ` in its name |
+| CDNs | Client-side and origin-side settings, per provider |
+
+Every configuration keeps classical groups after the hybrid one, so clients
+without post-quantum support still connect. Where an exact option or version
+could not be confirmed from the product's own documentation, the guidance
+says what to check instead of guessing. Each TLS finding without post-quantum
+key exchange points here.
+
+## 3. Check what is deployed in the cloud: `rewrap aws`
+
+```bash
+rewrap aws --region us-east-1 --region eu-west-1 -o aws.html
+```
+
+A read-only inventory using the default AWS credential chain:
+
+| Service | What is reported |
+| --- | --- |
+| KMS | Every key's spec and usage: RSA and elliptic-curve keys are quantum-vulnerable; symmetric, HMAC, ML-KEM and ML-DSA keys are not. Keys pending deletion are skipped. |
+| Certificate Manager | Every certificate's key algorithm, domain, expiry and whether it is in use (all key types are requested; by default the API returns only RSA). |
+| Elastic Load Balancing v2 | Every HTTPS and TLS listener's security policy, and whether the load balancer is internet-facing. Post-quantum support is judged from the policy name (`PQ`); confirm with `rewrap scan tls://<dns-name>:<port>`. |
+
+Required permissions (all read-only): `kms:ListKeys`, `kms:DescribeKey`,
+`acm:ListCertificates`, `elasticloadbalancing:DescribeLoadBalancers`,
+`elasticloadbalancing:DescribeListeners`. A missing permission is reported as
+an error for that part only; the rest of the scan continues.
+
+Results use the same formats as other scans (`-o aws.json`, `--format sarif`,
+`--fail-on high`) and can be sent to the control plane with
+`POST /api/v1/scans/import`.
+
+The AWS integration is tested against recorded API shapes (fakes of the AWS
+SDK clients). Last verified against the AWS SDK for Go v2 on 2026-12-05.
+
+## Certificates
+
+Certificates found on disk, on endpoints and in ACM carry their key algorithm
+and expiry. Certificate signatures matter less for "harvest now, decrypt
+later" than key exchange, but long-lived roots and code-signing keys need a
+plan: the board report's priorities rank them by secrecy horizon and exposure
+like everything else.

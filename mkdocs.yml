@@ -39,6 +39,7 @@ nav:
   - The cryptography you don't own: supply-chain.md
   - Capability matrix: capabilities.md
   - Vendor questionnaire: vendor-questionnaire.md
+  - Safe rollout: rollout.md
   - Go SDK: sdk.md
   - Python and TypeScript SDKs: sdks.md
   - Key management (KMS): kms.md

@@ -273,7 +273,7 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 	} else {
 		f.Labels["pq_key_exchange"] = "no"
 		k := algo.Classify(kex)
-		k.Advice = "Key exchange is quantum-vulnerable: recorded traffic can be decrypted later. Enable the hybrid group X25519MLKEM768 (OpenSSL 3.5+, BoringSSL, Go 1.24+, recent nginx/Caddy/Envoy builds, most CDNs)."
+		k.Advice = "Key exchange is quantum-vulnerable: recorded traffic can be decrypted later. Enable the hybrid group X25519MLKEM768 (OpenSSL 3.5+, BoringSSL, Go 1.24+). `rewrap remediate` shows the configuration for nginx, Apache, HAProxy, Caddy, Envoy, Go, ingress-nginx and AWS load balancers; `rewrap pqcheck` tests that the network path tolerates it first."
 		add(k)
 	}
 

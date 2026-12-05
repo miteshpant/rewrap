@@ -506,3 +506,27 @@ func TestImportCBOM(t *testing.T) {
 		t.Fatalf("imported CBOM not usable by board: %+v", r)
 	}
 }
+
+func TestRemediateAndPQCheck(t *testing.T) {
+	r := cli(t, "", "remediate")
+	if r.code != 0 || !strings.Contains(r.stdout, "nginx") || !strings.Contains(r.stdout, "aws-elb") {
+		t.Fatalf("remediate list: %+v", r)
+	}
+	r = cli(t, "", "remediate", "nginx")
+	if r.code != 0 || !strings.Contains(r.stdout, "ssl_ecdh_curve X25519MLKEM768:X25519") || !strings.Contains(r.stdout, "OpenSSL 3.5") {
+		t.Fatalf("remediate nginx: %+v", r)
+	}
+	if r := cli(t, "", "remediate", "iis"); r.code != 2 {
+		t.Fatalf("unknown platform: %+v", r)
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	target := "tls://" + strings.TrimPrefix(srv.URL, "https://")
+	r = cli(t, "", "pqcheck", target)
+	if r.code != 0 || !strings.Contains(r.stdout, "ok") || !strings.Contains(r.stdout, "X25519MLKEM768") {
+		t.Fatalf("pqcheck: %+v", r)
+	}
+	if r := cli(t, "", "aws"); r.code != 2 || !strings.Contains(r.stderr, "--region") {
+		t.Fatalf("aws without region: %+v", r)
+	}
+}

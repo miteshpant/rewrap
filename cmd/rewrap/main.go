@@ -27,6 +27,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/agex"
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/cbom"
+	"github.com/miteshpant/rewrap/pkg/cloudscan"
 	"github.com/miteshpant/rewrap/pkg/demo"
 	"github.com/miteshpant/rewrap/pkg/kem"
 	"github.com/miteshpant/rewrap/pkg/keyring"
@@ -38,6 +39,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/plan"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/readiness"
+	"github.com/miteshpant/rewrap/pkg/remediate"
 	"github.com/miteshpant/rewrap/pkg/report"
 	"github.com/miteshpant/rewrap/pkg/rwp"
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -59,6 +61,11 @@ Inventory
   inspect <file>                   Show the header of an RWP file (no key needed)
   libs <dir|image.tar|file>        Find cryptographic libraries (OpenSSL, Go, Java, Bouncy Castle) in
                                    binaries, root filesystems and docker save images; --matrix lists versions
+
+Rollout
+  pqcheck tls://host[:port]...     Test that the network path tolerates a post-quantum handshake
+  remediate [platform]             Configuration to enable X25519MLKEM768 (nginx, apache, haproxy, …)
+  aws --region R [--region R2]     Read-only inventory of KMS keys, ACM certificates, load balancer policies
 
 Upgrade
   plan <location>                  Show what migrate would change (dry run)
@@ -133,6 +140,9 @@ var commands = map[string]command{
 	"board":       cmdBoard,
 	"libs":        cmdLibs,
 	"import-cbom": cmdImportCBOM,
+	"pqcheck":     cmdPQCheck,
+	"remediate":   cmdRemediate,
+	"aws":         cmdAWS,
 	"migrate":     cmdMigrate,
 	"demo":        cmdDemo,
 	"sign":        cmdSign,
@@ -665,6 +675,124 @@ func cmdImportCBOM(e *env, args []string) error {
 		return fmt.Errorf("%s: %w", pos[0], err)
 	}
 	return emit(e, res, *format, *out)
+}
+
+func cmdPQCheck(e *env, args []string) error {
+	fs := newFlags(e, "pqcheck")
+	jsonOut := fs.Bool("json", false, "print results as JSON")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return exitError{exitUsage, "pqcheck needs one or more tls://host[:port] targets"}
+	}
+	var results []netscan.CompatResult
+	broken, unreachable := 0, 0
+	for _, p := range pos {
+		t, err := netscan.ParseTarget(p)
+		if err != nil {
+			return err
+		}
+		if t.Scheme != "tls" {
+			return exitError{exitUsage, p + ": pqcheck tests TLS endpoints (tls://host[:port])"}
+		}
+		r := netscan.Compat(e.ctx, t)
+		results = append(results, r)
+		switch r.Verdict {
+		case netscan.CompatBroken:
+			broken++
+		case netscan.CompatUnreachable:
+			unreachable++
+		}
+	}
+	if *jsonOut {
+		enc := json.NewEncoder(e.stdout)
+		enc.SetIndent("", "  ")
+		enc.Encode(results)
+	} else {
+		for _, r := range results {
+			fmt.Fprintf(e.stdout, "%-11s %s\n            %s\n", r.Verdict, r.Target, r.Summary)
+		}
+	}
+	switch {
+	case broken > 0:
+		return exitError{exitGate, fmt.Sprintf("%d path(s) break on post-quantum handshakes (exit %d)", broken, exitGate)}
+	case unreachable > 0:
+		return exitError{exitErr, fmt.Sprintf("%d target(s) unreachable", unreachable)}
+	}
+	return nil
+}
+
+func cmdRemediate(e *env, args []string) error {
+	fs := newFlags(e, "remediate")
+	jsonOut := fs.Bool("json", false, "print as JSON")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		if *jsonOut {
+			return json.NewEncoder(e.stdout).Encode(remediate.Platforms())
+		}
+		fmt.Fprintln(e.stdout, "Enable hybrid post-quantum key exchange (X25519MLKEM768). Platforms:")
+		for _, p := range remediate.Platforms() {
+			fmt.Fprintf(e.stdout, "  %-14s %s\n", p.ID, p.Name)
+		}
+		fmt.Fprintln(e.stdout, "\nRun 'rewrap remediate <platform>' for the configuration.")
+		return nil
+	}
+	p, ok := remediate.Get(pos[0])
+	if !ok {
+		return exitError{exitUsage, "unknown platform " + pos[0] + " (run 'rewrap remediate' for the list)"}
+	}
+	if *jsonOut {
+		return json.NewEncoder(e.stdout).Encode(p)
+	}
+	fmt.Fprintf(e.stdout, "%s\n\nRequires: %s\n\n%s\n", p.Name, p.Requires, p.Config)
+	if p.Notes != "" {
+		fmt.Fprintf(e.stdout, "\n%s\n", p.Notes)
+	}
+	fmt.Fprintf(e.stdout, "\nVerify:\n%s\n", p.Verify)
+	return nil
+}
+
+func cmdAWS(e *env, args []string) error {
+	fs := newFlags(e, "aws")
+	var regions multiFlag
+	fs.Var(&regions, "region", "AWS region to inventory (repeatable)")
+	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 || len(regions) == 0 {
+		return exitError{exitUsage, "aws needs at least one --region (read-only; permissions: " + cloudscan.AWSPermissionsDoc + ")"}
+	}
+	clients, err := cloudscan.NewAWS(e.ctx, regions)
+	if err != nil {
+		return err
+	}
+	scan.ToolVersion = rewrap.Version
+	res := cloudscan.ScanAWS(e.ctx, clients, scan.Options{SecrecyYears: *secrecy})
+	if err := emit(e, res, *format, *out); err != nil {
+		return err
+	}
+	if *failOn != "" {
+		gate, err := algo.ParseRisk(*failOn)
+		if err != nil {
+			return err
+		}
+		for _, f := range res.Findings {
+			if f.Risk >= gate {
+				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
+			}
+		}
+	}
+	return nil
 }
 
 func cmdLibs(e *env, args []string) error {

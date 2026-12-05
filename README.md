@@ -160,6 +160,9 @@ files of any size in constant memory. A KMS can be plugged in with
 | `rewrap report <scan.json>` | Convert a saved scan |
 | `rewrap libs <dir or image.tar>` | Cryptographic libraries in binaries, jars and container images ([guide](docs/supply-chain.md)) |
 | `rewrap import-cbom --vendor V <cbom.json>` | Import a supplier's CycloneDX CBOM |
+| `rewrap pqcheck tls://host` | Test that the network path tolerates a post-quantum handshake ([rollout](docs/rollout.md)) |
+| `rewrap remediate [platform]` | Configuration to enable X25519MLKEM768 |
+| `rewrap aws --region R` | Read-only AWS inventory: KMS keys, certificates, load balancer TLS policies |
 | `rewrap board --config plan.json <scan.json>...` | Prioritized migration plan: board report, CSV work list or JSON ([planning](docs/planning.md)) |
 | `rewrap demo [dir]` | Generate sample data |
 
@@ -233,6 +236,7 @@ post-quantum TLS key exchange:
 | Migration planning: systems, owners, target dates, explained priority scores, exceptions with approver and expiry, board report, CSV work list (`rewrap board`; Plan page in Enterprise) | Done (roadmap phase 2) |
 | Trust: SLSA provenance, SBOM, Sigstore-signed releases and images, reproducible builds checked in CI, daily fuzzing of every parser, published [threat model](docs/threat-model.md) (`rewrap version --verify`) | Done (roadmap phase 3; external audit not yet done) |
 | Supply chain: cryptographic libraries in binaries, jars and container images (`rewrap libs`), [capability matrix](docs/capabilities.md), supplier CBOM import, vendor register with a [questionnaire](docs/vendor-questionnaire.md) | Done (roadmap phase 4) |
+| Safe rollout: network path test for large post-quantum handshakes (`rewrap pqcheck`), configuration for nginx, Apache, HAProxy, Caddy, Envoy, Go, ingress-nginx, AWS and CDNs (`rewrap remediate`), read-only AWS inventory of KMS keys, certificates and load balancer policies (`rewrap aws`) | Done (roadmap phase 5; Azure and Google Cloud not yet) |
 | Control plane: server, web UI, agents with local allowlists, central policies, hash-chained audit log | Done |
 | KMS backends: Vault/OpenBao Transit, AWS KMS, Google Cloud KMS, Azure Key Vault | Done |
 | Python and TypeScript SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done |
