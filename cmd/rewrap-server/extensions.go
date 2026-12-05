@@ -2,10 +2,31 @@
 
 package main
 
-import "github.com/miteshpant/rewrap/server"
+import (
+	"os"
 
-// loaders are added by build-tagged files (extensions_ee.go with -tags ee).
+	"github.com/miteshpant/rewrap/ee"
+	"github.com/miteshpant/rewrap/server"
+)
+
+// loaders build the server's extensions: single sign-on, users and roles,
+// compliance packs, planning, audit export and forwarding (configured with
+// REWRAP_EE_CONFIG; see docs/enterprise.md).
 var loaders []func() ([]server.Extension, error)
+
+func init() {
+	loaders = append(loaders, func() ([]server.Extension, error) {
+		var cfg ee.Config
+		if path := os.Getenv("REWRAP_EE_CONFIG"); path != "" {
+			c, err := ee.Load(path)
+			if err != nil {
+				return nil, err
+			}
+			cfg = c
+		}
+		return ee.Extensions(cfg)
+	})
+}
 
 func loadExtensions(s *server.Server) error {
 	for _, load := range loaders {

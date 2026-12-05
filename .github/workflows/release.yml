@@ -24,20 +24,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Check release inputs
-        env:
-          VENDOR_PUBKEY: ${{ vars.REWRAP_VENDOR_PUBKEY }}
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::not a version tag: $GITHUB_REF_NAME"; exit 1; }
-          # Without the vendor key the enterprise server would accept no
-          # licence at all; never publish such a build.
-          [ -n "$VENDOR_PUBKEY" ] || { echo "::error::repository variable REWRAP_VENDOR_PUBKEY is not set"; exit 1; }
+      - name: Check the tag
+        run: '[[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::not a version tag: $GITHUB_REF_NAME"; exit 1; }'
       - name: Test
         run: go test ./...
       - name: Build (reproducible; see scripts/release-build.sh)
-        env:
-          VENDOR_PUBKEY: ${{ vars.REWRAP_VENDOR_PUBKEY }}
         run: ./scripts/release-build.sh "$GITHUB_REF_NAME" dist
       - name: SBOM (SPDX and CycloneDX) for Rewrap itself
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
@@ -54,12 +45,8 @@ jobs:
           output-file: dist/rewrap.cdx.json
           upload-artifact: false
           upload-release-assets: false
-      - name: Publish the licence vendor key (needed to reproduce rewrap-server-ee)
-        env:
-          VENDOR_PUBKEY: ${{ vars.REWRAP_VENDOR_PUBKEY }}
-        run: printf '%s\n' "$VENDOR_PUBKEY" > dist/VENDOR-PUBKEY.txt
       - name: Checksums
-        run: cd dist && sha256sum *.tar.gz *.zip BINARIES-SHA256SUMS VENDOR-PUBKEY.txt rewrap.spdx.json rewrap.cdx.json > SHA256SUMS
+        run: cd dist && sha256sum *.tar.gz *.zip BINARIES-SHA256SUMS rewrap.spdx.json rewrap.cdx.json > SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist

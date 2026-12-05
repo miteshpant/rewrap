@@ -3,8 +3,6 @@
 # release workflow does. Binaries and archives are reproducible: the same
 # commit, version and Go version give identical bytes on any machine.
 #   scripts/release-build.sh v1.2.3 dist
-# VENDOR_PUBKEY (optional here, required by the release workflow) is the
-# licence-verification key compiled into rewrap-server-ee.
 set -euo pipefail
 version=${1:?usage: release-build.sh VERSION OUTDIR}
 out=$(mkdir -p "${2:?usage: release-build.sh VERSION OUTDIR}" && cd "$2" && pwd)
@@ -29,12 +27,6 @@ for target in $targets; do
       -ldflags "-s -w -buildid= -X github.com/miteshpant/rewrap.Version=$version" \
       -o "$dir/$cmd$ext" "./cmd/$cmd"
   done
-  if [ "$os" = linux ]; then
-    CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -tags ee -trimpath -buildvcs=false \
-      -ldflags "-s -w -buildid= -X github.com/miteshpant/rewrap.Version=$version -X github.com/miteshpant/rewrap/ee/license.VendorPublicKey=${VENDOR_PUBKEY:-}" \
-      -o "$dir/rewrap-server-ee" ./cmd/rewrap-server
-    cp ee/LICENSE "$dir/Rewrap-Enterprise-License.txt"
-  fi
   cp LICENSE LICENSING.md README.md THIRD_PARTY_NOTICES.md "$dir/"
   cp licenses/* "$dir/licenses/"
   (cd "$build" && find "$name" -maxdepth 1 -type f -name 'rewrap*' ! -name '*.txt' | sort | xargs sha256sum) >> "$out/BINARIES-SHA256SUMS"

@@ -2,9 +2,6 @@ package ee
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"github.com/miteshpant/rewrap/server/servertest"
 	"io"
@@ -18,7 +15,6 @@ import (
 	"time"
 
 	"github.com/miteshpant/rewrap/ee/auditx"
-	"github.com/miteshpant/rewrap/ee/license"
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/server"
@@ -165,42 +161,6 @@ func TestAuditForwarder(t *testing.T) {
 	s.Audit("tester", "manual.event", "", "")
 	if n, _ := f.FlushOnce(context.Background()); n != 1 {
 		t.Fatalf("third flush sent %d, want 1", n)
-	}
-}
-
-func TestLicense(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
-	text, err := license.Sign(license.License{Customer: "Acme", Edition: "enterprise", Expires: time.Now().Add(24 * time.Hour), Features: []string{"sso"}}, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st := license.Check(text, pub); st.Status != license.Licensed || st.Customer != "Acme" {
-		t.Fatalf("valid license: %+v", st)
-	}
-	if st := license.Check(text[:len(text)-4]+"AAAA", pub); st.Status != license.Invalid {
-		t.Fatalf("tampered license: %+v", st)
-	}
-	expired, _ := license.Sign(license.License{Customer: "Old", Expires: time.Now().Add(-time.Hour)}, priv)
-	if st := license.Check(expired, pub); st.Status != license.Expired {
-		t.Fatalf("expired license: %+v", st)
-	}
-	if st := license.Check("", pub); st.Status != license.Evaluation {
-		t.Fatalf("no license: %+v", st)
-	}
-	otherPub, _, _ := ed25519.GenerateKey(rand.Reader)
-	if st := license.Check(text, otherPub); st.Status != license.Invalid {
-		t.Fatalf("license signed by someone else: %+v", st)
-	}
-
-	// The server reports license status.
-	lic := filepath.Join(t.TempDir(), "license.txt")
-	os.WriteFile(lic, []byte(text), 0o600)
-	license.VendorPublicKey = hex.EncodeToString(pub)
-	defer func() { license.VendorPublicKey = "" }()
-	_, hs := setup(t, Config{LicenseFile: lic})
-	code, body := get(t, hs.URL+"/api/v1/ee/license")
-	if code != 200 || !strings.Contains(body, `"status":"licensed"`) {
-		t.Fatalf("license route: %d %s", code, body)
 	}
 }
 

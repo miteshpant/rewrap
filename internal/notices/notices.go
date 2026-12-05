@@ -1,7 +1,6 @@
 // Package notices generates THIRD_PARTY_NOTICES.md: every third-party Go
-// module compiled into a Rewrap binary (any OS, with or without the ee
-// tag), its license, and the license and NOTICE texts the licenses
-// require to be shipped with binaries.
+// module compiled into a Rewrap binary (any OS), its license, and the
+// license and NOTICE texts the licenses require to be shipped with binaries.
 package notices
 
 import (
@@ -26,7 +25,7 @@ type module struct {
 func Generate(root string) ([]byte, error) {
 	mods := map[string]module{}
 	for _, goos := range []string{"linux", "darwin", "windows"} {
-		cmd := exec.Command("go", "list", "-deps", "-tags", "ee", "-json=Module", "./cmd/...")
+		cmd := exec.Command("go", "list", "-deps", "-json=Module", "./cmd/...")
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "GOOS="+goos, "CGO_ENABLED=0")
 		var stderr bytes.Buffer

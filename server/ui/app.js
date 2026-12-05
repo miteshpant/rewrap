@@ -496,12 +496,6 @@ async function start() {
   document.querySelectorAll('.side a').forEach(el => {
     el.hidden = (el.dataset.role && !can(el.dataset.role)) || (el.dataset.ext && !hasExt(el.dataset.ext));
   });
-  if (hasExt('license')) {
-    api('GET', '/api/v1/ee/license').then(l => {
-      const b = document.getElementById('banner');
-      if (l.status !== 'licensed') { b.textContent = `Rewrap Enterprise: ${l.message || l.status}`; b.hidden = false; }
-    }).catch(() => {});
-  }
   route();
 }
 

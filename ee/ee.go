@@ -18,7 +18,6 @@ import (
 
 	"github.com/miteshpant/rewrap/ee/auditx"
 	"github.com/miteshpant/rewrap/ee/compliance"
-	"github.com/miteshpant/rewrap/ee/license"
 	"github.com/miteshpant/rewrap/ee/planning"
 	"github.com/miteshpant/rewrap/ee/sso"
 	"github.com/miteshpant/rewrap/ee/users"
@@ -31,7 +30,6 @@ type Config struct {
 	SessionTTL   string                `json:"session_ttl,omitempty"`
 	SecureCookie *bool                 `json:"secure_cookie,omitempty"` // default true; false only for local plain HTTP
 	AuditForward *auditx.ForwardConfig `json:"audit_forward,omitempty"`
-	LicenseFile  string                `json:"license_file,omitempty"`
 }
 
 // Load reads a JSON config. The SSO client secret may be left empty and
@@ -64,7 +62,7 @@ func Extensions(c Config) ([]server.Extension, error) {
 		ttl = d
 	}
 	u := users.New(users.Config{SessionTTL: ttl, InsecureCookie: c.SecureCookie != nil && !*c.SecureCookie})
-	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, &license.Extension{File: c.LicenseFile}, &planning.Extension{}}
+	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, &planning.Extension{}}
 	if c.SSO != nil {
 		exts = append(exts, sso.New(*c.SSO, u))
 	}

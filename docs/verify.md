@@ -56,10 +56,7 @@ git checkout v<version>
 ```
 
 Compare the printed hashes with `BINARIES-SHA256SUMS` from the release (Go
-selects the toolchain named on the `toolchain` line of `go.mod`). `rewrap-server-ee` embeds the licence
-vendor key, published with each release as `VENDOR-PUBKEY.txt` (covered by
-the signed `SHA256SUMS`); set `VENDOR_PUBKEY="$(cat VENDOR-PUBKEY.txt)"` before
-running the check. Every other binary matches as is.
+selects the toolchain named on the `toolchain` line of `go.mod`).
 
 ## Container images
 

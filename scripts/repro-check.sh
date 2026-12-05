@@ -4,8 +4,7 @@
 # differs. Pass the release tag to check a release:
 #   git checkout v1.2.3 && ./scripts/repro-check.sh v1.2.3
 # then compare the printed BINARIES-SHA256SUMS with the one published with
-# the release (the enterprise server also needs VENDOR_PUBKEY set to the
-# published vendor key to match).
+# the release.
 set -euo pipefail
 version=${1:-v0.0.0-repro}
 work=$(mktemp -d)
