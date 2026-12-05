@@ -94,6 +94,9 @@ type Options struct {
 	Target   string
 	// NoCode disables source code detection.
 	NoCode bool
+	// Shallow looks only at the first HeadSize bytes of each object: no
+	// archive members, no keys further into text files.
+	Shallow bool
 }
 
 func (f *Finding) add(names ...string) {

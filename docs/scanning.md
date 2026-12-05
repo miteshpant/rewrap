@@ -34,6 +34,20 @@ years; broken ciphers (3DES, RC4, ZipCrypto, RSA below 2048) are
 AES-256-GCM, ML-KEM and ML-DSA are **none**. Unencrypted private keys are at
 least **high**.
 
+## How deep a scan looks
+
+Every object's first 256 KiB identify its format. Beyond that, a scan also:
+
+- opens ZIP, tar and tar.gz archives (two levels deep, members up to 64 MiB,
+  archives up to 256 MiB) and reports members as `archive.tgz!path/in/archive`;
+- finds encrypted entries anywhere in a ZIP, not only the first;
+- reads text files in full (up to 256 MiB) for private keys further in, keys
+  embedded in JSON with escaped newlines (cloud service-account files), and
+  base64-encoded keys (Kubernetes Secrets, environment files).
+
+Binary files are judged by their head only. `--shallow` turns the deep pass
+off for speed.
+
 The exposure score starts at 100 and loses 25 points per critical finding, 10
 per high, 3 per medium and 1 per low, down to 0. The worst finding also caps
 it: any critical keeps it below 40, any high below 70, any medium below 90.

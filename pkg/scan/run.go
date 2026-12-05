@@ -1,9 +1,12 @@
 package scan
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -145,15 +148,26 @@ func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 				mu.Unlock()
 
 				f := Detect(obj.Key, head, o.Options)
-				if f == nil {
-					continue
-				}
-				f.Location, f.Size = st.URL(obj.Key), obj.Size
-				for k, v := range labels {
-					f.label(k, v)
+				var extra []Finding
+				if !o.Shallow && (isArchive(obj.Key, head) != "" || (isText(head) && int64(len(head)) < obj.Size) || (isText(head) && needsDeep(head))) {
+					extra = deep(ctx, st, obj, head, f, o.Options)
 				}
 				mu.Lock()
-				res.Add(*f, o.MinRisk)
+				if f != nil {
+					f.Location, f.Size = st.URL(obj.Key), obj.Size
+					for k, v := range labels {
+						f.label(k, v)
+					}
+					res.Add(*f, o.MinRisk)
+				}
+				for _, x := range extra {
+					if x.Location == "" {
+						x.Location = st.URL(obj.Key)
+					} else {
+						x.Location = st.URL(obj.Key) + "!" + x.Location[strings.Index(x.Location, "!")+1:]
+					}
+					res.Add(x, o.MinRisk)
+				}
 				mu.Unlock()
 			}
 		}()
@@ -192,6 +206,31 @@ func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 
 	res.Finish()
 	return res, nil
+}
+
+// needsDeep reports whether a complete text head may hide embedded keys
+// the head detector does not report (escaped or base64 PEM, or a key after
+// other content).
+func needsDeep(head []byte) bool {
+	return bytes.Contains(head, []byte("LS0tLS1CRUdJTi")) || bytes.Contains(head, []byte(`-----BEGIN`)) && !bytes.HasPrefix(bytes.TrimSpace(head), []byte("-----BEGIN"))
+}
+
+// deep reads the whole object (up to MaxDeepSize) for deep findings.
+func deep(ctx context.Context, st store.Store, obj store.Object, head []byte, primary *Finding, o Options) []Finding {
+	data := head
+	if int64(len(head)) < obj.Size {
+		rc, err := st.Open(ctx, obj.Key)
+		if err != nil {
+			return nil
+		}
+		defer rc.Close()
+		b, err := io.ReadAll(io.LimitReader(rc, MaxDeepSize))
+		if err != nil {
+			return nil
+		}
+		data = b
+	}
+	return deepFindings(obj.Key, data, primary, o, 0)
 }
 
 // Assessment values.

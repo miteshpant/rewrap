@@ -517,6 +517,7 @@ func cmdScan(e *env, args []string) error {
 	format := fs.String("format", "", "output format: html, json, sarif, csv, cyclonedx (default: from -o extension, else a text summary)")
 	out := fs.String("o", "", "write the report to this file")
 	secrecy := fs.Int("secrecy-years", 10, "how long the data must stay confidential (10+ makes quantum-vulnerable findings critical)")
+	shallow := fs.Bool("shallow", false, "read only the first 256 KiB of each object: faster, but misses archive members and keys further into text files")
 	minRisk := fs.String("min-risk", "none", "only list findings at or above this risk")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
 	target := fs.String("target", "", "flag RWP files that do not meet this policy")
@@ -557,7 +558,7 @@ func cmdScan(e *env, args []string) error {
 		return err
 	}
 	scan.ToolVersion = rewrap.Version
-	opts := scan.Options{SecrecyYears: *secrecy, Policies: ps, Target: *target, NoCode: *noCode}
+	opts := scan.Options{SecrecyYears: *secrecy, Policies: ps, Target: *target, NoCode: *noCode, Shallow: *shallow}
 	var res *scan.Result
 	if len(endpoints) > 0 {
 		res = netscan.Scan(e.ctx, endpoints, opts, *workers)
