@@ -55,9 +55,12 @@ clean score. The complete list is in [Everything Rewrap does](docs/features.md).
 
 ## Then what?
 
-**Upgrade what you found.** `rewrap migrate` re-encrypts data to hybrid
-X25519 + ML-KEM-768, verifies each file before replacing it, and with a
-journal resumes where it left off. [Migrating](docs/migrating.md)
+**Upgrade what you found, in the formats you already use.** OpenPGP and age
+files are upgraded in place to post-quantum OpenPGP and age, so existing
+tools keep reading them. For data you encrypt yourselves, data keys can stay
+in your KMS or HSM, or use hybrid X25519 + ML-KEM-768 keys. Every file is
+verified before it replaces the original, and nothing locks you in.
+[Migrating](docs/migrating.md)
 
 **Plan the work.** Group findings into systems with owners and deadlines, get
 priorities with reasons, and a one-page report for leadership.
