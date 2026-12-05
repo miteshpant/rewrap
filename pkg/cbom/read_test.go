@@ -1,0 +1,103 @@
+package cbom
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
+)
+
+// A vendor CBOM in the shape tools such as IBM's CBOMkit produce: an
+// application component that depends on algorithm assets.
+const vendorCBOM = `{
+  "bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
+  "metadata": {"component": {"type": "application", "name": "Acme Gateway", "version": "7.2"}},
+  "components": [
+    {"type": "library", "bom-ref": "lib:openssl", "name": "openssl", "version": "3.0.13"},
+    {"type": "cryptographic-asset", "bom-ref": "alg:rsa", "name": "RSA-2048",
+     "cryptoProperties": {"assetType": "algorithm", "algorithmProperties": {"primitive": "pke", "nistQuantumSecurityLevel": 0}}},
+    {"type": "cryptographic-asset", "bom-ref": "alg:aes", "name": "AES-256-GCM",
+     "cryptoProperties": {"assetType": "algorithm", "algorithmProperties": {"primitive": "ae", "nistQuantumSecurityLevel": 5}}},
+    {"type": "cryptographic-asset", "bom-ref": "alg:mlkem", "name": "ML-KEM-768",
+     "cryptoProperties": {"assetType": "algorithm", "algorithmProperties": {"primitive": "kem", "nistQuantumSecurityLevel": 3}}},
+    {"type": "cryptographic-asset", "bom-ref": "alg:custom", "name": "AcmeCipher-9",
+     "cryptoProperties": {"assetType": "algorithm", "algorithmProperties": {"primitive": "signature", "nistQuantumSecurityLevel": 0}}},
+    {"type": "cryptographic-asset", "bom-ref": "alg:orphan", "name": "SHA-1",
+     "cryptoProperties": {"assetType": "algorithm", "algorithmProperties": {"primitive": "hash", "nistQuantumSecurityLevel": 0}}}
+  ],
+  "dependencies": [
+    {"ref": "lib:openssl", "dependsOn": ["alg:rsa", "alg:aes", "alg:custom"]},
+    {"ref": "alg:mlkem", "dependsOn": []}
+  ]
+}`
+
+func TestReadVendorCBOM(t *testing.T) {
+	res, err := Read(strings.NewReader(vendorCBOM), ReadOptions{Vendor: "acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byLoc := map[string]int{}
+	for i, f := range res.Findings {
+		byLoc[f.Location] = i
+		if f.Labels["vendor"] != "acme" || f.Labels["source"] != "cbom" {
+			t.Fatalf("labels %+v", f.Labels)
+		}
+	}
+	i, ok := byLoc["cbom://acme/Acme Gateway 7.2/openssl 3.0.13"]
+	if !ok {
+		t.Fatalf("component finding missing: %v", byLoc)
+	}
+	f := res.Findings[i]
+	if !f.QuantumVulnerable || f.Risk < algo.RiskHigh || len(f.Algorithms) != 3 {
+		t.Fatalf("openssl component: %+v", f)
+	}
+	// Unknown names fall back to the declared quantum security level.
+	var custom bool
+	for _, a := range f.Algorithms {
+		if a.Name == "AcmeCipher-9" && a.QuantumVulnerable {
+			custom = true
+		}
+	}
+	if !custom {
+		t.Fatalf("unknown level-0 signature not treated as quantum-vulnerable: %+v", f.Algorithms)
+	}
+	// Assets no component depends on are still reported.
+	if _, ok := byLoc["cbom://acme/Acme Gateway 7.2/ML-KEM-768"]; !ok {
+		t.Fatalf("standalone asset missing: %v", byLoc)
+	}
+	if res.Findings[byLoc["cbom://acme/Acme Gateway 7.2/ML-KEM-768"]].QuantumVulnerable {
+		t.Fatal("ML-KEM marked vulnerable")
+	}
+	if res.Summary.Findings != len(res.Findings) || res.Source != "cbom://acme" {
+		t.Fatalf("summary %+v source %s", res.Summary, res.Source)
+	}
+}
+
+func TestReadRoundTrip(t *testing.T) {
+	var buf bytes.Buffer
+	if err := Write(&buf, sample()); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Read(&buf, ReadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gpg bool
+	for _, f := range res.Findings {
+		if strings.HasSuffix(f.Location, "/data/a.gpg") {
+			gpg = f.QuantumVulnerable
+		}
+	}
+	if !gpg {
+		t.Fatalf("our own export did not round-trip: %+v", res.Findings)
+	}
+}
+
+func TestReadRejects(t *testing.T) {
+	for _, in := range []string{`{}`, `{"bomFormat":"SPDX"}`, `not json`} {
+		if _, err := Read(strings.NewReader(in), ReadOptions{}); err == nil {
+			t.Errorf("accepted %q", in)
+		}
+	}
+}

@@ -5,11 +5,14 @@ import (
 	"bufio"
 	"context"
 	"crypto/fips140"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	iofs "io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -19,16 +22,26 @@ import (
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 
+	"filippo.io/age"
+
 	"github.com/miteshpant/rewrap"
+	"github.com/miteshpant/rewrap/pkg/agex"
 	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/cbom"
+	"github.com/miteshpant/rewrap/pkg/cloudscan"
 	"github.com/miteshpant/rewrap/pkg/demo"
 	"github.com/miteshpant/rewrap/pkg/kem"
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/kms"
+	"github.com/miteshpant/rewrap/pkg/libscan"
 	"github.com/miteshpant/rewrap/pkg/migrate"
+	"github.com/miteshpant/rewrap/pkg/misuse"
 	"github.com/miteshpant/rewrap/pkg/netscan"
+	"github.com/miteshpant/rewrap/pkg/pgp"
+	"github.com/miteshpant/rewrap/pkg/plan"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/readiness"
+	"github.com/miteshpant/rewrap/pkg/remediate"
 	"github.com/miteshpant/rewrap/pkg/report"
 	"github.com/miteshpant/rewrap/pkg/rwp"
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -44,7 +57,19 @@ Inventory
   scan <path|s3://bucket/prefix>   Find cryptographic material and score its exposure
   scan tls://host[:port] ssh://host   Check endpoints for post-quantum key exchange (or --targets file)
   report <scan.json> -o <file>     Convert a saved scan to html, json, sarif or csv
+  import-cbom --vendor V <cbom.json> -o scan.json   Import a supplier's CycloneDX CBOM as a scan
+  board --config plan.json <scan.json>...   Prioritized migration plan and board report
+                                   (html, json or csv): systems, owners, target dates, exceptions
   inspect <file>                   Show the header of an RWP file (no key needed)
+  misuse <dir> [--fix]             Find crypto misuse in Go code (static nonces, math/rand keys, disabled
+                                   TLS verification, hardcoded keys, weak KDFs, ECB); --fix the safe ones
+  libs <dir|image.tar|file>        Find cryptographic libraries (OpenSSL, Go, Java, Bouncy Castle) in
+                                   binaries, root filesystems and docker save images; --matrix lists versions
+
+Rollout
+  pqcheck tls://host[:port]...     Test that the network path tolerates a post-quantum handshake
+  remediate [platform]             Configuration to enable X25519MLKEM768 (nginx, apache, haproxy, …)
+  aws --region R [--region R2]     Read-only inventory of KMS keys, ACM certificates, load balancer policies
 
 Upgrade
   plan <location>                  Show what migrate would change (dry run)
@@ -53,6 +78,16 @@ Upgrade
 Encryption
   encrypt [-p policy] [-o out] [file]   Encrypt a file or stdin by policy
   decrypt [-o out] [file]               Decrypt a file or stdin
+
+OpenPGP
+  pgp keygen --name N --email E -o key.asc --public pub.asc   Create a post-quantum OpenPGP key
+  migrate <location> --policy openpgp-pq --pgp-key old.asc --pgp-key key.asc --pgp-recipient pub.asc
+                                   Upgrade PGP archives in place, keeping the OpenPGP format
+
+age
+  age keygen -o id.txt             Create a post-quantum age identity (prints its age1pq1 recipient)
+  migrate <location> --policy age-pq --age-identity old.txt --age-identity id.txt --age-recipient age1pq1…
+                                   Upgrade age files in place, keeping the age format
 
 Signatures
   sign [--anchor old.sig] <file>   Hybrid Ed25519 + ML-DSA-65 detached signature (<file>.rws);
@@ -96,21 +131,30 @@ type env struct {
 type command func(e *env, args []string) error
 
 var commands = map[string]command{
-	"version":  cmdVersion,
-	"keygen":   cmdKeygen,
-	"keys":     cmdKeys,
-	"policies": cmdPolicies,
-	"encrypt":  cmdEncrypt,
-	"decrypt":  cmdDecrypt,
-	"inspect":  cmdInspect,
-	"scan":     cmdScan,
-	"report":   cmdReport,
-	"plan":     cmdPlan,
-	"migrate":  cmdMigrate,
-	"demo":     cmdDemo,
-	"sign":     cmdSign,
-	"index":    cmdIndex,
-	"verify":   cmdVerify,
+	"version":     cmdVersion,
+	"keygen":      cmdKeygen,
+	"keys":        cmdKeys,
+	"policies":    cmdPolicies,
+	"encrypt":     cmdEncrypt,
+	"decrypt":     cmdDecrypt,
+	"inspect":     cmdInspect,
+	"scan":        cmdScan,
+	"report":      cmdReport,
+	"plan":        cmdPlan,
+	"board":       cmdBoard,
+	"libs":        cmdLibs,
+	"import-cbom": cmdImportCBOM,
+	"pqcheck":     cmdPQCheck,
+	"remediate":   cmdRemediate,
+	"aws":         cmdAWS,
+	"misuse":      cmdMisuse,
+	"migrate":     cmdMigrate,
+	"demo":        cmdDemo,
+	"sign":        cmdSign,
+	"index":       cmdIndex,
+	"pgp":         cmdPGP,
+	"age":         cmdAge,
+	"verify":      cmdVerify,
 }
 
 type exitError struct {
@@ -212,13 +256,59 @@ func (c common) client() (*rewrap.Client, error) {
 
 // ---------------------------------------------------------------- commands
 
-func cmdVersion(e *env, _ []string) error {
+func cmdVersion(e *env, args []string) error {
+	fs := newFlags(e, "version")
+	verify := fs.Bool("verify", false, "print this binary's SHA-256 and how to verify it against the signed release")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
 	fmt.Fprintf(e.stdout, "rewrap %s\n", rewrap.Version)
 	mode := "off"
 	if fips140.Enabled() {
 		mode = "on (Go Cryptographic Module " + fips140.Version() + ")"
 	}
 	fmt.Fprintf(e.stdout, "FIPS 140-3 mode: %s\n", mode)
+	if *verify {
+		return printVerify(e)
+	}
+	return nil
+}
+
+// printVerify explains how to check this binary. It cannot prove its own
+// integrity (a tampered binary could print anything), so it hands the user
+// commands to run with independent tools.
+func printVerify(e *env) error {
+	sum := "unknown"
+	if exe, err := os.Executable(); err == nil {
+		if f, err := os.Open(exe); err == nil {
+			h := sha256.New()
+			if _, err := io.Copy(h, f); err == nil {
+				sum = hex.EncodeToString(h.Sum(nil))
+			}
+			f.Close()
+		}
+	}
+	v := rewrap.Version
+	fmt.Fprintf(e.stdout, `
+This binary's SHA-256: %s
+A binary cannot vouch for itself: check it with independent tools.
+
+1. Build provenance (GitHub CLI): the archive was built by this repository's
+   release workflow from a tagged commit.
+     gh attestation verify rewrap_<version>_<os>_<arch>.tar.gz --repo miteshpant/rewrap
+
+2. Signed checksums (Sigstore cosign):
+     cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+       --certificate-identity-regexp '^https://github.com/miteshpant/rewrap/.github/workflows/release.yml@' \
+       --certificate-oidc-issuer https://token.actions.githubusercontent.com
+     sha256sum --check --ignore-missing SHA256SUMS
+
+3. Reproduce the build from source (same commit, same Go version):
+     git clone https://github.com/miteshpant/rewrap && cd rewrap && git checkout %s
+     ./scripts/repro-check.sh %s
+
+Details: https://miteshpant.github.io/rewrap/verify/
+`, sum, v, v)
 	return nil
 }
 
@@ -523,9 +613,23 @@ func emit(e *env, res *scan.Result, format, out string) error {
 
 func summary(w io.Writer, res *scan.Result) {
 	s := res.Summary
+	if len(res.Findings) > 0 && s.ByFormat[misuse.FormatMisuse] == len(res.Findings) || (len(res.Findings) == 0 && strings.HasSuffix(res.Tool, "misuse")) {
+		fmt.Fprintf(w, "Checked %s: %d Go files, %d findings (critical %d, high %d, medium %d)\n\n", res.Source, s.Objects, s.Findings,
+			s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"])
+		summaryTable(w, res)
+		return
+	}
 	fmt.Fprintf(w, "Scanned %s: %d objects, %d with cryptography, %d quantum-vulnerable\n", res.Source, s.Objects, s.Findings, s.QuantumVulnerable)
 	fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\n\n",
 		res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"])
+	summaryTable(w, res)
+}
+
+func summaryTable(w io.Writer, res *scan.Result) {
+	if len(res.Findings) == 0 {
+		fmt.Fprintln(w, "No findings.")
+		return
+	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "RISK\tFORMAT\tALGORITHMS\tLOCATION")
 	for _, f := range res.Findings {
@@ -533,12 +637,14 @@ func summary(w io.Writer, res *scan.Result) {
 		for _, a := range f.Algorithms {
 			names = append(names, a.Name)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.Risk, f.Format, strings.Join(names, ", "), f.Location)
+		loc := f.Location
+		if f.Line > 0 {
+			loc = fmt.Sprintf("%s:%d", loc, f.Line)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.Risk, f.Format, strings.Join(names, ", "), loc)
 	}
 	tw.Flush()
-	if len(res.Findings) > 0 {
-		fmt.Fprintln(w, "\nWrite a shareable report with: rewrap scan <location> -o report.html")
-	}
+	fmt.Fprintln(w, "\nAdd -o report.html for a shareable report (or -o report.sarif for code scanning).")
 }
 
 func cmdReport(e *env, args []string) error {
@@ -567,42 +673,378 @@ func cmdReport(e *env, args []string) error {
 	return emit(e, &res, f, *out)
 }
 
-func loadPGPKeys(path, passphrase string) (openpgp.EntityList, error) {
-	if path == "" {
-		return nil, nil
-	}
-	f, err := os.Open(path)
+func cmdImportCBOM(e *env, args []string) error {
+	fs := newFlags(e, "import-cbom")
+	vendor := fs.String("vendor", "", "supplier name (used in locations and to match vendors in the planning file)")
+	format := fs.String("format", "", "json (default with -o), html, sarif, csv or cyclonedx")
+	out := fs.String("o", "", "output file (default: summary on stdout)")
+	pos, err := parse(fs, args)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, "import-cbom needs one CycloneDX file"}
+	}
+	f, err := os.Open(pos[0])
+	if err != nil {
+		return err
 	}
 	defer f.Close()
-	br := bufio.NewReader(f)
-	var el openpgp.EntityList
-	if peek, _ := br.Peek(32); strings.Contains(string(peek), "-----BEGIN") {
-		el, err = openpgp.ReadArmoredKeyRing(br)
-	} else {
-		el, err = openpgp.ReadKeyRing(br)
-	}
+	scan.ToolVersion = rewrap.Version
+	res, err := cbom.Read(f, cbom.ReadOptions{Vendor: *vendor})
 	if err != nil {
-		return nil, fmt.Errorf("pgp key %s: %w", path, err)
+		return fmt.Errorf("%s: %w", pos[0], err)
 	}
-	if passphrase != "" {
-		for _, ent := range el {
-			if ent.PrivateKey != nil && ent.PrivateKey.Encrypted {
-				if err := ent.PrivateKey.Decrypt([]byte(passphrase)); err != nil {
-					return nil, fmt.Errorf("pgp key %s: %w", path, err)
-				}
-			}
-			for _, sk := range ent.Subkeys {
-				if sk.PrivateKey != nil && sk.PrivateKey.Encrypted {
-					if err := sk.PrivateKey.Decrypt([]byte(passphrase)); err != nil {
-						return nil, err
-					}
-				}
+	return emit(e, res, *format, *out)
+}
+
+func cmdPQCheck(e *env, args []string) error {
+	fs := newFlags(e, "pqcheck")
+	jsonOut := fs.Bool("json", false, "print results as JSON")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return exitError{exitUsage, "pqcheck needs one or more tls://host[:port] targets"}
+	}
+	var results []netscan.CompatResult
+	broken, unreachable := 0, 0
+	for _, p := range pos {
+		t, err := netscan.ParseTarget(p)
+		if err != nil {
+			return err
+		}
+		if t.Scheme != "tls" {
+			return exitError{exitUsage, p + ": pqcheck tests TLS endpoints (tls://host[:port])"}
+		}
+		r := netscan.Compat(e.ctx, t)
+		results = append(results, r)
+		switch r.Verdict {
+		case netscan.CompatBroken:
+			broken++
+		case netscan.CompatUnreachable:
+			unreachable++
+		}
+	}
+	if *jsonOut {
+		enc := json.NewEncoder(e.stdout)
+		enc.SetIndent("", "  ")
+		enc.Encode(results)
+	} else {
+		for _, r := range results {
+			fmt.Fprintf(e.stdout, "%-11s %s\n", r.Verdict, r.Target)
+			for _, l := range wrapText(r.Summary, 88) {
+				fmt.Fprintf(e.stdout, "            %s\n", l)
 			}
 		}
 	}
-	return el, nil
+	switch {
+	case broken > 0:
+		return exitError{exitGate, fmt.Sprintf("%d path(s) break on post-quantum handshakes (exit %d)", broken, exitGate)}
+	case unreachable > 0:
+		return exitError{exitErr, fmt.Sprintf("%d target(s) unreachable", unreachable)}
+	}
+	return nil
+}
+
+// wrapText splits text into lines of at most width characters at spaces.
+func wrapText(s string, width int) []string {
+	var lines []string
+	line := ""
+	for _, w := range strings.Fields(s) {
+		if line != "" && len(line)+1+len(w) > width {
+			lines = append(lines, line)
+			line = ""
+		}
+		if line != "" {
+			line += " "
+		}
+		line += w
+	}
+	if line != "" {
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+func cmdRemediate(e *env, args []string) error {
+	fs := newFlags(e, "remediate")
+	jsonOut := fs.Bool("json", false, "print as JSON")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		if *jsonOut {
+			return json.NewEncoder(e.stdout).Encode(remediate.Platforms())
+		}
+		fmt.Fprintln(e.stdout, "Enable hybrid post-quantum key exchange (X25519MLKEM768). Platforms:")
+		for _, p := range remediate.Platforms() {
+			fmt.Fprintf(e.stdout, "  %-14s %s\n", p.ID, p.Name)
+		}
+		fmt.Fprintln(e.stdout, "\nRun 'rewrap remediate <platform>' for the configuration.")
+		return nil
+	}
+	p, ok := remediate.Get(pos[0])
+	if !ok {
+		return exitError{exitUsage, "unknown platform " + pos[0] + " (run 'rewrap remediate' for the list)"}
+	}
+	if *jsonOut {
+		return json.NewEncoder(e.stdout).Encode(p)
+	}
+	fmt.Fprintf(e.stdout, "%s\n\nRequires: %s\n\n%s\n", p.Name, p.Requires, p.Config)
+	if p.Notes != "" {
+		fmt.Fprintf(e.stdout, "\n%s\n", strings.Join(wrapText(p.Notes, 100), "\n"))
+	}
+	fmt.Fprintf(e.stdout, "\nVerify:\n%s\n", p.Verify)
+	return nil
+}
+
+func cmdAWS(e *env, args []string) error {
+	fs := newFlags(e, "aws")
+	var regions multiFlag
+	fs.Var(&regions, "region", "AWS region to inventory (repeatable)")
+	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 || len(regions) == 0 {
+		return exitError{exitUsage, "aws needs at least one --region (read-only; permissions: " + cloudscan.AWSPermissionsDoc + ")"}
+	}
+	clients, err := cloudscan.NewAWS(e.ctx, regions)
+	if err != nil {
+		return err
+	}
+	scan.ToolVersion = rewrap.Version
+	res := cloudscan.ScanAWS(e.ctx, clients, scan.Options{SecrecyYears: *secrecy})
+	if err := emit(e, res, *format, *out); err != nil {
+		return err
+	}
+	if *failOn != "" {
+		gate, err := algo.ParseRisk(*failOn)
+		if err != nil {
+			return err
+		}
+		for _, f := range res.Findings {
+			if f.Risk >= gate {
+				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
+			}
+		}
+	}
+	return nil
+}
+
+func cmdMisuse(e *env, args []string) error {
+	fs := newFlags(e, "misuse")
+	format := fs.String("format", "", "html, json, sarif or csv (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	fix := fs.Bool("fix", false, "rewrite the findings that have a safe mechanical fix (math/rand.Read, old TLS versions)")
+	tests := fs.Bool("include-tests", false, "also check _test.go files and test helper packages")
+	rules := fs.Bool("rules", false, "list the rules and exit")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if *rules {
+		tw := tabwriter.NewWriter(e.stdout, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "RULE\tRISK\tTITLE\tAUTOFIX")
+		for _, r := range misuse.Rules() {
+			_, auto := misuse.Fixable[r.ID]
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%v\n", r.ID, r.Risk, r.Title, auto)
+		}
+		return tw.Flush()
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, "misuse needs one directory of Go code"}
+	}
+	scan.ToolVersion = rewrap.Version
+	if *fix {
+		n := 0
+		err := filepath.WalkDir(pos[0], func(p string, d iofs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") {
+				return err
+			}
+			src, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			out, fixed, err := misuse.Fix(p, src)
+			if err != nil || len(fixed) == 0 {
+				return nil // unparsable files are reported by the check below
+			}
+			n += len(fixed)
+			for _, f := range fixed {
+				fmt.Fprintf(e.stderr, "fixed %s:%d %s\n", f.File, f.Line, f.Rule)
+			}
+			info, _ := d.Info()
+			return os.WriteFile(p, out, info.Mode().Perm())
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(e.stderr, "fixed %d finding(s); review the changes and run your tests\n", n)
+	}
+	res, err := misuse.CheckDir(e.ctx, pos[0], misuse.Options{IncludeTests: *tests})
+	if err != nil {
+		return err
+	}
+	if err := emit(e, res, *format, *out); err != nil {
+		return err
+	}
+	if *failOn != "" {
+		gate, err := algo.ParseRisk(*failOn)
+		if err != nil {
+			return err
+		}
+		for _, f := range res.Findings {
+			if f.Risk >= gate {
+				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
+			}
+		}
+	}
+	return nil
+}
+
+func cmdLibs(e *env, args []string) error {
+	fs := newFlags(e, "libs")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	matrix := fs.Bool("matrix", false, "print the capability matrix and exit")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if *matrix {
+		tw := tabwriter.NewWriter(e.stdout, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "LIBRARY\tSINCE\tCAPABILITY\tSOURCE")
+		for _, m := range libscan.Matrix() {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", m.Library, m.Since, m.Capability, m.Source)
+		}
+		tw.Flush()
+		fmt.Fprintf(e.stdout, "\nLast verified %s. Details: docs/capabilities.md\n", libscan.MatrixVerified)
+		return nil
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, "libs needs one directory, image tarball (docker save) or file"}
+	}
+	scan.ToolVersion = rewrap.Version
+	res, err := libscan.Scan(e.ctx, pos[0], libscan.Options{})
+	if err != nil {
+		return err
+	}
+	if err := emit(e, res, *format, *out); err != nil {
+		return err
+	}
+	if *failOn != "" {
+		gate, err := algo.ParseRisk(*failOn)
+		if err != nil {
+			return err
+		}
+		for _, f := range res.Findings {
+			if f.Risk >= gate {
+				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
+			}
+		}
+	}
+	return nil
+}
+
+func cmdBoard(e *env, args []string) error {
+	fs := newFlags(e, "board")
+	cfgPath := fs.String("config", "", "planning file: systems, owners, target dates and exceptions (JSON)")
+	format := fs.String("format", "", "html, json or csv (default: from -o extension, else html)")
+	out := fs.String("o", "", "output file (default stdout)")
+	org := fs.String("org", "", "organization name shown in the report")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return exitError{exitUsage, "board needs one or more saved scans (rewrap scan <location> --format json -o scan.json)"}
+	}
+	cfg := &plan.Config{}
+	if *cfgPath != "" {
+		b, err := os.ReadFile(*cfgPath)
+		if err != nil {
+			return err
+		}
+		if cfg, err = plan.ParseConfig(b); err != nil {
+			return fmt.Errorf("%s: %w", *cfgPath, err)
+		}
+	}
+	var results []*scan.Result
+	for _, path := range pos {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var res scan.Result
+		if err := json.Unmarshal(b, &res); err != nil {
+			return fmt.Errorf("%s is not a rewrap JSON scan: %w", path, err)
+		}
+		results = append(results, &res)
+	}
+	p := plan.Build(results, cfg.Systems, cfg.Exceptions, time.Now(), cfg.Vendors...)
+	p.Organization = cfg.Organization
+	if *org != "" {
+		p.Organization = *org
+	}
+	f := *format
+	if f == "" {
+		switch strings.ToLower(filepath.Ext(*out)) {
+		case ".json":
+			f = "json"
+		case ".csv":
+			f = "csv"
+		default:
+			f = "html"
+		}
+	}
+	var w io.Writer = e.stdout
+	if *out != "" {
+		file, err := os.Create(*out)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		w = file
+	}
+	switch f {
+	case "html":
+		err = plan.Board(w, p, plan.BoardOptions{})
+	case "csv":
+		err = plan.CSV(w, p)
+	case "json":
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		err = enc.Encode(p)
+	default:
+		return exitError{exitUsage, "unknown format " + f + " (html, json or csv)"}
+	}
+	if err == nil && *out != "" {
+		fmt.Fprintf(e.stderr, "%d at risk, %d ready, %d accepted, %d overdue systems → %s\n",
+			p.Totals.AtRisk, p.Totals.Ready, p.Totals.Excepted, p.Totals.Overdue, *out)
+	}
+	return err
+}
+
+func loadPGPKeys(paths []string, passphrase string) (openpgp.EntityList, error) {
+	var all openpgp.EntityList
+	for _, p := range paths {
+		el, err := pgp.ReadKeyRingFile(p, passphrase)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, el...)
+	}
+	return all, nil
 }
 
 func cmdPlan(e *env, args []string) error {
@@ -618,9 +1060,15 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	c := addCommon(fs)
 	pol := fs.String("policy", "", "target policy (default: the default policy)")
 	dry := fs.Bool("dry-run", false, "plan only, change nothing")
-	pgpKey := fs.String("pgp-key", "", "OpenPGP private key file, to import .gpg/.pgp messages")
+	var pgpKeys, pgpRecipients multiFlag
+	fs.Var(&pgpKeys, "pgp-key", "OpenPGP private key file (repeatable): current keys to decrypt, and new keys to verify upgrades")
+	fs.Var(&pgpRecipients, "pgp-recipient", "post-quantum OpenPGP public key to upgrade messages to (repeatable; openpgp policies)")
+	var ageIDs, ageRecipients multiFlag
+	fs.Var(&ageIDs, "age-identity", "age identity file (repeatable): current identities to decrypt, and the new one to verify upgrades")
+	fs.Var(&ageRecipients, "age-recipient", "post-quantum age recipient (age1pq1…) or a file of them (repeatable; age policies)")
 	journal := fs.String("journal", "", "progress journal (JSONL) used to resume interrupted runs")
 	replace := fs.Bool("replace-original", false, "delete imported originals after a verified write")
+	keep := fs.Bool("keep-original", false, "openpgp policies: write the post-quantum copy next to the original (name.pq.gpg) instead of replacing it")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	jsonOut := fs.Bool("json", false, "print the migration report as JSON")
 	workers := fs.Int("workers", 4, "concurrent objects")
@@ -635,9 +1083,29 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	if err != nil {
 		return err
 	}
-	keys, err := loadPGPKeys(*pgpKey, os.Getenv("REWRAP_PGP_PASSPHRASE"))
+	keys, err := loadPGPKeys(pgpKeys, os.Getenv("REWRAP_PGP_PASSPHRASE"))
 	if err != nil {
 		return err
+	}
+	recipients, err := loadPGPKeys(pgpRecipients, "")
+	if err != nil {
+		return err
+	}
+	var ageIdentities []age.Identity
+	for _, p := range ageIDs {
+		ids, err := agex.ParseIdentitiesFile(p)
+		if err != nil {
+			return err
+		}
+		ageIdentities = append(ageIdentities, ids...)
+	}
+	var ageRcpts []age.Recipient
+	for _, s := range ageRecipients {
+		rs, err := agex.ParseRecipient(s)
+		if err != nil {
+			return err
+		}
+		ageRcpts = append(ageRcpts, rs...)
 	}
 	st, err := store.Open(e.ctx, pos[0])
 	if err != nil {
@@ -652,7 +1120,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 		}
 	}
 	rep, err := migrate.Run(e.ctx, st, cl, migrate.Options{
-		Target: *pol, DryRun: dryRun, PGPKeys: keys, Journal: *journal,
+		Target: *pol, DryRun: dryRun, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: *keep, AgeIdentities: ageIdentities, AgeRecipients: ageRcpts, Journal: *journal,
 		ReplaceOriginal: *replace, Workers: *workers,
 	})
 	if err != nil {
@@ -947,5 +1415,70 @@ func cmdIndex(e *env, args []string) error {
 	s := snap.Summary
 	fmt.Fprintf(e.stdout, "%d of %d reachable sites (%.1f%%) negotiate post-quantum key exchange; %d unreachable; %d accept TLS 1.0/1.1. Dashboard: %s\n",
 		s.PostQuantum, s.Reachable, s.PercentPQ, s.Scanned-s.Reachable, s.LegacyTLS, filepath.Join(*out, "index.html"))
+	return nil
+}
+
+func cmdPGP(e *env, args []string) error {
+	if len(args) == 0 || args[0] != "keygen" {
+		return exitError{exitUsage, "usage: rewrap pgp keygen --name N --email E -o private.asc --public public.asc"}
+	}
+	fs := newFlags(e, "pgp keygen")
+	name := fs.String("name", "", "user ID name")
+	email := fs.String("email", "", "user ID email")
+	out := fs.String("o", "", "private key file (written with mode 0600)")
+	pubOut := fs.String("public", "", "public key file to share with senders and migrations")
+	if _, err := parse(fs, args[1:]); err != nil {
+		return err
+	}
+	if *email == "" || *out == "" || *pubOut == "" {
+		return exitError{exitUsage, "pgp keygen needs --email, -o and --public"}
+	}
+	k, err := pgp.GenerateKey(*name, *email)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out, k.PrivateArmored, 0o600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(*pubOut, k.PublicArmored, 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Created post-quantum OpenPGP key %s\n  signing:    ML-DSA-65 + Ed25519 (v6 key)\n  encryption: ML-KEM-768 + X25519\nPrivate key: %s (keep it safe; it is not passphrase-protected)\nPublic key:  %s\n\nReaders need OpenPGP software with post-quantum support to open messages encrypted to this key.\n",
+		k.Fingerprint, *out, *pubOut)
+	return nil
+}
+
+func cmdAge(e *env, args []string) error {
+	if len(args) == 0 || args[0] != "keygen" {
+		return exitError{exitUsage, "usage: rewrap age keygen -o identity.txt"}
+	}
+	fs := newFlags(e, "age keygen")
+	out := fs.String("o", "", "identity file (written with mode 0600)")
+	classical := fs.Bool("classical", false, "create a classical X25519 identity (for tests and legacy interop only)")
+	if _, err := parse(fs, args[1:]); err != nil {
+		return err
+	}
+	if *out == "" {
+		return exitError{exitUsage, "age keygen needs -o"}
+	}
+	var secret, recipient, kind string
+	if *classical {
+		id, err := age.GenerateX25519Identity()
+		if err != nil {
+			return err
+		}
+		secret, recipient, kind = id.String(), id.Recipient().String(), "classical X25519 (quantum-vulnerable)"
+	} else {
+		id, err := agex.GenerateIdentity()
+		if err != nil {
+			return err
+		}
+		secret, recipient, kind = id.String(), id.Recipient().String(), "post-quantum ML-KEM-768 + X25519"
+	}
+	content := fmt.Sprintf("# created by rewrap %s\n# public key: %s\n%s\n", time.Now().UTC().Format(time.RFC3339), recipient, secret)
+	if err := os.WriteFile(*out, []byte(content), 0o600); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Created %s age identity in %s\nRecipient: %s\n", kind, *out, recipient)
 	return nil
 }

@@ -11,8 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"filippo.io/age"
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
+
+	"github.com/miteshpant/rewrap/pkg/agex"
 )
 
 type result struct {
@@ -345,5 +348,214 @@ func TestIndexCommand(t *testing.T) {
 	}
 	if r := cli(t, "", "index", "--out", out); r.code != 2 {
 		t.Fatalf("index without lists: %+v", r)
+	}
+}
+
+func TestPGPUpgradeFlow(t *testing.T) {
+	dir := t.TempDir()
+	cli(t, "", "demo", dir)
+	data := filepath.Join(dir, "data")
+	priv := filepath.Join(dir, "pq-private.asc")
+	pub := filepath.Join(dir, "pq-public.asc")
+	r := cli(t, "", "pgp", "keygen", "--name", "Archive PQ", "--email", "archive@example.com", "-o", priv, "--public", pub)
+	if r.code != 0 || !strings.Contains(r.stdout, "ML-KEM-768") {
+		t.Fatalf("pgp keygen: %+v", r)
+	}
+	if st, _ := os.Stat(priv); st.Mode().Perm() != 0o600 {
+		t.Fatalf("private key mode %v", st.Mode().Perm())
+	}
+	old := filepath.Join(dir, "keys", "pgp-private.asc")
+	r = cli(t, "", "migrate", data, "--policy", "openpgp-pq", "--pgp-key", old, "--pgp-key", priv, "--pgp-recipient", pub, "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "2 done") || !strings.Contains(r.stdout, "upgrade-openpgp") {
+		t.Fatalf("migrate to openpgp-pq: %+v", r)
+	}
+	// The archives are still .gpg files, now post-quantum.
+	r = cli(t, "", "scan", filepath.Join(data, "archive"), "--format", "json")
+	if r.code != 0 || !strings.Contains(r.stdout, "ML-KEM-768+X25519") || strings.Contains(r.stdout, `"quantum_vulnerable": true`) {
+		t.Fatalf("rescan: %s", r.stdout)
+	}
+	if r := cli(t, "", "migrate", data, "--policy", "openpgp-pq", "--pgp-key", priv, "--yes"); r.code == 0 {
+		t.Fatal("openpgp policy without --pgp-recipient accepted")
+	}
+}
+
+func TestPGPKeepOriginalFlag(t *testing.T) {
+	dir := t.TempDir()
+	cli(t, "", "demo", dir)
+	priv, pub := filepath.Join(dir, "k.asc"), filepath.Join(dir, "k.pub.asc")
+	cli(t, "", "pgp", "keygen", "--email", "a@example.com", "-o", priv, "--public", pub)
+	r := cli(t, "", "migrate", filepath.Join(dir, "data"), "--policy", "openpgp-pq", "--keep-original",
+		"--pgp-key", filepath.Join(dir, "keys", "pgp-private.asc"), "--pgp-key", priv, "--pgp-recipient", pub, "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, ".pq.gpg") {
+		t.Fatalf("--keep-original: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "data", "archive", "finance-2018.tar.gpg")); err != nil {
+		t.Fatal("original removed")
+	}
+}
+
+func TestAgeUpgradeFlow(t *testing.T) {
+	dir := t.TempDir()
+	cli(t, "", "demo", dir)
+	data := filepath.Join(dir, "data")
+	// Add a classical age file next to the demo data.
+	oldID := filepath.Join(dir, "old-id.txt")
+	r := cli(t, "", "age", "keygen", "--classical", "-o", oldID)
+	if r.code != 0 {
+		t.Fatalf("classical keygen: %+v", r)
+	}
+	oldRecipient := strings.TrimSpace(r.stdout[strings.Index(r.stdout, "age1"):])
+	oldRecipient = strings.Fields(oldRecipient)[0]
+	var buf bytes.Buffer
+	rc, _ := age.ParseX25519Recipient(oldRecipient)
+	agex.Encrypt(&buf, strings.NewReader("old secrets"), []age.Recipient{rc}, false)
+	os.WriteFile(filepath.Join(data, "backups", "secrets.age"), buf.Bytes(), 0o644)
+
+	newID := filepath.Join(dir, "pq-id.txt")
+	r = cli(t, "", "age", "keygen", "-o", newID)
+	if r.code != 0 || !strings.Contains(r.stdout, "age1pq1") {
+		t.Fatalf("age keygen: %+v", r)
+	}
+	recipient := strings.Fields(r.stdout[strings.Index(r.stdout, "age1pq1"):])[0]
+	r = cli(t, "", "migrate", data, "--policy", "age-pq", "--age-identity", oldID, "--age-identity", newID, "--age-recipient", recipient, "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "1 done") || !strings.Contains(r.stdout, "upgrade-age") {
+		t.Fatalf("migrate age-pq: %+v", r)
+	}
+	after, _ := os.ReadFile(filepath.Join(data, "backups", "secrets.age"))
+	if !agex.IsPostQuantum(after) {
+		t.Fatal("age file not upgraded")
+	}
+}
+
+func TestBoardCommand(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	if r := cli(t, "", "demo", data); r.code != 0 {
+		t.Fatalf("demo: %+v", r)
+	}
+	scanFile := filepath.Join(dir, "scan.json")
+	if r := cli(t, "", "scan", data, "--format", "json", "-o", scanFile); r.code != 0 && r.code != 3 {
+		t.Fatalf("scan: %+v", r)
+	}
+	cfg := filepath.Join(dir, "plan.json")
+	os.WriteFile(cfg, []byte(`{"organization":"Example Corp","systems":[{"id":"demo","name":"Demo data","owner":"sec@example.com",
+		"classification":"restricted","exposure":"backup","patterns":["`+filepath.ToSlash(data)+`"],"target_date":"2027-06-30"}]}`), 0o600)
+	html := filepath.Join(dir, "board.html")
+	if r := cli(t, "", "board", "--config", cfg, "-o", html, scanFile); r.code != 0 {
+		t.Fatalf("board: %+v", r)
+	}
+	b, _ := os.ReadFile(html)
+	if !strings.Contains(string(b), "Demo data") || !strings.Contains(string(b), "Example Corp") {
+		t.Fatal("board report missing system or organization")
+	}
+	r := cli(t, "", "board", "--config", cfg, "--format", "csv", scanFile)
+	if r.code != 0 || !strings.HasPrefix(r.stdout, "score,location") || !strings.Contains(r.stdout, "demo") {
+		t.Fatalf("csv: %+v", r)
+	}
+	r = cli(t, "", "board", "--format", "json", scanFile)
+	if r.code != 0 || !strings.Contains(r.stdout, `"top_risks"`) {
+		t.Fatalf("json without config: %+v", r)
+	}
+	os.WriteFile(cfg, []byte(`{"exceptions":[{"id":"x","pattern":"/","reason":"r"}]}`), 0o600)
+	if r := cli(t, "", "board", "--config", cfg, scanFile); r.code == 0 || !strings.Contains(r.stderr, "approver") {
+		t.Fatalf("invalid config accepted: %+v", r)
+	}
+}
+
+func TestVersionVerify(t *testing.T) {
+	r := cli(t, "", "version", "--verify")
+	if r.code != 0 {
+		t.Fatalf("version --verify: %+v", r)
+	}
+	for _, want := range []string{"SHA-256", "gh attestation verify", "--repo miteshpant/rewrap", "cosign verify-blob", "SHA256SUMS.sigstore.json", "repro-check.sh"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("missing %q in:\n%s", want, r.stdout)
+		}
+	}
+}
+
+func TestLibsCommand(t *testing.T) {
+	dir := t.TempDir()
+	lib := append(bytes.Repeat([]byte("\x7fELF"), 10), []byte("\x00OpenSSL 3.0.13 30 Jan 2024\x00")...)
+	os.WriteFile(filepath.Join(dir, "libcrypto.so.3"), lib, 0o644)
+	r := cli(t, "", "libs", dir, "--format", "json")
+	if r.code != 0 && r.code != 3 || !strings.Contains(r.stdout, "OpenSSL 3.0.13") || !strings.Contains(r.stdout, `"confidence"`) {
+		t.Fatalf("libs: %+v", r)
+	}
+	if r := cli(t, "", "libs", dir, "--fail-on", "high"); r.code != 3 {
+		t.Fatalf("fail-on gate: %+v", r)
+	}
+	if r := cli(t, "", "libs", "--matrix"); r.code != 0 || !strings.Contains(r.stdout, "OpenSSL") || !strings.Contains(r.stdout, "3.5.0") {
+		t.Fatalf("matrix: %+v", r)
+	}
+}
+
+func TestImportCBOM(t *testing.T) {
+	dir := t.TempDir()
+	in := filepath.Join(dir, "acme.cdx.json")
+	os.WriteFile(in, []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"component":{"name":"Gateway","version":"7"}},
+		"components":[{"type":"library","bom-ref":"l","name":"tls"},{"type":"cryptographic-asset","bom-ref":"a","name":"RSA-2048",
+		"cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"pke","nistQuantumSecurityLevel":0}}}],
+		"dependencies":[{"ref":"l","dependsOn":["a"]}]}`), 0o600)
+	out := filepath.Join(dir, "acme.json")
+	if r := cli(t, "", "import-cbom", "--vendor", "acme", "-o", out, in); r.code != 0 {
+		t.Fatalf("import: %+v", r)
+	}
+	r := cli(t, "", "board", "--format", "csv", out)
+	if r.code != 0 || !strings.Contains(r.stdout, "cbom://acme/Gateway 7/tls") {
+		t.Fatalf("imported CBOM not usable by board: %+v", r)
+	}
+}
+
+func TestRemediateAndPQCheck(t *testing.T) {
+	r := cli(t, "", "remediate")
+	if r.code != 0 || !strings.Contains(r.stdout, "nginx") || !strings.Contains(r.stdout, "aws-elb") {
+		t.Fatalf("remediate list: %+v", r)
+	}
+	r = cli(t, "", "remediate", "nginx")
+	if r.code != 0 || !strings.Contains(r.stdout, "ssl_ecdh_curve X25519MLKEM768:X25519") || !strings.Contains(r.stdout, "OpenSSL 3.5") {
+		t.Fatalf("remediate nginx: %+v", r)
+	}
+	if r := cli(t, "", "remediate", "iis"); r.code != 2 {
+		t.Fatalf("unknown platform: %+v", r)
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	target := "tls://" + strings.TrimPrefix(srv.URL, "https://")
+	r = cli(t, "", "pqcheck", target)
+	if r.code != 0 || !strings.Contains(r.stdout, "ok") || !strings.Contains(r.stdout, "X25519MLKEM768") {
+		t.Fatalf("pqcheck: %+v", r)
+	}
+	if r := cli(t, "", "aws"); r.code != 2 || !strings.Contains(r.stderr, "--region") {
+		t.Fatalf("aws without region: %+v", r)
+	}
+}
+
+func TestMisuseCommand(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m\n\ngo 1.24\n"), 0o644)
+	src := "package m\n\nimport (\n\t\"crypto/cipher\"\n\t\"math/rand\"\n)\n\nfunc Key() []byte {\n\tkey := make([]byte, 32)\n\trand.Read(key)\n\treturn key\n}\n\nfunc Seal(a cipher.AEAD, m []byte) []byte {\n\treturn a.Seal(nil, make([]byte, 12), m, nil)\n}\n"
+	os.WriteFile(filepath.Join(dir, "k.go"), []byte(src), 0o644)
+	r := cli(t, "", "misuse", dir, "--format", "sarif")
+	if r.code != 0 || !strings.Contains(r.stdout, "rewrap/go-static-nonce") || !strings.Contains(r.stdout, "rewrap/go-math-rand-secret") {
+		t.Fatalf("misuse sarif: %+v", r)
+	}
+	if r := cli(t, "", "misuse", dir, "--fail-on", "critical"); r.code != 3 {
+		t.Fatalf("gate: %+v", r)
+	}
+	r = cli(t, "", "misuse", dir, "--fix")
+	if r.code != 0 || !strings.Contains(r.stderr, "fixed 1") {
+		t.Fatalf("fix: %+v", r)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "k.go"))
+	if !strings.Contains(string(b), `"crypto/rand"`) || strings.Contains(string(b), `"math/rand"`) {
+		t.Fatalf("not fixed:\n%s", b)
+	}
+	// The static nonce needs a human: still reported.
+	if r := cli(t, "", "misuse", dir, "--fail-on", "critical"); r.code != 3 || !strings.Contains(r.stdout, "nonce") {
+		t.Fatalf("after fix: %+v", r)
+	}
+	if r := cli(t, "", "misuse", "--rules"); r.code != 0 || !strings.Contains(r.stdout, "go-ecb-mode") {
+		t.Fatalf("rules: %+v", r)
 	}
 }

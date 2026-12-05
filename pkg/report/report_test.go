@@ -174,3 +174,17 @@ func TestMarkdown(t *testing.T) {
 		t.Fatal("FormatForPath md")
 	}
 }
+
+func TestSARIFMisuseRules(t *testing.T) {
+	res := &scan.Result{Source: "/repo", Findings: []scan.Finding{
+		{Location: "/repo/a.go", Line: 7, Format: "Crypto misuse (Go)", Risk: algo.RiskCritical, Labels: map[string]string{"rule": "go-static-nonce"},
+			Algorithms: []algo.Info{{Name: "AEAD nonce is fixed"}}},
+	}}
+	var buf bytes.Buffer
+	if err := Write(&buf, "sarif", res); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), `"ruleId": "rewrap/go-static-nonce"`) || !strings.Contains(buf.String(), "AEAD nonce is fixed") {
+		t.Fatalf("%s", buf.String())
+	}
+}

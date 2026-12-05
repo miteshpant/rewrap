@@ -14,13 +14,71 @@ import (
 	"github.com/miteshpant/rewrap/pkg/rwp"
 )
 
+// Target formats a policy can require.
+const (
+	FormatRWP     = "rwp"     // Rewrap's own format (default)
+	FormatOpenPGP = "openpgp" // OpenPGP messages (RFC 9580 + post-quantum keys)
+	FormatAge     = "age"     // age files (age-encryption.org/v1)
+)
+
+// OpenPGP key algorithms a policy can require (post-quantum OpenPGP).
+var openpgpKEMs = map[string]bool{"ML-KEM-768+X25519": true, "ML-KEM-1024+X448": true}
+
 // Policy describes how data under this policy must be protected.
 type Policy struct {
 	Name         string `json:"name"`
 	Description  string `json:"description,omitempty"`
-	KEM          string `json:"kem"`                     // required recipient type, e.g. X25519MLKEM768 or kms:aws
+	Format       string `json:"format,omitempty"`        // rwp (default) or openpgp
+	KEM          string `json:"kem"`                     // required recipient type, e.g. X25519MLKEM768, kms:aws, or ML-KEM-768+X25519 (openpgp)
 	SecrecyYears int    `json:"secrecy_years,omitempty"` // how long the data must stay confidential
 	Deprecated   bool   `json:"deprecated,omitempty"`    // data under this policy should be migrated
+}
+
+// EffectiveFormat returns the policy's format, defaulting to RWP.
+func (p Policy) EffectiveFormat() string {
+	if p.Format == "" {
+		return FormatRWP
+	}
+	return p.Format
+}
+
+// PostQuantum reports whether data migrated to this policy is protected
+// against quantum attacks: post-quantum or hybrid recipients, or wrapping by a
+// KMS (a symmetric key held in the KMS). Deprecated policies are never
+// post-quantum targets.
+func (p Policy) PostQuantum() bool {
+	if p.Deprecated {
+		return false
+	}
+	switch p.EffectiveFormat() {
+	case FormatOpenPGP, FormatAge:
+		return true // validate() accepts only post-quantum KEMs for these formats
+	}
+	if strings.HasPrefix(p.KEM, "kms:") {
+		return true
+	}
+	sc, err := kem.Lookup(p.KEM)
+	return err == nil && sc.PostQuantum()
+}
+
+func (p Policy) validate() error {
+	switch p.EffectiveFormat() {
+	case FormatRWP:
+		if !KnownWrapType(p.KEM) {
+			return fmt.Errorf("policy %q: unknown kem %q", p.Name, p.KEM)
+		}
+	case FormatOpenPGP:
+		if !openpgpKEMs[p.KEM] {
+			return fmt.Errorf("policy %q: OpenPGP policies need kem ML-KEM-768+X25519 or ML-KEM-1024+X448, got %q", p.Name, p.KEM)
+		}
+	case FormatAge:
+		if p.KEM != "mlkem768x25519" {
+			return fmt.Errorf("policy %q: age policies need kem mlkem768x25519 (post-quantum hybrid recipients), got %q", p.Name, p.KEM)
+		}
+	default:
+		return fmt.Errorf("policy %q: unknown format %q (rwp, openpgp, age)", p.Name, p.Format)
+	}
+	return nil
 }
 
 // Set is a collection of policies with a default.
@@ -42,6 +100,10 @@ func Builtin() *Set {
 				Description: "Hybrid ECDH P-256 + ML-KEM-768: key establishment built only from FIPS-approved algorithms."},
 			{Name: "cnsa2", KEM: kem.NameMLKEM1024, SecrecyYears: 25,
 				Description: "ML-KEM-1024, as CNSA 2.0 requires for National Security Systems."},
+			{Name: "openpgp-pq", Format: FormatOpenPGP, KEM: "ML-KEM-768+X25519", SecrecyYears: 10,
+				Description: "Keep OpenPGP, upgrade the keys: messages encrypted to post-quantum OpenPGP keys (ML-KEM-768 + X25519)."},
+			{Name: "age-pq", Format: FormatAge, KEM: "mlkem768x25519", SecrecyYears: 10,
+				Description: "Keep age, upgrade the recipients: files encrypted to post-quantum hybrid (age1pq1) recipients."},
 			{Name: "legacy-x25519", KEM: kem.NameX25519, SecrecyYears: 1, Deprecated: true,
 				Description: "Classical X25519 only. Quantum-vulnerable: kept so legacy data can be represented and upgraded."},
 		},
@@ -80,8 +142,8 @@ func Parse(b []byte) (*Set, error) {
 		if p.Name == "" {
 			return nil, fmt.Errorf("policy without a name")
 		}
-		if !KnownWrapType(p.KEM) {
-			return nil, fmt.Errorf("policy %q: unknown kem %q", p.Name, p.KEM)
+		if err := p.validate(); err != nil {
+			return nil, err
 		}
 		s.put(p)
 	}
@@ -131,6 +193,9 @@ func (s *Set) Compliant(h *rwp.Header, target string) (bool, string) {
 	p, ok := s.Get(target)
 	if !ok {
 		return false, fmt.Sprintf("unknown policy %q", target)
+	}
+	if p.EffectiveFormat() != FormatRWP {
+		return false, fmt.Sprintf("policy %q requires %s format, not RWP", p.Name, p.EffectiveFormat())
 	}
 	if h.Policy != p.Name {
 		return false, fmt.Sprintf("labelled %q, want %q", h.Policy, p.Name)

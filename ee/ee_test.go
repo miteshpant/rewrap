@@ -79,7 +79,7 @@ func seedScan(t *testing.T, hs *httptest.Server) {
 	var j api.Job
 	call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: a.ID, Location: "/data"}, &j)
 	call("POST", "/api/v1/agent/jobs/claim", a.Token, nil, nil)
-	res := &scan.Result{Source: "/data", Finished: time.Now().UTC(), Score: 20, Summary: scan.Summary{Findings: 1, ByRisk: map[string]int{"high": 1}},
+	res := &scan.Result{Source: "/data", Finished: time.Now().UTC(), Score: 20, Summary: scan.Summary{Findings: 1, QuantumVulnerable: 1, ByRisk: map[string]int{"high": 1}},
 		Findings: []scan.Finding{{Location: "/data/a.gpg", Format: scan.FormatOpenPGP, Risk: algo.RiskHigh, QuantumVulnerable: true, Algorithms: []algo.Info{algo.Classify("RSA")}}}}
 	call("POST", "/api/v1/agent/jobs/"+j.ID+"/complete", a.Token, api.Completion{Status: api.StatusDone, Scan: res}, nil)
 }
@@ -215,5 +215,79 @@ func TestLoadConfig(t *testing.T) {
 	}
 	if _, err := Extensions(Config{SessionTTL: "soon"}); err == nil {
 		t.Fatal("bad duration accepted")
+	}
+}
+
+func TestPlanningRoutes(t *testing.T) {
+	_, hs := setup(t, Config{})
+	seedScan(t, hs)
+	put := func(body string) (int, string) {
+		req, _ := http.NewRequest("PUT", hs.URL+"/api/v1/ee/plan/config", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+admin)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if code, body := put(`{"systems":[{"id":"x","name":"X","patterns":["/data/"],"classification":"top-secret"}]}`); code != 400 || !strings.Contains(body, "classification") {
+		t.Fatalf("invalid config: %d %s", code, body)
+	}
+	cfg := `{"organization":"Example Corp","systems":[{"id":"archive","name":"Archive","owner":"sec@example.com","classification":"restricted",
+		"exposure":"backup","patterns":["/data/"],"target_date":"2027-06-30"}],
+		"exceptions":[{"id":"ex1","pattern":"/data/vendor/","reason":"vendor format","approver":"ciso@example.com","expires":"2027-01-31"}]}`
+	if code, body := put(cfg); code != 200 {
+		t.Fatalf("put config: %d %s", code, body)
+	}
+	code, body := get(t, hs.URL+"/api/v1/ee/plan/config")
+	if code != 200 || !strings.Contains(body, `"Archive"`) {
+		t.Fatalf("get config: %d %s", code, body)
+	}
+	code, body = get(t, hs.URL+"/api/v1/ee/plan")
+	var p struct {
+		Totals struct {
+			AtRisk int `json:"at_risk"`
+		} `json:"totals"`
+		TopRisks []struct {
+			System string `json:"system"`
+		} `json:"top_risks"`
+		Trend []struct {
+			AtRisk int `json:"at_risk"`
+		} `json:"trend"`
+	}
+	if code != 200 || json.Unmarshal([]byte(body), &p) != nil || p.Totals.AtRisk != 1 || len(p.TopRisks) != 1 || p.TopRisks[0].System != "archive" || len(p.Trend) != 1 || p.Trend[0].AtRisk != 1 {
+		t.Fatalf("plan: %d %s", code, body)
+	}
+	code, body = get(t, hs.URL+"/api/v1/ee/plan?format=html")
+	if code != 200 || !strings.Contains(body, "Example Corp") || !strings.Contains(body, "Archive") {
+		t.Fatalf("board: %d", code)
+	}
+	code, body = get(t, hs.URL+"/api/v1/ee/plan?format=csv")
+	if code != 200 || !strings.HasPrefix(body, "score,location") {
+		t.Fatalf("csv: %d %s", code, body)
+	}
+	// Supplier CBOM: attributed to the vendor in the plan.
+	if code, body := put(`{"systems":[],"vendors":[{"id":"acme","name":"Acme","status":"unknown"}]}`); code != 200 {
+		t.Fatalf("vendors: %d %s", code, body)
+	}
+	req, _ := http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/cbom?vendor=acme", strings.NewReader(`{"bomFormat":"CycloneDX","specVersion":"1.6",
+		"components":[{"type":"application","bom-ref":"app","name":"Gateway"},{"type":"cryptographic-asset","bom-ref":"a","name":"RSA-2048",
+		"cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"pke","nistQuantumSecurityLevel":0}}}],
+		"dependencies":[{"ref":"app","dependsOn":["a"]}]}`))
+	req.Header.Set("Authorization", "Bearer "+admin)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("cbom import: %v %v", resp.StatusCode, err)
+	}
+	resp.Body.Close()
+	code, body = get(t, hs.URL+"/api/v1/ee/plan")
+	if code != 200 || !strings.Contains(body, `"vendors_without_plan":1`) || !strings.Contains(body, `"vendor":"acme"`) {
+		t.Fatalf("vendor exposure missing from plan: %s", body)
+	}
+	code, body = get(t, hs.URL+"/api/v1/audit")
+	if code != 200 || !strings.Contains(body, "plan.config.update") || !strings.Contains(body, "scan.import") {
+		t.Fatalf("config change not audited: %d", code)
 	}
 }

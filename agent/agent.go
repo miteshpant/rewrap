@@ -25,13 +25,16 @@ import (
 	"strings"
 	"time"
 
+	"filippo.io/age"
 	"github.com/ProtonMail/go-crypto/openpgp"
 
 	"github.com/miteshpant/rewrap"
+	"github.com/miteshpant/rewrap/pkg/agex"
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/kms"
 	"github.com/miteshpant/rewrap/pkg/migrate"
 	"github.com/miteshpant/rewrap/pkg/netscan"
+	"github.com/miteshpant/rewrap/pkg/pgp"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/store"
@@ -40,18 +43,27 @@ import (
 
 // Config is the agent's local configuration (JSON).
 type Config struct {
-	Server       string   `json:"server"`                  // https://rewrap.example.com
-	TokenEnv     string   `json:"token_env,omitempty"`     // default REWRAP_AGENT_TOKEN
-	TokenFile    string   `json:"token_file,omitempty"`    // alternative to the env var
-	Sources      []string `json:"sources"`                 // the only locations this agent touches
-	AllowMigrate bool     `json:"allow_migrate,omitempty"` // permit migrate jobs
-	Keyring      string   `json:"keyring,omitempty"`       // default ~/.rewrap/keyring.json
-	KMSConfig    string   `json:"kms_config,omitempty"`
-	PGPKey       string   `json:"pgp_key,omitempty"`   // for OpenPGP imports (passphrase: $REWRAP_PGP_PASSPHRASE)
-	StateDir     string   `json:"state_dir,omitempty"` // migration journals; default ~/.rewrap/agent
-	PollInterval string   `json:"poll_interval,omitempty"`
-	SecrecyYears int      `json:"secrecy_years,omitempty"` // default for scans
-	Workers      int      `json:"workers,omitempty"`
+	Server        string   `json:"server"`                  // https://rewrap.example.com
+	TokenEnv      string   `json:"token_env,omitempty"`     // default REWRAP_AGENT_TOKEN
+	TokenFile     string   `json:"token_file,omitempty"`    // alternative to the env var
+	Sources       []string `json:"sources"`                 // the only locations this agent touches
+	AllowMigrate  bool     `json:"allow_migrate,omitempty"` // permit migrate jobs
+	Keyring       string   `json:"keyring,omitempty"`       // default ~/.rewrap/keyring.json
+	KMSConfig     string   `json:"kms_config,omitempty"`
+	PGPKey        string   `json:"pgp_key,omitempty"`        // current OpenPGP private key (passphrase: $REWRAP_PGP_PASSPHRASE)
+	PGPKeys       []string `json:"pgp_keys,omitempty"`       // more private keys, e.g. the new post-quantum key used to verify upgrades
+	PGPRecipients []string `json:"pgp_recipients,omitempty"` // post-quantum public keys for openpgp policies
+	KeepOriginal  bool     `json:"keep_original,omitempty"`  // openpgp/age policies: write upgraded copies next to originals
+	AgeIdentities []string `json:"age_identities,omitempty"` // age identity files (current and new)
+	AgeRecipients []string `json:"age_recipients,omitempty"` // post-quantum age recipients (age1pq1…) or files of them
+	StateDir      string   `json:"state_dir,omitempty"`      // migration journals; default ~/.rewrap/agent
+	PollInterval  string   `json:"poll_interval,omitempty"`
+	SecrecyYears  int      `json:"secrecy_years,omitempty"` // default for scans
+	Workers       int      `json:"workers,omitempty"`
+	// AllowClassicalTargets permits migrations to policies that are not
+	// post-quantum (for example legacy-x25519). Off by default, so a
+	// compromised server cannot push a downgrade.
+	AllowClassicalTargets bool `json:"allow_classical_targets,omitempty"`
 }
 
 // LoadConfig reads a JSON config file.
@@ -228,11 +240,44 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 		}
 		return api.Completion{Status: api.StatusDone, Scan: res}
 	case api.JobPlan, api.JobMigrate:
+		if job.Kind == api.JobMigrate && !a.cfg.AllowClassicalTargets {
+			name := job.Policy
+			if name == "" {
+				name = ps.Default
+			}
+			if p, ok := ps.Get(name); ok && !p.PostQuantum() {
+				return failed("refusing to migrate to policy %q: it is not post-quantum (deprecated or classical recipients); set allow_classical_targets in the agent config to permit it", name)
+			}
+		}
 		client, keys, err := a.client(ps)
 		if err != nil {
 			return failed("%v", err)
 		}
-		opts := migrate.Options{Target: job.Policy, DryRun: job.Kind == api.JobPlan, PGPKeys: keys, Workers: a.cfg.Workers}
+		var recipients openpgp.EntityList
+		for _, p := range a.cfg.PGPRecipients {
+			el, err := pgp.ReadKeyRingFile(p, "")
+			if err != nil {
+				return failed("%v", err)
+			}
+			recipients = append(recipients, el...)
+		}
+		var ageIDs []age.Identity
+		for _, p := range a.cfg.AgeIdentities {
+			ids, err := agex.ParseIdentitiesFile(p)
+			if err != nil {
+				return failed("%v", err)
+			}
+			ageIDs = append(ageIDs, ids...)
+		}
+		var ageRcpts []age.Recipient
+		for _, s := range a.cfg.AgeRecipients {
+			rs, err := agex.ParseRecipient(s)
+			if err != nil {
+				return failed("%v", err)
+			}
+			ageRcpts = append(ageRcpts, rs...)
+		}
+		opts := migrate.Options{AgeIdentities: ageIDs, AgeRecipients: ageRcpts, Target: job.Policy, DryRun: job.Kind == api.JobPlan, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: a.cfg.KeepOriginal, Workers: a.cfg.Workers}
 		if job.Kind == api.JobMigrate {
 			if err := os.MkdirAll(a.cfg.StateDir, 0o700); err != nil {
 				return failed("%v", err)
@@ -292,29 +337,17 @@ func (a *Agent) client(ps *policy.Set) (*rewrap.Client, openpgp.EntityList, erro
 		}
 		kms.Register(c, provs)
 	}
+	pass := os.Getenv("REWRAP_PGP_PASSPHRASE")
 	var keys openpgp.EntityList
-	if a.cfg.PGPKey != "" {
-		f, err := os.Open(a.cfg.PGPKey)
+	for _, p := range append([]string{a.cfg.PGPKey}, a.cfg.PGPKeys...) {
+		if p == "" {
+			continue
+		}
+		el, err := pgp.ReadKeyRingFile(p, pass)
 		if err != nil {
 			return nil, nil, err
 		}
-		defer f.Close()
-		keys, err = openpgp.ReadArmoredKeyRing(f)
-		if err != nil {
-			return nil, nil, fmt.Errorf("pgp key: %w", err)
-		}
-		if pass := os.Getenv("REWRAP_PGP_PASSPHRASE"); pass != "" {
-			for _, e := range keys {
-				if e.PrivateKey != nil && e.PrivateKey.Encrypted {
-					e.PrivateKey.Decrypt([]byte(pass))
-				}
-				for _, sk := range e.Subkeys {
-					if sk.PrivateKey != nil && sk.PrivateKey.Encrypted {
-						sk.PrivateKey.Decrypt([]byte(pass))
-					}
-				}
-			}
-		}
+		keys = append(keys, el...)
 	}
 	return c, keys, nil
 }

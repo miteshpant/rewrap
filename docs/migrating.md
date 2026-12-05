@@ -32,3 +32,71 @@ rewrap migrate <location> [flags]    # asks for confirmation unless --yes
 - Writes are atomic (temporary file + rename locally; single PUT on S3). With
   S3 versioning enabled, the previous version is kept.
 - Imports keep the original unless `--replace-original` is given.
+
+## Upgrading OpenPGP archives in place
+
+Teams that use OpenPGP can keep using it: Rewrap re-encrypts each message to
+a **post-quantum OpenPGP key**, and the result is still an OpenPGP file with
+the same name.
+
+![Upgrading OpenPGP archives in place](assets/cli-openpgp-upgrade.png)
+
+```bash
+# 1. Create a post-quantum OpenPGP key (v6: ML-DSA-65 + Ed25519 signing key,
+#    ML-KEM-768 + X25519 encryption subkey).
+rewrap pgp keygen --name "Archive" --email archive@example.com \
+  -o archive-pq.asc --public archive-pq.pub.asc
+
+# 2. See what would change.
+rewrap plan /data/archive --policy openpgp-pq \
+  --pgp-key old-archive-key.asc --pgp-key archive-pq.asc --pgp-recipient archive-pq.pub.asc
+
+# 3. Upgrade.
+rewrap migrate /data/archive --policy openpgp-pq \
+  --pgp-key old-archive-key.asc --pgp-key archive-pq.asc --pgp-recipient archive-pq.pub.asc
+```
+
+- `--pgp-key` (repeatable) gives the **current** private key, to decrypt, and
+  the **new** private key, to verify each upgraded file before it replaces the
+  original. Without the new private key nothing is replaced.
+- `--pgp-recipient` (repeatable) is the post-quantum public key to encrypt to.
+  Classical keys are refused.
+- Armored files stay armored; the file name stored inside the message is kept.
+- Messages that are already post-quantum are skipped, so reruns are safe.
+- **Signed messages:** re-encryption cannot keep the original sender's
+  signature. Such files are upgraded with a warning in the report; keep the
+  originals (below) if the signature matters, or countersign with
+  `rewrap sign`.
+- Agents use the same settings: `pgp_key`, `pgp_keys`, `pgp_recipients` and
+  `keep_original` in `agent.json`.
+
+!!! warning "Check that your readers support post-quantum OpenPGP"
+    Post-quantum OpenPGP is new. Rewrap writes v6 keys and messages following
+    RFC 9580 and the IETF post-quantum OpenPGP draft, using Proton's
+    go-crypto library. Software that reads these archives must support the
+    same specification. As of this release, OpenPGP.js 6.3 (latest stable)
+    does not, and GnuPG implements post-quantum keys from a different
+    specification (LibrePGP), so it may not read them either. Until every
+    reader is ready, use `--keep-original`: the post-quantum copy is written
+    next to the original (`backup.tar.gpg` gets a `backup.tar.pq.gpg`), and
+    the original stays untouched.
+
+## Upgrading age files in place
+
+age files can be upgraded to post-quantum hybrid recipients (ML-KEM-768 +
+X25519, `age1pq1…`), staying age files with the same name:
+
+```bash
+rewrap age keygen -o archive-pq.txt          # prints the age1pq1… recipient
+rewrap migrate /data/backups --policy age-pq \
+  --age-identity old-identity.txt --age-identity archive-pq.txt \
+  --age-recipient age1pq1…
+```
+
+The same rules apply as for OpenPGP: each file is verified with the new
+identity before it replaces the original, armored files stay armored, reruns
+skip finished files, and `--keep-original` writes `name.pq.age` next to the
+original. Passphrase-protected (scrypt) files need their passphrase identity
+and are upgraded the same way. Readers need age v1.3 or later, or another
+implementation with post-quantum hybrid support. Agents use `age_identities`,
+`age_recipients` and `keep_original`.

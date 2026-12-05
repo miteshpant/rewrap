@@ -29,6 +29,7 @@ func (k *KEMRecipient) Wrap(dek []byte) (Recipient, error) {
 	if err != nil {
 		return Recipient{}, err
 	}
+	//rewrap:ignore go-static-nonce the key is a fresh KEM shared secret used for exactly one message
 	wrapped := newAEAD(ss).Seal(nil, make([]byte, 12), dek, wrapAAD(k.Scheme.Name()))
 	return Recipient{Type: k.Scheme.Name(), KID: k.KID, Enc: enc, Wrapped: wrapped}, nil
 }

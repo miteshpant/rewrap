@@ -1,11 +1,11 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -s -w -X github.com/miteshpant/rewrap.Version=$(VERSION)
+LDFLAGS := -s -w -buildid= -X github.com/miteshpant/rewrap.Version=$(VERSION)
 DEMO := rewrap-demo
 
 .PHONY: build fips test lint demo cover
 
 build:
-	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/rewrap ./cmd/rewrap
+	go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" -o bin/rewrap ./cmd/rewrap
 
 # FIPS 140-3: all cryptography runs inside the Go Cryptographic Module
 # (run with GODEBUG=fips140=on). See docs/fips.md for scope and limits.

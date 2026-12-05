@@ -57,3 +57,6 @@ svg.trend .grid{stroke:var(--line)}svg.trend text{fill:var(--muted);font-size:10
 .pack{cursor:pointer;text-align:left;font:inherit;color:inherit}.pack.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .control{margin-top:10px}.control .row{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 12px 0; }
+.tile strong { display: block; font-size: 24px; }
+.nowrap { white-space: nowrap; }

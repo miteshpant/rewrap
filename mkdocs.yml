@@ -32,8 +32,15 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - U.S. government guidance: guidance.md
+  - Roadmap: roadmap.md
   - Scanning: scanning.md
   - Migrating: migrating.md
+  - Migration planning: planning.md
+  - The cryptography you don't own: supply-chain.md
+  - Capability matrix: capabilities.md
+  - Vendor questionnaire: vendor-questionnaire.md
+  - Safe rollout: rollout.md
+  - Crypto misuse detection: misuse.md
   - Go SDK: sdk.md
   - Python and TypeScript SDKs: sdks.md
   - Key management (KMS): kms.md
@@ -41,6 +48,8 @@ nav:
   - CI integration: ci.md
   - Enterprise edition: enterprise.md
   - FIPS 140-3: fips.md
+  - Threat model: threat-model.md
+  - Verify a release: verify.md
   - RWP format spec: spec.md
   - Live demo report: demo-report.html
   - Quantum Readiness Index: readiness/index.html

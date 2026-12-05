@@ -63,6 +63,9 @@ REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
 - It only touches locations listed in its own `sources`, even if the server
   asks for something else.
 - It only migrates when `allow_migrate` is `true` in its local config.
+- It refuses migrations to policies that are not post-quantum (deprecated or
+  classical, such as `legacy-x25519`) unless `allow_classical_targets` is
+  `true` in its local config, so a compromised server cannot push a downgrade.
 - Keys never leave the agent host. Policies come from the server, so a policy
   change in the UI applies to the next migration everywhere.
 
@@ -101,6 +104,6 @@ All endpoints take `Authorization: Bearer <token>`.
 | Method and path | Role |
 | --- | --- |
 | `GET /api/v1/overview`, `/inventory?risk=&q=&quantum_vulnerable=`, `/scans`, `/scans/{id}`, `/scans/{id}/report?format=html\|json\|sarif\|csv`, `/jobs`, `/agents`, `/policies` | viewer |
-| `POST /api/v1/jobs`, `POST /api/v1/jobs/{id}/cancel` | operator |
+| `POST /api/v1/jobs`, `POST /api/v1/jobs/{id}/cancel`, `POST /api/v1/scans/import` (scans made outside an agent, such as `rewrap libs` in CI) | operator |
 | `POST /api/v1/agents`, `DELETE /api/v1/agents/{id}`, `PUT /api/v1/policies`, `GET /api/v1/audit`, `GET /api/v1/audit/verify` | admin |
 | `POST /api/v1/agent/heartbeat`, `POST /api/v1/agent/jobs/claim`, `POST /api/v1/agent/jobs/{id}/complete`, `GET /api/v1/agent/policies` | agent token |

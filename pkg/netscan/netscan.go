@@ -216,7 +216,8 @@ func handshake(ctx context.Context, t Target, cfg *tls.Config) (*tls.ConnectionS
 }
 
 func baseConfig(t Target) *tls.Config {
-	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} // inventory, not trust: verification is reported separately
+	// Inventory, not trust: certificate verification is done and reported separately.
+	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} //rewrap:ignore go-tls-insecure see above
 	if net.ParseIP(t.Host) == nil {
 		cfg.ServerName = t.Host
 	}
@@ -273,7 +274,7 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 	} else {
 		f.Labels["pq_key_exchange"] = "no"
 		k := algo.Classify(kex)
-		k.Advice = "Key exchange is quantum-vulnerable: recorded traffic can be decrypted later. Enable the hybrid group X25519MLKEM768 (OpenSSL 3.5+, BoringSSL, Go 1.24+, recent nginx/Caddy/Envoy builds, most CDNs)."
+		k.Advice = "Key exchange is quantum-vulnerable: recorded traffic can be decrypted later. Enable the hybrid group X25519MLKEM768 (OpenSSL 3.5+, BoringSSL, Go 1.24+). `rewrap remediate` shows the configuration for nginx, Apache, HAProxy, Caddy, Envoy, Go, ingress-nginx and AWS load balancers; `rewrap pqcheck` tests that the network path tolerates it first."
 		add(k)
 	}
 

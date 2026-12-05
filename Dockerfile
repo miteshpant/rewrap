@@ -6,8 +6,8 @@ RUN go mod download
 COPY . .
 ARG VERSION=dev
 RUN for c in rewrap rewrap-server rewrap-agent; do \
-      CGO_ENABLED=0 go build -trimpath \
-        -ldflags "-s -w -X github.com/miteshpant/rewrap.Version=${VERSION}" \
+      CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+        -ldflags "-s -w -buildid= -X github.com/miteshpant/rewrap.Version=${VERSION}" \
         -o /out/$c ./cmd/$c || exit 1; \
     done
 

@@ -66,9 +66,9 @@ A live sample report is published at
 | Format | What it reports | Automatic upgrade |
 | --- | --- | --- |
 | RWP (Rewrap) | Policy, recipient algorithms, key IDs | Header-only rewrap |
-| OpenPGP messages (binary and armored) | RSA / ECDH / ElGamal / ML-KEM recipients, symmetric ciphers, missing integrity protection | Decrypt with your key, re-encrypt as RWP |
+| OpenPGP messages (binary and armored) | RSA / ECDH / ElGamal / ML-KEM recipients, symmetric ciphers, missing integrity protection | **In place to post-quantum OpenPGP** (`--policy openpgp-pq`), or import to RWP |
 | OpenPGP keys | Algorithm and size, unencrypted secret keys | Manual (rotate) |
-| age | X25519, ssh-rsa, ssh-ed25519, ML-KEM-768 hybrid, scrypt recipients | Planned |
+| age | X25519, ssh-rsa, ssh-ed25519, ML-KEM-768 hybrid, scrypt recipients | **In place to post-quantum age** (`--policy age-pq`) |
 | JWE (compact and JSON) | Key management (`RSA1_5`, `RSA-OAEP`, `ECDH-ES`, `A*KW`, `dir`) and content encryption | Manual |
 | X.509 certificates (PEM, DER) | Key algorithm and size, SHA-1/MD5 signatures, expiry | Manual (reissue) |
 | Private keys (PKCS#1, PKCS#8, SEC1, legacy PEM encryption) | Algorithm, size, **unencrypted keys at rest** | Manual (rotate) |
@@ -122,6 +122,34 @@ original. Full specification: [spec/RWP-v1.md](./spec/RWP-v1.md).
 The default recipient type, `X25519MLKEM768`, combines X25519 with ML-KEM-768
 (FIPS 203) so the data stays safe if either algorithm holds.
 
+## See it work
+
+All screenshots show real command output on sample data.
+
+**Upgrade the lock, keep the box.** RSA-encrypted OpenPGP archives become
+post-quantum OpenPGP in place, same names and format, each file verified
+before it replaces the original ([guide](docs/migrating.md)). age files work
+the same way.
+
+![Upgrading OpenPGP archives in place](docs/assets/cli-openpgp-upgrade.png)
+
+**The cryptography you don't own.** Libraries inside binaries, jars and
+container images, with what each version can do and the evidence
+([guide](docs/supply-chain.md)).
+
+![Finding cryptographic libraries](docs/assets/cli-libs.png)
+
+**Turn it on without breaking things.** Test that a network path carries the
+larger post-quantum handshake before switching, then get the exact
+configuration ([guide](docs/rollout.md)).
+
+![Testing network paths and getting configuration](docs/assets/cli-pqcheck.png)
+
+**Catch the mistakes AI will find first.** Crypto misuse in Go, with SARIF,
+suppressions and safe automatic fixes ([rules and benchmark](docs/misuse.md)).
+
+![Finding and fixing crypto misuse](docs/assets/cli-misuse.png)
+
 ## Use it from Go
 
 ```go
@@ -158,6 +186,13 @@ files of any size in constant memory. A KMS can be plugged in with
 | `rewrap inspect <file>` | Show an RWP header (no key needed) |
 | `rewrap keygen` / `keys` / `policies` | Manage the local keyring and list policies |
 | `rewrap report <scan.json>` | Convert a saved scan |
+| `rewrap libs <dir or image.tar>` | Cryptographic libraries in binaries, jars and container images ([guide](docs/supply-chain.md)) |
+| `rewrap import-cbom --vendor V <cbom.json>` | Import a supplier's CycloneDX CBOM |
+| `rewrap pqcheck tls://host` | Test that the network path tolerates a post-quantum handshake ([rollout](docs/rollout.md)) |
+| `rewrap remediate [platform]` | Configuration to enable X25519MLKEM768 |
+| `rewrap aws --region R` | Read-only AWS inventory: KMS keys, certificates, load balancer TLS policies |
+| `rewrap misuse <dir> [--fix]` | Crypto misuse in Go code, with SARIF and safe autofixes ([benchmark](docs/misuse.md)) |
+| `rewrap board --config plan.json <scan.json>...` | Prioritized migration plan: board report, CSV work list or JSON ([planning](docs/planning.md)) |
 | `rewrap demo [dir]` | Generate sample data |
 
 S3 uses the standard AWS credential chain. Set `REWRAP_S3_ENDPOINT` for MinIO
@@ -177,6 +212,20 @@ allowed locally. See [docs/control-plane.md](docs/control-plane.md).
 REWRAP_ADMIN_TOKEN=change-me rewrap-server --addr :8080 --db rewrap.db
 REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
 ```
+
+### From findings to a plan
+
+The **Plan** page (Enterprise) groups findings into systems with owners and
+target dates, ranks them with a score that explains itself, tracks accepted
+risks and suppliers, and updates as scans and migrations run
+([guide](docs/planning.md)). The same plan is available from the open-source
+CLI with `rewrap board`.
+
+![Migration plan](docs/assets/plan.png)
+
+One click produces a self-contained, printable report for leadership:
+
+![Board report](docs/assets/board-report.png)
 
 ## SDKs
 
@@ -226,6 +275,12 @@ post-quantum TLS key exchange:
 | Local keyring with rotation, public-key import/export | Done |
 | Scanner: 17 file formats, filesystem and S3, HTML/JSON/SARIF/CSV/CycloneDX reports | Done |
 | Migration: verified rewrap and OpenPGP import, dry run, resumable journal | Done |
+| Standards-first migration: OpenPGP and age files upgraded in place to post-quantum OpenPGP / age (`rewrap pgp keygen`, `rewrap age keygen`, `openpgp-pq` / `age-pq` policies, `--keep-original`) | Done (roadmap phase 1.1, 1.2) |
+| Migration planning: systems, owners, target dates, explained priority scores, exceptions with approver and expiry, board report, CSV work list (`rewrap board`; Plan page in Enterprise) | Done (roadmap phase 2) |
+| Trust: SLSA provenance, SBOM, Sigstore-signed releases and images, reproducible builds checked in CI, daily fuzzing of every parser, published [threat model](docs/threat-model.md) (`rewrap version --verify`) | Done (roadmap phase 3; external audit not yet done) |
+| Supply chain: cryptographic libraries in binaries, jars and container images (`rewrap libs`), [capability matrix](docs/capabilities.md), supplier CBOM import, vendor register with a [questionnaire](docs/vendor-questionnaire.md) | Done (roadmap phase 4) |
+| Safe rollout: network path test for large post-quantum handshakes (`rewrap pqcheck`), configuration for nginx, Apache, HAProxy, Caddy, Envoy, Go, ingress-nginx, AWS and CDNs (`rewrap remediate`), read-only AWS inventory of KMS keys, certificates and load balancer policies (`rewrap aws`) | Done (roadmap phase 5; Azure and Google Cloud not yet) |
+| Crypto misuse detection for Go: static nonces and IVs, math/rand secrets, disabled TLS verification, hardcoded keys, weak KDFs, ECB; SARIF, suppressions, safe autofixes, [published benchmark](docs/misuse.md) (`rewrap misuse`) | Done (roadmap phase 6; Go only) |
 | Control plane: server, web UI, agents with local allowlists, central policies, hash-chained audit log | Done |
 | KMS backends: Vault/OpenBao Transit, AWS KMS, Google Cloud KMS, Azure Key Vault | Done |
 | Python and TypeScript SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done |
@@ -238,6 +293,11 @@ post-quantum TLS key exchange:
 | Java SDK (Bouncy Castle), interoperable with Go/Python/TypeScript | Done |
 | FIPS 140-3 build on the Go Cryptographic Module; `pq-fips` (P-256 + ML-KEM-768) and `cnsa2` (ML-KEM-1024) policies | Done (`fips140=on`; strict `fips140=only` needs a format revision, see [docs/fips.md](docs/fips.md)) |
 | External cryptographic audit | Not started |
+
+## Roadmap
+
+Six phases, from standards-first migration to AI-era misuse detection: see
+[docs/roadmap.md](docs/roadmap.md).
 
 ## Licensing
 

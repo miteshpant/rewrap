@@ -164,6 +164,7 @@ func Detect(name string, data []byte, o Options) *Finding {
 	}
 	for _, d := range detectors {
 		if f := safe(d, name, data, o); f != nil {
+			applyFormatPolicy(f, o)
 			return f.finalize(o)
 		}
 	}
@@ -950,4 +951,31 @@ func (l *limited) Read(p []byte) (int, error) {
 	n, err := l.r.Read(p)
 	l.n -= int64(n)
 	return n, err
+}
+
+// applyFormatPolicy flags OpenPGP and age files that do not meet an
+// OpenPGP or age target policy, with the command that upgrades them.
+func applyFormatPolicy(f *Finding, o Options) {
+	if o.Policies == nil || o.Target == "" {
+		return
+	}
+	p, ok := o.Policies.Get(o.Target)
+	if !ok {
+		return
+	}
+	format := p.EffectiveFormat()
+	match := (format == policy.FormatOpenPGP && f.Format == FormatOpenPGP) || (format == policy.FormatAge && f.Format == FormatAge)
+	if !match {
+		return
+	}
+	for _, a := range f.Algorithms {
+		if a.QuantumVulnerable {
+			f.note("not compliant with %q: classical recipients", o.Target)
+			f.Advice = fmt.Sprintf("Run `rewrap migrate --policy %s` to upgrade it in place (same format, post-quantum keys).", o.Target)
+			if f.minRisk < algo.RiskLow {
+				f.minRisk = algo.RiskLow
+			}
+			return
+		}
+	}
 }

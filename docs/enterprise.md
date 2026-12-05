@@ -11,6 +11,7 @@ subscription. Everything else in Rewrap stays open source.
 | Users and roles | viewer / operator / admin; admins can override and lock a role, or disable an account |
 | Personal API tokens | For scripts and CI, never more privileged than their owner, optional expiry |
 | Compliance packs | NIST PQC transition (IR 8547), NSA CNSA 2.0, PCI DSS v4.0, EU DORA: evidence reports in HTML and JSON |
+| Migration planning | Systems, owners, target dates and documented exceptions; prioritized plan, progress trend, board report and CSV work list ([details](planning.md)) |
 | Organization-wide CBOM | CycloneDX 1.6 across every source |
 | Audit export and SIEM forwarding | JSON lines or CEF, on demand or pushed continuously to a collector |
 | PKCS#11 HSM provider | Wrap data keys with an AES-256 key that never leaves the HSM (Thales Luna, Entrust nShield, Utimaco, AWS CloudHSM, YubiHSM 2) |
