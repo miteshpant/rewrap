@@ -285,15 +285,15 @@ post-quantum TLS key exchange:
 | Migration: verified rewrap and OpenPGP import, dry run, resumable journal | Done |
 | Standards-first migration: OpenPGP and age files upgraded in place to post-quantum OpenPGP / age (`rewrap pgp keygen`, `rewrap age keygen`, `openpgp-pq` / `age-pq` policies, `--keep-original`) | Done (roadmap phase 1.1, 1.2) |
 | Migration planning: systems, owners, target dates, explained priority scores, exceptions with approver and expiry, board report, CSV work list (`rewrap board`; Plan page in Enterprise) | Done (roadmap phase 2) |
-| Trust: SLSA provenance, SBOM, Sigstore-signed releases and images, reproducible builds checked in CI, daily fuzzing of every parser, published [threat model](docs/threat-model.md) (`rewrap version --verify`) | Done (roadmap phase 3; external audit not yet done) |
+| Trust: SLSA provenance, SBOM, Sigstore-signed releases and images, reproducible builds checked in CI, daily fuzzing of the file and protocol parsers, published [threat model](docs/threat-model.md) (`rewrap version --verify`) | Done (roadmap phase 3; external audit not yet done) |
 | Supply chain: cryptographic libraries in binaries, jars and container images (`rewrap libs`), [capability matrix](docs/capabilities.md), supplier CBOM import, vendor register with a [questionnaire](docs/vendor-questionnaire.md) | Done (roadmap phase 4) |
 | Safe rollout: network path test for large post-quantum handshakes (`rewrap pqcheck`), configuration for nginx, Apache, HAProxy, Caddy, Envoy, Go, ingress-nginx, AWS and CDNs (`rewrap remediate`), read-only AWS inventory of KMS keys, certificates and load balancer policies (`rewrap aws`) | Done (roadmap phase 5; Azure and Google Cloud not yet) |
 | Crypto misuse detection for Go: static nonces and IVs, math/rand secrets, disabled TLS verification, hardcoded keys, weak KDFs, ECB; SARIF, suppressions, safe autofixes, [published benchmark](docs/misuse.md) (`rewrap misuse`) | Done (roadmap phase 6; Go only) |
 | Control plane: server, web UI, agents with local allowlists, central policies, hash-chained audit log | Done |
 | KMS backends: Vault/OpenBao Transit, AWS KMS, Google Cloud KMS, Azure Key Vault | Done |
-| Python and TypeScript SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done |
+| Python, TypeScript and Java SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done (not yet published to package registries) |
 | CycloneDX 1.6 CBOM export (`--format cyclonedx`) | Done |
-| Enterprise (`ee/`, source-available): OIDC SSO, users and roles, personal API tokens, compliance packs (NIST PQC, CNSA 2.0, PCI DSS 4.0, DORA), org-wide CBOM, audit export and SIEM forwarding, PKCS#11 HSM provider, license keys, air-gapped bundle | Done |
+| Enterprise (`ee/`, source-available): OIDC SSO, users and roles, personal API tokens, compliance packs (NIST PQC, CNSA 2.0, PCI DSS 4.0, DORA), org-wide CBOM, audit export and SIEM forwarding, PKCS#11 HSM provider (build from source with cgo; not in the prebuilt binaries), license keys, air-gapped bundle | Done |
 | TLS and SSH endpoint inventory (post-quantum key exchange, legacy TLS, weak SSH algorithms) | Done |
 | Source code scanner (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust; hardcoded keys) with SARIF line numbers | Done |
 | Database scanner (SQLite, PostgreSQL, MySQL; read-only sampling) | Done |

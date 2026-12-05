@@ -72,8 +72,10 @@ Note: CNSA 2.0 requires **ML-KEM-1024**. Rewrap's default hybrid
 
 ## HSM (PKCS#11)
 
-Build the CLI and agent with `-tags ee` (cgo required) and add a section to
-the KMS config:
+The HSM provider is **not in the prebuilt binaries**: PKCS#11 needs cgo, and
+release binaries are built without it (so they run anywhere and build
+reproducibly). Build the CLI and agent yourself with `-tags ee` and cgo
+enabled, then add a section to the KMS config:
 
 ```json
 {"pkcs11": {"module": "/opt/luna/libs/64/libCryptoki2.so", "token_label": "rewrap", "key_label": "rewrap-kek"}}

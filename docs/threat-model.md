@@ -71,8 +71,8 @@ the security of third-party KMS and HSM services themselves.
 ### Scanner
 
 - All parsers treat input as hostile: they read a bounded head of each object,
-  never execute content, and never follow references in it to the network. Every parser of untrusted input is fuzzed
-  continuously (see below).
+  never execute content, and never follow references in it to the network.
+  The parsers listed under fuzzing below are fuzzed daily.
 - The database scanner samples rows and never writes (its store refuses
   writes). Give it a read-only database account anyway.
 - Endpoint probes complete handshakes only; they send no application data.
@@ -93,8 +93,11 @@ The agent assumes the server may be compromised.
   Only KMS types that wrap with a symmetric key count as post-quantum
   (`kms:azure-rsa` does not), and built-in policy names cannot be redefined.
   Dry runs to any policy are still allowed: they change nothing.
-- Keys stay on the agent host. The server never receives keys, credentials
-  or plaintext, only findings (locations, formats, algorithms, key IDs).
+- Keys stay on the agent host. The server never receives keys or
+  plaintext, only findings (locations, formats, algorithms, key IDs).
+  Credentials in source URLs (database passwords, URL user info) are redacted
+  before sources are reported, but whoever writes the agent's config holds
+  them, and the server learns hostnames, bucket and database names.
 - What a compromised server *can* still do: see the agent's findings, queue
   scans and post-quantum migrations within the allowlist, and withhold or
   alter results it shows to users.
@@ -105,10 +108,12 @@ The agent assumes the server may be compromised.
   cannot call user APIs and vice versa.
 - Roles (viewer, operator, admin) gate every route; browser sessions use
   HttpOnly, SameSite cookies plus a CSRF header for writes.
-- The audit log is hash-chained; `GET /api/v1/audit/verify` detects edits or
-  deletions in the middle of the chain. A database administrator who rewrites
-  the whole chain is not detected locally: forward the log to a SIEM
-  (Enterprise) to keep an external copy.
+- The audit log is hash-chained, and its head (count and last hash) is
+  sealed with an HMAC key kept in a file outside the database;
+  `GET /api/v1/audit/verify` detects edits, deletions anywhere in the chain
+  including the newest entries, and a rewritten chain. Someone who can read
+  both the database and the key file can still rewrite everything: forward
+  the log to a SIEM (Enterprise) to keep an external copy.
 - Policy and planning files are validated strictly; uploads are size-limited.
 - Serve the control plane over TLS (`--tls-cert`) or behind a TLS proxy.
 
@@ -121,7 +126,11 @@ The agent assumes the server may be compromised.
   checksum file is signed with Sigstore (keyless, tied to the release
   workflow); container images are signed and carry provenance and an SBOM.
   See [Verify a release](verify.md).
-- Dependencies are few and pinned in `go.sum`.
+- Binaries include about 45 third-party Go modules (91 in the full module
+  graph, most of them the AWS SDK), listed with their licenses in
+  `THIRD_PARTY_NOTICES.md`. They are pinned in `go.sum`, updated through
+  reviewed Dependabot pull requests, and checked with `govulncheck` in CI.
+  GitHub Actions are pinned to commit SHAs.
 
 ## Known limitations
 
@@ -138,10 +147,15 @@ The agent assumes the server may be compromised.
 
 ## Continuous fuzzing and crash triage
 
-Every parser of untrusted input has a Go fuzz target: RWP decryption and
-rewrap, the scanner's detectors, OpenPGP messages and key rings, age files and
-recipients, hybrid signature envelopes, policy files and planning files. A
-scheduled workflow runs all targets daily and keeps the corpus between runs.
+These parsers have Go fuzz targets: the RWP format, OpenPGP messages and key rings, age files and recipients,
+hybrid signature envelopes, policy and planning files, the scanner's
+detectors and archive reader, library detection, the Go misuse checker, CBOM
+import, readiness target lists, SSH key-exchange messages from probed servers,
+endpoint targets, and keyring files and imported public keys. A scheduled workflow
+runs all targets daily and keeps the corpus between runs. Not fuzzed yet: TLS
+handshakes (Go's crypto/tls does the parsing), and JSON from the control
+plane API and from KMS providers (decoded by encoding/json into fixed types,
+with size limits).
 
 A crash fails the workflow and keeps the crashing input as a short-lived
 artifact. Maintainers triage within 3 working days. Crashes that can be
