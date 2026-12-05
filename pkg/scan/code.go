@@ -246,6 +246,7 @@ func detectCode(name string, data []byte, o Options) *Finding {
 	f.Detail = strings.Join(lines, "; ")
 	f.label("language", lang)
 	if hardcoded > 0 {
+		f.label("key_unencrypted", "yes")
 		f.minRisk = max(f.minRisk, algo.RiskHigh)
 		f.Advice = "Private key embedded in source code: remove it, rotate it, and load keys from a KMS or secret store."
 	}

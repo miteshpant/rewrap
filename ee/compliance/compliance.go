@@ -102,11 +102,14 @@ var (
 		return a.Risk >= algo.RiskHigh && !a.QuantumVulnerable && (a.Kind == algo.Symmetric || a.Kind == algo.Hash)
 	})
 	quantumVulnerable pred = func(f scan.Finding) bool { return f.QuantumVulnerable }
-	unencryptedKey    pred = func(f scan.Finding) bool {
-		return strings.Contains(f.Detail, "unencrypted private key") || strings.Contains(f.Detail, "unencrypted secret key")
+	// Typed labels set by the detectors; the detail-text checks keep scans
+	// stored by older versions working.
+	unencryptedKey pred = func(f scan.Finding) bool {
+		return f.Labels["key_unencrypted"] == "yes" ||
+			strings.Contains(f.Detail, "unencrypted private key") || strings.Contains(f.Detail, "unencrypted secret key") || strings.Contains(f.Detail, "hardcoded private key")
 	}
 	expiredCert pred = func(f scan.Finding) bool {
-		return f.Format == scan.FormatCertificate && strings.Contains(f.Detail, "expired")
+		return f.Labels["expired"] == "yes" || (f.Format == scan.FormatCertificate && strings.Contains(f.Detail, "expired"))
 	}
 )
 

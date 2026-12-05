@@ -7,7 +7,7 @@ dir="${RUNNER_TEMP:-/tmp}/rewrap-report"
 mkdir -p "$dir"
 json="$dir/rewrap.json"; sarif="$dir/rewrap.sarif"; md="$dir/rewrap.md"
 
-args=(scan "${INPUT_PATH:-.}" --format json -o "$json" --secrecy-years "${INPUT_SECRECY_YEARS:-5}")
+args=(scan "${INPUT_PATH:-.}" --format json -o "$json" --secrecy-years "${INPUT_SECRECY_YEARS:-10}")
 [ -n "${INPUT_FAIL_ON:-}" ] && args+=(--fail-on "$INPUT_FAIL_ON")
 rewrap "${args[@]}"
 code=$?

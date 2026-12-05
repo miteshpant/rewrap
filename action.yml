@@ -13,7 +13,7 @@ inputs:
     default: ""
   secrecy-years:
     description: How long the data must stay confidential; 10+ makes quantum-vulnerable findings critical
-    default: "5"
+    default: "10"
   upload-sarif:
     description: Upload results to GitHub code scanning (needs permissions security-events write)
     default: "true"

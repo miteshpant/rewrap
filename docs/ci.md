@@ -24,7 +24,7 @@ jobs:
 | --- | --- | --- |
 | `path` | `.` | Directory, `s3://…`, `tls://host`, or a database URL |
 | `fail-on` | (none) | Fail when a finding reaches `critical`, `high`, `medium` or `low` |
-| `secrecy-years` | `5` | Confidentiality horizon; 10+ makes quantum-vulnerable findings critical |
+| `secrecy-years` | `10` | Confidentiality horizon; 10+ makes quantum-vulnerable findings critical |
 | `upload-sarif` | `true` | Send results to code scanning (`security-events: write`) |
 | `comment` | `false` | Post or update one summary comment on pull requests (`pull-requests: write`) |
 | `version` | the action's tag | Release to download; anything that is not a release tag builds from source |

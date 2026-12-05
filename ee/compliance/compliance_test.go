@@ -182,3 +182,20 @@ func TestCompleteEvidenceCanPass(t *testing.T) {
 		t.Fatalf("complete clean evidence should pass: %+v", control(t, r, "PQC-2"))
 	}
 }
+
+func TestPCIUsesTypedEvidence(t *testing.T) {
+	code := scan.Finding{Location: "/repo/main.go", Line: 12, Format: scan.FormatCode, Risk: algo.RiskHigh, Detail: "line 12: hardcoded private key → RSA",
+		Labels: map[string]string{"key_unencrypted": "yes"}}
+	endpoint := scan.Finding{Location: "tls://old.example.com:443", Format: "TLS endpoint", Risk: algo.RiskMedium,
+		Labels: map[string]string{"expired": "yes"}}
+	in := input(code, endpoint)
+	in.Sources[0].Assessment = "complete"
+	r, _ := Evaluate("pci-dss-4", in)
+	if c := control(t, r, "PCI-3.6"); c.Status != StatusFail {
+		t.Fatalf("hardcoded private key in source passes PCI-3.6: %+v", c)
+	}
+	r, _ = Evaluate("dora", in)
+	if c := control(t, r, "DORA-7"); c.Status != StatusFail || !strings.Contains(strings.Join(c.Examples, " "), "tls://old.example.com:443") {
+		t.Fatalf("an expired certificate on a TLS endpoint is not reported: %+v", c)
+	}
+}

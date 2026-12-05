@@ -566,3 +566,18 @@ func TestMisuseCommand(t *testing.T) {
 		t.Fatalf("rules: %+v", r)
 	}
 }
+
+func TestDefaultSecrecyIsTenYears(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "x.txt"), []byte("x"), 0o644)
+	out := filepath.Join(dir, "s.json")
+	cli(t, "", "scan", dir, "--format", "json", "-o", out)
+	b, _ := os.ReadFile(out)
+	var res struct {
+		Secrecy int `json:"secrecy_years"`
+	}
+	json.Unmarshal(b, &res)
+	if res.Secrecy != 10 {
+		t.Fatalf("default secrecy horizon %d, want 10 (the same as rewrap aws and plans)", res.Secrecy)
+	}
+}

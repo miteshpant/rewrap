@@ -516,7 +516,7 @@ func cmdScan(e *env, args []string) error {
 	c := addCommon(fs)
 	format := fs.String("format", "", "output format: html, json, sarif, csv, cyclonedx (default: from -o extension, else a text summary)")
 	out := fs.String("o", "", "write the report to this file")
-	secrecy := fs.Int("secrecy-years", 5, "how long the data must stay confidential (10+ makes quantum-vulnerable findings critical)")
+	secrecy := fs.Int("secrecy-years", 10, "how long the data must stay confidential (10+ makes quantum-vulnerable findings critical)")
 	minRisk := fs.String("min-risk", "none", "only list findings at or above this risk")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
 	target := fs.String("target", "", "flag RWP files that do not meet this policy")

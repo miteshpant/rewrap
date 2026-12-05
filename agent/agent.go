@@ -119,7 +119,7 @@ func New(cfg Config, version string) (*Agent, error) {
 		cfg.StateDir = filepath.Join(home, ".rewrap", "agent")
 	}
 	if cfg.SecrecyYears == 0 {
-		cfg.SecrecyYears = 5
+		cfg.SecrecyYears = 10
 	}
 	interval := 15 * time.Second
 	if cfg.PollInterval != "" {

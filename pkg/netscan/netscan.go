@@ -377,6 +377,7 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 			f.Labels["verified"] = "yes"
 		}
 		if time.Now().After(leaf.NotAfter) {
+			f.Labels["expired"] = "yes"
 			notes = append(notes, "certificate expired")
 		}
 	}

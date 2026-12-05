@@ -436,6 +436,7 @@ func detectPGP(_ string, data []byte, _ Options) *Finding {
 			if !p.Encrypted {
 				f.Format = FormatOpenPGPKey
 				f.note("unencrypted secret key")
+				f.label("key_unencrypted", "yes")
 				f.minRisk = max(f.minRisk, algo.RiskHigh)
 			}
 			if !p.IsSubkey {
@@ -491,6 +492,11 @@ func detectPEM(name string, data []byte, o Options) *Finding {
 			setFormat(FormatPrivateKey)
 			f.note("encrypted PKCS#8 private key (algorithm hidden until decrypted)")
 			oidScan(f, b.Bytes)
+			// The key algorithm is hidden, but private keys in PEM files are
+			// RSA or elliptic-curve in practice: quantum-vulnerable until
+			// shown otherwise.
+			f.addInfo(algo.Info{Name: "private key (algorithm hidden by encryption)", Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskHigh,
+				Advice: "Encrypted private key: decrypt it once to inventory its algorithm; RSA and elliptic-curve keys are quantum-vulnerable."})
 			f.minRisk = max(f.minRisk, algo.RiskMedium)
 			if f.Advice == "" {
 				f.Advice = "Private keys belong in a KMS or HSM; inventory and rotate this key."
@@ -527,6 +533,7 @@ func certInfo(f *Finding, c *x509.Certificate) {
 		f.label("not_after", c.NotAfter.UTC().Format(time.RFC3339))
 	}
 	if time.Now().After(c.NotAfter) {
+		f.label("expired", "yes")
 		f.note("certificate %s expired on %s", c.Subject.CommonName, c.NotAfter.UTC().Format("2006-01-02"))
 		f.minRisk = max(f.minRisk, algo.RiskMedium)
 	}
@@ -566,13 +573,17 @@ func privateKeyInfo(f *Finding, b *pem.Block) {
 		}
 	case "EC PRIVATE KEY":
 		if k, err := x509.ParseECPrivateKey(b.Bytes); err == nil {
-			name = keyAlgo(k)
+			f.addInfo(ecPrivateKey(k.Curve.Params().Name))
 		}
 	case "DSA PRIVATE KEY":
 		name = "DSA"
 	case "PRIVATE KEY":
 		if k, err := x509.ParsePKCS8PrivateKey(b.Bytes); err == nil {
 			name = keyAlgo(k)
+			if ek, ok := k.(*ecdsa.PrivateKey); ok {
+				f.addInfo(ecPrivateKey(ek.Curve.Params().Name))
+				name = ""
+			}
 			if _, ok := k.(interface{ Bytes() []byte }); ok && name == "" {
 				name = "X25519"
 			}
@@ -584,10 +595,21 @@ func privateKeyInfo(f *Finding, b *pem.Block) {
 		f.add(name)
 	}
 	f.note("unencrypted private key at rest")
+	f.label("key_unencrypted", "yes")
 	f.minRisk = max(f.minRisk, algo.RiskHigh)
 	if f.Advice == "" {
 		f.Advice = "Unencrypted private key on disk: move it into a KMS/HSM or encrypt it, then rotate it."
 	}
+}
+
+// ecPrivateKey describes an EC private key. Unlike a certificate's public
+// key, nothing says whether the key signs (ECDSA) or agrees keys (ECDH), so
+// it is treated as a key-establishment key: data protected with it must stay
+// secret as long as the data does.
+func ecPrivateKey(curve string) algo.Info {
+	i := algo.Classify("ECDH-" + curve)
+	i.Name = "EC " + curve + " private key (ECDH or ECDSA)"
+	return i
 }
 
 func sshKeyInfo(f *Finding, b []byte) {
@@ -639,6 +661,7 @@ func sshKeyInfo(f *Finding, b []byte) {
 	}
 	if cipher == "none" {
 		f.note("unencrypted private key at rest")
+		f.label("key_unencrypted", "yes")
 		f.minRisk = max(f.minRisk, algo.RiskHigh)
 		f.Advice = "Unencrypted SSH private key: protect it with a passphrase or a hardware token, then rotate it."
 	} else {
@@ -831,9 +854,34 @@ func detectDERCert(_ string, data []byte, _ Options) *Finding {
 	return f
 }
 
+// pkcs7Data and pkcs7SignedData are the content types a PFX wraps.
+var (
+	oidPKCS7Data, _       = asn1.Marshal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 1})
+	oidPKCS7SignedData, _ = asn1.Marshal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 2})
+)
+
+// looksLikePFX recognizes PKCS#12 by structure: SEQUENCE { INTEGER 3,
+// SEQUENCE { pkcs7-data or signedData, ... } }.
+func looksLikePFX(data []byte) bool {
+	var outer asn1.RawValue
+	if _, err := asn1.Unmarshal(data, &outer); err != nil || outer.Tag != asn1.TagSequence {
+		return false
+	}
+	var version int
+	rest, err := asn1.Unmarshal(outer.Bytes, &version)
+	if err != nil || version != 3 {
+		return false
+	}
+	var auth asn1.RawValue
+	if _, err := asn1.Unmarshal(rest, &auth); err != nil || auth.Tag != asn1.TagSequence {
+		return false
+	}
+	return bytes.HasPrefix(auth.Bytes, oidPKCS7Data) || bytes.HasPrefix(auth.Bytes, oidPKCS7SignedData)
+}
+
 func detectPKCS12(name string, data []byte, _ Options) *Finding {
 	ext := strings.ToLower(filepath.Ext(name))
-	if (ext != ".p12" && ext != ".pfx") || len(data) < 4 || data[0] != 0x30 {
+	if len(data) < 4 || data[0] != 0x30 || ((ext != ".p12" && ext != ".pfx") && !looksLikePFX(data)) {
 		return nil
 	}
 	f := &Finding{Format: FormatPKCS12, Migrate: MigrateManual}

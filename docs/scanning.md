@@ -8,7 +8,7 @@ rewrap scan <path | s3://bucket/prefix> [flags]
 | --- | --- |
 | `-o file` | Write a report; the format follows the extension (`.html`, `.json`, `.sarif`, `.csv`) |
 | `--format` | `html`, `json`, `sarif` or `csv` (default: a terminal summary) |
-| `--secrecy-years N` | How long the data must stay confidential (default 5). Quantum-vulnerable protection for 10+ years is scored critical |
+| `--secrecy-years N` | How long the data must stay confidential (default 10, the same everywhere). Quantum-vulnerable protection for 10+ years is scored critical |
 | `--min-risk R` | List only findings at or above `none`, `low`, `medium`, `high` or `critical` (all are counted) |
 | `--fail-on R` | Exit with code 3 when a finding reaches this risk (for CI) |
 | `--target P` | Flag RWP files that do not meet policy `P` |
