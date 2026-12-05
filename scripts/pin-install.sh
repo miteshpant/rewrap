@@ -17,9 +17,11 @@ pinned=$(grep -E "^[0-9a-f]{64}  rewrap_${version#v}_(linux|darwin)_(amd64|arm64
 
 grep -q '^PINNED_VERSION=""$' "$src" && grep -q '^PINNED_SUMS=""$' "$src" \
   || { echo "install.sh has no empty PINNED_VERSION and PINNED_SUMS lines" >&2; exit 1; }
-awk -v v="$version" -v s="$pinned" '
-  $0 == "PINNED_VERSION=\"\"" { print "PINNED_VERSION=\"" v "\""; next }
-  $0 == "PINNED_SUMS=\"\""    { print "PINNED_SUMS=\"" s "\""; next }
+# Through the environment, not awk -v: BSD awk (macOS) rejects newlines
+# in -v values.
+PIN_VERSION="$version" PIN_SUMS="$pinned" awk '
+  $0 == "PINNED_VERSION=\"\"" { print "PINNED_VERSION=\"" ENVIRON["PIN_VERSION"] "\""; next }
+  $0 == "PINNED_SUMS=\"\""    { print "PINNED_SUMS=\"" ENVIRON["PIN_SUMS"] "\""; next }
   { print }
 ' "$src" > "$out"
 chmod 755 "$out"
