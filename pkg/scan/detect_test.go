@@ -445,3 +445,67 @@ func TestTargetPolicyForOtherFormats(t *testing.T) {
 		t.Fatalf("unrelated policy advice: %q", f.Advice)
 	}
 }
+
+func TestPrivateKeyVerdicts(t *testing.T) {
+	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.MarshalECPrivateKey(ec)
+	ecPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})
+	f := Detect("k.pem", ecPEM, Options{SecrecyYears: 25})
+	// An EC key can do ECDH as well as ECDSA: with a 25-year secrecy horizon
+	// it is critical, like any quantum-vulnerable key-establishment key.
+	if f == nil || f.Risk != algo.RiskCritical || !f.QuantumVulnerable {
+		t.Fatalf("EC private key at 25 years: %+v", f)
+	}
+	if f.Labels["key_unencrypted"] != "yes" {
+		t.Fatalf("unencrypted key not labelled: %+v", f.Labels)
+	}
+
+	// An encrypted PKCS#8 key still holds a classical private key.
+	enc := pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: []byte{0x30, 0x03, 0x02, 0x01, 0x00}})
+	f = Detect("enc.pem", enc, Options{SecrecyYears: 25})
+	if f == nil || !f.QuantumVulnerable || f.Risk < algo.RiskHigh {
+		t.Fatalf("encrypted private key hides quantum exposure: %+v", f)
+	}
+}
+
+func TestPKCS12IsDetectedByContent(t *testing.T) {
+	// A minimal PFX: SEQUENCE { INTEGER 3, ContentInfo { pkcs7-data, ... } }
+	type contentInfo struct {
+		Type    asn1.ObjectIdentifier
+		Content asn1.RawValue `asn1:"explicit,tag:0"`
+	}
+	ci := contentInfo{Type: asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 1}, Content: asn1.RawValue{Tag: 4, Bytes: []byte("safe contents")}}
+	p12, err := asn1.Marshal(struct {
+		Version int
+		Auth    contentInfo
+	}{3, ci})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := Detect("a.p12", p12, Options{}), Detect("backup.bin", p12, Options{})
+	if a == nil || b == nil || b.Format != FormatPKCS12 {
+		t.Fatalf("PKCS#12 depends on the file name: %+v vs %+v", a, b)
+	}
+}
+
+// A DER certificate under 256 bytes uses the short length form (0x30 0x81)
+// and must be recognised like a longer one (0x30 0x82).
+func TestShortDERCertificate(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(der) >= 256 || der[1] != 0x81 {
+		t.Fatalf("fixture is %d bytes (%#x); want the short form", len(der), der[1])
+	}
+	f := Detect("tiny.der", der, Options{})
+	if f == nil || f.Format != FormatCertificate || !hasAlgo(f, "Ed25519") {
+		t.Fatalf("short DER certificate: %+v", f)
+	}
+	// Trailing bytes after the certificate are tolerated, as before.
+	if f := Detect("tiny.cer", append(der, 0, 0), Options{}); f == nil || f.Format != FormatCertificate {
+		t.Fatalf("with trailing bytes: %+v", f)
+	}
+}

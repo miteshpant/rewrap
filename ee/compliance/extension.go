@@ -53,7 +53,7 @@ func (x *Extension) report(w http.ResponseWriter, r *http.Request, p *api.Princi
 		server.WriteError(w, 404, err.Error())
 		return
 	}
-	x.s.Audit(p.Name, "compliance.report", rep.Pack.ID, "")
+	x.s.AuditRead(p, "compliance.report", rep.Pack.ID)
 	if r.URL.Query().Get("format") == "html" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		HTML(w, rep)
@@ -71,5 +71,5 @@ func (x *Extension) cbom(w http.ResponseWriter, _ *http.Request, p *api.Principa
 	w.Header().Set("Content-Type", "application/vnd.cyclonedx+json")
 	w.Header().Set("Content-Disposition", `attachment; filename="rewrap-cbom.cdx.json"`)
 	cbom.Write(w, results...)
-	x.s.Audit(p.Name, "cbom.export", "", "")
+	x.s.AuditRead(p, "cbom.export", "")
 }

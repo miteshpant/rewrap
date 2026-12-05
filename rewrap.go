@@ -12,7 +12,10 @@
 package rewrap
 
 import (
+	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"sync"
@@ -146,6 +149,40 @@ func (c *Client) RewrapStream(dst io.Writer, src io.Reader, policyName string) e
 		return err
 	}
 	return rwp.Rewrap(dst, src, c.Identities(), rwp.RewrapOptions{Policy: p.Name, Recipients: ws})
+}
+
+// RekeyStream re-encrypts src under the named policy with a fresh data key
+// (full re-encryption, streaming). Unlike RewrapStream, nothing from the old
+// file survives: a copy of the old file and its broken key reveal nothing
+// about the new one. It returns the SHA-256 of the plaintext for
+// verification. Metadata is carried over.
+func (c *Client) RekeyStream(dst io.Writer, src io.Reader, policyName string) ([]byte, error) {
+	p, ws, err := c.Wrappers(policyName)
+	if err != nil {
+		return nil, err
+	}
+	br := bufio.NewReaderSize(src, rwp.MaxHeaderSize+64)
+	var meta map[string]string
+	if prefix, err := br.Peek(8); err == nil {
+		n := int(binary.BigEndian.Uint32(prefix[4:8]))
+		if raw, err := br.Peek(min(8+n, rwp.MaxHeaderSize+8)); err == nil {
+			if h, err := rwp.ReadHeader(bytes.NewReader(append(append([]byte{}, raw...), make([]byte, 32)...))); err == nil {
+				meta = h.Meta
+			}
+		}
+	}
+	pr, pw := io.Pipe()
+	h := sha256.New()
+	go func() {
+		_, err := rwp.Decrypt(io.MultiWriter(pw, h), br, c.Identities()...)
+		pw.CloseWithError(err) // a failed or truncated decryption fails the encryption too
+	}()
+	err = rwp.Encrypt(dst, pr, rwp.EncryptOptions{Policy: p.Name, Recipients: ws, Meta: meta})
+	pr.CloseWithError(err)
+	if err != nil {
+		return nil, err
+	}
+	return h.Sum(nil), nil
 }
 
 // Rewrap upgrades a ciphertext to the named policy without re-encrypting

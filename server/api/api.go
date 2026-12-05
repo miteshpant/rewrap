@@ -39,6 +39,18 @@ type Principal struct {
 	Email string `json:"email,omitempty"`
 }
 
+// Actor is how a principal is recorded in the audit log: the display name
+// (which users control) plus the immutable ID, so names cannot be spoofed.
+func Actor(p *Principal) string {
+	if p == nil {
+		return "unknown"
+	}
+	if p.ID == "" || p.ID == p.Name {
+		return p.Name
+	}
+	return p.Name + " <" + p.ID + ">"
+}
+
 // Job kinds.
 const (
 	JobScan    = "scan"
@@ -81,6 +93,15 @@ type Heartbeat struct {
 	Hostname   string   `json:"hostname,omitempty"`
 	Sources    []string `json:"sources"`
 	CanMigrate bool     `json:"can_migrate"`
+	// Running lists the jobs the agent is working on: their leases are
+	// renewed, and the response says which of them to cancel.
+	Running []string `json:"running,omitempty"`
+}
+
+// HeartbeatResponse answers a heartbeat.
+type HeartbeatResponse struct {
+	Status string   `json:"status"`
+	Cancel []string `json:"cancel,omitempty"` // running jobs an operator cancelled
 }
 
 // JobRequest creates a job.
@@ -90,6 +111,9 @@ type JobRequest struct {
 	Location     string `json:"location"`
 	Policy       string `json:"policy,omitempty"`
 	SecrecyYears int    `json:"secrecy_years,omitempty"`
+	// HeaderOnly migrates RWP files by rewriting only the header (the data
+	// key stays the same: older copies stay exposed). Default: re-encrypt.
+	HeaderOnly bool `json:"header_only,omitempty"`
 }
 
 // Job is a unit of work for an agent.
@@ -101,6 +125,7 @@ type Job struct {
 	Location     string         `json:"location"`
 	Policy       string         `json:"policy,omitempty"`
 	SecrecyYears int            `json:"secrecy_years,omitempty"`
+	HeaderOnly   bool           `json:"header_only,omitempty"`
 	Status       string         `json:"status"`
 	CreatedBy    string         `json:"created_by,omitempty"`
 	Created      time.Time      `json:"created"`
@@ -133,6 +158,8 @@ type ScanSummary struct {
 	QuantumVulnerable int       `json:"quantum_vulnerable"`
 	Critical          int       `json:"critical"`
 	High              int       `json:"high"`
+	Errors            int       `json:"errors"`
+	Assessment        string    `json:"assessment"` // complete, partial or none
 }
 
 // TrendPoint is one scan in the score history.
@@ -145,6 +172,8 @@ type TrendPoint struct {
 // Overview aggregates the latest scan of every source.
 type Overview struct {
 	Score             int            `json:"score"`
+	Assessment        string         `json:"assessment"` // complete, partial or none (nothing scanned)
+	Errors            int            `json:"errors"`
 	Sources           int            `json:"sources"`
 	Objects           int            `json:"objects"`
 	Findings          int            `json:"findings"`

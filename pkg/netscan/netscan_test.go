@@ -162,3 +162,75 @@ func TestScanManyTargetsAndUnreachable(t *testing.T) {
 		t.Fatalf("result %+v", res)
 	}
 }
+
+// A server that supports the hybrid group but picks X25519 whenever a
+// client also offers it gives real clients (browsers offer both) classical
+// key exchange: it is not post-quantum.
+func TestTLSPreferringClassicalIsNotPostQuantum(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	base := srv.TLS.Clone()
+	// Picks X25519 whenever the client offers it, like many servers.
+	srv.TLS.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		cc := base.Clone()
+		for _, g := range hello.SupportedCurves {
+			if g == tls.X25519 {
+				cc.CurvePreferences = []tls.CurveID{tls.X25519}
+			}
+		}
+		return cc, nil
+	}
+	f := probe(t, "tls://"+strings.TrimPrefix(srv.URL, "https://"))
+	if f.Labels["pq_key_exchange"] == "yes" || !f.QuantumVulnerable || f.Risk < algo.RiskHigh {
+		t.Fatalf("server preferring classical reported as post-quantum: %+v risk=%v", f.Labels, f.Risk)
+	}
+	if f.Labels["pq_key_exchange"] != "supported, not preferred" || !strings.Contains(f.Advice, "prefer") {
+		t.Fatalf("labels %+v advice %q", f.Labels, f.Advice)
+	}
+}
+
+func TestTLSWeakSuitesAreFound(t *testing.T) {
+	f := probe(t, tlsServer(t, func(c *tls.Config) {
+		c.MinVersion, c.MaxVersion = tls.VersionTLS10, tls.VersionTLS12
+		c.CipherSuites = []uint16{tls.TLS_RSA_WITH_3DES_EDE_CBC_SHA, tls.TLS_RSA_WITH_AES_128_CBC_SHA}
+	}))
+	n := names(f)
+	if f.Labels["legacy_versions"] != "yes" || !strings.Contains(n, "3DES") || !strings.Contains(f.Labels["weak_suites"], "TLS_RSA_WITH_3DES_EDE_CBC_SHA") {
+		t.Fatalf("TLS 1.0 + 3DES + RSA key transport server looks clean: %+v (%s)", f.Labels, n)
+	}
+}
+
+func TestSSHUnknownKexAndWeakMACs(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	signer, _ := ssh.NewSignerFromKey(priv)
+	cfg := &ssh.ServerConfig{NoClientAuth: true, Config: ssh.Config{
+		KeyExchanges: []string{"diffie-hellman-group-exchange-sha256"},
+		Ciphers:      []string{"aes128-ctr"},
+		MACs:         []string{"hmac-sha1"},
+	}}
+	cfg.AddHostKey(signer)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() { ssh.NewServerConn(c, cfg); c.Close() }()
+		}
+	}()
+	f := probe(t, "ssh://"+l.Addr().String())
+	n := names(f)
+	if !f.QuantumVulnerable || !strings.Contains(n, "diffie-hellman-group-exchange-sha256") || f.Labels["pq_key_exchange"] != "no" {
+		t.Fatalf("unrecognised classical key exchange not reported: %s %+v", n, f.Labels)
+	}
+	if !strings.Contains(f.Labels["macs"], "hmac-sha1") || !strings.Contains(n, "hmac-sha1") {
+		t.Fatalf("weak MAC not reported: %s %+v", n, f.Labels)
+	}
+}

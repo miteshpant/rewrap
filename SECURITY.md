@@ -19,7 +19,14 @@ lose or corrupt data), the server and agent.
 
 ## Crashes found by fuzzing
 
-Every parser of untrusted input is fuzzed daily. Crashes reachable from
+A scheduled workflow fuzzes these parsers daily: the RWP format, OpenPGP messages and key rings, age files and recipients,
+hybrid signature envelopes, policy and planning files, the scanner's
+detectors and archive reader, library detection, the Go misuse checker, CBOM
+import, readiness target lists, SSH key-exchange messages from probed servers,
+endpoint targets, and keyring files and imported public keys.
+Not fuzzed yet: TLS handshakes (parsed by Go's crypto/tls), JSON from the
+control plane API and from KMS providers (parsed by encoding/json into fixed
+types). Crashes reachable from
 input on disk, the network or the API are treated as security issues: fixed
 first, disclosed in an advisory with the fix, and added to the seed corpus as
 regression tests. Maintainers triage fuzzing failures within 3 working days.

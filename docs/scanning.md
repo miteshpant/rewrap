@@ -8,7 +8,7 @@ rewrap scan <path | s3://bucket/prefix> [flags]
 | --- | --- |
 | `-o file` | Write a report; the format follows the extension (`.html`, `.json`, `.sarif`, `.csv`) |
 | `--format` | `html`, `json`, `sarif` or `csv` (default: a terminal summary) |
-| `--secrecy-years N` | How long the data must stay confidential (default 5). Quantum-vulnerable protection for 10+ years is scored critical |
+| `--secrecy-years N` | How long the data must stay confidential (default 10, the same everywhere). Quantum-vulnerable protection for 10+ years is scored critical |
 | `--min-risk R` | List only findings at or above `none`, `low`, `medium`, `high` or `critical` (all are counted) |
 | `--fail-on R` | Exit with code 3 when a finding reaches this risk (for CI) |
 | `--target P` | Flag RWP files that do not meet policy `P` |
@@ -34,5 +34,34 @@ years; broken ciphers (3DES, RC4, ZipCrypto, RSA below 2048) are
 AES-256-GCM, ML-KEM and ML-DSA are **none**. Unencrypted private keys are at
 least **high**.
 
-The exposure score is `100 − risk-weighted share of findings`: 100 means
-nothing found is at risk, 0 means everything found is critical.
+## How deep a scan looks
+
+Every object's first 256 KiB identify its format. Beyond that, a scan also:
+
+- opens ZIP, tar and tar.gz archives (two levels deep, members up to 64 MiB,
+  archives up to 256 MiB) and reports members as `archive.tgz!path/in/archive`;
+- finds encrypted entries anywhere in a ZIP, not only the first;
+- reads text files in full (up to 256 MiB) for private keys further in, keys
+  embedded in JSON with escaped newlines (cloud service-account files), and
+  base64-encoded keys (Kubernetes Secrets, environment files).
+
+Binary files are judged by their head only. `--shallow` turns the deep pass
+off for speed.
+
+The exposure score starts at 100 and loses 25 points per critical finding, 10
+per high, 3 per medium and 1 per low, down to 0. The worst finding also caps
+it: any critical keeps it below 40, any high below 70, any medium below 90.
+It counts only findings at risk, never safe ones, so a pile of harmless files
+cannot make real problems look small.
+
+Every result also says how complete its evidence is (`assessment`):
+
+| Assessment | Meaning |
+| --- | --- |
+| `complete` | Everything was read. |
+| `partial` | Some objects or directories could not be read, or the scan stopped at `--max-objects`. The score covers only what was read. |
+| `none` | Nothing could be read (for example every request was denied). The score is 0 and reports say "not assessed": missing evidence is never a clean result. |
+
+Compliance controls never pass on missing evidence: with no readable sources
+they are "not assessed", and with partial sources a clean result becomes a
+warning that names the incomplete sources.

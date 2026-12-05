@@ -29,3 +29,15 @@ func FuzzDetect(f *testing.F) {
 		}
 	})
 }
+
+// FuzzDeep: archives and text files from disk are untrusted; deep
+// scanning must never panic or hang.
+func FuzzDeep(f *testing.F) {
+	f.Add([]byte("PK\x03\x04garbage"), "a.zip")
+	f.Add([]byte{0x1f, 0x8b, 0x08, 0x00}, "a.tgz")
+	f.Add([]byte("data: LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0tLQ=="), "s.yaml")
+	f.Add([]byte(`{"private_key":"-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"}`), "k.json")
+	f.Fuzz(func(t *testing.T, data []byte, name string) {
+		deepFindings(name, data, nil, Options{}, 0)
+	})
+}

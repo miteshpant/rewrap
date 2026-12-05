@@ -13,6 +13,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/acm"
 	acmtypes "github.com/aws/aws-sdk-go-v2/service/acm/types"
+	apigw "github.com/aws/aws-sdk-go-v2/service/apigateway"
+	apigw2 "github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
+	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
+	clb "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing"
 	elb "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	elbtypes "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
@@ -27,7 +31,7 @@ const (
 	FormatKMSKey      = "Cloud KMS key"
 	FormatCloudCert   = "Cloud certificate"
 	FormatLBListener  = "Load balancer TLS listener"
-	AWSPermissionsDoc = "kms:ListKeys, kms:DescribeKey, acm:ListCertificates, elasticloadbalancing:DescribeLoadBalancers, elasticloadbalancing:DescribeListeners"
+	AWSPermissionsDoc = "kms:ListKeys, kms:DescribeKey, acm:ListCertificates, elasticloadbalancing:DescribeLoadBalancers, elasticloadbalancing:DescribeListeners, elasticloadbalancing:DescribeSSLPolicies, elasticloadbalancing:DescribeLoadBalancerPolicies, cloudfront:ListDistributions, apigateway:GET"
 )
 
 // KMSAPI is the subset of the KMS client used (read-only).
@@ -45,6 +49,7 @@ type ACMAPI interface {
 type ELBAPI interface {
 	DescribeLoadBalancers(context.Context, *elb.DescribeLoadBalancersInput, ...func(*elb.Options)) (*elb.DescribeLoadBalancersOutput, error)
 	DescribeListeners(context.Context, *elb.DescribeListenersInput, ...func(*elb.Options)) (*elb.DescribeListenersOutput, error)
+	DescribeSSLPolicies(context.Context, *elb.DescribeSSLPoliciesInput, ...func(*elb.Options)) (*elb.DescribeSSLPoliciesOutput, error)
 }
 
 // AWSRegion holds the clients for one region. Nil clients are skipped.
@@ -53,6 +58,13 @@ type AWSRegion struct {
 	KMS    KMSAPI
 	ACM    ACMAPI
 	ELB    ELBAPI
+	// Classic Load Balancers, API Gateway custom domains (REST, and HTTP
+	// and WebSocket APIs), and CloudFront, which is global: set it on one
+	// region only.
+	CLB          ClassicELBAPI
+	APIGateway   APIGatewayAPI
+	APIGatewayV2 APIGatewayV2API
+	CloudFront   CloudFrontAPI
 }
 
 // NewAWS builds clients for the given regions from the default credential
@@ -64,7 +76,12 @@ func NewAWS(ctx context.Context, regions []string) ([]AWSRegion, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, AWSRegion{Region: r, KMS: kms.NewFromConfig(cfg), ACM: acm.NewFromConfig(cfg), ELB: elb.NewFromConfig(cfg)})
+		reg := AWSRegion{Region: r, KMS: kms.NewFromConfig(cfg), ACM: acm.NewFromConfig(cfg), ELB: elb.NewFromConfig(cfg),
+			CLB: clb.NewFromConfig(cfg), APIGateway: apigw.NewFromConfig(cfg), APIGatewayV2: apigw2.NewFromConfig(cfg)}
+		if len(out) == 0 {
+			reg.CloudFront = cloudfront.NewFromConfig(cfg)
+		}
+		out = append(out, reg)
 	}
 	return out, nil
 }
@@ -79,16 +96,29 @@ func ScanAWS(ctx context.Context, regions []AWSRegion, o scan.Options) *scan.Res
 	res := &scan.Result{Tool: "rewrap", Version: scan.ToolVersion, Source: "aws://" + strings.Join(names, ","), Started: time.Now().UTC(), Secrecy: o.SecrecyYears,
 		Summary: scan.Summary{ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}}}
 	add := func(f *scan.Finding) { res.Add(*f.Finalize(o), algo.RiskNone) }
+	seen := func() { res.Summary.Objects++ } // every resource examined, found or not
 	fail := func(region, what string, err error) { res.AddError(fmt.Sprintf("%s %s: %v", region, what, err)) }
 	for _, r := range regions {
 		if r.KMS != nil {
-			scanKMS(ctx, r, add, fail)
+			scanKMS(ctx, r, add, seen, fail)
 		}
 		if r.ACM != nil {
-			scanACM(ctx, r, add, fail)
+			scanACM(ctx, r, add, seen, fail)
 		}
 		if r.ELB != nil {
-			scanELB(ctx, r, add, fail)
+			scanELB(ctx, r, add, seen, fail)
+		}
+		if r.CLB != nil {
+			scanClassicELB(ctx, r, add, seen, fail)
+		}
+		if r.APIGateway != nil {
+			scanAPIGateway(ctx, r, add, seen, fail)
+		}
+		if r.APIGatewayV2 != nil {
+			scanAPIGatewayV2(ctx, r, add, seen, fail)
+		}
+		if r.CloudFront != nil {
+			scanCloudFront(ctx, r, add, seen, fail)
 		}
 	}
 	res.Finish()
@@ -125,7 +155,7 @@ func kmsAlgorithm(spec kmstypes.KeySpec, usage kmstypes.KeyUsageType) string {
 	return s
 }
 
-func scanKMS(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail func(string, string, error)) {
+func scanKMS(ctx context.Context, r AWSRegion, add func(*scan.Finding), seen func(), fail func(string, string, error)) {
 	in := &kms.ListKeysInput{}
 	for {
 		out, err := r.KMS.ListKeys(ctx, in)
@@ -134,6 +164,7 @@ func scanKMS(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail fun
 			return
 		}
 		for _, k := range out.Keys {
+			seen()
 			d, err := r.KMS.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: k.KeyId})
 			if err != nil {
 				fail(r.Region, "kms:DescribeKey "+aws.ToString(k.KeyId), err)
@@ -176,7 +207,7 @@ func certAlgorithm(k acmtypes.KeyAlgorithm) string {
 	return s
 }
 
-func scanACM(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail func(string, string, error)) {
+func scanACM(ctx context.Context, r AWSRegion, add func(*scan.Finding), seen func(), fail func(string, string, error)) {
 	// Without Includes, ListCertificates returns only RSA_1024 and RSA_2048
 	// certificates; ask for every key type.
 	in := &acm.ListCertificatesInput{Includes: &acmtypes.Filters{KeyTypes: acmtypes.KeyAlgorithm("").Values()}}
@@ -187,6 +218,7 @@ func scanACM(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail fun
 			return
 		}
 		for _, c := range out.CertificateSummaryList {
+			seen()
 			arn := aws.ToString(c.CertificateArn)
 			id := arn[strings.LastIndex(arn, "/")+1:]
 			a := algo.Classify(certAlgorithm(c.KeyAlgorithm))
@@ -206,8 +238,53 @@ func scanACM(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail fun
 	}
 }
 
-func scanELB(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail func(string, string, error)) {
+// policyDetails adds what a TLS security policy allows: old protocol
+// versions and RSA key transport suites are reported whatever its name says.
+func policyDetails(ctx context.Context, r AWSRegion, name string, cache map[string]*elbtypes.SslPolicy, f *scan.Finding) {
+	p, ok := cache[name]
+	if !ok {
+		out, err := r.ELB.DescribeSSLPolicies(ctx, &elb.DescribeSSLPoliciesInput{Names: []string{name}})
+		if err == nil && len(out.SslPolicies) > 0 {
+			p = &out.SslPolicies[0]
+		}
+		cache[name] = p
+	}
+	if p == nil {
+		f.Labels["policy_details"] = "unavailable (needs elasticloadbalancing:DescribeSSLPolicies)"
+		return
+	}
+	f.Labels["ssl_protocols"] = strings.Join(p.SslProtocols, ",")
+	for _, v := range p.SslProtocols {
+		switch v {
+		case "TLSv1", "TLSv1.0":
+			f.Algorithms = append(f.Algorithms, algo.Classify("TLS 1.0"))
+		case "TLSv1.1":
+			f.Algorithms = append(f.Algorithms, algo.Classify("TLS 1.1"))
+		case "SSLv3":
+			f.Algorithms = append(f.Algorithms, algo.Classify("SSL 3.0"))
+		}
+	}
+	var rsaKex []string
+	for _, c := range p.Ciphers {
+		n := aws.ToString(c.Name)
+		// OpenSSL-style names: ECDHE-/DHE- prefixes are ephemeral key
+		// exchange, TLS_ names are TLS 1.3 suites; the rest are RSA key
+		// transport.
+		if n != "" && !strings.HasPrefix(n, "ECDHE-") && !strings.HasPrefix(n, "DHE-") && !strings.HasPrefix(n, "TLS_") {
+			rsaKex = append(rsaKex, n)
+		}
+	}
+	if len(rsaKex) > 0 {
+		a := algo.Classify("RSA")
+		a.Advice = "The policy allows RSA key transport suites (" + strings.Join(rsaKex, ", ") + "): no forward secrecy, quantum-vulnerable. Choose a policy without them."
+		f.Algorithms = append(f.Algorithms, a)
+		f.Labels["rsa_key_transport"] = strings.Join(rsaKex, ",")
+	}
+}
+
+func scanELB(ctx context.Context, r AWSRegion, add func(*scan.Finding), seen func(), fail func(string, string, error)) {
 	in := &elb.DescribeLoadBalancersInput{}
+	policies := map[string]*elbtypes.SslPolicy{}
 	for {
 		out, err := r.ELB.DescribeLoadBalancers(ctx, in)
 		if err != nil {
@@ -217,6 +294,7 @@ func scanELB(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail fun
 		for _, lb := range out.LoadBalancers {
 			ls, err := r.ELB.DescribeListeners(ctx, &elb.DescribeListenersInput{LoadBalancerArn: lb.LoadBalancerArn})
 			if err != nil {
+				seen() // the load balancer could not be examined
 				fail(r.Region, "elasticloadbalancing:DescribeListeners "+aws.ToString(lb.LoadBalancerName), err)
 				continue
 			}
@@ -224,6 +302,7 @@ func scanELB(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail fun
 				if l.Protocol != elbtypes.ProtocolEnumHttps && l.Protocol != elbtypes.ProtocolEnumTls {
 					continue
 				}
+				seen()
 				policy := aws.ToString(l.SslPolicy)
 				pq := strings.Contains(policy, "PQ")
 				var a algo.Info
@@ -238,7 +317,8 @@ func scanELB(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail fun
 					Detail: fmt.Sprintf("%s listener on %s, policy %s", l.Protocol, aws.ToString(lb.DNSName), policy),
 					Labels: map[string]string{"ssl_policy": policy, "dns_name": aws.ToString(lb.DNSName), "listener_arn": aws.ToString(l.ListenerArn),
 						"internet_facing": yesNo(lb.Scheme == elbtypes.LoadBalancerSchemeEnumInternetFacing),
-						"confidence":      "medium: from the security policy name; confirm with rewrap scan tls://" + aws.ToString(lb.DNSName) + fmt.Sprintf(":%d", aws.ToInt32(l.Port))}}
+						"confidence":      "medium: post-quantum support from the security policy name; confirm with rewrap scan tls://" + aws.ToString(lb.DNSName) + fmt.Sprintf(":%d", aws.ToInt32(l.Port))}}
+				policyDetails(ctx, r, policy, policies, f)
 				add(f)
 			}
 		}

@@ -3,7 +3,7 @@
 // produces evidence reports for assessors. It is an aid for assessments,
 // not an attestation.
 //
-// Rewrap Enterprise. See ee/LICENSE.
+// SPDX-License-Identifier: AGPL-3.0-only (see ee/LICENSE).
 package compliance
 
 import (
@@ -102,11 +102,14 @@ var (
 		return a.Risk >= algo.RiskHigh && !a.QuantumVulnerable && (a.Kind == algo.Symmetric || a.Kind == algo.Hash)
 	})
 	quantumVulnerable pred = func(f scan.Finding) bool { return f.QuantumVulnerable }
-	unencryptedKey    pred = func(f scan.Finding) bool {
-		return strings.Contains(f.Detail, "unencrypted private key") || strings.Contains(f.Detail, "unencrypted secret key")
+	// Typed labels set by the detectors; the detail-text checks keep scans
+	// stored by older versions working.
+	unencryptedKey pred = func(f scan.Finding) bool {
+		return f.Labels["key_unencrypted"] == "yes" ||
+			strings.Contains(f.Detail, "unencrypted private key") || strings.Contains(f.Detail, "unencrypted secret key") || strings.Contains(f.Detail, "hardcoded private key")
 	}
 	expiredCert pred = func(f scan.Finding) bool {
-		return f.Format == scan.FormatCertificate && strings.Contains(f.Detail, "expired")
+		return f.Labels["expired"] == "yes" || (f.Format == scan.FormatCertificate && strings.Contains(f.Detail, "expired"))
 	}
 )
 
@@ -166,6 +169,39 @@ func inventoryControl(in Input, id, ref string, maxAge time.Duration) Control {
 
 // ---------------------------------------------------------------- packs
 
+// qualify downgrades passes that rest on missing or incomplete evidence: a
+// control never passes because nothing could be read.
+func qualify(cs []Control, sources []api.ScanSummary) []Control {
+	none, partial := 0, 0
+	var gaps []string
+	for _, s := range sources {
+		switch s.Assessment {
+		case "none":
+			none++
+			gaps = append(gaps, s.Location)
+		case "partial":
+			partial++
+			gaps = append(gaps, s.Location)
+		}
+	}
+	for i := range cs {
+		if cs[i].Status != StatusPass {
+			continue
+		}
+		switch {
+		case len(sources) == 0 || none == len(sources):
+			cs[i].Status = StatusNA
+			cs[i].Detail = "No evidence: nothing could be scanned. " + cs[i].Detail
+		case none+partial > 0:
+			cs[i].Status = StatusWarn
+			cs[i].Detail = fmt.Sprintf("Evidence incomplete: %d of %d sources had read errors, were truncated or could not be read, so this result may miss findings. %s",
+				none+partial, len(sources), cs[i].Detail)
+			cs[i].Examples = append(cs[i].Examples, gaps[:min(len(gaps), 5)]...)
+		}
+	}
+	return cs
+}
+
 // Evaluate runs one pack.
 func Evaluate(packID string, in Input) (*Report, error) {
 	var pk *Pack
@@ -191,6 +227,7 @@ func Evaluate(packID string, in Input) (*Report, error) {
 	case "dora":
 		cs = dora(in)
 	}
+	cs = qualify(cs, in.Sources)
 	r := &Report{Pack: *pk, Generated: time.Now().UTC(), Sources: len(in.Sources), Findings: len(in.Findings),
 		Controls: cs, Summary: map[string]int{}, Disclaimer: Disclaimer}
 	for _, c := range cs {
@@ -219,7 +256,7 @@ func nistPQC(in Input) []Control {
 			broken, "%d objects use algorithms that are broken or disallowed today (for example 3DES, RC4, MD5, ZipCrypto, RSA below 2048 bits).",
 			"No broken or disallowed algorithms found."),
 		failIf(in, "PQC-5", "No data remains under deprecated policies", "Organizational policy (crypto agility)",
-			deprecated, "%d RWP objects are still under a deprecated policy. Run a migrate job to the current policy (header-only).",
+			deprecated, "%d RWP objects are still under a deprecated policy. Run a migrate job to the current policy (re-encrypts with a fresh data key).",
 			"No RWP objects under deprecated policies."),
 	}
 }

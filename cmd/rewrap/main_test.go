@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"github.com/miteshpant/rewrap/pkg/keyring"
+	"github.com/miteshpant/rewrap/pkg/sig"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -134,13 +137,20 @@ func TestDemoScanMigrateFlow(t *testing.T) {
 		t.Fatalf("migrate: %+v", r)
 	}
 
-	// After migrating, a re-scan scores better.
+	// After migrating, a re-scan shows less exposure. (The score itself can
+	// stay at its floor: keys and certificates still need manual work.)
 	cli(t, "", "scan", data, "--format", "json", "-o", jsonOut)
-	var after struct{ Score int }
+	var after struct {
+		Score      int
+		Assessment string
+		Summary    struct {
+			QuantumVulnerable int `json:"quantum_vulnerable"`
+		}
+	}
 	b, _ = os.ReadFile(jsonOut)
 	json.Unmarshal(b, &after)
-	if after.Score <= res.Score {
-		t.Fatalf("score did not improve: %d -> %d", res.Score, after.Score)
+	if after.Summary.QuantumVulnerable >= res.Summary.QuantumVulnerable || after.Score < res.Score || after.Assessment != "complete" {
+		t.Fatalf("exposure did not drop: %+v -> %+v", res, after)
 	}
 
 	// report converts a saved scan.
@@ -318,6 +328,47 @@ func TestSignVerifyAndReanchor(t *testing.T) {
 	}
 }
 
+// An envelope signed with a classical-only key in the keyring verifies, but
+// is reported as classical, and --require-pq rejects it. An envelope whose
+// algorithm differs from the keyring key's scheme is rejected outright.
+func TestVerifyClassicalSignature(t *testing.T) {
+	dir := t.TempDir()
+	krPath := filepath.Join(dir, "k.json")
+	kr, err := keyring.Open(krPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := kr.Generate("Ed25519", "old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := kr.Save(); err != nil {
+		t.Fatal(err)
+	}
+	doc := filepath.Join(dir, "doc.txt")
+	os.WriteFile(doc, []byte("d"), 0o644)
+	env, err := sig.SignDocument(sig.SignRequest{Scheme: sig.Ed25519{}, KID: k.KID, Private: k.Private, Public: k.Public, Document: strings.NewReader("d")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := env.Marshal()
+	os.WriteFile(doc+".rws", raw, 0o644)
+	r := cli(t, "", "verify", "--keyring", krPath, doc+".rws")
+	if r.code != 0 || !strings.Contains(r.stdout, "classical") || !strings.Contains(r.stdout, "not quantum-safe") {
+		t.Fatalf("classical verify: %+v", r)
+	}
+	if r := cli(t, "", "verify", "--keyring", krPath, "--require-pq", doc+".rws"); r.code == 0 {
+		t.Fatalf("--require-pq accepted a classical signature: %+v", r)
+	}
+	// The envelope names a different algorithm from the key: refused.
+	env.Alg = sig.NameHybrid
+	raw, _ = env.Marshal()
+	os.WriteFile(doc+".rws", raw, 0o644)
+	if r := cli(t, "", "verify", "--keyring", krPath, doc+".rws"); r.code == 0 || !strings.Contains(r.stderr+r.stdout, "scheme") {
+		t.Fatalf("algorithm mismatch accepted: %+v", r)
+	}
+}
+
 func TestIndexCommand(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer srv.Close()
@@ -467,9 +518,22 @@ func TestVersionVerify(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("version --verify: %+v", r)
 	}
-	for _, want := range []string{"SHA-256", "gh attestation verify", "--repo miteshpant/rewrap", "cosign verify-blob", "SHA256SUMS.sigstore.json", "repro-check.sh"} {
+	for _, want := range []string{"SHA-256", "gh attestation verify", "--repo miteshpant/rewrap", "cosign verify-blob", "SHA256SUMS.sigstore.json", "repro-check.sh",
+		// Exact signer identities: a regexp ending in "@" accepts a
+		// signature made by the workflow on any branch or tag.
+		"--signer-workflow miteshpant/rewrap/.github/workflows/release.yml",
+		"--certificate-identity https://github.com/miteshpant/rewrap/.github/workflows/release.yml@refs/tags/v0.1.0-dev",
+		"--source-ref refs/tags/v0.1.0-dev",
+		"rewrap_0.1.0-dev_" + runtime.GOOS + "_" + runtime.GOARCH,
+		"development build",
+	} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("missing %q in:\n%s", want, r.stdout)
+		}
+	}
+	for _, bad := range []string{"identity-regexp", "<version>", "<os>"} {
+		if strings.Contains(r.stdout, bad) {
+			t.Errorf("unexpected %q in:\n%s", bad, r.stdout)
 		}
 	}
 }
@@ -557,5 +621,29 @@ func TestMisuseCommand(t *testing.T) {
 	}
 	if r := cli(t, "", "misuse", "--rules"); r.code != 0 || !strings.Contains(r.stdout, "go-ecb-mode") {
 		t.Fatalf("rules: %+v", r)
+	}
+}
+
+func TestDefaultSecrecyIsTenYears(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "x.txt"), []byte("x"), 0o644)
+	out := filepath.Join(dir, "s.json")
+	cli(t, "", "scan", dir, "--format", "json", "-o", out)
+	b, _ := os.ReadFile(out)
+	var res struct {
+		Secrecy int `json:"secrecy_years"`
+	}
+	json.Unmarshal(b, &res)
+	if res.Secrecy != 10 {
+		t.Fatalf("default secrecy horizon %d, want 10 (the same as rewrap aws and plans)", res.Secrecy)
+	}
+}
+
+func TestCloudCommandsNeedScope(t *testing.T) {
+	for _, args := range [][]string{{"azure"}, {"gcp"}, {"aws"}} {
+		r := cli(t, "", args...)
+		if r.code != 2 || !strings.Contains(r.stderr, "read-only") {
+			t.Errorf("%v: %+v", args, r)
+		}
 	}
 }

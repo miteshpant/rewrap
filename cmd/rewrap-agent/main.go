@@ -8,6 +8,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/miteshpant/rewrap/pkg/store"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -51,9 +52,17 @@ func main() {
 		}
 		return
 	}
-	log.Info("rewrap-agent started", "server", cfg.Server, "sources", cfg.Sources, "allow_migrate", cfg.AllowMigrate)
+	log.Info("rewrap-agent started", "server", cfg.Server, "sources", redacted(cfg.Sources), "allow_migrate", cfg.AllowMigrate)
 	if err := a.Run(ctx); err != nil && ctx.Err() == nil {
 		log.Error("run", "err", err)
 		os.Exit(1)
 	}
+}
+
+func redacted(sources []string) []string {
+	out := make([]string, len(sources))
+	for i, s := range sources {
+		out[i] = store.Redact(s)
+	}
+	return out
 }

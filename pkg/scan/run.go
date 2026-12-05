@@ -1,9 +1,12 @@
 package scan
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,18 +38,21 @@ type Summary struct {
 
 // Result is the output of a scan.
 type Result struct {
-	Tool      string    `json:"tool"`
-	Version   string    `json:"version"`
-	Source    string    `json:"source"`
-	Started   time.Time `json:"started"`
-	Finished  time.Time `json:"finished"`
-	Options   Options   `json:"-"`
-	Secrecy   int       `json:"secrecy_years"`
-	Score     int       `json:"score"` // 100 = nothing at risk, 0 = everything critical
-	Truncated bool      `json:"truncated,omitempty"`
-	Summary   Summary   `json:"summary"`
-	Findings  []Finding `json:"findings"`
-	ErrorList []string  `json:"errors,omitempty"`
+	Tool     string    `json:"tool"`
+	Version  string    `json:"version"`
+	Source   string    `json:"source"`
+	Started  time.Time `json:"started"`
+	Finished time.Time `json:"finished"`
+	Options  Options   `json:"-"`
+	Secrecy  int       `json:"secrecy_years"`
+	Score    int       `json:"score"` // 100 = nothing at risk; 0 = severe exposure, or nothing could be assessed
+	// Assessment says how complete the evidence is: complete, partial
+	// (read errors or a truncated scan) or none (nothing could be read).
+	Assessment string    `json:"assessment"`
+	Truncated  bool      `json:"truncated,omitempty"`
+	Summary    Summary   `json:"summary"`
+	Findings   []Finding `json:"findings"`
+	ErrorList  []string  `json:"errors,omitempty"`
 }
 
 // ToolVersion is reported in scan results; the CLI overrides it.
@@ -101,7 +107,11 @@ func (r *Result) Finish() {
 	if len(r.Summary.ByStorageSSE) == 0 {
 		r.Summary.ByStorageSSE = nil
 	}
-	r.Score = score(r.Summary)
+	r.Assessment = Assess(r.Summary, r.Truncated)
+	r.Score = Score(r.Summary)
+	if r.Assessment == AssessmentNone {
+		r.Score = 0 // missing evidence is not a clean bill of health
+	}
 	r.Finished = time.Now().UTC()
 }
 
@@ -138,15 +148,26 @@ func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 				mu.Unlock()
 
 				f := Detect(obj.Key, head, o.Options)
-				if f == nil {
-					continue
-				}
-				f.Location, f.Size = st.URL(obj.Key), obj.Size
-				for k, v := range labels {
-					f.label(k, v)
+				var extra []Finding
+				if !o.Shallow && (isArchive(obj.Key, head) != "" || (isText(head) && int64(len(head)) < obj.Size) || (isText(head) && needsDeep(head))) {
+					extra = deep(ctx, st, obj, head, f, o.Options)
 				}
 				mu.Lock()
-				res.Add(*f, o.MinRisk)
+				if f != nil {
+					f.Location, f.Size = st.URL(obj.Key), obj.Size
+					for k, v := range labels {
+						f.label(k, v)
+					}
+					res.Add(*f, o.MinRisk)
+				}
+				for _, x := range extra {
+					if x.Location == "" {
+						x.Location = st.URL(obj.Key)
+					} else {
+						x.Location = st.URL(obj.Key) + "!" + x.Location[strings.Index(x.Location, "!")+1:]
+					}
+					res.Add(x, o.MinRisk)
+				}
 				mu.Unlock()
 			}
 		}()
@@ -159,6 +180,12 @@ func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 		}
 		res.Summary.Objects++
 		res.Summary.Bytes += obj.Size
+		if obj.Err != nil {
+			mu.Lock()
+			res.AddError(fmt.Sprintf("%s: %v", st.URL(obj.Key), obj.Err))
+			mu.Unlock()
+			return nil
+		}
 		select {
 		case jobs <- obj:
 			return nil
@@ -181,12 +208,64 @@ func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 	return res, nil
 }
 
-// score is 100 minus a risk-weighted share of findings: 100 means nothing
-// found is at risk, 0 means every finding is critical.
-func score(s Summary) int {
-	if s.Findings == 0 {
-		return 100
+// needsDeep reports whether a complete text head may hide embedded keys
+// the head detector does not report (escaped or base64 PEM, or a key after
+// other content).
+func needsDeep(head []byte) bool {
+	return bytes.Contains(head, []byte("LS0tLS1CRUdJTi")) || bytes.Contains(head, []byte(`-----BEGIN`)) && !bytes.HasPrefix(bytes.TrimSpace(head), []byte("-----BEGIN"))
+}
+
+// deep reads the whole object (up to MaxDeepSize) for deep findings.
+func deep(ctx context.Context, st store.Store, obj store.Object, head []byte, primary *Finding, o Options) []Finding {
+	data := head
+	if int64(len(head)) < obj.Size {
+		rc, err := st.Open(ctx, obj.Key)
+		if err != nil {
+			return nil
+		}
+		defer rc.Close()
+		b, err := io.ReadAll(io.LimitReader(rc, MaxDeepSize))
+		if err != nil {
+			return nil
+		}
+		data = b
 	}
-	penalty := 4*s.ByRisk["critical"] + 3*s.ByRisk["high"] + 2*s.ByRisk["medium"] + s.ByRisk["low"]
-	return 100 - (100*penalty+4*s.Findings-1)/(4*s.Findings)
+	return deepFindings(obj.Key, data, primary, o, 0)
+}
+
+// Assessment values.
+const (
+	AssessmentComplete = "complete"
+	AssessmentPartial  = "partial"
+	AssessmentNone     = "none"
+)
+
+// Assess says how complete a scan's evidence is.
+func Assess(s Summary, truncated bool) string {
+	switch {
+	case s.Objects == 0 || s.Errors >= s.Objects:
+		return AssessmentNone
+	case s.Errors > 0 || truncated:
+		return AssessmentPartial
+	}
+	return AssessmentComplete
+}
+
+// Score rates exposure from 100 (nothing at risk) down to 0. It depends
+// only on how many findings are at risk, never on how many are safe, so
+// harmless files cannot dilute real problems, and the worst finding caps it:
+// any critical finding keeps it below 40, any high below 70, any medium
+// below 90.
+func Score(s Summary) int {
+	c, h, m, l := s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"]
+	v := 100 - (25*c + 10*h + 3*m + l)
+	switch {
+	case c > 0:
+		v = min(v, 39)
+	case h > 0:
+		v = min(v, 69)
+	case m > 0:
+		v = min(v, 89)
+	}
+	return max(v, 0)
 }

@@ -115,3 +115,20 @@ func TestLookup(t *testing.T) {
 		t.Fatal("unknown scheme accepted")
 	}
 }
+
+// A classical-only envelope verifies, but the result must say it would not
+// survive a quantum attacker, so callers cannot mistake it for evidence
+// meant to last.
+func TestClassicalEnvelopeIsMarked(t *testing.T) {
+	pub, priv, _ := Ed25519{}.GenerateKey(rand.Reader)
+	env, _ := SignDocument(SignRequest{Scheme: Ed25519{}, KID: "k", Private: priv, Public: pub, Document: strings.NewReader("d")})
+	res, err := env.Verify(strings.NewReader("d"), pub, nil)
+	if err != nil || !res.Valid || res.PostQuantum {
+		t.Fatalf("classical: %+v %v", res, err)
+	}
+	hp, hk, _ := Hybrid{}.GenerateKey(rand.Reader)
+	env, _ = SignDocument(SignRequest{Scheme: Hybrid{}, KID: "h", Private: hk, Public: hp, Document: strings.NewReader("d")})
+	if res, _ := env.Verify(strings.NewReader("d"), hp, nil); !res.Valid || !res.PostQuantum {
+		t.Fatalf("hybrid: %+v", res)
+	}
+}

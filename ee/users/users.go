@@ -2,7 +2,7 @@
 // tokens to the Rewrap server. Accounts are created by single sign-on
 // (ee/sso); roles are viewer, operator and admin.
 //
-// Rewrap Enterprise. See ee/LICENSE.
+// SPDX-License-Identifier: AGPL-3.0-only (see ee/LICENSE).
 package users
 
 import (
@@ -29,15 +29,25 @@ const (
 
 // Config tunes sessions.
 type Config struct {
-	SessionTTL   time.Duration // default 12h
-	SecureCookie bool          // set the Secure flag (serve over HTTPS)
+	SessionTTL time.Duration // default 12h
+	// InsecureCookie drops the Secure flag from session cookies. Only for
+	// local testing over plain HTTP; never in production.
+	InsecureCookie bool
+	SecureCookie   bool // set by New: !InsecureCookie
 }
+
+// Token lifetimes: tokens without an expiry get the default, and no token
+// lives longer than the maximum.
+const (
+	DefaultTokenDays = 90
+	MaxTokenDays     = 365
+)
 
 // Users is a server extension.
 type Users struct {
 	cfg Config
 	s   *server.Server
-	db  *sql.DB
+	db  *server.DB
 }
 
 // User is an account.
@@ -74,6 +84,7 @@ func New(cfg Config) *Users {
 	if cfg.SessionTTL == 0 {
 		cfg.SessionTTL = 12 * time.Hour
 	}
+	cfg.SecureCookie = !cfg.InsecureCookie
 	return &Users{cfg: cfg}
 }
 
@@ -93,7 +104,7 @@ CREATE TABLE IF NOT EXISTS ee_tokens (
 // Register implements server.Extension.
 func (u *Users) Register(s *server.Server) error {
 	u.s, u.db = s, s.DB()
-	if _, err := u.db.Exec(schema); err != nil {
+	if err := u.db.ExecSchema(schema); err != nil {
 		return err
 	}
 	s.AddAuthenticator(u.authenticate)
@@ -147,6 +158,30 @@ func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	return x, err
 }
 
+// SecureCookies reports whether cookies get the Secure flag.
+func (u *Users) SecureCookies() bool { return u.cfg.SecureCookie }
+
+// Deprovision disables the user with this identity-provider subject and
+// deletes their sessions and API tokens: used when the identity provider no
+// longer grants a role. Returns whether a user was found.
+func (u *Users) Deprovision(subject, reason string) (bool, error) {
+	var id string
+	err := u.db.QueryRow(`SELECT id FROM ee_users WHERE subject = ?`, subject).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, q := range []string{`UPDATE ee_users SET disabled = 1 WHERE id = ?`, `DELETE FROM ee_sessions WHERE user_id = ?`, `DELETE FROM ee_tokens WHERE user_id = ?`} {
+		if _, err := u.db.Exec(q, id); err != nil {
+			return true, err
+		}
+	}
+	u.s.Audit("identity provider", "user.deprovision", id, reason)
+	return true, nil
+}
+
 // Upsert creates or updates the account for an SSO subject. The role from
 // SSO is applied unless an admin locked the account's role.
 func (u *Users) Upsert(subject, email, name, role string) (User, error) {
@@ -163,7 +198,7 @@ func (u *Users) Upsert(subject, email, name, role string) (User, error) {
 		if err != nil {
 			return User{}, err
 		}
-		u.s.Audit(email, "user.create", id, "role="+role)
+		u.s.Audit(email+" <"+id+">", "user.create", id, "role="+role)
 		return u.user(id)
 	case err != nil:
 		return User{}, err
@@ -181,10 +216,41 @@ func (u *Users) user(id string) (User, error) {
 	return scanUser(u.db.QueryRow(`SELECT `+userCols+` FROM ee_users WHERE id = ?`, id))
 }
 
-// NewSession starts a browser session and returns the cookie value.
+// purge deletes expired sessions, and API tokens that expired more than 30
+// days ago (they stay listed for a while so their owners see why they
+// stopped working). Timestamps are compared after parsing, because
+// RFC 3339 strings with fractional seconds do not sort as text.
+func (u *Users) purge(now time.Time) {
+	del := func(sel, delq string, cutoff time.Time) {
+		rows, err := u.db.Query(sel)
+		if err != nil {
+			return
+		}
+		var stale []string
+		for rows.Next() {
+			var key string
+			var exp sql.NullString
+			if rows.Scan(&key, &exp) == nil {
+				if e := parse(exp); e != nil && e.Before(cutoff) {
+					stale = append(stale, key)
+				}
+			}
+		}
+		rows.Close()
+		for _, k := range stale {
+			u.db.Exec(delq, k)
+		}
+	}
+	del(`SELECT id_hash, expires FROM ee_sessions`, `DELETE FROM ee_sessions WHERE id_hash = ?`, now)
+	del(`SELECT id, expires FROM ee_tokens WHERE expires IS NOT NULL`, `DELETE FROM ee_tokens WHERE id = ?`, now.AddDate(0, 0, -30))
+}
+
+// NewSession starts a browser session and returns the cookie value. It
+// also clears out expired sessions and long-expired tokens.
 func (u *Users) NewSession(userID string) (string, error) {
 	sid := random("rws_")
 	now := time.Now()
+	u.purge(now)
 	_, err := u.db.Exec(`INSERT INTO ee_sessions(id_hash, user_id, created, expires) VALUES(?,?,?,?)`,
 		hash(sid), userID, ts(now), ts(now.Add(u.cfg.SessionTTL)))
 	return sid, err
@@ -335,7 +401,7 @@ func (u *Users) patchUser(w http.ResponseWriter, r *http.Request, p *api.Princip
 		server.WriteError(w, 500, err.Error())
 		return
 	}
-	u.s.Audit(p.Name, "user.update", id, strings.Join(changes, " "))
+	u.s.Audit(api.Actor(p), "user.update", id, strings.Join(changes, " "))
 	server.WriteJSON(w, 200, x)
 }
 
@@ -389,18 +455,21 @@ func (u *Users) createToken(w http.ResponseWriter, r *http.Request, p *api.Princ
 		return
 	}
 	t := TokenCreated{Token: Token{ID: random("tok_")[:24], Name: strings.TrimSpace(in.Name), Role: in.Role, Created: time.Now().UTC()}, Secret: random("rwp_")}
-	var exp any
-	if in.ExpiresDays > 0 {
-		e := time.Now().Add(time.Duration(in.ExpiresDays) * 24 * time.Hour).UTC()
-		t.Expires, exp = &e, ts(e)
+	days := in.ExpiresDays
+	if days <= 0 {
+		days = DefaultTokenDays
 	}
+	days = min(days, MaxTokenDays)
+	e := time.Now().Add(time.Duration(days) * 24 * time.Hour).UTC()
+	t.Expires = &e
+	exp := ts(e)
 	_, err := u.db.Exec(`INSERT INTO ee_tokens(id, user_id, name, token_hash, role, created, expires) VALUES(?,?,?,?,?,?,?)`,
 		t.ID, p.ID, t.Name, hash(t.Secret), t.Role, ts(t.Created), exp)
 	if err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
 	}
-	u.s.Audit(p.Name, "token.create", t.ID, t.Name+" role="+t.Role)
+	u.s.Audit(api.Actor(p), "token.create", t.ID, t.Name+" role="+t.Role)
 	server.WriteJSON(w, 201, t)
 }
 
@@ -414,6 +483,6 @@ func (u *Users) revokeToken(w http.ResponseWriter, r *http.Request, p *api.Princ
 		server.WriteError(w, 404, "no such token")
 		return
 	}
-	u.s.Audit(p.Name, "token.revoke", r.PathValue("id"), "")
+	u.s.Audit(api.Actor(p), "token.revoke", r.PathValue("id"), "")
 	server.WriteJSON(w, 200, map[string]string{"status": "revoked"})
 }

@@ -13,7 +13,7 @@ inputs:
     default: ""
   secrecy-years:
     description: How long the data must stay confidential; 10+ makes quantum-vulnerable findings critical
-    default: "5"
+    default: "10"
   upload-sarif:
     description: Upload results to GitHub code scanning (needs permissions security-events write)
     default: "true"
@@ -21,7 +21,7 @@ inputs:
     description: Post or update a summary comment on pull requests (needs permissions pull-requests write)
     default: "false"
   version:
-    description: Rewrap release to use (for example v0.1.0). Defaults to the version of this action; falls back to building from source.
+    description: Rewrap release to download (for example v0.2.0). Defaults to the tag this action was referenced by; set it when you pin the action by commit SHA. A binary is installed only if its signature or attestation verifies; otherwise the action builds from source.
     default: ""
   token:
     description: Token for downloading releases and commenting
@@ -30,6 +30,9 @@ outputs:
   score:
     description: Exposure score, 100 means nothing at risk
     value: ${{ steps.scan.outputs.score }}
+  assessment:
+    description: How complete the evidence is - complete, partial (read errors or truncation) or none (nothing could be read; not a clean result)
+    value: ${{ steps.scan.outputs.assessment }}
   findings:
     description: Objects with cryptographic material
     value: ${{ steps.scan.outputs.findings }}
@@ -52,7 +55,7 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
       run: bash "$GITHUB_ACTION_PATH/action/install.sh"
     - if: steps.install.outputs.found != 'true'
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
       with:
         go-version-file: ${{ github.action_path }}/go.mod
         cache-dependency-path: ${{ github.action_path }}/go.sum
@@ -68,7 +71,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/action/scan.sh"
     - if: inputs.upload-sarif == 'true'
       continue-on-error: true
-      uses: github/codeql-action/upload-sarif@v3
+      uses: github/codeql-action/upload-sarif@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
       with:
         sarif_file: ${{ steps.scan.outputs.sarif-file }}
         category: rewrap

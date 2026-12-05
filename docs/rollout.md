@@ -69,11 +69,17 @@ A read-only inventory using the default AWS credential chain:
 | --- | --- |
 | KMS | Every key's spec and usage: RSA and elliptic-curve keys are quantum-vulnerable; symmetric, HMAC, ML-KEM and ML-DSA keys are not. Keys pending deletion are skipped. |
 | Certificate Manager | Every certificate's key algorithm, domain, expiry and whether it is in use (all key types are requested; by default the API returns only RSA). |
-| Elastic Load Balancing v2 | Every HTTPS and TLS listener's security policy, and whether the load balancer is internet-facing. Post-quantum support is judged from the policy name (`PQ`); confirm with `rewrap scan tls://<dns-name>:<port>`. |
+| Elastic Load Balancing v2 | Every HTTPS and TLS listener's security policy, and whether the load balancer is internet-facing. The policy's protocols and suites are checked (TLS 1.0/1.1 and RSA key transport are flagged whatever the name says). Post-quantum key exchange is judged from the policy name (`PQ`), since the API does not list key-exchange groups: confirm with `rewrap scan tls://<dns-name>:<port>`. |
+| Classic Load Balancers | Every HTTPS and SSL listener: always quantum-vulnerable (Classic Load Balancers cannot negotiate post-quantum key exchange), plus the SSL 3.0, TLS 1.0/1.1 and RSA key transport ciphers its negotiation policy enables. |
+| API Gateway | Every custom domain name of REST APIs and of HTTP and WebSocket APIs, judged by its security policy: `TLS_1_0` allows TLS 1.0 and 1.1; only the `*_PQ_*` policies (REST APIs) offer post-quantum key exchange. |
+| CloudFront | Every distribution's minimum viewer protocol version (the default `*.cloudfront.net` certificate allows TLS 1.0). The API does not say which key exchange viewers get, so the finding asks you to confirm with `rewrap scan tls://<domain>`. |
 
 Required permissions (all read-only): `kms:ListKeys`, `kms:DescribeKey`,
 `acm:ListCertificates`, `elasticloadbalancing:DescribeLoadBalancers`,
-`elasticloadbalancing:DescribeListeners`. A missing permission is reported as
+`elasticloadbalancing:DescribeListeners`,
+`elasticloadbalancing:DescribeSSLPolicies`,
+`elasticloadbalancing:DescribeLoadBalancerPolicies`, `cloudfront:ListDistributions`,
+`apigateway:GET` (on `/domainnames` and `/v2/domainnames`). A missing permission is reported as
 an error for that part only; the rest of the scan continues.
 
 Results use the same formats as other scans (`-o aws.json`, `--format sarif`,
@@ -82,6 +88,46 @@ Results use the same formats as other scans (`-o aws.json`, `--format sarif`,
 
 The AWS integration is tested against recorded API shapes (fakes of the AWS
 SDK clients). Last verified against the AWS SDK for Go v2 on 2026-12-05.
+
+### Azure: `rewrap azure`
+
+```bash
+rewrap azure --subscription 00000000-0000-0000-0000-000000000000 -o azure.html
+rewrap azure --vault https://contoso-kv.vault.azure.net
+```
+
+| Service | What is reported |
+| --- | --- |
+| Key Vault keys | Every key's type, curve or size and operations: RSA and EC keys are quantum-vulnerable (RSA keys that wrap or encrypt are rated by your secrecy horizon); `oct` (AES) keys are not. |
+| Key Vault certificates | Every certificate's key type and expiry. |
+| Application Gateway | Every gateway with an HTTPS listener: its TLS policy and minimum version (a gateway without a policy uses `AppGwSslPolicy20150501`, which allows TLS 1.0), RSA key transport suites in custom policies. Application Gateway offers no post-quantum key exchange. |
+
+Tokens: `AZURE_MANAGEMENT_TOKEN` (Resource Manager, for `--subscription`) and
+`AZURE_ACCESS_TOKEN` (Key Vault), or a managed identity. For example
+`az account get-access-token --resource https://management.azure.com/` and
+`--resource https://vault.azure.net`. Access needed (read-only): Reader on
+the subscriptions, and list/get on keys and certificates in each vault.
+Azure Front Door is not covered yet.
+
+### Google Cloud: `rewrap gcp`
+
+```bash
+rewrap gcp --project my-project -o gcp.html
+```
+
+| Service | What is reported |
+| --- | --- |
+| Cloud KMS | Every key's algorithm and purpose, in every location (or `--location`): RSA and EC keys are quantum-vulnerable; symmetric, HMAC, ML-KEM and ML-DSA keys are not. |
+| Load balancers | Every target HTTPS proxy and SSL proxy: its SSL policy's minimum TLS version and profile (no policy means Google's default, COMPATIBLE with TLS 1.0; COMPATIBLE and custom policies with `TLS_RSA_*` allow RSA key transport). The API does not expose key exchange, so findings ask you to confirm with `rewrap scan tls://`. |
+| SSL certificates | Every Compute Engine SSL certificate's key algorithm and expiry. |
+
+Token: `GOOGLE_OAUTH_ACCESS_TOKEN` (for example `gcloud auth print-access-token`)
+or the metadata server. Roles: `roles/cloudkms.viewer` and
+`roles/compute.viewer`. Certificate Manager certificates are not covered yet.
+
+The Azure and Google Cloud inventories use the providers' REST APIs and are
+tested against recorded response shapes (local fake servers), not against
+live accounts.
 
 ## Certificates
 

@@ -12,16 +12,36 @@ rewrap migrate <location> [flags]    # asks for confirmation unless --yes
 | `--pgp-key file` | OpenPGP private key for importing `.gpg`/`.pgp` messages (passphrase in `$REWRAP_PGP_PASSPHRASE`) |
 | `--journal file` | Record progress; a rerun skips what is done |
 | `--replace-original` | Delete imported originals after a verified write |
+| `--header-only` | RWP: rewrite only the header instead of re-encrypting (see below) |
 | `--json` | Machine-readable report |
 
 ## What happens to each object
 
 | Object | Action |
 | --- | --- |
-| RWP below the target policy | **Header-only rewrap**: unwrap the data key with the old key, wrap it with the new one, copy the payload byte for byte |
+| RWP below the target policy | **Re-encryption** with a fresh data key under the target policy (default), or a header-only rewrap with `--header-only` |
 | RWP already compliant | Skipped |
 | OpenPGP message, key supplied | Decrypted and re-encrypted as RWP next to the original (`<name>.rwp`) |
 | Everything else | Reported with advice (rotate keys, reissue certificates, re-encrypt manually) |
+
+## Old copies and "harvest now, decrypt later"
+
+Upgrading a file protects the copies made *after* the upgrade. Any copy made
+before it (a backup, a previous S3 object version, a replica, or traffic an
+attacker recorded) is still protected only by the old key.
+
+That is why migration **re-encrypts with a fresh data key** by default: once
+the old classical key is broken, an old copy reveals that copy's content,
+but nothing about the upgraded file.
+
+`--header-only` is faster (only the header is rewritten; the payload is
+copied byte for byte), but the data key and payload stay the same: anyone
+holding an older copy can then decrypt the upgraded file too, once the old
+key is broken. Use it only when no older copies can exist. Each item it
+upgrades is reported with this warning.
+
+In both cases, old copies stay exposed themselves: delete or re-encrypt
+backups and previous object versions of data that must stay secret.
 
 ## Safety
 
@@ -29,8 +49,24 @@ rewrap migrate <location> [flags]    # asks for confirmation unless --yes
   replaces anything; for imports the plaintext hash must match too.
 - On any error the original is left untouched and the item is reported as
   failed. Corrupted inputs are caught by this verification.
-- Writes are atomic (temporary file + rename locally; single PUT on S3). With
-  S3 versioning enabled, the previous version is kept.
+- An object is replaced only if it is unchanged since migration read it
+  (size, inode and modification time locally; ETag with a conditional
+  `If-Match` PUT on S3). If an application wrote to it in the meantime, the
+  item fails with "changed during migration" and the newer content stays.
+- Local replacements keep mode, owner, group and extended attributes. Files
+  with more than one hard link are reported instead of replaced (replacing
+  one name would split them). Running as a different user than the file's
+  owner fails rather than handing the file to another user.
+- Writes are atomic (temporary file + rename locally, made durable with a
+  directory sync; on S3 a single PUT, or a multipart upload above 1 GiB, so
+  objects over 5 GB work).
+- S3 replacements keep the object's content type and other headers, user
+  metadata, tags, storage class, server-side encryption settings (including
+  the KMS key) and Object Lock retention. Archived objects (Glacier, Deep
+  Archive) are reported: restore them first. When bucket versioning is on,
+  the report warns that previous versions keep the old copies. With
+  S3 versioning enabled, the previous version is kept, and it is still
+  protected only by the old key: see "Old copies" above.
 - Imports keep the original unless `--replace-original` is given.
 
 ## Upgrading OpenPGP archives in place

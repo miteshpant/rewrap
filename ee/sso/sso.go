@@ -3,12 +3,13 @@
 // Works with Okta, Microsoft Entra ID, Google Workspace, Keycloak, Auth0 and
 // any other OIDC provider.
 //
-// Rewrap Enterprise. See ee/LICENSE.
+// SPDX-License-Identifier: AGPL-3.0-only (see ee/LICENSE).
 package sso
 
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"errors"
@@ -39,6 +40,11 @@ type Config struct {
 	DefaultRole    string            `json:"default_role,omitempty"`
 	Admins         []string          `json:"admins,omitempty"` // emails that are always admin (bootstrap)
 	AllowedDomains []string          `json:"allowed_domains,omitempty"`
+	// EmailVerifiedClaim names the boolean claim that must be true for the
+	// email address to be trusted. Default "email_verified". Microsoft Entra
+	// ID sends none: add the optional claim xms_edov (email domain owner
+	// verified) to the app registration and set this to "xms_edov".
+	EmailVerifiedClaim string `json:"email_verified_claim,omitempty"`
 }
 
 // SSO is a server extension.
@@ -53,6 +59,9 @@ type SSO struct {
 
 // New returns the extension; users must be registered too.
 func New(cfg Config, u *users.Users) *SSO {
+	if cfg.EmailVerifiedClaim == "" {
+		cfg.EmailVerifiedClaim = "email_verified"
+	}
 	if cfg.RoleClaim == "" {
 		cfg.RoleClaim = "groups"
 	}
@@ -79,7 +88,7 @@ func (s *SSO) Register(srv *server.Server) error {
 		return fmt.Errorf("sso: invalid default_role %q", s.cfg.DefaultRole)
 	}
 	s.s = srv
-	if _, err := srv.DB().Exec(`CREATE TABLE IF NOT EXISTS ee_oidc_state (state TEXT PRIMARY KEY, nonce TEXT NOT NULL, verifier TEXT NOT NULL, created TEXT NOT NULL)`); err != nil {
+	if err := srv.DB().ExecSchema(`CREATE TABLE IF NOT EXISTS ee_oidc_state (state TEXT PRIMARY KEY, nonce TEXT NOT NULL, verifier TEXT NOT NULL, created TEXT NOT NULL)`); err != nil {
 		return err
 	}
 	srv.Handle("GET /auth/oidc/login", http.HandlerFunc(s.login))
@@ -101,6 +110,8 @@ func (s *SSO) oauth(ctx context.Context) (*oidc.Provider, *oauth2.Config, error)
 	return s.provider, &oauth2.Config{ClientID: s.cfg.ClientID, ClientSecret: s.cfg.ClientSecret, RedirectURL: s.cfg.RedirectURL,
 		Endpoint: s.provider.Endpoint(), Scopes: s.cfg.Scopes}, nil
 }
+
+const stateCookie = "rewrap_oidc_state"
 
 func random() string {
 	b := make([]byte, 24)
@@ -127,6 +138,10 @@ func (s *SSO) login(w http.ResponseWriter, r *http.Request) {
 		page(w, 500, "Could not start sign-in.")
 		return
 	}
+	// Bind the sign-in to this browser: the callback must come back with the
+	// same state in this cookie (prevents login CSRF with a stolen callback URL).
+	http.SetCookie(w, &http.Cookie{Name: stateCookie, Value: state, Path: "/auth/oidc", MaxAge: 600,
+		HttpOnly: true, Secure: s.users.SecureCookies(), SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, oc.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
 }
 
@@ -137,6 +152,12 @@ func (s *SSO) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := r.URL.Query().Get("state")
+	c, cerr := r.Cookie(stateCookie)
+	http.SetCookie(w, &http.Cookie{Name: stateCookie, Value: "", Path: "/auth/oidc", MaxAge: -1, HttpOnly: true, Secure: s.users.SecureCookies()})
+	if cerr != nil || subtle.ConstantTimeCompare([]byte(c.Value), []byte(state)) != 1 {
+		page(w, http.StatusBadRequest, "This sign-in was started in another browser or has expired. Start again.")
+		return
+	}
 	var nonce, verifier, created string
 	db := s.s.DB()
 	err := db.QueryRow(`SELECT nonce, verifier, created FROM ee_oidc_state WHERE state = ?`, state).Scan(&nonce, &verifier, &created)
@@ -172,7 +193,7 @@ func (s *SSO) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	email, _ := claims["email"].(string)
 	name, _ := claims["name"].(string)
-	verified, _ := claims["email_verified"].(bool)
+	verified := isTrue(claims[s.cfg.EmailVerifiedClaim])
 	if email == "" || !verified {
 		page(w, http.StatusForbidden, "Your account has no verified email address.")
 		return
@@ -183,7 +204,10 @@ func (s *SSO) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	role := s.role(email, claims)
 	if role == "" {
-		s.s.Audit(email, "auth.denied", idt.Subject, "no role mapping")
+		// The identity provider no longer grants a role: revoke what the
+		// account already has (sessions and API tokens), not just this sign-in.
+		s.users.Deprovision(idt.Issuer+"|"+idt.Subject, "no role mapping at sign-in")
+		s.s.Audit(email+" <"+idt.Issuer+"|"+idt.Subject+">", "auth.denied", idt.Subject, "no role mapping")
 		page(w, http.StatusForbidden, "Your account is not assigned a Rewrap role. Ask an administrator.")
 		return
 	}
@@ -202,7 +226,7 @@ func (s *SSO) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.users.SetCookie(w, sid)
-	s.s.Audit(email, "auth.login", u.ID, "sso role="+u.Role)
+	s.s.Audit(email+" <"+u.ID+">", "auth.login", u.ID, "sso role="+u.Role)
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
@@ -244,4 +268,16 @@ func (s *SSO) role(email string, claims map[string]any) string {
 		}
 	}
 	return best
+}
+
+// isTrue accepts a JSON boolean true, or the strings "true" and "1" that
+// some identity providers send for boolean claims.
+func isTrue(v any) bool {
+	switch v := v.(type) {
+	case bool:
+		return v
+	case string:
+		return v == "true" || v == "1"
+	}
+	return false
 }

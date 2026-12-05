@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -58,18 +59,67 @@ func mine(r rwp.Recipient, typ, kid string) bool { return r.Type == typ && r.KID
 type apiError struct {
 	Status int
 	Msg    string
+
+	retryAfter time.Duration
 }
 
 func (e *apiError) Error() string { return fmt.Sprintf("kms: HTTP %d: %s", e.Status, e.Msg) }
 
+// Retries for throttled or failing KMS calls: 429 and 5xx responses and
+// network errors are retried with exponential backoff (honouring
+// Retry-After), up to retryAttempts tries. Large migrations make thousands
+// of KMS calls; without this, a burst of throttling failed every file.
+var (
+	retryAttempts = 6
+	retryBase     = 200 * time.Millisecond
+	retryMax      = 20 * time.Second
+)
+
+func retryable(status int) bool { return status == http.StatusTooManyRequests || status >= 500 }
+
 func doJSON(ctx context.Context, method, url string, headers map[string]string, in, out any) error {
-	var body io.Reader
+	var payload []byte
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
 			return err
 		}
-		body = bytes.NewReader(b)
+		payload = b
+	}
+	var last error
+	for attempt := 0; attempt < retryAttempts; attempt++ {
+		if attempt > 0 {
+			wait := min(retryBase<<(attempt-1), retryMax)
+			var ae *apiError
+			if errors.As(last, &ae) && ae.retryAfter > 0 {
+				wait = min(ae.retryAfter, retryMax)
+			}
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("%w (after %v)", ctx.Err(), last)
+			case <-time.After(wait):
+			}
+		}
+		err := doOnce(ctx, method, url, headers, payload, out)
+		if err == nil {
+			return nil
+		}
+		last = err
+		var ae *apiError
+		if errors.As(err, &ae) && !retryable(ae.Status) {
+			return err
+		}
+		if ctx.Err() != nil {
+			return err
+		}
+	}
+	return last
+}
+
+func doOnce(ctx context.Context, method, url string, headers map[string]string, payload []byte, out any) error {
+	var body io.Reader
+	if payload != nil {
+		body = bytes.NewReader(payload)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
@@ -89,7 +139,11 @@ func doJSON(ctx context.Context, method, url string, headers map[string]string, 
 		return err
 	}
 	if resp.StatusCode/100 != 2 {
-		return &apiError{resp.StatusCode, errorMessage(b)}
+		ae := &apiError{Status: resp.StatusCode, Msg: errorMessage(b)}
+		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
+			ae.retryAfter = time.Duration(s) * time.Second
+		}
+		return ae
 	}
 	if out != nil {
 		return json.Unmarshal(b, out)

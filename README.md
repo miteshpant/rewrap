@@ -65,7 +65,7 @@ A live sample report is published at
 
 | Format | What it reports | Automatic upgrade |
 | --- | --- | --- |
-| RWP (Rewrap) | Policy, recipient algorithms, key IDs | Header-only rewrap |
+| RWP (Rewrap) | Policy, recipient algorithms, key IDs | Re-encryption with a fresh data key (or header-only rewrap) |
 | OpenPGP messages (binary and armored) | RSA / ECDH / ElGamal / ML-KEM recipients, symmetric ciphers, missing integrity protection | **In place to post-quantum OpenPGP** (`--policy openpgp-pq`), or import to RWP |
 | OpenPGP keys | Algorithm and size, unencrypted secret keys | Manual (rotate) |
 | age | X25519, ssh-rsa, ssh-ed25519, ML-KEM-768 hybrid, scrypt recipients | **In place to post-quantum age** (`--policy age-pq`) |
@@ -78,7 +78,7 @@ A live sample report is published at
 | Encrypted ZIP | ZipCrypto vs WinZip AES | Planned |
 | `openssl enc` output | Password-based, weak legacy key derivation | Planned |
 | OpenPGP / CMS signatures, RWS signatures | Signature algorithm; classical ones get re-anchoring advice | `rewrap sign --anchor` |
-| Source code (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust) | Crypto API calls with line numbers, private keys hardcoded in source | Manual |
+| Source code (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust, PHP, Ruby, Swift) | Crypto API calls with line numbers, private keys hardcoded in source | Manual |
 | Databases (SQLite, PostgreSQL, MySQL) | Any of the above stored in text/binary columns, including base64-wrapped values | n/a (read-only) |
 | TLS endpoints | Post-quantum key exchange support, TLS 1.0/1.1, cipher suites, certificate | Server configuration |
 | SSH endpoints | ML-KEM / sntrup key exchange, weak kex, host keys and ciphers | Server configuration |
@@ -109,15 +109,21 @@ flowchart LR
       H[Header: policy, recipients<br/>DEK wrapped per key] --> M[Header MAC]
       M --> P[Payload: AES-256-GCM chunks<br/>keyed by the DEK]
     end
-    H -. rewrap replaces only this .-> H2[New header:<br/>DEK wrapped with<br/>X25519 + ML-KEM-768]
+    P -. migrate: decrypt, re-encrypt .-> N[New file: fresh DEK<br/>wrapped with X25519 + ML-KEM-768]
 ```
 
-Every file has its own random data key (DEK). The payload is encrypted once
-with that key; the header carries the DEK wrapped for each recipient key. To
-upgrade, Rewrap unwraps the DEK with the old key, wraps it with the new one,
-writes a new authenticated header and copies the payload byte for byte. Each
-upgraded file is verified by decrypting it fully before it replaces the
+Every file has its own random data key (DEK). The payload is encrypted with
+it; the header carries the DEK wrapped for each recipient key. To upgrade,
+Rewrap decrypts the file with the old key and re-encrypts it with a **fresh
+data key** wrapped for the post-quantum key. Each upgraded file is verified
+by decrypting it and comparing the plaintext hash before it replaces the
 original. Full specification: [spec/RWP-v1.md](./spec/RWP-v1.md).
+
+Why a fresh key: an attacker who recorded the old file can decrypt it once
+the old key is broken, and if the upgrade kept the same data key, the new
+file with it. `--header-only` rewrites only the header (much faster, payload
+copied byte for byte) for data where no older copies can exist; see
+[Migrating](docs/migrating.md#old-copies-and-harvest-now-decrypt-later).
 
 The default recipient type, `X25519MLKEM768`, combines X25519 with ML-KEM-768
 (FIPS 203) so the data stays safe if either algorithm holds.
@@ -177,7 +183,7 @@ files of any size in constant memory. A KMS can be plugged in with
 | Command | What it does |
 | --- | --- |
 | `rewrap scan <path\|s3://bucket/prefix>` | Inventory and score. `-o report.html`, `--format json\|sarif\|csv\|cyclonedx`, `--secrecy-years`, `--fail-on high` (exit 3, for CI) |
-| `rewrap scan tls://host[:port] ssh://host` | Endpoint inventory: post-quantum key exchange, legacy TLS, weak SSH (`--targets file` for many) |
+| `rewrap scan tls://host[:port] ssh://host` | Endpoint inventory: post-quantum key exchange, legacy TLS (SSL 3.0, TLS 1.0, 1.1) and weak suites, weak SSH (`--targets file` for many) |
 | `rewrap scan sqlite://… postgres://… mysql://…` | Sample database columns for encrypted values, tokens and keys (read-only) |
 | `rewrap sign [--anchor old.sig] <file>` / `rewrap verify <file.rws>` | Hybrid Ed25519 + ML-DSA-65 signatures; re-anchor classical signatures |
 | `rewrap plan <location>` | What `migrate` would do |
@@ -190,7 +196,8 @@ files of any size in constant memory. A KMS can be plugged in with
 | `rewrap import-cbom --vendor V <cbom.json>` | Import a supplier's CycloneDX CBOM |
 | `rewrap pqcheck tls://host` | Test that the network path tolerates a post-quantum handshake ([rollout](docs/rollout.md)) |
 | `rewrap remediate [platform]` | Configuration to enable X25519MLKEM768 |
-| `rewrap aws --region R` | Read-only AWS inventory: KMS keys, certificates, load balancer TLS policies |
+| `rewrap aws --region R` | Read-only AWS inventory: KMS keys, certificates, load balancer (ALB, NLB, Classic), API Gateway and CloudFront TLS settings |
+| `rewrap azure --subscription S` / `rewrap gcp --project P` | Read-only Azure (Key Vault, Application Gateway) and Google Cloud (Cloud KMS, load balancer SSL policies, certificates) inventory |
 | `rewrap misuse <dir> [--fix]` | Crypto misuse in Go code, with SARIF and safe autofixes ([benchmark](docs/misuse.md)) |
 | `rewrap board --config plan.json <scan.json>...` | Prioritized migration plan: board report, CSV work list or JSON ([planning](docs/planning.md)) |
 | `rewrap demo [dir]` | Generate sample data |
@@ -215,7 +222,7 @@ REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
 
 ### From findings to a plan
 
-The **Plan** page (Enterprise) groups findings into systems with owners and
+The **Plan** page groups findings into systems with owners and
 target dates, ranks them with a score that explains itself, tracks accepted
 risks and suppliers, and updates as scans and migrations run
 ([guide](docs/planning.md)). The same plan is available from the open-source
@@ -247,9 +254,11 @@ jobs:
   rewrap:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: miteshpant/rewrap@v0.1.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Pin the commit of a release (v0.2.0 or later; v0.1.0 has no Action)
+      - uses: miteshpant/rewrap@<release commit SHA>
         with:
+          version: v0.2.0        # the release that commit belongs to
           fail-on: critical      # optional gate
           comment: true          # optional PR comment
 ```
@@ -270,24 +279,24 @@ post-quantum TLS key exchange:
 
 | Area | Status |
 | --- | --- |
-| RWP format, hybrid X25519 + ML-KEM-768, streaming, header-only rewrap | Done |
+| RWP format, hybrid X25519 + ML-KEM-768, streaming, verified re-encryption (header-only rewrap optional) | Done |
 | Go SDK: encrypt/decrypt/rewrap by policy, pluggable KMS providers | Done |
 | Local keyring with rotation, public-key import/export | Done |
 | Scanner: 17 file formats, filesystem and S3, HTML/JSON/SARIF/CSV/CycloneDX reports | Done |
 | Migration: verified rewrap and OpenPGP import, dry run, resumable journal | Done |
 | Standards-first migration: OpenPGP and age files upgraded in place to post-quantum OpenPGP / age (`rewrap pgp keygen`, `rewrap age keygen`, `openpgp-pq` / `age-pq` policies, `--keep-original`) | Done (roadmap phase 1.1, 1.2) |
-| Migration planning: systems, owners, target dates, explained priority scores, exceptions with approver and expiry, board report, CSV work list (`rewrap board`; Plan page in Enterprise) | Done (roadmap phase 2) |
-| Trust: SLSA provenance, SBOM, Sigstore-signed releases and images, reproducible builds checked in CI, daily fuzzing of every parser, published [threat model](docs/threat-model.md) (`rewrap version --verify`) | Done (roadmap phase 3; external audit not yet done) |
+| Migration planning: systems, owners, target dates, explained priority scores, exceptions with approver and expiry, board report, CSV work list (`rewrap board`; Plan page in the control plane) | Done (roadmap phase 2) |
+| Trust: SLSA provenance, SBOM, Sigstore-signed releases and images, reproducible builds checked in CI, daily fuzzing of the file and protocol parsers, published [threat model](docs/threat-model.md) (`rewrap version --verify`) | Done (roadmap phase 3; external audit not yet done) |
 | Supply chain: cryptographic libraries in binaries, jars and container images (`rewrap libs`), [capability matrix](docs/capabilities.md), supplier CBOM import, vendor register with a [questionnaire](docs/vendor-questionnaire.md) | Done (roadmap phase 4) |
-| Safe rollout: network path test for large post-quantum handshakes (`rewrap pqcheck`), configuration for nginx, Apache, HAProxy, Caddy, Envoy, Go, ingress-nginx, AWS and CDNs (`rewrap remediate`), read-only AWS inventory of KMS keys, certificates and load balancer policies (`rewrap aws`) | Done (roadmap phase 5; Azure and Google Cloud not yet) |
+| Safe rollout: network path test for large post-quantum handshakes (`rewrap pqcheck`), configuration for nginx, Apache, HAProxy, Caddy, Envoy, Go, ingress-nginx, AWS and CDNs (`rewrap remediate`), read-only cloud inventory of KMS keys, certificates and TLS endpoints in AWS, Azure and Google Cloud (`rewrap aws`, `rewrap azure`, `rewrap gcp`) | Done (roadmap phase 5) |
 | Crypto misuse detection for Go: static nonces and IVs, math/rand secrets, disabled TLS verification, hardcoded keys, weak KDFs, ECB; SARIF, suppressions, safe autofixes, [published benchmark](docs/misuse.md) (`rewrap misuse`) | Done (roadmap phase 6; Go only) |
 | Control plane: server, web UI, agents with local allowlists, central policies, hash-chained audit log | Done |
 | KMS backends: Vault/OpenBao Transit, AWS KMS, Google Cloud KMS, Azure Key Vault | Done |
-| Python and TypeScript SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done |
+| Python, TypeScript and Java SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done (not yet published to package registries) |
 | CycloneDX 1.6 CBOM export (`--format cyclonedx`) | Done |
-| Enterprise (`ee/`, source-available): OIDC SSO, users and roles, personal API tokens, compliance packs (NIST PQC, CNSA 2.0, PCI DSS 4.0, DORA), org-wide CBOM, audit export and SIEM forwarding, PKCS#11 HSM provider, license keys, air-gapped bundle | Done |
+| Team features (`ee/`, free): OIDC SSO, users and roles, personal API tokens, compliance packs (NIST PQC, CNSA 2.0, PCI DSS 4.0, DORA), org-wide CBOM, audit export and SIEM forwarding, PKCS#11 HSM provider (build from source with cgo; not in the prebuilt binaries), air-gapped bundle | Done |
 | TLS and SSH endpoint inventory (post-quantum key exchange, legacy TLS, weak SSH algorithms) | Done |
-| Source code scanner (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust; hardcoded keys) with SARIF line numbers | Done |
+| Source code scanner (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust, PHP, Ruby, Swift; hardcoded keys) with SARIF line numbers | Done |
 | Database scanner (SQLite, PostgreSQL, MySQL; read-only sampling) | Done |
 | Hybrid Ed25519 + ML-DSA-65 signatures with re-anchoring of classical signatures | Done |
 | Java SDK (Bouncy Castle), interoperable with Go/Python/TypeScript | Done |
@@ -299,10 +308,26 @@ post-quantum TLS key exchange:
 Six phases, from standards-first migration to AI-era misuse detection: see
 [docs/roadmap.md](docs/roadmap.md).
 
+## Support the project
+
+Rewrap is free for everyone, every feature included. If it helps your
+organization, please consider
+**[sponsoring its development on GitHub](https://github.com/sponsors/miteshpant)**.
+Sponsorship pays for maintenance, new scanners and an independent
+cryptographic audit.
+
+**Commercial support.** Support contracts, help rolling out Rewrap,
+post-quantum migration assessments, custom integrations and training are
+available. [Open a commercial support request](https://github.com/miteshpant/rewrap/issues/new?template=commercial-support.yml)
+(no confidential details in the public request) and the maintainer will
+follow up privately. Security vulnerabilities go through
+[private reporting](SECURITY.md), not issues.
+
 ## Licensing
 
-Libraries, SDKs, CLI and spec code are **Apache-2.0**; the self-hosted server
-and agent are **AGPL-3.0**; enterprise features in `ee/` are source-available
-under the [Rewrap Enterprise License](ee/LICENSE) (free for evaluation and
-testing, subscription for production; see [docs/enterprise.md](docs/enterprise.md)). See
+Rewrap is free and open source, every feature included. Libraries, SDKs,
+the CLI and the HSM provider are **Apache-2.0**; the server, agent and team
+features (`server/`, `agent/`, `ee/`) are **AGPL-3.0**: free to use and
+self-host, and anyone who offers a modified version as a network service
+must share their changes. The format specification is CC-BY-4.0. See
 [LICENSING.md](./LICENSING.md). Contributions need the [CLA](./CLA.md).

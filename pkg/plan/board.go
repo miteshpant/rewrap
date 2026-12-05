@@ -48,7 +48,7 @@ th{background:#f6f8fa}.bar{display:inline-block;vertical-align:middle;margin-rig
 <table><tr><th>System</th><th>Owner</th><th>Target</th><th>Progress</th><th>At risk</th><th>Status</th></tr>
 {{range .P.Systems}}<tr><td>{{.System.Name}}</td><td>{{.System.Owner}}</td><td class="nw">{{date .System.TargetDate}}</td>
 <td class="nw"><div class="bar"><i style="width:{{.Progress}}%"></i></div>{{.Progress}}%</td><td>{{.AtRisk}}</td>
-<td>{{if .Overdue}}<span class="overdue">overdue</span>{{else if eq .AtRisk 0}}done{{else}}on track{{end}}</td></tr>
+<td>{{if .NoEvidence}}<span class="overdue">no evidence</span>{{else if .Overdue}}<span class="overdue">overdue</span>{{else if and (eq .AtRisk 0) (eq .Excepted 0)}}done{{else if eq .AtRisk 0}}accepted risks only{{else}}on track{{end}}</td></tr>
 {{else}}<tr><td colspan="6">No systems defined yet. Group findings into systems with owners and target dates.</td></tr>{{end}}
 </table>
 
@@ -74,7 +74,7 @@ th{background:#f6f8fa}.bar{display:inline-block;vertical-align:middle;margin-rig
 
 <h2>How priorities are scored</h2>
 <p class="why">Each item scores 0–100: how long the data must stay secret (up to 35), exposure (internet or third parties 20, backups 15, internal 10),
-cryptographic risk (up to 30) and effort (header-only rewraps 15, re-encryption 8, manual changes 3, so quick wins come first).
+cryptographic risk (up to 30) and effort (RWP upgrades with Rewrap's own keys 15, re-encryption with another tool's key 8, manual changes 3, so quick wins come first).
 Accepted risks are excluded until their expiry date.</p>
 </body></html>
 `))

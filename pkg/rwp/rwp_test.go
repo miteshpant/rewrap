@@ -218,3 +218,25 @@ func headerEnd(t *testing.T, ct []byte) int {
 	}
 	return n
 }
+
+type flaky struct{ err error }
+
+func (f flaky) Unwrap(Recipient) ([]byte, error) { return nil, f.err }
+
+// A transient failure (KMS throttling, network) must surface as itself, not
+// as "no identity can unwrap this file", which sends operators hunting for
+// the wrong key.
+func TestTransientUnwrapErrorsSurface(t *testing.T) {
+	s := kem.HybridX25519MLKEM768{}
+	pub, _, _ := s.GenerateKey(rand.Reader)
+	var ct bytes.Buffer
+	Encrypt(&ct, bytes.NewReader([]byte("x")), EncryptOptions{Policy: "p", Recipients: []Wrapper{&KEMRecipient{Scheme: s, KID: "k", Public: pub}}})
+	throttled := errors.New("kms: HTTP 429: rate exceeded")
+	_, err := Decrypt(io.Discard, bytes.NewReader(ct.Bytes()), flaky{throttled})
+	if !errors.Is(err, throttled) {
+		t.Fatalf("transient error hidden: %v", err)
+	}
+	if _, err := Decrypt(io.Discard, bytes.NewReader(ct.Bytes()), flaky{ErrNotForMe}); !errors.Is(err, ErrNoIdentity) {
+		t.Fatalf("not-mine should still be ErrNoIdentity: %v", err)
+	}
+}

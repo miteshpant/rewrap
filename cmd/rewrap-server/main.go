@@ -28,7 +28,8 @@ func env(key, def string) string {
 
 func main() {
 	addr := flag.String("addr", env("REWRAP_ADDR", ":8080"), "listen address")
-	db := flag.String("db", env("REWRAP_DB", "rewrap.db"), "SQLite database file")
+	db := flag.String("db", env("REWRAP_DB", "rewrap.db"), "SQLite database file, or a postgres:// URL (password from PGPASSWORD or ~/.pgpass)")
+	auditKey := flag.String("audit-key", os.Getenv("REWRAP_AUDIT_KEY_FILE"), "file holding the audit log key (default: <db>.audit-key; required with PostgreSQL)")
 	cert := flag.String("tls-cert", os.Getenv("REWRAP_TLS_CERT"), "TLS certificate (PEM); serve HTTPS when set")
 	key := flag.String("tls-key", os.Getenv("REWRAP_TLS_KEY"), "TLS private key (PEM)")
 	version := flag.Bool("version", false, "print the version")
@@ -38,7 +39,7 @@ func main() {
 		return
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	s, err := server.New(server.Config{DBPath: *db, AdminToken: os.Getenv("REWRAP_ADMIN_TOKEN"), Logger: log})
+	s, err := server.New(server.Config{DBPath: *db, AuditKeyFile: *auditKey, AdminToken: os.Getenv("REWRAP_ADMIN_TOKEN"), DisableAdminToken: os.Getenv("REWRAP_DISABLE_ADMIN_TOKEN") == "1", Logger: log})
 	if err != nil {
 		log.Error("start", "err", err)
 		os.Exit(1)
@@ -52,7 +53,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "\n  Admin token (shown once, stored hashed): %s\n  Set REWRAP_ADMIN_TOKEN to choose your own.\n\n", tok)
 	}
 
-	hs := &http.Server{Addr: *addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	// Uploads of large scans are slow but bounded; idle connections are not kept forever.
+	hs := &http.Server{Addr: *addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 5 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 1 << 20}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {

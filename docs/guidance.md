@@ -42,7 +42,7 @@ FIPS 204 ML-DSA, FIPS 205 SLH-DSA).
 | --- | --- |
 | **Know what you have** | `rewrap scan` over files, S3, databases, source code and TLS/SSH endpoints; Quantum Exposure Report; CycloneDX CBOM (`--format cyclonedx`) |
 | **Prioritize** | Risk per finding, raised for long-lived secrets (`--secrecy-years`): the "harvest now, decrypt later" targets come first |
-| **Upgrade data at rest** | Hybrid X25519 + ML-KEM-768 by default; `pq-fips` (P-256 + ML-KEM-768) and `cnsa2` (ML-KEM-1024) policies; header-only `rewrap migrate`, verified before anything is replaced |
+| **Upgrade data at rest** | Hybrid X25519 + ML-KEM-768 by default; `pq-fips` (P-256 + ML-KEM-768) and `cnsa2` (ML-KEM-1024) policies; `rewrap migrate` re-encrypts with a fresh data key, verified before anything is replaced |
 | **Upgrade signatures** | Hybrid Ed25519 + ML-DSA-65; `rewrap sign --anchor` countersigns existing classical signatures |
 | **Stay upgradable** | Encryption by policy, not by algorithm: the next change is a policy update and a rewrap, not a code change |
 | **Keep it from regressing** | GitHub Action with a `fail-on` gate and code scanning results |

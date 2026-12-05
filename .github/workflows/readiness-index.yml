@@ -17,10 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - name: Previous results
@@ -41,8 +41,13 @@ jobs:
           fi
           wc -l top.csv
       - name: Probe
+        env:
+          # Passed through the environment, never pasted into the script,
+          # so a dispatch input cannot inject shell code.
+          MAX_SITES: ${{ github.event.inputs.max_sites || '0' }}
         run: |
-          args=(--list index/sectors.csv --list top.csv:top --optout index/optout.txt --out out --max "${{ github.event.inputs.max_sites || 0 }}")
+          [[ "$MAX_SITES" =~ ^[0-9]+$ ]] || { echo "::error::max_sites must be a number"; exit 1; }
+          args=(--list index/sectors.csv --list top.csv:top --optout index/optout.txt --out out --max "$MAX_SITES")
           [ -s prev/latest.json ] && args+=(--previous prev/latest.json)
           [ -s prev/history.json ] && args+=(--history prev/history.json)
           go run ./cmd/rewrap index "${args[@]}"
@@ -66,7 +71,7 @@ jobs:
           git -C data add -A
           git -C data commit -qm "Readiness index $day" || echo "no changes"
           git -C data push -q origin readiness-data
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: readiness-index
           path: out

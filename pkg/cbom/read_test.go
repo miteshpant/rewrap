@@ -101,3 +101,46 @@ func TestReadRejects(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyCBOMIsNotAssessed(t *testing.T) {
+	res, err := Read(strings.NewReader(`{"bomFormat":"CycloneDX","specVersion":"1.6","components":[]}`), ReadOptions{Vendor: "v"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Assessment != "none" || res.Score != 0 {
+		t.Fatalf("empty CBOM: assessment %q score %d", res.Assessment, res.Score)
+	}
+	full, _ := Read(strings.NewReader(vendorCBOM), ReadOptions{Vendor: "acme"})
+	if full.Assessment != "complete" || full.Summary.Objects == 0 {
+		t.Fatalf("vendor CBOM: %q %d", full.Assessment, full.Summary.Objects)
+	}
+}
+
+func TestReadAllAssetTypes(t *testing.T) {
+	doc := `{"bomFormat":"CycloneDX","specVersion":"1.6",
+	 "metadata":{"component":{"name":"Gateway","version":"7"}},
+	 "components":[
+	  {"type":"application","bom-ref":"app","name":"web"},
+	  {"type":"cryptographic-asset","bom-ref":"proto","name":"TLS","cryptoProperties":{"assetType":"protocol","protocolProperties":{"type":"tls","version":"1.0"}}},
+	  {"type":"cryptographic-asset","bom-ref":"alg:rsa","name":"RSA-2048","cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"signature","nistQuantumSecurityLevel":0}}},
+	  {"type":"cryptographic-asset","bom-ref":"cert","name":"web cert","cryptoProperties":{"assetType":"certificate","certificateProperties":{"signatureAlgorithmRef":"alg:rsa","notValidAfter":"2020-01-01T00:00:00Z"}}},
+	  {"type":"cryptographic-asset","bom-ref":"key","name":"web key","cryptoProperties":{"assetType":"related-crypto-material","relatedCryptoMaterialProperties":{"type":"private-key","algorithmRef":"alg:rsa"}}}
+	 ],
+	 "dependencies":[{"ref":"app","dependsOn":["proto","cert","key"]}]}`
+	res, err := Read(strings.NewReader(doc), ReadOptions{Vendor: "v"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 1 {
+		t.Fatalf("findings %+v", res.Findings)
+	}
+	f := res.Findings[0]
+	var n []string
+	for _, a := range f.Algorithms {
+		n = append(n, a.Name)
+	}
+	joined := strings.Join(n, ",")
+	if !strings.Contains(joined, "TLS 1.0") || !strings.Contains(joined, "RSA-2048") || f.Risk < algo.RiskCritical {
+		t.Fatalf("protocol, certificate and key assets dropped: %s risk %v", joined, f.Risk)
+	}
+}

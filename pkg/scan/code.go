@@ -103,6 +103,19 @@ var codeRules = map[string][]codeRule{
 		rule(`\bx509\.(SHA1|MD5)With`, func(m []string) []string { return []string{map[string]string{"SHA1": "SHA-1", "MD5": "MD5"}[m[1]]} }),
 		rule(`\bmlkem\.(GenerateKey768|NewDecapsulationKey768|NewEncapsulationKey768)\(`, fixed("ML-KEM-768")),
 		rule(`\bmlkem\.(GenerateKey1024|NewDecapsulationKey1024|NewEncapsulationKey1024)\(`, fixed("ML-KEM-1024")),
+		// Using keys, not only generating them.
+		rule(`\brsa\.(EncryptPKCS1v15|DecryptPKCS1v15|DecryptPKCS1v15SessionKey|SignPKCS1v15|VerifyPKCS1v15)\(`, fixed("RSA")),
+		rule(`\brsa\.(EncryptOAEP|DecryptOAEP)\(`, fixed("RSA-OAEP")),
+		rule(`\brsa\.(SignPSS|VerifyPSS)\(`, fixed("RSA-PSS")),
+		rule(`\becdsa\.(Sign|SignASN1|Verify|VerifyASN1)\(`, fixed("ECDSA")),
+		rule(`\belliptic\.(P224|P256|P384|P521)\(\)`, fixed("ECDSA")),
+		rule(`\bed25519\.(Sign|Verify|NewKeyFromSeed)\(`, fixed("Ed25519")),
+		rule(`\bx509\.(ParsePKCS1PrivateKey|ParsePKCS1PublicKey|MarshalPKCS1PrivateKey|MarshalPKCS1PublicKey)\(`, fixed("RSA")),
+		rule(`\bx509\.(ParseECPrivateKey|MarshalECPrivateKey)\(`, fixed("ECDSA")),
+		rule(`\bdsa\.(GenerateParameters|GenerateKey|Sign|Verify)\(`, fixed("DSA")),
+		rule(`\btls\.Version(SSL30|TLS10|TLS11)\b`, func(m []string) []string {
+			return []string{map[string]string{"SSL30": "SSL 3.0", "TLS10": "TLS 1.0", "TLS11": "TLS 1.1"}[m[1]]}
+		}),
 	},
 	"python": {
 		rule(`\brsa\.generate_private_key\(`, fixed("RSA")),
@@ -165,6 +178,41 @@ var codeRules = map[string][]codeRule{
 		rule(`\bSHA1\.Create\(|\bSHA1Managed\b`, fixed("SHA-1")),
 		rule(`\bCipherMode\.ECB\b`, fixed("AES-ECB")),
 	},
+	"php": {
+		rule(`\bopenssl_pkey_new\(|\bOPENSSL_KEYTYPE_RSA\b`, fixed("RSA")),
+		rule(`\bOPENSSL_KEYTYPE_EC\b`, fixed("ECDSA")),
+		rule(`\bOPENSSL_KEYTYPE_DSA\b`, fixed("DSA")),
+		rule(`\bopenssl_(?:encrypt|decrypt)\(\s*[^,]+,\s*['"]([\w-]+)['"]`, nodeCipher),
+		rule(`\bopenssl_(?:public_encrypt|private_decrypt|private_encrypt|public_decrypt)\(`, fixed("RSA")),
+		rule(`\bsodium_crypto_box(?:_keypair|_seal)?\(|\bsodium_crypto_kx_keypair\(`, fixed("X25519")),
+		rule(`\bsodium_crypto_sign(?:_keypair|_detached)?\(`, fixed("Ed25519")),
+		rule(`(?:^|[^\w>$:])(md5|sha1)\(`, func(m []string) []string { return []string{map[string]string{"md5": "MD5", "sha1": "SHA-1"}[m[1]]} }),
+	},
+	"ruby": {
+		rule(`OpenSSL::PKey::RSA\.(?:new|generate)\b`, fixed("RSA")),
+		rule(`OpenSSL::PKey::EC\.(?:new|generate)\b`, fixed("ECDSA")),
+		rule(`OpenSSL::PKey::DSA\.(?:new|generate)\b`, fixed("DSA")),
+		rule(`OpenSSL::Cipher\.new\(\s*['"]([\w-]+)['"]`, nodeCipher),
+		rule(`\bDigest::(MD5|SHA1)\b|OpenSSL::Digest::(MD5|SHA1)\b`, func(m []string) []string {
+			if m[1] == "MD5" || m[2] == "MD5" {
+				return []string{"MD5"}
+			}
+			return []string{"SHA-1"}
+		}),
+		rule(`\bRbNaCl::(?:PrivateKey|Box)\b`, fixed("X25519")),
+		rule(`\bRbNaCl::SigningKey\b|\bEd25519::SigningKey\b`, fixed("Ed25519")),
+	},
+	"swift": {
+		rule(`\bkSecAttrKeyTypeRSA\b`, fixed("RSA")),
+		rule(`\bkSecAttrKeyTypeECSECPrimeRandom\b|\bkSecAttrKeyTypeEC\b`, fixed("ECDSA")),
+		rule(`\bP(256|384|521)\.Signing\b`, fixed("ECDSA")),
+		rule(`\bP(256|384|521)\.KeyAgreement\b`, func(m []string) []string { return []string{"ECDH-P" + m[1]} }),
+		rule(`\bCurve25519\.KeyAgreement\b`, fixed("X25519")),
+		rule(`\bCurve25519\.Signing\b`, fixed("Ed25519")),
+		rule(`\bInsecure\.(MD5|SHA1)\b`, func(m []string) []string { return []string{map[string]string{"MD5": "MD5", "SHA1": "SHA-1"}[m[1]]} }),
+		rule(`\bMLKEM768\b`, fixed("ML-KEM-768")),
+		rule(`\bMLKEM1024\b`, fixed("ML-KEM-1024")),
+	},
 	"rust": {
 		rule(`\bRsaPrivateKey::new\(`, fixed("RSA")),
 		rule(`\bp256::ecdsa\b|\bp384::ecdsa\b`, fixed("ECDSA")),
@@ -180,6 +228,7 @@ var codeLang = map[string]string{
 	".go": "go", ".py": "python", ".java": "java", ".kt": "java", ".scala": "java",
 	".js": "js", ".mjs": "js", ".cjs": "js", ".ts": "js", ".tsx": "js", ".jsx": "js",
 	".c": "c", ".h": "c", ".cc": "c", ".cpp": "c", ".hpp": "c", ".cs": "cs", ".rs": "rust",
+	".php": "php", ".rb": "ruby", ".swift": "swift",
 }
 
 func detectCode(name string, data []byte, o Options) *Finding {
@@ -246,6 +295,7 @@ func detectCode(name string, data []byte, o Options) *Finding {
 	f.Detail = strings.Join(lines, "; ")
 	f.label("language", lang)
 	if hardcoded > 0 {
+		f.label("key_unencrypted", "yes")
 		f.minRisk = max(f.minRisk, algo.RiskHigh)
 		f.Advice = "Private key embedded in source code: remove it, rotate it, and load keys from a KMS or secret store."
 	}

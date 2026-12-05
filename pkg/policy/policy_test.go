@@ -3,6 +3,7 @@ package policy
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/miteshpant/rewrap/pkg/rwp"
@@ -161,5 +162,24 @@ func TestPostQuantum(t *testing.T) {
 	}
 	if (Policy{Name: "x", KEM: "X25519MLKEM768", Deprecated: true}).PostQuantum() {
 		t.Error("deprecated policies are not migration targets")
+	}
+}
+
+func TestKMSTypesArePostQuantumOnlyWhenSymmetric(t *testing.T) {
+	for kms, want := range map[string]bool{"kms:aws": true, "kms:gcp": true, "kms:vault": true, "kms:azure": true, "kms:pkcs11": true,
+		"kms:azure-rsa": false, "kms:something-new": false} {
+		if got := (Policy{Name: "x", KEM: kms}).PostQuantum(); got != want {
+			t.Errorf("%s: PostQuantum() = %v, want %v", kms, got, want)
+		}
+	}
+}
+
+func TestBuiltinPoliciesCannotBeRedefined(t *testing.T) {
+	_, err := Parse([]byte(`{"policies":[{"name":"pq-hybrid","kem":"kms:azure-rsa"}]}`))
+	if err == nil || !strings.Contains(err.Error(), "built-in") {
+		t.Fatalf("redefining a built-in policy must be refused: %v", err)
+	}
+	if _, err := Parse([]byte(`{"default":"mine","policies":[{"name":"mine","kem":"X25519MLKEM768"}]}`)); err != nil {
+		t.Fatalf("custom policy: %v", err)
 	}
 }

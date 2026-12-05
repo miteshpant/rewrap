@@ -132,7 +132,10 @@ const views = {
       h('div', {}, h('h1', {}, 'Overview'), h('div', { class: 'muted' }, `${plural(ov.sources, 'source')} · ${ov.agents_online}/${plural(ov.agents_total, 'agent')} online · ${plural(ov.jobs_active, 'active job')}`)),
       can('operator') ? h('a', { class: 'btn primary', href: '#/jobs' }, 'New scan') : null));
     v.append(h('div', { class: 'grid' },
-      h('div', { class: 'card kpi score' }, h('div', { class: 'v c-' + scoreClass(ov.score) }, ov.score), h('div', { class: 'l' }, 'Exposure score (100 = nothing at risk)')),
+      ov.assessment === 'none'
+        ? h('div', { class: 'card kpi score' }, h('div', { class: 'v c-critical' }, '?'), h('div', { class: 'l' }, 'Not assessed: nothing could be read yet. This is not a clean result.'))
+        : h('div', { class: 'card kpi score' }, h('div', { class: 'v c-' + scoreClass(ov.score) }, ov.score),
+            h('div', { class: 'l' }, 'Exposure score (100 = nothing at risk)' + (ov.assessment === 'partial' ? ` · incomplete evidence (${ov.errors} unreadable)` : ''))),
       h('div', { class: 'card kpi' }, h('div', { class: 'v' }, ov.objects.toLocaleString()), h('div', { class: 'l' }, 'objects scanned')),
       h('div', { class: 'card kpi' }, h('div', { class: 'v' }, ov.findings.toLocaleString()), h('div', { class: 'l' }, 'objects with cryptography')),
       h('div', { class: 'card kpi' }, h('div', { class: 'v c-high' }, ov.quantum_vulnerable.toLocaleString()), h('div', { class: 'l' }, 'quantum-vulnerable')),
@@ -328,7 +331,8 @@ const views = {
       { label: 'Target', cls: 'nowrap', render: s => s.system.target_date || 'not set' },
       { label: 'Progress', num: true, render: s => s.progress + '%' },
       { label: 'At risk', num: true, render: s => s.at_risk },
-      { label: 'Status', render: s => s.overdue ? pill('overdue', 'c-critical') : s.at_risk === 0 ? pill('done', 'c-none') : pill('on track', 'c-low') },
+      { label: 'Status', render: s => s.no_evidence ? pill('no evidence', 'c-high') : s.overdue ? pill('overdue', 'c-critical')
+          : s.at_risk === 0 && s.excepted === 0 ? pill('done', 'c-none') : s.at_risk === 0 ? pill('accepted risks only', 'c-medium') : pill('on track', 'c-low') },
     ], p.systems, 'No systems yet. Define them below to assign owners and target dates.'));
     v.append(h('h2', {}, 'Top risks'), table([
       { label: 'Score', num: true, render: i => h('strong', {}, String(i.priority.score)) },
@@ -492,12 +496,6 @@ async function start() {
   document.querySelectorAll('.side a').forEach(el => {
     el.hidden = (el.dataset.role && !can(el.dataset.role)) || (el.dataset.ext && !hasExt(el.dataset.ext));
   });
-  if (hasExt('license')) {
-    api('GET', '/api/v1/ee/license').then(l => {
-      const b = document.getElementById('banner');
-      if (l.status !== 'licensed') { b.textContent = `Rewrap Enterprise: ${l.message || l.status}`; b.hidden = false; }
-    }).catch(() => {});
-  }
   route();
 }
 

@@ -50,7 +50,8 @@ const (
 
 // Actions.
 const (
-	ActionRewrap     = "rewrap"
+	ActionRewrap     = "rewrap" // header-only: new key wrapping, same data key and payload
+	ActionRekey      = "rekey"  // full re-encryption with a fresh data key
 	ActionImportPGP  = "import-pgp"
 	ActionUpgradePGP = "upgrade-openpgp"
 	ActionUpgradeAge = "upgrade-age"
@@ -73,7 +74,13 @@ type Options struct {
 	AgeIdentities   []age.Identity     // age policies: current identities to decrypt, and the new one to verify
 	AgeRecipients   []age.Recipient    // age policies: post-quantum (age1pq1) recipients to upgrade to
 	ReplaceOriginal bool               // delete imported originals after a verified write
-	Progress        func(Item)
+	// HeaderOnly upgrades RWP files by rewriting only the header: fast, but
+	// the data key and payload stay the same, so anyone holding an older copy
+	// of the file (backups, previous object versions, an attacker's
+	// recording) can still decrypt it once the old key is broken. The
+	// default re-encrypts with a fresh data key.
+	HeaderOnly bool
+	Progress   func(Item)
 }
 
 // Item is the outcome for one object.
@@ -86,11 +93,19 @@ type Item struct {
 	Reason   string `json:"reason,omitempty"`
 	Output   string `json:"output,omitempty"`
 	Time     string `json:"time,omitempty"`
+
+	// ContentVersion is the version of the content migration wrote; the
+	// journal skips the object on a rerun only while it is unchanged.
+	ContentVersion string `json:"content_version,omitempty"`
+
+	version    string // content version read before migrating (in-place replacement only if unchanged)
+	versionErr error
 }
 
 // Report summarizes a migration.
 type Report struct {
 	Target   string         `json:"target"`
+	Warnings []string       `json:"warnings,omitempty"`
 	DryRun   bool           `json:"dry_run"`
 	Started  time.Time      `json:"started"`
 	Finished time.Time      `json:"finished"`
@@ -103,7 +118,7 @@ type runner struct {
 	st      store.Store
 	c       *rewrap.Client
 	o       Options
-	done    map[string]bool
+	done    map[string]string // journal: key -> content version written by migration
 	mu      sync.Mutex
 	journal *os.File
 	rep     *Report
@@ -145,7 +160,7 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 	if o.Workers <= 0 {
 		o.Workers = 4
 	}
-	r := &runner{format: target.EffectiveFormat(), st: st, c: c, o: o, done: map[string]bool{},
+	r := &runner{format: target.EffectiveFormat(), st: st, c: c, o: o, done: map[string]string{},
 		rep: &Report{Target: o.Target, DryRun: o.DryRun, Started: time.Now().UTC(), Counts: map[string]int{}}}
 	if o.Journal != "" {
 		if err := r.openJournal(); err != nil {
@@ -166,6 +181,13 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 				}
 			}
 		}()
+	}
+	if v, ok := st.(interface {
+		VersioningEnabled(context.Context) (bool, error)
+	}); ok {
+		if on, err := v.VersioningEnabled(ctx); err == nil && on {
+			r.rep.Warnings = append(r.rep.Warnings, "bucket versioning is on: previous versions of every migrated object keep the old, quantum-vulnerable copies; delete or expire noncurrent versions of data that must stay secret")
+		}
 	}
 	err := st.Walk(ctx, func(obj store.Object) error {
 		select {
@@ -194,8 +216,8 @@ func (r *runner) openJournal() error {
 		sc := bufio.NewScanner(bytes.NewReader(b))
 		for sc.Scan() {
 			var it Item
-			if json.Unmarshal(sc.Bytes(), &it) == nil && it.Status == StatusDone {
-				r.done[it.Key] = true
+			if json.Unmarshal(sc.Bytes(), &it) == nil && it.Status == StatusDone && it.ContentVersion != "" {
+				r.done[it.Key] = it.ContentVersion
 			}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -232,6 +254,20 @@ func (r *runner) record(it Item) {
 // holds no cryptography and is not reported.
 func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 	it := Item{Key: obj.Key, Location: r.st.URL(obj.Key)}
+	if vs, ok := r.st.(store.Versioned); ok && obj.Err == nil {
+		// Read the version first: anything written after this point must
+		// not be overwritten with content migrated from the older version.
+		it.version, it.versionErr = vs.Version(ctx, obj.Key)
+	}
+	if obj.Err != nil {
+		it.Status, it.Reason = StatusFailed, "cannot read: "+obj.Err.Error()
+		return it, true
+	}
+	if v := r.done[obj.Key]; v != "" && v == it.version {
+		// Migrated earlier and unchanged since: skip without reading it.
+		it.Status, it.Reason, it.Action = StatusSkipped, "already migrated (journal)", ActionNone
+		return it, true
+	}
 	head, _, err := r.st.ReadHead(ctx, obj.Key, scan.HeadSize)
 	if err != nil {
 		it.Status, it.Reason = StatusFailed, err.Error()
@@ -242,10 +278,6 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 		return it, false
 	}
 	it.Format = f.Format
-	if r.done[obj.Key] {
-		it.Status, it.Reason, it.Action = StatusSkipped, "already migrated (journal)", ActionNone
-		return it, true
-	}
 
 	switch f.Format {
 	case scan.FormatRWP:
@@ -263,12 +295,19 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 			it.Status, it.Reason, it.Action = StatusSkipped, "already compliant", ActionNone
 			return it, true
 		}
-		it.Action = ActionRewrap
+		it.Action = ActionRekey
+		if r.o.HeaderOnly {
+			it.Action = ActionRewrap
+			it.Reason = headerOnlyNote
+		}
 		if r.o.DryRun {
 			it.Status = StatusPlanned
 			return it, true
 		}
-		return r.rewrap(ctx, it), true
+		if r.o.HeaderOnly {
+			return r.written(ctx, r.rewrap(ctx, it)), true
+		}
+		return r.written(ctx, r.rekey(ctx, it)), true
 
 	case scan.FormatOpenPGP:
 		if r.format == policy.FormatOpenPGP {
@@ -306,11 +345,52 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 	return it, true
 }
 
-func tempFile() (*os.File, error) { return os.CreateTemp("", "rewrap-migrate-*") }
+// tempFile stages a candidate: next to the target when the store says
+// where (a rename then replaces it), otherwise in $TMPDIR.
+func (r *runner) tempFile(key string) (*os.File, error) {
+	if s, ok := r.st.(store.Stager); ok {
+		if dir := s.TempDir(key); dir != "" {
+			if f, err := os.CreateTemp(dir, ".rewrap-*"); err == nil {
+				return f, nil
+			}
+		}
+	}
+	return os.CreateTemp("", "rewrap-migrate-*")
+}
 
 func cleanup(f *os.File) {
 	f.Close()
 	os.Remove(f.Name())
+}
+
+const headerOnlyNote = "header-only: the data key is unchanged, so older copies of this file stay exposed once the old key is broken"
+
+// rekey re-encrypts an RWP object with a fresh data key and verifies the
+// result decrypts to the same plaintext.
+func (r *runner) rekey(ctx context.Context, it Item) Item {
+	src, err := r.st.Open(ctx, it.Key)
+	if err != nil {
+		return fail(it, err)
+	}
+	tmp, err := r.tempFile(it.Key)
+	if err != nil {
+		src.Close()
+		return fail(it, err)
+	}
+	defer cleanup(tmp)
+	sum, err := r.c.RekeyStream(tmp, src, r.o.Target)
+	src.Close()
+	if err != nil {
+		return fail(it, err)
+	}
+	if err := r.verify(tmp, sum); err != nil {
+		return fail(it, fmt.Errorf("verification failed, original left untouched: %w", err))
+	}
+	if err := r.replace(ctx, it, it.Key, tmp); err != nil {
+		return fail(it, err)
+	}
+	it.Status, it.Output = StatusDone, it.Location
+	return it
 }
 
 // rewrap replaces the header of an RWP object and verifies the result.
@@ -319,7 +399,7 @@ func (r *runner) rewrap(ctx context.Context, it Item) Item {
 	if err != nil {
 		return fail(it, err)
 	}
-	tmp, err := tempFile()
+	tmp, err := r.tempFile(it.Key)
 	if err != nil {
 		src.Close()
 		return fail(it, err)
@@ -333,7 +413,7 @@ func (r *runner) rewrap(ctx context.Context, it Item) Item {
 	if err := r.verify(tmp, nil); err != nil {
 		return fail(it, fmt.Errorf("verification failed, original left untouched: %w", err))
 	}
-	if err := r.put(ctx, it.Key, tmp); err != nil {
+	if err := r.replace(ctx, it, it.Key, tmp); err != nil {
 		return fail(it, err)
 	}
 	it.Status, it.Output = StatusDone, it.Location
@@ -360,7 +440,7 @@ func (r *runner) importPGP(ctx context.Context, it Item) Item {
 	if err != nil {
 		return fail(it, fmt.Errorf("pgp: %w", err))
 	}
-	tmp, err := tempFile()
+	tmp, err := r.tempFile(it.Key)
 	if err != nil {
 		return fail(it, err)
 	}
@@ -409,6 +489,35 @@ func (r *runner) verify(f *os.File, wantHash []byte) error {
 	return nil
 }
 
+// replace writes the candidate to dest. When dest is the item's own key
+// (in-place upgrade) on a versioned store, it is replaced only if unchanged
+// since migration started, keeping its attributes.
+func (r *runner) replace(ctx context.Context, it Item, dest string, f *os.File) error {
+	vs, ok := r.st.(store.Versioned)
+	if !ok || dest != it.Key {
+		return r.put(ctx, dest, f)
+	}
+	if it.versionErr != nil {
+		return it.versionErr
+	}
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return vs.PutIf(ctx, dest, f, st.Size(), it.version)
+}
+
+// written records the version of what migration wrote, for the journal.
+func (r *runner) written(ctx context.Context, it Item) Item {
+	if vs, ok := r.st.(store.Versioned); ok && it.Status == StatusDone {
+		it.ContentVersion, _ = vs.Version(ctx, it.Key)
+	}
+	return it
+}
+
 func (r *runner) put(ctx context.Context, key string, f *os.File) error {
 	st, err := f.Stat()
 	if err != nil {
@@ -447,7 +556,7 @@ func (r *runner) planPGPUpgrade(ctx context.Context, it Item, head []byte) Item 
 		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
 		return it
 	}
-	return r.upgradePGP(ctx, it)
+	return r.written(ctx, r.upgradePGP(ctx, it))
 }
 
 // upgradePGP re-encrypts an OpenPGP message to post-quantum keys and replaces
@@ -466,7 +575,7 @@ func (r *runner) upgradePGP(ctx context.Context, it Item) Item {
 	if err != nil {
 		return fail(it, fmt.Errorf("pgp: cannot decrypt with the keys given: %w", err))
 	}
-	tmp, err := tempFile()
+	tmp, err := r.tempFile(it.Key)
 	if err != nil {
 		return fail(it, err)
 	}
@@ -491,7 +600,7 @@ func (r *runner) upgradePGP(ctx context.Context, it Item) Item {
 		return fail(it, err)
 	}
 	dest := r.upgradeDest(it.Key)
-	if err := r.put(ctx, dest, tmp); err != nil {
+	if err := r.replace(ctx, it, dest, tmp); err != nil {
 		return fail(it, err)
 	}
 	it.Status, it.Output, it.Reason = StatusDone, r.st.URL(dest), note
@@ -565,7 +674,7 @@ func (r *runner) planAgeUpgrade(ctx context.Context, it Item, head []byte) Item 
 		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
 		return it
 	}
-	return r.upgradeAge(ctx, it)
+	return r.written(ctx, r.upgradeAge(ctx, it))
 }
 
 // upgradeAge re-encrypts an age file to post-quantum recipients, streaming,
@@ -584,7 +693,7 @@ func (r *runner) upgradeAge(ctx context.Context, it Item) Item {
 	if err != nil {
 		return fail(it, fmt.Errorf("age: cannot decrypt with the identities given: %w", err))
 	}
-	tmp, err := tempFile()
+	tmp, err := r.tempFile(it.Key)
 	if err != nil {
 		return fail(it, err)
 	}
@@ -614,7 +723,7 @@ func (r *runner) upgradeAge(ctx context.Context, it Item) Item {
 		return fail(it, errors.New("verification failed: content differs; original left untouched"))
 	}
 	dest := r.upgradeDest(it.Key)
-	if err := r.put(ctx, dest, tmp); err != nil {
+	if err := r.replace(ctx, it, dest, tmp); err != nil {
 		return fail(it, err)
 	}
 	it.Status, it.Output = StatusDone, r.st.URL(dest)

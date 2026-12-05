@@ -102,9 +102,16 @@ export to existing tools (CSV, Jira) rather than replacing them.
 **Problem.** Rewrap touches keys and sensitive data. Buyers need evidence
 that it is safe, not promises.
 
-*Status: done, except the external review (a maintainer decision; scope and
-materials are prepared in the [threat model](threat-model.md)). Signing and
-provenance apply from the next release; see [Verify a release](verify.md).
+*Status: done for binaries and container images, except the external review
+(a maintainer decision; scope and materials are prepared in the
+[threat model](threat-model.md)). Signing and provenance apply from the next
+release; see [Verify a release](verify.md). **Not done:** SDK packages are not
+published to PyPI, npm or Maven Central yet. The publishing workflow (PyPI
+attestations, npm provenance, signed Maven artifacts) is ready and waits for
+the registry accounts (see [SDKs](sdks.md#publishing)); until then, install
+the SDKs from this repository. Fuzzing
+covers the format and the file parsers, not every input (see the
+[threat model](threat-model.md)).*
 Threat modelling found that a compromised server could push a downgrade
 migration; agents now refuse non-post-quantum targets by default.*
 
@@ -170,10 +177,12 @@ builds; findings will state their evidence and confidence.
 can fail, so teams hesitate to enable them.
 
 *Status: done for the path test (`rewrap pqcheck`), configuration guidance
-for nine platforms (`rewrap remediate`) and AWS (KMS, Certificate Manager,
-load balancers; `rewrap aws`). See [Safe rollout](rollout.md). Not yet:
-Azure and Google Cloud scanners, and a dedicated PKI view beyond the
-certificate inventory.*
+for nine platforms (`rewrap remediate`), AWS (KMS, Certificate Manager,
+load balancers, API Gateway, CloudFront; `rewrap aws`), Azure (Key Vault,
+Application Gateway; `rewrap azure`) and Google Cloud (Cloud KMS, load
+balancer SSL policies, certificates; `rewrap gcp`). See
+[Safe rollout](rollout.md). Not yet: Azure Front Door, Google Certificate
+Manager, and a dedicated PKI view beyond the certificate inventory.*
 
 **Build.**
 

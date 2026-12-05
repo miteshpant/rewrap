@@ -9,9 +9,11 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -215,12 +217,39 @@ func TestTamperedFileNotRewritten(t *testing.T) {
 func TestJournalResume(t *testing.T) {
 	f := setup(t)
 	journal := filepath.Join(t.TempDir(), "j.jsonl")
-	os.WriteFile(journal, []byte(`{"key":"backups/2019.rwp","status":"done"}`+"\n"), 0o644)
+	rep, _ := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", Journal: journal})
+	if rep.Counts[StatusDone] == 0 {
+		t.Fatalf("first run: %+v", rep.Counts)
+	}
+	rep, _ = Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", Journal: journal})
+	for _, it := range rep.Items {
+		if it.Key == "backups/2019.rwp" && (it.Status != StatusSkipped || it.Reason != "already migrated (journal)") {
+			t.Fatalf("journaled, unchanged item reprocessed: %+v", it)
+		}
+	}
+}
+
+// The journal must not vouch for a file that changed after it was migrated
+// (for example a backup job wrote it again with legacy cryptography).
+func TestJournalDoesNotTrustChangedFiles(t *testing.T) {
+	f := setup(t)
+	journal := filepath.Join(t.TempDir(), "j.jsonl")
+	Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", Journal: journal})
+	legacy, _ := f.client.Encrypt([]byte("rewritten by a backup job"), "legacy-x25519")
+	os.WriteFile(filepath.Join(f.root, "backups/2019.rwp"), legacy, 0o644)
+	// Entries from older versions carry no content version: not trusted either.
+	jf, _ := os.OpenFile(journal, os.O_APPEND|os.O_WRONLY, 0)
+	jf.WriteString(`{"key":"backups/2020.rwp","status":"done"}` + "\n")
+	jf.Close()
 	rep, _ := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", Journal: journal})
 	for _, it := range rep.Items {
-		if it.Key == "backups/2019.rwp" && it.Status != StatusSkipped {
-			t.Fatalf("journaled item reprocessed: %+v", it)
+		if it.Key == "backups/2019.rwp" && it.Status != StatusDone {
+			t.Fatalf("changed file skipped because of the journal: %+v", it)
 		}
+	}
+	h, _ := rwp.ReadHeader(bytes.NewReader(read(t, f, "backups/2019.rwp")))
+	if h.Policy != "pq-hybrid" {
+		t.Fatalf("file left under %s", h.Policy)
 	}
 }
 
@@ -246,4 +275,168 @@ func TestItemsAreSortedAndExplained(t *testing.T) {
 			t.Fatalf("skipped item without reason: %+v", it)
 		}
 	}
+}
+
+// Harvest now, decrypt later: an attacker kept the pre-migration copy and
+// later recovers its data key (by breaking the classical recipient). By
+// default migration re-encrypts with a fresh data key, so that key must not
+// open the upgraded file.
+func TestDefaultMigrationRekeys(t *testing.T) {
+	f := setup(t)
+	old := read(t, f, "backups/2019.rwp")
+	rep, err := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range rep.Items {
+		if it.Key == "backups/2019.rwp" && (it.Action != ActionRekey || it.Status != StatusDone) {
+			t.Fatalf("item %+v", it)
+		}
+	}
+	upgraded := read(t, f, "backups/2019.rwp")
+	_, oldDEK, err := rwp.UnwrapDEK(bytes.NewReader(old), f.client.Identities()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, newDEK, err := rwp.UnwrapDEK(bytes.NewReader(upgraded), f.client.Identities()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(oldDEK, newDEK) {
+		t.Fatal("the upgraded file still uses the pre-migration data key")
+	}
+	oh, _ := rwp.HeaderLength(old)
+	nh, _ := rwp.HeaderLength(upgraded)
+	graft := append(append([]byte{}, old[:oh]...), upgraded[nh:]...)
+	if _, err := f.client.DecryptStream(io.Discard, bytes.NewReader(graft)); err == nil {
+		t.Fatal("the old copy's key decrypts the upgraded payload")
+	}
+	pt, err := f.client.Decrypt(upgraded)
+	if err != nil || !bytes.Equal(pt, f.legacy["backups/2019.rwp"]) {
+		t.Fatalf("upgraded content wrong: %v", err)
+	}
+}
+
+func TestHeaderOnlyIsExplicitAndWarns(t *testing.T) {
+	f := setup(t)
+	rep, err := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", HeaderOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range rep.Items {
+		if it.Key == "backups/2019.rwp" && (it.Action != ActionRewrap || !strings.Contains(it.Reason, "older copies")) {
+			t.Fatalf("header-only item must say older copies stay exposed: %+v", it)
+		}
+	}
+}
+
+// racyStore simulates an application writing to a file while it is being
+// migrated: the write lands after migration read the file.
+type racyStore struct {
+	store.Store
+	root string
+	key  string
+	data []byte
+}
+
+func (r racyStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	rc, err := r.Store.Open(ctx, key)
+	if err == nil && key == r.key {
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		os.WriteFile(filepath.Join(r.root, filepath.FromSlash(key)), r.data, 0o644) // concurrent writer
+		return io.NopCloser(bytes.NewReader(b)), nil
+	}
+	return rc, err
+}
+
+func (r racyStore) Version(ctx context.Context, key string) (string, error) {
+	return r.Store.(store.Versioned).Version(ctx, key)
+}
+
+func (r racyStore) PutIf(ctx context.Context, key string, rd io.Reader, size int64, v string) error {
+	return r.Store.(store.Versioned).PutIf(ctx, key, rd, size, v)
+}
+
+func TestConcurrentWriteIsNotLost(t *testing.T) {
+	f := setup(t)
+	newer, _ := f.client.Encrypt([]byte("written by the application during migration"), "legacy-x25519")
+	st := racyStore{Store: f.st, root: f.root, key: "backups/2019.rwp", data: newer}
+	rep, err := Run(context.Background(), st, f.client, Options{Target: "pq-hybrid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range rep.Items {
+		if it.Key == "backups/2019.rwp" && (it.Status != StatusFailed || !strings.Contains(it.Reason, "changed")) {
+			t.Fatalf("item %+v", it)
+		}
+	}
+	if got := read(t, f, "backups/2019.rwp"); !bytes.Equal(got, newer) {
+		t.Fatal("the application's newer write was overwritten with stale content")
+	}
+}
+
+func TestHardLinkedFilesAreNotSplit(t *testing.T) {
+	f := setup(t)
+	orig := read(t, f, "backups/2020.rwp")
+	if err := os.Link(filepath.Join(f.root, "backups/2020.rwp"), filepath.Join(t.TempDir(), "other-name.rwp")); err != nil {
+		t.Skip(err)
+	}
+	rep, _ := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid"})
+	for _, it := range rep.Items {
+		if it.Key == "backups/2020.rwp" && (it.Status != StatusFailed || !strings.Contains(it.Reason, "hard link")) {
+			t.Fatalf("item %+v", it)
+		}
+	}
+	if !bytes.Equal(read(t, f, "backups/2020.rwp"), orig) {
+		t.Fatal("hard-linked file replaced")
+	}
+}
+
+type versionedBucket struct{ store.Store }
+
+func (versionedBucket) VersioningEnabled(context.Context) (bool, error) { return true, nil }
+
+func TestVersionedBucketWarning(t *testing.T) {
+	f := setup(t)
+	rep, err := Run(context.Background(), versionedBucket{f.st}, f.client, Options{Target: "pq-hybrid", DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Warnings) == 0 || !strings.Contains(rep.Warnings[0], "previous versions") {
+		t.Fatalf("no warning about previous object versions: %+v", rep.Warnings)
+	}
+}
+
+type tmpWatch struct {
+	*store.FS
+	tmp  string
+	seen *int
+}
+
+func (w tmpWatch) PutIf(ctx context.Context, key string, r io.Reader, size int64, v string) error {
+	if left, _ := os.ReadDir(w.tmp); len(left) != 0 {
+		*w.seen += len(left)
+	}
+	return w.FS.PutIf(ctx, key, r, size, v)
+}
+
+func TestFilesystemMigrationAvoidsTmpdir(t *testing.T) {
+	f := setup(t)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	seen := 0
+	st := tmpWatch{FS: f.st.(*store.FS), tmp: tmp, seen: &seen}
+	if _, err := Run(context.Background(), st, f.client, Options{Target: "pq-hybrid"}); err != nil {
+		t.Fatal(err)
+	}
+	if seen != 0 {
+		t.Fatalf("filesystem migration staged files in $TMPDIR (often RAM-backed): %d", seen)
+	}
+	filepath.WalkDir(f.root, func(p string, d os.DirEntry, err error) error {
+		if strings.HasPrefix(d.Name(), ".rewrap-") {
+			t.Errorf("temporary file left behind: %s", p)
+		}
+		return nil
+	})
 }

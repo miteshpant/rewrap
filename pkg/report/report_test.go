@@ -188,3 +188,27 @@ func TestSARIFMisuseRules(t *testing.T) {
 		t.Fatalf("%s", buf.String())
 	}
 }
+
+func TestReportsShowIncompleteEvidence(t *testing.T) {
+	res := &scan.Result{Source: "s3://b", Summary: scan.Summary{Objects: 100, Errors: 100}}
+	res.Finish()
+	for _, f := range []string{"html", "csv", "json"} {
+		var buf bytes.Buffer
+		if err := Write(&buf, f, res); err != nil {
+			t.Fatal(err)
+		}
+		if f == "html" && (!strings.Contains(buf.String(), "Not assessed") || strings.Contains(buf.String(), `class="big c-none">100<`)) {
+			t.Fatalf("html report hides missing evidence")
+		}
+		if f == "json" && !strings.Contains(buf.String(), `"assessment": "none"`) {
+			t.Fatalf("json: %s", buf.String())
+		}
+	}
+	res = &scan.Result{Source: "/d", Summary: scan.Summary{Objects: 10, Errors: 2}}
+	res.Finish()
+	var buf bytes.Buffer
+	Write(&buf, "html", res)
+	if !strings.Contains(buf.String(), "Incomplete") || !strings.Contains(buf.String(), "2 of 10") {
+		t.Fatal("html report hides partial evidence")
+	}
+}

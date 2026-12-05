@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -95,14 +96,92 @@ func TestRunMinRiskAndLimit(t *testing.T) {
 }
 
 func TestScoreBounds(t *testing.T) {
-	if s := score(Summary{}); s != 100 {
+	if s := Score(Summary{}); s != 100 {
 		t.Fatalf("empty score = %d, want 100", s)
 	}
 	bad := Summary{Findings: 10, ByRisk: map[string]int{"critical": 10}}
-	if s := score(bad); s != 0 {
+	if s := Score(bad); s != 0 {
 		t.Fatalf("all-critical score = %d, want 0", s)
 	}
 }
+
+// Harmless findings must not dilute real risk: five unencrypted RSA keys
+// score the same alone as among 495 post-quantum files.
+func TestScoreIsNotDiluted(t *testing.T) {
+	alone := Summary{Findings: 5, ByRisk: map[string]int{"critical": 5}}
+	diluted := Summary{Findings: 500, ByRisk: map[string]int{"critical": 5, "none": 495}}
+	if Score(alone) != Score(diluted) {
+		t.Fatalf("score diluted: %d alone, %d with harmless files", Score(alone), Score(diluted))
+	}
+	one := Summary{Findings: 1000, ByRisk: map[string]int{"critical": 1, "none": 999}}
+	if s := Score(one); s >= 40 {
+		t.Fatalf("a single critical finding scores %d; it must stay below 40", s)
+	}
+	if s := Score(Summary{Findings: 100, ByRisk: map[string]int{"high": 1, "none": 99}}); s >= 70 {
+		t.Fatalf("a single high finding scores %d; it must stay below 70", s)
+	}
+	if s := Score(Summary{Findings: 3, ByRisk: map[string]int{"none": 3}}); s != 100 {
+		t.Fatalf("risk-free findings score %d", s)
+	}
+}
+
+// Missing evidence is never a clean bill of health.
+func TestAssessment(t *testing.T) {
+	cases := []struct {
+		name string
+		r    Result
+		want string
+	}{
+		{"nothing scanned", Result{}, AssessmentNone},
+		{"every read failed", Result{Summary: Summary{Objects: 1000, Errors: 1000}}, AssessmentNone},
+		{"some reads failed", Result{Summary: Summary{Objects: 10, Errors: 1}}, AssessmentPartial},
+		{"truncated", Result{Truncated: true, Summary: Summary{Objects: 5}}, AssessmentPartial},
+		{"complete", Result{Summary: Summary{Objects: 5}}, AssessmentComplete},
+	}
+	for _, c := range cases {
+		r := c.r
+		r.Finish()
+		if r.Assessment != c.want {
+			t.Errorf("%s: assessment %q, want %q", c.name, r.Assessment, c.want)
+		}
+		if c.want == AssessmentNone && r.Score != 0 {
+			t.Errorf("%s: score %d; unassessed results must not score as safe", c.name, r.Score)
+		}
+	}
+}
+
+func TestUnreadableTreeIsNotClean(t *testing.T) {
+	st := failingStore{n: 1000}
+	res, err := Run(context.Background(), st, RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Assessment != AssessmentNone || res.Score != 0 {
+		t.Fatalf("1000 unreadable objects: assessment %q score %d", res.Assessment, res.Score)
+	}
+}
+
+type failingStore struct{ n int }
+
+func (f failingStore) Walk(ctx context.Context, fn func(store.Object) error) error {
+	for i := 0; i < f.n; i++ {
+		if err := fn(store.Object{Key: fmt.Sprint(i), Size: 10}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (failingStore) ReadHead(context.Context, string, int) ([]byte, map[string]string, error) {
+	return nil, nil, fmt.Errorf("AccessDenied")
+}
+func (failingStore) URL(k string) string { return "s3://b/" + k }
+func (failingStore) Open(context.Context, string) (io.ReadCloser, error) {
+	return nil, fmt.Errorf("AccessDenied")
+}
+func (failingStore) Put(context.Context, string, io.Reader, int64) error {
+	return fmt.Errorf("read-only")
+}
+func (failingStore) Delete(context.Context, string) error { return fmt.Errorf("read-only") }
 
 func TestRunCancel(t *testing.T) {
 	st, _ := store.Open(context.Background(), writeTree(t, map[string][]byte{"a": []byte("x")}))
@@ -110,5 +189,22 @@ func TestRunCancel(t *testing.T) {
 	cancel()
 	if _, err := Run(ctx, st, RunOptions{}); err == nil {
 		t.Fatal("cancelled scan returned no error")
+	}
+}
+
+func TestUnreadableDirectoryMakesScanPartial(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read everything")
+	}
+	dir := writeTree(t, map[string][]byte{"ok.txt": []byte("x"), "locked/secret.gpg": []byte("x")})
+	os.Chmod(filepath.Join(dir, "locked"), 0)
+	defer os.Chmod(filepath.Join(dir, "locked"), 0o755)
+	st, _ := store.Open(context.Background(), dir)
+	res, err := Run(context.Background(), st, RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Summary.Errors == 0 || res.Assessment != AssessmentPartial {
+		t.Fatalf("unreadable directory hidden: errors %d assessment %q", res.Summary.Errors, res.Assessment)
 	}
 }

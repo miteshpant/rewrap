@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Quantum Readiness Index: {{width .Summary.PercentPQ}} of sites support post-quantum TLS</title>
+<title>Quantum Readiness Index: {{width .Summary.PercentPQ}} of reachable sites support post-quantum TLS</title>
 <meta name="description" content="Which well-known websites can negotiate post-quantum key exchange today? Updated weekly by the open-source Rewrap project.">
-<meta property="og:title" content="Quantum Readiness Index: {{width .Summary.PercentPQ}} of sites support post-quantum TLS">
+<meta property="og:title" content="Quantum Readiness Index: {{width .Summary.PercentPQ}} of reachable sites support post-quantum TLS">
 <meta property="og:description" content="{{.Summary.PostQuantum}} of {{.Summary.Reachable}} sites negotiate a hybrid ML-KEM key exchange. Updated {{date .Snapshot}}.">
 <style>
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1c1c1a;--muted:#5f5f5a;--line:#e4e3de;--yes:#15803d;--no:#b42318;--warn:#a16207;--accent:#3b3b8f;--bar:#3b3b8f}
@@ -47,7 +47,7 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 
 <div class="hero">
   <div class="big {{if ge .Summary.PercentPQ 50.0}}yes{{else}}no{{end}}">{{width .Summary.PercentPQ}}</div>
-  <div><strong>{{.Summary.PostQuantum}} of {{.Summary.Reachable}}</strong> reachable sites negotiate a post-quantum key exchange.
+  <div><strong>{{.Summary.PostQuantum}} of {{.Summary.Reachable}}</strong> reachable sites negotiate a post-quantum key exchange.{{if .Summary.Unreachable}} {{.Summary.Unreachable}} could not be reached and are not counted.{{end}}
   {{if .Delta.Previous}}<br><span class="muted">{{signed .Delta.PercentChange}} points since {{.Delta.Previous}}.</span>{{end}}</div>
 </div>
 

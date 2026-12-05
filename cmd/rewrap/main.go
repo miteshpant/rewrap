@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -69,7 +70,9 @@ Inventory
 Rollout
   pqcheck tls://host[:port]...     Test that the network path tolerates a post-quantum handshake
   remediate [platform]             Configuration to enable X25519MLKEM768 (nginx, apache, haproxy, …)
-  aws --region R [--region R2]     Read-only inventory of KMS keys, ACM certificates, load balancer policies
+  aws --region R [--region R2]     Read-only inventory of KMS keys, ACM certificates, load balancers, API Gateway, CloudFront
+  azure --subscription S | --vault URL   Read-only inventory of Key Vault keys and certificates, Application Gateway TLS
+  gcp --project P                  Read-only inventory of Cloud KMS keys, load balancer SSL policies and certificates
 
 Upgrade
   plan <location>                  Show what migrate would change (dry run)
@@ -92,7 +95,7 @@ age
 Signatures
   sign [--anchor old.sig] <file>   Hybrid Ed25519 + ML-DSA-65 detached signature (<file>.rws);
                                    --anchor countersigns existing classical signatures
-  verify <file.rws> [file]         Verify a signature and its anchors
+  verify [--require-pq] <file.rws> [file]   Verify a signature and its anchors (says if it is classical-only)
 
 Keys and policies
   keygen [--scheme S] [--label L] [--rotate]   Create a key (X25519MLKEM768, X25519, Ed25519MLDSA65)
@@ -147,6 +150,8 @@ var commands = map[string]command{
 	"pqcheck":     cmdPQCheck,
 	"remediate":   cmdRemediate,
 	"aws":         cmdAWS,
+	"azure":       cmdAzure,
+	"gcp":         cmdGCP,
 	"misuse":      cmdMisuse,
 	"migrate":     cmdMigrate,
 	"demo":        cmdDemo,
@@ -288,27 +293,39 @@ func printVerify(e *env) error {
 			f.Close()
 		}
 	}
-	v := rewrap.Version
+	ver := strings.TrimPrefix(rewrap.Version, "v")
+	tag := "v" + ver
+	ext := "tar.gz"
+	if runtime.GOOS == "windows" {
+		ext = "zip"
+	}
+	archive := fmt.Sprintf("rewrap_%s_%s_%s.%s", ver, runtime.GOOS, runtime.GOARCH, ext)
+	if strings.Contains(ver, "-dev") {
+		fmt.Fprintf(e.stdout, "\nThis is a development build: no release %s exists, so the commands below\nonly show what to run for a released version.\n", tag)
+	}
+	const wf = "miteshpant/rewrap/.github/workflows/release.yml"
 	fmt.Fprintf(e.stdout, `
-This binary's SHA-256: %s
+This binary's SHA-256: %[1]s
 A binary cannot vouch for itself: check it with independent tools.
 
 1. Build provenance (GitHub CLI): the archive was built by this repository's
-   release workflow from a tagged commit.
-     gh attestation verify rewrap_<version>_<os>_<arch>.tar.gz --repo miteshpant/rewrap
+   release workflow from the tag %[2]s.
+     gh attestation verify %[3]s --repo miteshpant/rewrap \
+       --signer-workflow %[4]s --source-ref refs/tags/%[2]s
 
-2. Signed checksums (Sigstore cosign):
+2. Signed checksums (Sigstore cosign), bound to the release workflow at %[2]s:
      cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-       --certificate-identity-regexp '^https://github.com/miteshpant/rewrap/.github/workflows/release.yml@' \
+       --certificate-identity https://github.com/%[4]s@refs/tags/%[2]s \
        --certificate-oidc-issuer https://token.actions.githubusercontent.com
      sha256sum --check --ignore-missing SHA256SUMS
 
 3. Reproduce the build from source (same commit, same Go version):
-     git clone https://github.com/miteshpant/rewrap && cd rewrap && git checkout %s
-     ./scripts/repro-check.sh %s
+     git clone https://github.com/miteshpant/rewrap && cd rewrap && git checkout %[2]s
+     ./scripts/repro-check.sh %[2]s
+   Compare with BINARIES-SHA256SUMS from the release.
 
 Details: https://miteshpant.github.io/rewrap/verify/
-`, sum, v, v)
+`, sum, tag, archive, wf)
 	return nil
 }
 
@@ -516,7 +533,8 @@ func cmdScan(e *env, args []string) error {
 	c := addCommon(fs)
 	format := fs.String("format", "", "output format: html, json, sarif, csv, cyclonedx (default: from -o extension, else a text summary)")
 	out := fs.String("o", "", "write the report to this file")
-	secrecy := fs.Int("secrecy-years", 5, "how long the data must stay confidential (10+ makes quantum-vulnerable findings critical)")
+	secrecy := fs.Int("secrecy-years", 10, "how long the data must stay confidential (10+ makes quantum-vulnerable findings critical)")
+	shallow := fs.Bool("shallow", false, "read only the first 256 KiB of each object: faster, but misses archive members and keys further into text files")
 	minRisk := fs.String("min-risk", "none", "only list findings at or above this risk")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
 	target := fs.String("target", "", "flag RWP files that do not meet this policy")
@@ -557,7 +575,7 @@ func cmdScan(e *env, args []string) error {
 		return err
 	}
 	scan.ToolVersion = rewrap.Version
-	opts := scan.Options{SecrecyYears: *secrecy, Policies: ps, Target: *target, NoCode: *noCode}
+	opts := scan.Options{SecrecyYears: *secrecy, Policies: ps, Target: *target, NoCode: *noCode, Shallow: *shallow}
 	var res *scan.Result
 	if len(endpoints) > 0 {
 		res = netscan.Scan(e.ctx, endpoints, opts, *workers)
@@ -620,8 +638,16 @@ func summary(w io.Writer, res *scan.Result) {
 		return
 	}
 	fmt.Fprintf(w, "Scanned %s: %d objects, %d with cryptography, %d quantum-vulnerable\n", res.Source, s.Objects, s.Findings, s.QuantumVulnerable)
-	fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\n\n",
-		res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"])
+	switch res.Assessment {
+	case scan.AssessmentNone:
+		fmt.Fprintf(w, "Not assessed: nothing could be read (%d errors). This is not a clean result.\n\n", s.Errors)
+	case scan.AssessmentPartial:
+		fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\nIncomplete evidence: %d of %d objects could not be read%s.\n\n",
+			res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"], s.Errors, s.Objects, map[bool]string{true: ", and the scan was truncated"}[res.Truncated])
+	default:
+		fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\n\n",
+			res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"])
+	}
 	summaryTable(w, res)
 }
 
@@ -821,12 +847,16 @@ func cmdAWS(e *env, args []string) error {
 		return err
 	}
 	scan.ToolVersion = rewrap.Version
-	res := cloudscan.ScanAWS(e.ctx, clients, scan.Options{SecrecyYears: *secrecy})
-	if err := emit(e, res, *format, *out); err != nil {
+	return emitCloud(e, cloudscan.ScanAWS(e.ctx, clients, scan.Options{SecrecyYears: *secrecy}), *format, *out, *failOn)
+}
+
+// emitCloud writes a cloud inventory and applies the --fail-on gate.
+func emitCloud(e *env, res *scan.Result, format, out, failOn string) error {
+	if err := emit(e, res, format, out); err != nil {
 		return err
 	}
-	if *failOn != "" {
-		gate, err := algo.ParseRisk(*failOn)
+	if failOn != "" {
+		gate, err := algo.ParseRisk(failOn)
 		if err != nil {
 			return err
 		}
@@ -837,6 +867,49 @@ func cmdAWS(e *env, args []string) error {
 		}
 	}
 	return nil
+}
+
+func cmdAzure(e *env, args []string) error {
+	fs := newFlags(e, "azure")
+	var subs, vaults multiFlag
+	fs.Var(&subs, "subscription", "subscription ID: inventory its key vaults and application gateways (repeatable)")
+	fs.Var(&vaults, "vault", "key vault URL, https://NAME.vault.azure.net (repeatable)")
+	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 || len(subs)+len(vaults) == 0 {
+		return exitError{exitUsage, "azure needs --subscription or --vault (read-only; tokens from AZURE_MANAGEMENT_TOKEN and AZURE_ACCESS_TOKEN, or managed identity; access: " + cloudscan.AzurePermissionsDoc + ")"}
+	}
+	scan.ToolVersion = rewrap.Version
+	res := cloudscan.ScanAzure(e.ctx, cloudscan.AzureConfig{Subscriptions: subs, Vaults: vaults,
+		ARMToken: kms.AzureManagementToken, VaultToken: kms.AzureDefaultToken}, scan.Options{SecrecyYears: *secrecy})
+	return emitCloud(e, res, *format, *out, *failOn)
+}
+
+func cmdGCP(e *env, args []string) error {
+	fs := newFlags(e, "gcp")
+	var projects, locations multiFlag
+	fs.Var(&projects, "project", "project ID (repeatable)")
+	fs.Var(&locations, "location", "Cloud KMS location to list (repeatable; default: all)")
+	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 || len(projects) == 0 {
+		return exitError{exitUsage, "gcp needs at least one --project (read-only; token from GOOGLE_OAUTH_ACCESS_TOKEN or the metadata server; permissions: " + cloudscan.GCPPermissionsDoc + ")"}
+	}
+	scan.ToolVersion = rewrap.Version
+	res := cloudscan.ScanGCP(e.ctx, cloudscan.GCPConfig{Projects: projects, Locations: locations, Token: kms.GCPDefaultToken}, scan.Options{SecrecyYears: *secrecy})
+	return emitCloud(e, res, *format, *out, *failOn)
 }
 
 func cmdMisuse(e *env, args []string) error {
@@ -1068,6 +1141,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	fs.Var(&ageRecipients, "age-recipient", "post-quantum age recipient (age1pq1…) or a file of them (repeatable; age policies)")
 	journal := fs.String("journal", "", "progress journal (JSONL) used to resume interrupted runs")
 	replace := fs.Bool("replace-original", false, "delete imported originals after a verified write")
+	headerOnly := fs.Bool("header-only", false, "RWP: rewrite only the header (fast; the data key stays the same, so older copies of each file stay exposed once the old key is broken). Default: re-encrypt with a fresh data key")
 	keep := fs.Bool("keep-original", false, "openpgp policies: write the post-quantum copy next to the original (name.pq.gpg) instead of replacing it")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	jsonOut := fs.Bool("json", false, "print the migration report as JSON")
@@ -1120,7 +1194,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 		}
 	}
 	rep, err := migrate.Run(e.ctx, st, cl, migrate.Options{
-		Target: *pol, DryRun: dryRun, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: *keep, AgeIdentities: ageIdentities, AgeRecipients: ageRcpts, Journal: *journal,
+		Target: *pol, DryRun: dryRun, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: *keep, HeaderOnly: *headerOnly, AgeIdentities: ageIdentities, AgeRecipients: ageRcpts, Journal: *journal,
 		ReplaceOriginal: *replace, Workers: *workers,
 	})
 	if err != nil {
@@ -1143,6 +1217,9 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	tw.Flush()
 	fmt.Fprintf(e.stdout, "\nTarget policy %q: %d done, %d planned, %d skipped, %d failed\n", rep.Target,
 		rep.Counts[migrate.StatusDone], rep.Counts[migrate.StatusPlanned], rep.Counts[migrate.StatusSkipped], rep.Counts[migrate.StatusFailed])
+	for _, w := range rep.Warnings {
+		fmt.Fprintf(e.stderr, "warning: %s\n", w)
+	}
 	if rep.Counts[migrate.StatusFailed] > 0 {
 		return exitError{exitErr, fmt.Sprintf("%d objects failed (originals left untouched)", rep.Counts[migrate.StatusFailed])}
 	}
@@ -1283,6 +1360,7 @@ func cmdVerify(e *env, args []string) error {
 	fs := newFlags(e, "verify")
 	c := addCommon(fs)
 	embedded := fs.Bool("embedded-key", false, "verify with the public key inside the signature when the signer is not in the keyring (proves integrity, not identity)")
+	requirePQ := fs.Bool("require-pq", false, "fail unless the signature is post-quantum (reject classical-only algorithms such as Ed25519)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -1308,6 +1386,9 @@ func cmdVerify(e *env, args []string) error {
 	}
 	pub, trust := []byte(nil), "keyring"
 	if k, ok := kr.Get(env.KID); ok {
+		if k.Scheme != env.Alg {
+			return exitError{exitErr, fmt.Sprintf("INVALID: the signature says %s but key %s has scheme %s", env.Alg, k.KID, k.Scheme)}
+		}
 		pub = k.Public
 	} else if *embedded && len(env.Public) > 0 {
 		pub, trust = env.Public, "embedded key (integrity only: the signer is not in your keyring)"
@@ -1332,8 +1413,15 @@ func cmdVerify(e *env, args []string) error {
 	if !res.Valid {
 		return exitError{exitErr, "INVALID: " + res.Reason}
 	}
-	fmt.Fprintf(e.stdout, "valid: %s signed %s by %s (%s); %d anchor(s) checked, %d not found; trusted via %s\n",
-		docPath, res.Signed, res.KID, res.Alg, res.AnchorsChecked, res.AnchorsUnchecked, trust)
+	kind := "post-quantum"
+	if !res.PostQuantum {
+		if *requirePQ {
+			return exitError{exitErr, fmt.Sprintf("INVALID: %s is a classical signature, not quantum-safe (--require-pq)", res.Alg)}
+		}
+		kind = "classical, not quantum-safe: a quantum attacker could forge it"
+	}
+	fmt.Fprintf(e.stdout, "valid: %s signed %s by %s (%s, %s); %d anchor(s) checked, %d not found; trusted via %s\n",
+		docPath, res.Signed, res.KID, res.Alg, kind, res.AnchorsChecked, res.AnchorsUnchecked, trust)
 	return nil
 }
 

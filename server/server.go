@@ -9,45 +9,67 @@
 package server
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"github.com/miteshpant/rewrap/pkg/policy"
+	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/server/api"
 )
 
 // Config configures a server.
 type Config struct {
-	DBPath     string        // SQLite database file
-	AdminToken string        // bootstrap admin token; generated (and printed once) if empty
-	Logger     *slog.Logger  // default: discard
-	OnlineFor  time.Duration // agents seen within this window are online (default 2m)
+	DBPath string // SQLite database file, or a postgres:// URL
+	// AuditKeyFile holds the key that seals the audit log's head, so
+	// deleting the newest entries is detected. Default: DBPath + ".audit-key"
+	// for SQLite; required for PostgreSQL.
+	// (created with mode 0600). Keep it off the database's backups.
+	AuditKeyFile string
+	AdminToken   string // bootstrap admin token; generated (and printed once) if empty
+	// DisableAdminToken removes the bootstrap admin token (for example once
+	// SSO administrators exist). No new one is generated.
+	DisableAdminToken bool
+	// KeepScans is how many scans are kept per source (default 100); older
+	// ones are deleted when a new one arrives.
+	KeepScans int
+	Logger    *slog.Logger  // default: discard
+	OnlineFor time.Duration // agents seen within this window are online (default 2m)
 }
 
 // Server is the control plane.
 type Server struct {
 	cfg       Config
-	db        *sql.DB
+	db        *DB
 	log       *slog.Logger
 	mux       *http.ServeMux
 	generated string
 
-	mu    sync.Mutex // serializes audit appends
-	auths []Authenticator
-	ext   []string // names of loaded extensions
+	mu       sync.Mutex // serializes audit appends
+	auditKey []byte
+	readMu   sync.Mutex
+	reads    map[string]time.Time
+	auditErr atomic.Value // last audit write failure (string), surfaced by /healthz
+	auths    []Authenticator
+	ext      []string // names of loaded extensions
+
+	cacheMu sync.Mutex
+	cache   map[string]*scan.Result // decoded latest scans, by scan ID
 }
 
 // Authenticator turns a request into a principal. It returns (nil, nil) when
@@ -95,30 +117,78 @@ func New(cfg Config) (*Server, error) {
 	if cfg.OnlineFor == 0 {
 		cfg.OnlineFor = 2 * time.Minute
 	}
-	db, err := sql.Open("sqlite", "file:"+cfg.DBPath+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+	db, err := openDB(cfg.DBPath)
 	if err != nil {
-		return nil, err
+		if db != nil {
+			db.Close()
+		}
+		return nil, fmt.Errorf("server: database: %w", err)
 	}
-	db.SetMaxOpenConns(1) // SQLite: one writer; keeps claims atomic
-	if _, err := db.Exec(schema); err != nil {
+	if db.pg && cfg.AuditKeyFile == "" {
+		db.Close()
+		return nil, errors.New("server: AuditKeyFile is required with PostgreSQL (the audit key must live outside the database)")
+	}
+	if err := db.ExecSchema(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("server: schema: %w", err)
 	}
+	if err := migrateSchema(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("server: schema migration: %w", err)
+	}
 	s := &Server{cfg: cfg, db: db, log: cfg.Logger, mux: http.NewServeMux()}
+	if s.auditKey, err = loadAuditKey(cfg); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := s.bootstrapAdmin(); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if err := s.backfillFindings(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("server: indexing stored scans: %w", err)
 	}
 	s.auths = []Authenticator{s.tokenAuth}
 	s.routes()
 	return s, nil
 }
 
+// migrations add columns to databases created by earlier versions.
+var migrations = []string{
+	`ALTER TABLE scans ADD COLUMN errors INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE scans ADD COLUMN assessment TEXT NOT NULL DEFAULT 'complete'`,
+	`ALTER TABLE audit ADD COLUMN hv INTEGER NOT NULL DEFAULT 1`, // hash format version
+	`ALTER TABLE jobs ADD COLUMN header_only INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE jobs ADD COLUMN lease_until TEXT`,
+	`ALTER TABLE jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE jobs ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE scans ADD COLUMN summary TEXT`, // the scan's Summary, so overviews need not parse full results
+	`ALTER TABLE jobs ADD COLUMN counts TEXT`,   // migration outcome counts, so job lists need not parse reports
+	`CREATE INDEX IF NOT EXISTS scans_finished ON scans(finished)`,
+	// One row per finding of each stored scan, so the inventory is a query
+	// instead of a parse of every latest result.
+	`CREATE TABLE IF NOT EXISTS findings (scan_id TEXT NOT NULL, risk INTEGER NOT NULL, qv INTEGER NOT NULL,
+  format TEXT NOT NULL, location TEXT NOT NULL, search TEXT NOT NULL, data TEXT NOT NULL)`,
+	`CREATE INDEX IF NOT EXISTS findings_scan ON findings(scan_id, risk)`,
+	`CREATE INDEX IF NOT EXISTS findings_order ON findings(risk DESC, location)`, // inventory order: stop after the limit
+	`ALTER TABLE scans ADD COLUMN indexed INTEGER NOT NULL DEFAULT 0`,
+}
+
+func migrateSchema(db *DB) error {
+	for _, m := range migrations {
+		if _, err := db.DB.Exec(db.ddl(m)); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
+	return nil
+}
+
 // Close closes the database.
 func (s *Server) Close() error { return s.db.Close() }
 
 // DB exposes the database to extensions.
-func (s *Server) DB() *sql.DB { return s.db }
+func (s *Server) DB() *DB { return s.db }
 
 // GeneratedAdminToken is set only on the first start without a configured
 // admin token: show it once, it is stored hashed.
@@ -190,6 +260,10 @@ func (s *Server) setSetting(key, value string) error {
 }
 
 func (s *Server) bootstrapAdmin() error {
+	if s.cfg.DisableAdminToken {
+		_, err := s.db.Exec(`DELETE FROM settings WHERE key = 'admin_token_hash'`)
+		return err
+	}
 	if s.cfg.AdminToken != "" {
 		return s.setSetting("admin_token_hash", HashToken(s.cfg.AdminToken))
 	}
@@ -310,52 +384,151 @@ func auditHash(prev string, seq int64, ts, actor, action, target, details string
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Audit appends a hash-chained entry: each entry's hash covers the previous
-// hash, so editing or deleting an entry breaks every later one.
+// auditHashV2 length-prefixes every field, so text cannot move from one
+// field to the next without changing the hash.
+func auditHashV2(prev string, seq int64, ts, actor, action, target, details string) string {
+	h := sha256.New()
+	h.Write([]byte("rewrap-audit-v2"))
+	for _, f := range []string{prev, strconv.FormatInt(seq, 10), ts, actor, action, target, details} {
+		binary.Write(h, binary.BigEndian, uint32(len(f)))
+		h.Write([]byte(f))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func loadAuditKey(cfg Config) ([]byte, error) {
+	path := cfg.AuditKeyFile
+	if path == "" {
+		path = cfg.DBPath + ".audit-key"
+	}
+	if b, err := os.ReadFile(path); err == nil {
+		return hex.DecodeString(strings.TrimSpace(string(b)))
+	}
+	k := make([]byte, 32)
+	rand.Read(k)
+	if err := os.WriteFile(path, []byte(hex.EncodeToString(k)+"\n"), 0o600); err != nil {
+		return nil, fmt.Errorf("server: audit key %s: %w", path, err)
+	}
+	return k, nil
+}
+
+// headSeal authenticates the newest audit entry with the audit key.
+func (s *Server) headSeal(seq int64, hash string) string {
+	m := hmac.New(sha256.New, s.auditKey)
+	fmt.Fprintf(m, "%d:%s", seq, hash)
+	return fmt.Sprintf("%d:%s:%s", seq, hash, hex.EncodeToString(m.Sum(nil)))
+}
+
+// AuditRead records access to evidence (reports, exports) at most once per
+// minute per principal, action and target, so viewers cannot flood the log.
+func (s *Server) AuditRead(p *api.Principal, action, target string) {
+	key := api.Actor(p) + "\x00" + action + "\x00" + target
+	now := time.Now()
+	s.readMu.Lock()
+	if s.reads == nil {
+		s.reads = map[string]time.Time{}
+	}
+	if last, ok := s.reads[key]; ok && now.Sub(last) < time.Minute {
+		s.readMu.Unlock()
+		return
+	}
+	s.reads[key] = now
+	if len(s.reads) > 10000 {
+		for k, t := range s.reads {
+			if now.Sub(t) > time.Minute {
+				delete(s.reads, k)
+			}
+		}
+	}
+	s.readMu.Unlock()
+	s.Audit(api.Actor(p), action, target, "")
+}
+
+// Audit appends to the hash-chained audit log and seals the new head. A
+// failed write is logged and reported by /healthz.
 func (s *Server) Audit(actor, action, target, details string) {
+	if err := s.appendAudit(actor, action, target, details); err != nil {
+		s.log.Error("audit", "err", err)
+		s.auditErr.Store(err.Error())
+	}
+}
+
+func (s *Server) appendAudit(actor, action, target, details string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if s.db.pg {
+		// Servers sharing the database append one at a time.
+		if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(7271651)`); err != nil {
+			return err
+		}
+	}
 	var prev string
 	var last int64
-	err := s.db.QueryRow(`SELECT seq, hash FROM audit ORDER BY seq DESC LIMIT 1`).Scan(&last, &prev)
+	err = tx.QueryRow(`SELECT seq, hash FROM audit ORDER BY seq DESC LIMIT 1`).Scan(&last, &prev)
 	if errors.Is(err, sql.ErrNoRows) {
 		prev, err = zeroHash, nil
 	}
 	if err != nil {
-		s.log.Error("audit", "err", err)
-		return
+		return err
 	}
 	ts := time.Now().UTC().Format(time.RFC3339Nano)
 	seq := last + 1
-	h := auditHash(prev, seq, ts, actor, action, target, details)
-	if _, err := s.db.Exec(`INSERT INTO audit(seq, ts, actor, action, target, details, prev_hash, hash) VALUES(?,?,?,?,?,?,?,?)`,
+	h := auditHashV2(prev, seq, ts, actor, action, target, details)
+	if _, err := tx.Exec(`INSERT INTO audit(seq, ts, actor, action, target, details, prev_hash, hash, hv) VALUES(?,?,?,?,?,?,?,?,2)`,
 		seq, ts, actor, action, target, details, prev, h); err != nil {
-		s.log.Error("audit", "err", err)
+		return err
 	}
+	if _, err := tx.Exec(`INSERT INTO settings(key, value) VALUES('audit_head', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, s.headSeal(seq, h)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-// VerifyAudit recomputes the chain. It returns the first broken sequence
-// number when ok is false.
+// VerifyAudit checks the chain and that it ends at the sealed head, so
+// edits, deletions in the middle and deletions of the newest entries are
+// detected. Someone holding both the database and the audit key can still
+// rewrite history: forward the log to a SIEM to keep an external copy.
 func (s *Server) VerifyAudit() (ok bool, badSeq int64, err error) {
-	rows, err := s.db.Query(`SELECT seq, ts, actor, action, COALESCE(target,''), COALESCE(details,''), prev_hash, hash FROM audit ORDER BY seq`)
+	rows, err := s.db.Query(`SELECT seq, ts, actor, action, COALESCE(target,''), COALESCE(details,''), prev_hash, hash, hv FROM audit ORDER BY seq`)
 	if err != nil {
 		return false, 0, err
 	}
 	defer rows.Close()
 	prev := zeroHash
 	var expect int64 = 1
+	sealed := false
 	for rows.Next() {
 		var seq int64
+		var hv int
 		var ts, actor, action, target, details, p, h string
-		if err := rows.Scan(&seq, &ts, &actor, &action, &target, &details, &p, &h); err != nil {
+		if err := rows.Scan(&seq, &ts, &actor, &action, &target, &details, &p, &h, &hv); err != nil {
 			return false, 0, err
 		}
-		if seq != expect || p != prev || auditHash(prev, seq, ts, actor, action, target, details) != h {
+		want := auditHash(prev, seq, ts, actor, action, target, details)
+		if hv >= 2 {
+			want, sealed = auditHashV2(prev, seq, ts, actor, action, target, details), true
+		}
+		if seq != expect || p != prev || want != h {
 			return false, seq, nil
 		}
 		prev, expect = h, expect+1
 	}
-	return true, 0, rows.Err()
+	if err := rows.Err(); err != nil {
+		return false, 0, err
+	}
+	head, _ := s.setting("audit_head")
+	switch {
+	case head == "" && !sealed:
+		return true, 0, nil // a log written before sealing existed
+	case head != s.headSeal(expect-1, prev):
+		return false, expect, nil // newest entries deleted, or the head was forged
+	}
+	return true, 0, nil
 }
 
 // Policies returns the effective policy set.

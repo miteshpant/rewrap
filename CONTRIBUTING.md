@@ -34,6 +34,7 @@ Go 1.26 or newer is required.
 
 ## Licenses
 
-Code under `server/`, `agent/`, `cmd/rewrap-server/` and `cmd/rewrap-agent/`
-is AGPL-3.0; `ee/` is commercial; everything else is Apache-2.0
-(see [LICENSING.md](./LICENSING.md)).
+Code under `server/`, `agent/`, `ee/` (except `ee/hsm/`), `cmd/rewrap-server/`
+and `cmd/rewrap-agent/` is AGPL-3.0; everything else is Apache-2.0
+(see [LICENSING.md](./LICENSING.md)). Apache-2.0 code must not import
+AGPL-3.0 code.

@@ -236,10 +236,64 @@ func certKey(c *x509.Certificate) string {
 	return c.PublicKeyAlgorithm.String() + " signature"
 }
 
+// legacyConfig offers every protocol version and cipher suite Go can speak,
+// including insecure ones, to see what an old or misconfigured server
+// accepts. Used only for inventory.
+func legacyConfig(t Target, minV, maxV uint16) *tls.Config {
+	cfg := baseConfig(t)
+	cfg.MinVersion, cfg.MaxVersion = minV, maxV
+	for _, cs := range tls.CipherSuites() {
+		cfg.CipherSuites = append(cfg.CipherSuites, cs.ID)
+	}
+	for _, cs := range tls.InsecureCipherSuites() {
+		cfg.CipherSuites = append(cfg.CipherSuites, cs.ID)
+	}
+	return cfg
+}
+
+// weakSuites lists the insecure suites a server accepts (up to 8 probes).
+func weakSuites(ctx context.Context, t Target) []string {
+	var offer []uint16
+	for _, cs := range tls.InsecureCipherSuites() {
+		offer = append(offer, cs.ID)
+	}
+	var found []string
+	for i := 0; i < 8 && len(offer) > 0; i++ {
+		cfg := baseConfig(t)
+		// Inventory only: offering old versions is how the probe finds servers
+		// that still accept them; no data is protected with this config.
+		cfg.MinVersion, cfg.MaxVersion, cfg.CipherSuites = tls.VersionTLS10, tls.VersionTLS12, offer //rewrap:ignore go-tls-old-version probe
+		st, err := handshake(ctx, t, cfg)
+		if err != nil {
+			break
+		}
+		found = append(found, tls.CipherSuiteName(st.CipherSuite))
+		rest := offer[:0]
+		for _, id := range offer {
+			if id != st.CipherSuite {
+				rest = append(rest, id)
+			}
+		}
+		offer = rest
+	}
+	return found
+}
+
 func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, error) {
+	// The first handshake uses client defaults, which offer the hybrid
+	// group first, like current browsers: what it negotiates is what real
+	// clients get.
 	st, err := handshake(ctx, t, baseConfig(t))
 	if err != nil {
-		return nil, fmt.Errorf("tls handshake: %w", err)
+		// An old server may share no modern suite or version with us: try
+		// everything, so it is reported instead of looking unreachable.
+		var lerr error
+		if st, lerr = handshake(ctx, t, legacyConfig(t, tls.VersionTLS10, tls.VersionTLS12)); lerr != nil {
+			if suite, ok := ssl3Reply(ctx, t); ok {
+				return ssl3OnlyFinding(t, suite, o), nil
+			}
+			return nil, fmt.Errorf("tls handshake: %w", err)
+		}
 	}
 	f := &scan.Finding{Location: t.String(), Format: FormatTLS, Migrate: scan.MigrateManual, Labels: map[string]string{}}
 	add := func(i algo.Info) { f.Algorithms = append(f.Algorithms, i) }
@@ -251,12 +305,15 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 	add(algo.Classify(symmetricOf(tls.CipherSuiteName(st.CipherSuite))))
 
 	pq := isPQ(st.CurveID)
+	supportedOnly := ""
 	if !pq {
 		pqCfg := baseConfig(t)
 		pqCfg.MinVersion, pqCfg.CurvePreferences = tls.VersionTLS13, pqGroups
 		if pst, err := handshake(ctx, t, pqCfg); err == nil && isPQ(pst.CurveID) {
-			pq = true
-			notes = append(notes, fmt.Sprintf("supports %s but prefers %s", groupName(pst.CurveID), groupName(st.CurveID)))
+			// Supported, but clients that also offer a classical group (all
+			// browsers do) get the classical one: still at risk.
+			supportedOnly = groupName(pst.CurveID)
+			notes = append(notes, fmt.Sprintf("supports %s but chooses %s when clients also offer it", supportedOnly, groupName(st.CurveID)))
 		}
 	}
 	kex := groupName(st.CurveID)
@@ -267,10 +324,12 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 	f.Labels["key_exchange"] = kex
 	if pq {
 		f.Labels["pq_key_exchange"] = "yes"
-		if !isPQ(st.CurveID) {
-			kex = "X25519MLKEM768"
-		}
 		add(algo.Classify(kex))
+	} else if supportedOnly != "" {
+		f.Labels["pq_key_exchange"] = "supported, not preferred"
+		k := algo.Classify(kex)
+		k.Advice = fmt.Sprintf("The server supports %s but chooses %s when clients also offer it, so real clients get quantum-vulnerable key exchange. Configure the server to prefer the hybrid group (list it first, e.g. ssl_ecdh_curve X25519MLKEM768:X25519; see `rewrap remediate`).", supportedOnly, kex)
+		add(k)
 	} else {
 		f.Labels["pq_key_exchange"] = "no"
 		k := algo.Classify(kex)
@@ -280,13 +339,29 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 
 	f.Labels["legacy_versions"] = "no"
 	for _, v := range []uint16{tls.VersionTLS10, tls.VersionTLS11} {
-		legacy := baseConfig(t)
-		legacy.MinVersion, legacy.MaxVersion = v, v
-		if _, err := handshake(ctx, t, legacy); err == nil {
+		if _, err := handshake(ctx, t, legacyConfig(t, v, v)); err == nil { // every suite: old servers rarely share modern ones
 			f.Labels["legacy_versions"] = "yes"
 			add(algo.Classify(versionName(v)))
 			notes = append(notes, versionName(v)+" still accepted")
 		}
+	}
+	if supportsSSL3(ctx, t) {
+		f.Labels["legacy_versions"] = "yes"
+		add(algo.Classify("SSL 3.0"))
+		notes = append(notes, "SSL 3.0 still accepted (POODLE, RFC 7568)")
+	}
+
+	if weak := weakSuites(ctx, t); len(weak) > 0 {
+		f.Labels["weak_suites"] = strings.Join(weak, ",")
+		for _, w := range weak {
+			add(algo.Classify(symmetricOf(w)))
+			if strings.HasPrefix(w, "TLS_RSA_") {
+				a := algo.Classify("RSA")
+				a.Advice = "RSA key transport: no forward secrecy, and quantum-vulnerable. Disable TLS_RSA_* cipher suites."
+				add(a)
+			}
+		}
+		notes = append(notes, "accepts insecure cipher suites: "+strings.Join(weak, ", "))
 	}
 
 	if len(st.PeerCertificates) > 0 {
@@ -312,6 +387,7 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 			f.Labels["verified"] = "yes"
 		}
 		if time.Now().After(leaf.NotAfter) {
+			f.Labels["expired"] = "yes"
 			notes = append(notes, "certificate expired")
 		}
 	}
@@ -358,6 +434,15 @@ var weakSSH = map[string]algo.Info{
 	"arcfour256":                  algo.Classify("RC4"),
 	"aes128-cbc":                  algo.Classify("AES-128-CBC"),
 	"aes256-cbc":                  algo.Classify("AES-256-CBC"),
+	"aes192-cbc":                  algo.Classify("AES-192-CBC"),
+	"blowfish-cbc":                algo.Classify("Blowfish"),
+	"cast128-cbc":                 algo.Classify("CAST128"),
+	"hmac-md5":                    {Name: "hmac-md5", Kind: algo.Hash, Risk: algo.RiskHigh, Advice: "Disable MD5-based MACs; use hmac-sha2-256-etm@openssh.com."},
+	"hmac-md5-96":                 {Name: "hmac-md5-96", Kind: algo.Hash, Risk: algo.RiskHigh, Advice: "Disable MD5-based MACs; use hmac-sha2-256-etm@openssh.com."},
+	"hmac-sha1":                   {Name: "hmac-sha1", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "Prefer hmac-sha2-256-etm@openssh.com over SHA-1 MACs."},
+	"hmac-sha1-96":                {Name: "hmac-sha1-96", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "Prefer hmac-sha2-256-etm@openssh.com over SHA-1 MACs."},
+	"umac-64@openssh.com":         {Name: "umac-64", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "64-bit MAC tags are short: prefer umac-128-etm or hmac-sha2-256-etm."},
+	"hmac-ripemd160":              {Name: "hmac-ripemd160", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "Prefer hmac-sha2-256-etm@openssh.com."},
 }
 
 var sshHostKeys = map[string]string{
@@ -398,6 +483,11 @@ func probeSSH(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 	f := &scan.Finding{Location: t.String(), Format: FormatSSH, Migrate: scan.MigrateManual, Labels: map[string]string{"banner": banner}}
 	var notes []string
 	kexes, hostKeys, ciphers := lists[0], lists[1], lists[2]
+	var macs []string
+	if len(lists) > 4 {
+		macs = lists[4]
+		f.Labels["macs"] = strings.Join(macs, ",")
+	}
 	f.Labels["kex"] = strings.Join(kexes, ",")
 	pq := false
 	var best *algo.Info
@@ -408,13 +498,26 @@ func probeSSH(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 			break
 		}
 	}
+	const kexAdvice = "Key exchange is quantum-vulnerable: recorded sessions can be decrypted later. Enable mlkem768x25519-sha256 (OpenSSH 9.9+) or sntrup761x25519-sha512 (OpenSSH 9.0+)."
 	if !pq {
 		for _, k := range kexes {
 			if i, ok := sshKex[k]; ok {
-				i.Advice = "Key exchange is quantum-vulnerable: recorded sessions can be decrypted later. Enable mlkem768x25519-sha256 (OpenSSH 9.9+) or sntrup761x25519-sha512 (OpenSSH 9.0+)."
+				i.Advice = kexAdvice
 				best = &i
 				break
 			}
+		}
+	}
+	if best == nil {
+		// Not in our table (for example diffie-hellman-group-exchange-*):
+		// every SSH key exchange that is not a post-quantum hybrid is
+		// classical Diffie-Hellman or ECDH.
+		for _, k := range kexes {
+			if strings.HasPrefix(k, "ext-info") || strings.HasPrefix(k, "kex-strict") {
+				continue
+			}
+			best = &algo.Info{Name: "SSH key exchange " + k, Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskHigh, Advice: kexAdvice}
+			break
 		}
 	}
 	if best != nil {
@@ -429,7 +532,7 @@ func probeSSH(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 		}
 	}
 	var weak []string
-	for _, a := range append(append(append([]string{}, kexes...), hostKeys...), ciphers...) {
+	for _, a := range append(append(append(append([]string{}, kexes...), hostKeys...), ciphers...), macs...) {
 		if i, ok := weakSSH[a]; ok {
 			f.Algorithms = append(f.Algorithms, i)
 			weak = append(weak, a)

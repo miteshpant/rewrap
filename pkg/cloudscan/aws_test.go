@@ -71,11 +71,28 @@ func (fakeELB) DescribeLoadBalancers(_ context.Context, _ *elb.DescribeLoadBalan
 	}}, nil
 }
 
+func (fakeELB) DescribeSSLPolicies(_ context.Context, in *elb.DescribeSSLPoliciesInput, _ ...func(*elb.Options)) (*elb.DescribeSSLPoliciesOutput, error) {
+	policies := map[string]elbtypes.SslPolicy{
+		"ELBSecurityPolicy-TLS13-1-2-2021-06":    {SslProtocols: []string{"TLSv1.2", "TLSv1.3"}, Ciphers: []elbtypes.Cipher{{Name: aws.String("ECDHE-RSA-AES128-GCM-SHA256")}}},
+		"ELBSecurityPolicy-TLS13-1-2-PQ-2025-09": {SslProtocols: []string{"TLSv1.2", "TLSv1.3"}, Ciphers: []elbtypes.Cipher{{Name: aws.String("ECDHE-RSA-AES128-GCM-SHA256")}}},
+		"ELBSecurityPolicy-TLS13-1-0-PQ-2025-09": {SslProtocols: []string{"TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3"},
+			Ciphers: []elbtypes.Cipher{{Name: aws.String("ECDHE-RSA-AES128-GCM-SHA256")}, {Name: aws.String("AES128-SHA")}}},
+	}
+	out := &elb.DescribeSSLPoliciesOutput{}
+	for _, n := range in.Names {
+		p := policies[n]
+		p.Name = aws.String(n)
+		out.SslPolicies = append(out.SslPolicies, p)
+	}
+	return out, nil
+}
+
 func (fakeELB) DescribeListeners(_ context.Context, in *elb.DescribeListenersInput, _ ...func(*elb.Options)) (*elb.DescribeListenersOutput, error) {
 	return &elb.DescribeListenersOutput{Listeners: []elbtypes.Listener{
 		{ListenerArn: aws.String("l1"), Port: aws.Int32(443), Protocol: elbtypes.ProtocolEnumHttps, SslPolicy: aws.String("ELBSecurityPolicy-TLS13-1-2-2021-06")},
 		{ListenerArn: aws.String("l2"), Port: aws.Int32(8443), Protocol: elbtypes.ProtocolEnumHttps, SslPolicy: aws.String("ELBSecurityPolicy-TLS13-1-2-PQ-2025-09")},
 		{ListenerArn: aws.String("l3"), Port: aws.Int32(80), Protocol: elbtypes.ProtocolEnumHttp},
+		{ListenerArn: aws.String("l4"), Port: aws.Int32(9443), Protocol: elbtypes.ProtocolEnumTls, SslPolicy: aws.String("ELBSecurityPolicy-TLS13-1-0-PQ-2025-09")},
 	}}, nil
 }
 
@@ -151,4 +168,61 @@ func keys(m map[string]scan.Finding) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+type deniedKMS struct{}
+
+func (deniedKMS) ListKeys(context.Context, *kms.ListKeysInput, ...func(*kms.Options)) (*kms.ListKeysOutput, error) {
+	return nil, errors.New("AccessDeniedException")
+}
+func (deniedKMS) DescribeKey(context.Context, *kms.DescribeKeyInput, ...func(*kms.Options)) (*kms.DescribeKeyOutput, error) {
+	return nil, errors.New("AccessDeniedException")
+}
+
+type deniedACM struct{}
+
+func (deniedACM) ListCertificates(context.Context, *acm.ListCertificatesInput, ...func(*acm.Options)) (*acm.ListCertificatesOutput, error) {
+	return nil, errors.New("AccessDeniedException")
+}
+
+type deniedELB struct{}
+
+func (deniedELB) DescribeLoadBalancers(context.Context, *elb.DescribeLoadBalancersInput, ...func(*elb.Options)) (*elb.DescribeLoadBalancersOutput, error) {
+	return nil, errors.New("AccessDenied")
+}
+func (deniedELB) DescribeSSLPolicies(context.Context, *elb.DescribeSSLPoliciesInput, ...func(*elb.Options)) (*elb.DescribeSSLPoliciesOutput, error) {
+	return nil, errors.New("AccessDenied")
+}
+func (deniedELB) DescribeListeners(context.Context, *elb.DescribeListenersInput, ...func(*elb.Options)) (*elb.DescribeListenersOutput, error) {
+	return nil, errors.New("AccessDenied")
+}
+
+func TestAWSDeniedIsNotAssessed(t *testing.T) {
+	res := ScanAWS(context.Background(), []AWSRegion{{Region: "us-east-1", KMS: deniedKMS{}, ACM: deniedACM{}, ELB: deniedELB{}}}, scan.Options{})
+	if res.Assessment != scan.AssessmentNone || res.Score != 0 {
+		t.Fatalf("every API denied: assessment %q score %d", res.Assessment, res.Score)
+	}
+	full := ScanAWS(context.Background(), clients(), scan.Options{SecrecyYears: 10})
+	if full.Assessment != scan.AssessmentPartial || full.Summary.Objects < 9 {
+		t.Fatalf("one denied key: assessment %q objects %d", full.Assessment, full.Summary.Objects)
+	}
+}
+
+// A policy with "PQ" in its name can still allow TLS 1.0 and RSA key
+// transport: the name alone must not make it safe.
+func TestELBPolicyDetailsCount(t *testing.T) {
+	res := ScanAWS(context.Background(), clients(), scan.Options{SecrecyYears: 10})
+	for _, f := range res.Findings {
+		if f.Location == "aws://elbv2/eu-west-1/web:9443" {
+			n := ""
+			for _, a := range f.Algorithms {
+				n += a.Name + ","
+			}
+			if f.Risk < algo.RiskHigh || !strings.Contains(n, "TLS 1.0") || !strings.Contains(f.Labels["ssl_protocols"], "TLSv1.1") || !strings.Contains(n, "RSA") {
+				t.Fatalf("PQ-named policy allowing TLS 1.0 and RSA key transport: risk %v algos %s labels %v", f.Risk, n, f.Labels)
+			}
+			return
+		}
+	}
+	t.Fatal("listener on 9443 missing")
 }

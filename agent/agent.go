@@ -19,7 +19,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,6 +66,9 @@ type Config struct {
 	// post-quantum (for example legacy-x25519). Off by default, so a
 	// compromised server cannot push a downgrade.
 	AllowClassicalTargets bool `json:"allow_classical_targets,omitempty"`
+	// InsecureHTTP allows a plain-HTTP server URL (the agent token would be
+	// sent in cleartext). Loopback addresses are always allowed.
+	InsecureHTTP bool `json:"insecure_http,omitempty"`
 }
 
 // LoadConfig reads a JSON config file.
@@ -99,6 +104,9 @@ func New(cfg Config, version string) (*Agent, error) {
 	if len(cfg.Sources) == 0 {
 		return nil, errors.New("agent: at least one source is required")
 	}
+	if u, err := url.Parse(cfg.Server); err != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (cfg.InsecureHTTP || loopback(u.Hostname())))) {
+		return nil, fmt.Errorf("agent: server %q must use https (the agent token is sent with every request); set insecure_http only for testing", cfg.Server)
+	}
 	tok, err := loadToken(cfg)
 	if err != nil {
 		return nil, err
@@ -111,7 +119,7 @@ func New(cfg Config, version string) (*Agent, error) {
 		cfg.StateDir = filepath.Join(home, ".rewrap", "agent")
 	}
 	if cfg.SecrecyYears == 0 {
-		cfg.SecrecyYears = 5
+		cfg.SecrecyYears = 10
 	}
 	interval := 15 * time.Second
 	if cfg.PollInterval != "" {
@@ -163,7 +171,7 @@ func (a *Agent) Run(ctx context.Context) error {
 func (a *Agent) RunOnce(ctx context.Context) (bool, error) {
 	host, _ := os.Hostname()
 	if err := a.call(ctx, "POST", "/api/v1/agent/heartbeat", api.Heartbeat{
-		Version: a.version, Hostname: host, Sources: a.cfg.Sources, CanMigrate: a.cfg.AllowMigrate,
+		Version: a.version, Hostname: host, Sources: a.reportedSources(), CanMigrate: a.cfg.AllowMigrate,
 	}, nil); err != nil {
 		return false, err
 	}
@@ -175,24 +183,164 @@ func (a *Agent) RunOnce(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	a.Log.Info("job", "id", job.ID, "kind", job.Kind, "location", job.Location)
-	c := a.execute(ctx, job)
+	jobCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := a.keepAlive(jobCtx, job.ID, cancel)
+	c := a.execute(jobCtx, job)
+	stop()
+	if jobCtx.Err() != nil && ctx.Err() == nil && c.Status != api.StatusDone {
+		c.Error = "cancelled by an operator: " + c.Error
+	}
 	if c.Status == api.StatusFailed {
 		a.Log.Warn("job failed", "id", job.ID, "err", c.Error)
 	}
-	return true, a.call(ctx, "POST", "/api/v1/agent/jobs/"+job.ID+"/complete", c, nil)
+	return true, a.complete(ctx, job.ID, capCompletion(c))
 }
 
-func (a *Agent) allowed(loc string) bool {
-	for _, s := range a.cfg.Sources {
-		base := strings.TrimRight(s, "/")
-		if loc == s || loc == base {
-			return true
+// Upload caps: a scan lists at most MaxUploadFindings findings (highest
+// risk first; all are still counted) and a migration report at most
+// MaxUploadItems items (failures first), so huge sources can be reported.
+var (
+	MaxUploadFindings = 100_000
+	MaxUploadItems    = 50_000
+)
+
+func capCompletion(c api.Completion) api.Completion {
+	if c.Scan != nil && len(c.Scan.Findings) > MaxUploadFindings {
+		// Findings are sorted by risk, highest first; the summary keeps the
+		// full counts and the server marks the evidence partial.
+		c.Scan.Findings = c.Scan.Findings[:MaxUploadFindings]
+	}
+	if c.Migration != nil && len(c.Migration.Items) > MaxUploadItems {
+		c.Migration.Items = c.Migration.Items[:MaxUploadItems] // failures sort first
+	}
+	return c
+}
+
+// keepAlive sends heartbeats while a job runs, which keeps the agent online
+// and renews the job's lease, and cancels the job when an operator asks.
+func (a *Agent) keepAlive(ctx context.Context, jobID string, cancel context.CancelFunc) (stop func()) {
+	done := make(chan struct{})
+	every := min(a.interval, 30*time.Second)
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				var resp api.HeartbeatResponse
+				host, _ := os.Hostname()
+				if err := a.call(ctx, "POST", "/api/v1/agent/heartbeat", api.Heartbeat{Version: a.version, Hostname: host,
+					Sources: a.reportedSources(), CanMigrate: a.cfg.AllowMigrate, Running: []string{jobID}}, &resp); err != nil {
+					continue
+				}
+				for _, id := range resp.Cancel {
+					if id == jobID {
+						a.Log.Warn("job cancelled by an operator", "id", jobID)
+						cancel()
+					}
+				}
+			}
 		}
-		if strings.HasPrefix(loc, base+"/") && !strings.Contains(loc[len(base):], "/../") && !strings.HasSuffix(loc, "/..") {
-			return true
+	}()
+	return func() { close(done) }
+}
+
+// complete reports a job's outcome. It uses its own context with retries,
+// so a shutdown (cancelled run context) does not lose the result, and the
+// job does not hang in "running".
+func (a *Agent) complete(ctx context.Context, jobID string, c api.Completion) error {
+	var err error
+	for attempt := 0; attempt < 5; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Duration(1<<attempt) * 200 * time.Millisecond)
+		}
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		err = a.call(cctx, "POST", "/api/v1/agent/jobs/"+jobID+"/complete", c, nil)
+		cancel()
+		if err == nil || strings.Contains(err.Error(), "409") || strings.Contains(err.Error(), "404") {
+			return err
 		}
 	}
-	return false
+	return err
+}
+
+func loopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// resolve maps a job location to the location to open, or "" when the
+// location is outside this agent's sources. The server may be compromised,
+// so the check is strict:
+//   - database sources must match exactly (the configured URL or its
+//     redacted form); query parameters could otherwise redirect the
+//     connection, and its password, to another host;
+//   - filesystem paths are compared after resolving symlinks, so a link
+//     inside a source cannot reach outside it; the resolved path is opened;
+//   - other locations (s3://, tls://, ssh://) by prefix, as before.
+func (a *Agent) resolve(loc string) string {
+	for _, s := range a.cfg.Sources {
+		switch {
+		case store.IsDatabase(s):
+			if loc == s || loc == store.Redact(s) {
+				return s
+			}
+		case strings.Contains(s, "://") || strings.Contains(loc, "://"):
+			if prefixWithin(loc, s) {
+				return loc
+			}
+		default:
+			if real := realWithin(loc, s); real != "" {
+				return real
+			}
+		}
+	}
+	return ""
+}
+
+func prefixWithin(loc, source string) bool {
+	base := strings.TrimRight(source, "/")
+	if loc == source || loc == base {
+		return true
+	}
+	return strings.HasPrefix(loc, base+"/") && !strings.Contains(loc[len(base):], "/../") && !strings.HasSuffix(loc, "/..")
+}
+
+// realWithin returns the symlink-free path of loc if it lies inside source
+// (also resolved), or "".
+func realWithin(loc, source string) string {
+	rl, err := filepath.EvalSymlinks(loc)
+	if err != nil {
+		return ""
+	}
+	rs, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		return ""
+	}
+	rl, _ = filepath.Abs(rl)
+	rs, _ = filepath.Abs(rs)
+	rel, err := filepath.Rel(rs, rl)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+		return ""
+	}
+	return rl
+}
+
+// reportedSources are the sources sent to the server: credentials removed.
+func (a *Agent) reportedSources() []string {
+	out := make([]string, len(a.cfg.Sources))
+	for i, s := range a.cfg.Sources {
+		out[i] = store.Redact(s)
+	}
+	return out
 }
 
 func failed(format string, args ...any) api.Completion {
@@ -200,7 +348,8 @@ func failed(format string, args ...any) api.Completion {
 }
 
 func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
-	if !a.allowed(job.Location) {
+	loc := a.resolve(job.Location)
+	if loc == "" {
 		return failed("location %q is not in this agent's sources", job.Location)
 	}
 	if job.Kind == api.JobMigrate && !a.cfg.AllowMigrate {
@@ -224,7 +373,7 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 		}
 		return api.Completion{Status: api.StatusDone, Scan: res}
 	}
-	st, err := store.Open(ctx, job.Location)
+	st, err := store.Open(ctx, loc)
 	if err != nil {
 		return failed("%v", err)
 	}
@@ -277,7 +426,7 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 			}
 			ageRcpts = append(ageRcpts, rs...)
 		}
-		opts := migrate.Options{AgeIdentities: ageIDs, AgeRecipients: ageRcpts, Target: job.Policy, DryRun: job.Kind == api.JobPlan, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: a.cfg.KeepOriginal, Workers: a.cfg.Workers}
+		opts := migrate.Options{AgeIdentities: ageIDs, AgeRecipients: ageRcpts, Target: job.Policy, DryRun: job.Kind == api.JobPlan, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: a.cfg.KeepOriginal, Workers: a.cfg.Workers, HeaderOnly: job.HeaderOnly}
 		if job.Kind == api.JobMigrate {
 			if err := os.MkdirAll(a.cfg.StateDir, 0o700); err != nil {
 				return failed("%v", err)

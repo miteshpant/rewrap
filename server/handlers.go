@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/report"
 	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/pkg/store"
 	"github.com/miteshpant/rewrap/server/api"
 )
 
@@ -30,6 +30,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		if err := s.db.Ping(); err != nil {
 			writeErr(w, 503, "database unavailable")
+			return
+		}
+		if e, _ := s.auditErr.Load().(string); e != "" {
+			writeJSON(w, 503, map[string]string{"status": "degraded", "audit": "audit log writes are failing: " + e})
 			return
 		}
 		writeJSON(w, 200, map[string]string{"status": "ok"})
@@ -102,7 +106,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, p *api.Prin
 		writeErr(w, 500, err.Error())
 		return
 	}
-	s.Audit(p.Name, "agent.create", a.ID, a.Name)
+	s.Audit(api.Actor(p), "agent.create", a.ID, a.Name)
 	writeJSON(w, 201, a)
 }
 
@@ -119,7 +123,7 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request, p *api.Prin
 	}
 	s.db.Exec(`UPDATE jobs SET status = ?, finished = ?, error = 'agent deleted' WHERE agent_id = ? AND status IN (?, ?)`,
 		api.StatusCancelled, now(), id, api.StatusQueued, api.StatusRunning)
-	s.Audit(p.Name, "agent.delete", id, "")
+	s.Audit(api.Actor(p), "agent.delete", id, "")
 	writeJSON(w, 200, map[string]string{"status": "deleted"})
 }
 
@@ -175,14 +179,27 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request, p *api.Princi
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]string{"status": "ok"})
+	resp := api.HeartbeatResponse{Status: "ok"}
+	lease := time.Now().Add(JobLease).UTC().Format(time.RFC3339Nano)
+	for _, id := range hb.Running {
+		var cancel bool
+		err := s.db.QueryRow(`SELECT cancel_requested FROM jobs WHERE id = ? AND agent_id = ? AND status = ?`, id, p.ID, api.StatusRunning).Scan(&cancel)
+		if err != nil {
+			continue // not this agent's running job
+		}
+		s.db.Exec(`UPDATE jobs SET lease_until = ? WHERE id = ?`, lease, id)
+		if cancel {
+			resp.Cancel = append(resp.Cancel, id)
+		}
+	}
+	writeJSON(w, 200, resp)
 }
 
 func cleanSources(in []string) []string {
 	out := []string{}
 	for _, s := range in {
 		if s = strings.TrimSpace(s); s != "" {
-			out = append(out, s)
+			out = append(out, store.Redact(s)) // never store credentials
 		}
 	}
 	return out
@@ -201,15 +218,15 @@ func allowed(loc string, sources []string) bool {
 
 // ---------------------------------------------------------------- jobs
 
-const jobCols = `j.id, j.kind, j.agent_id, COALESCE(a.name,''), j.location, COALESCE(j.policy,''), COALESCE(j.secrecy_years,0),
- j.status, COALESCE(j.created_by,''), j.created, j.started, j.finished, COALESCE(j.error,''), COALESCE(j.scan_id,''), COALESCE(j.result,'')`
+const jobCols = `j.id, j.kind, j.agent_id, COALESCE(a.name,''), j.location, COALESCE(j.policy,''), COALESCE(j.secrecy_years,0), j.header_only,
+ j.status, COALESCE(j.created_by,''), j.created, j.started, j.finished, COALESCE(j.error,''), COALESCE(j.scan_id,''), COALESCE(j.counts,'')`
 
 func scanJob(row interface{ Scan(...any) error }) (api.Job, error) {
 	var j api.Job
 	var created string
 	var started, finished sql.NullString
 	var result string
-	err := row.Scan(&j.ID, &j.Kind, &j.AgentID, &j.AgentName, &j.Location, &j.Policy, &j.SecrecyYears,
+	err := row.Scan(&j.ID, &j.Kind, &j.AgentID, &j.AgentName, &j.Location, &j.Policy, &j.SecrecyYears, &j.HeaderOnly,
 		&j.Status, &j.CreatedBy, &created, &started, &finished, &j.Error, &j.ScanID, &result)
 	if err != nil {
 		return j, err
@@ -217,10 +234,7 @@ func scanJob(row interface{ Scan(...any) error }) (api.Job, error) {
 	j.Created, _ = time.Parse(time.RFC3339Nano, created)
 	j.Started, j.Finished = parseTime(started), parseTime(finished)
 	if result != "" {
-		var rep struct{ Counts map[string]int }
-		if json.Unmarshal([]byte(result), &rep) == nil {
-			j.Counts = rep.Counts
-		}
+		json.Unmarshal([]byte(result), &j.Counts) // counts only: reports can be large
 	}
 	return j, nil
 }
@@ -230,6 +244,7 @@ func (s *Server) job(id string) (api.Job, error) {
 }
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
+	s.SweepJobs(time.Now())
 	rows, err := s.db.Query(`SELECT ` + jobCols + ` FROM jobs j LEFT JOIN agents a ON a.id = j.agent_id ORDER BY j.created DESC LIMIT 200`)
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -301,8 +316,8 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request, p *api.Princi
 		return
 	}
 	id := newID("job_")
-	_, err = s.db.Exec(`INSERT INTO jobs(id, kind, agent_id, location, policy, secrecy_years, status, created_by, created) VALUES(?,?,?,?,?,?,?,?,?)`,
-		id, in.Kind, in.AgentID, in.Location, in.Policy, in.SecrecyYears, api.StatusQueued, p.Name, now())
+	_, err = s.db.Exec(`INSERT INTO jobs(id, kind, agent_id, location, policy, secrecy_years, status, created_by, created, header_only) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		id, in.Kind, in.AgentID, in.Location, in.Policy, in.SecrecyYears, api.StatusQueued, p.Name, now(), in.HeaderOnly)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -311,7 +326,7 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request, p *api.Princi
 	if in.Policy != "" {
 		detail += " to policy " + in.Policy
 	}
-	s.Audit(p.Name, "job.create", id, detail)
+	s.Audit(api.Actor(p), "job.create", id, detail)
 	j, _ := s.job(id)
 	writeJSON(w, 201, j)
 }
@@ -323,15 +338,47 @@ func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request, p *api.Princi
 		writeErr(w, 500, err.Error())
 		return
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		writeErr(w, 409, "only queued jobs can be cancelled")
+	if n, _ := res.RowsAffected(); n == 1 {
+		s.Audit(api.Actor(p), "job.cancel", id, "")
+		writeJSON(w, 200, map[string]string{"status": api.StatusCancelled})
 		return
 	}
-	s.Audit(p.Name, "job.cancel", id, "")
-	writeJSON(w, 200, map[string]string{"status": api.StatusCancelled})
+	// A running job: the agent learns about it with its next heartbeat and
+	// stops; the job then ends as cancelled.
+	res, err = s.db.Exec(`UPDATE jobs SET cancel_requested = 1 WHERE id = ? AND status = ?`, id, api.StatusRunning)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		writeErr(w, 409, "only queued or running jobs can be cancelled")
+		return
+	}
+	s.Audit(api.Actor(p), "job.cancel", id, "requested while running")
+	writeJSON(w, 202, map[string]string{"status": "cancelling"})
+}
+
+// Job leases: a claimed job belongs to its agent only while the agent keeps
+// renewing it (heartbeats while working). A job whose agent stopped is
+// re-queued, and failed after MaxJobAttempts lost leases.
+var (
+	JobLease       = 5 * time.Minute
+	MaxJobAttempts = 3
+)
+
+// SweepJobs re-queues (or fails, or cancels) running jobs whose lease
+// expired before now.
+func (s *Server) SweepJobs(at time.Time) {
+	cut := at.UTC().Format(time.RFC3339Nano)
+	s.db.Exec(`UPDATE jobs SET status = ?, finished = ?, error = 'cancelled; the agent stopped responding' WHERE status = ? AND lease_until < ? AND cancel_requested = 1`,
+		api.StatusCancelled, now(), api.StatusRunning, cut)
+	s.db.Exec(`UPDATE jobs SET status = ?, finished = ?, error = ? WHERE status = ? AND lease_until < ? AND attempts >= ?`,
+		api.StatusFailed, now(), fmt.Sprintf("the agent stopped responding %d times while running this job", MaxJobAttempts), api.StatusRunning, cut, MaxJobAttempts)
+	s.db.Exec(`UPDATE jobs SET status = ?, started = NULL, lease_until = NULL WHERE status = ? AND lease_until < ?`, api.StatusQueued, api.StatusRunning, cut)
 }
 
 func (s *Server) claimJob(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
+	s.SweepJobs(time.Now())
 	tx, err := s.db.Begin()
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -347,8 +394,16 @@ func (s *Server) claimJob(w http.ResponseWriter, _ *http.Request, p *api.Princip
 		writeErr(w, 500, err.Error())
 		return
 	}
-	if _, err := tx.Exec(`UPDATE jobs SET status = ?, started = ? WHERE id = ?`, api.StatusRunning, now(), id); err != nil {
+	// Only a job that is still queued is taken: when several servers share
+	// the database, a concurrent claim may have won it since the SELECT.
+	upd, err := tx.Exec(`UPDATE jobs SET status = ?, started = ?, lease_until = ?, attempts = attempts + 1 WHERE id = ? AND status = ?`,
+		api.StatusRunning, now(), time.Now().Add(JobLease).UTC().Format(time.RFC3339Nano), id, api.StatusQueued)
+	if err != nil {
 		writeErr(w, 500, err.Error())
+		return
+	}
+	if n, _ := upd.RowsAffected(); n == 0 {
+		w.WriteHeader(http.StatusNoContent) // taken by another claim; the agent asks again
 		return
 	}
 	if err := tx.Commit(); err != nil {
@@ -366,7 +421,7 @@ func (s *Server) claimJob(w http.ResponseWriter, _ *http.Request, p *api.Princip
 func (s *Server) completeJob(w http.ResponseWriter, r *http.Request, p *api.Principal) {
 	id := r.PathValue("id")
 	var c api.Completion
-	if err := readJSON(r, &c, 256<<20); err != nil {
+	if err := readJSON(r, &c, 128<<20); err != nil { // agents cap uploads well below this
 		writeErr(w, 400, "bad completion: "+err.Error())
 		return
 	}
@@ -394,12 +449,21 @@ func (s *Server) completeJob(w http.ResponseWriter, r *http.Request, p *api.Prin
 			return
 		}
 	}
+	var counts string
 	if c.Migration != nil {
 		b, _ := json.Marshal(c.Migration)
 		result = string(b)
+		cb, _ := json.Marshal(c.Migration.Counts)
+		counts = string(cb)
 	}
-	_, err = s.db.Exec(`UPDATE jobs SET status = ?, finished = ?, error = ?, scan_id = ?, result = ? WHERE id = ?`,
-		c.Status, now(), c.Error, scanID, result, id)
+	status := c.Status
+	var cancelled bool
+	s.db.QueryRow(`SELECT cancel_requested FROM jobs WHERE id = ?`, id).Scan(&cancelled)
+	if cancelled {
+		status = api.StatusCancelled
+	}
+	_, err = s.db.Exec(`UPDATE jobs SET status = ?, finished = ?, error = ?, scan_id = ?, result = ?, counts = ?, lease_until = NULL WHERE id = ?`,
+		status, now(), c.Error, scanID, result, counts, id)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -417,7 +481,7 @@ func (s *Server) completeJob(w http.ResponseWriter, r *http.Request, p *api.Prin
 	if c.Error != "" {
 		detail += " (" + c.Error + ")"
 	}
-	s.Audit(p.Name, "job.complete", id, detail)
+	s.Audit(api.Actor(p), "job.complete", id, detail)
 	writeJSON(w, 200, map[string]string{"status": c.Status})
 }
 
@@ -452,7 +516,54 @@ func (s *Server) importScan(w http.ResponseWriter, r *http.Request, p *api.Princ
 	writeJSON(w, 201, map[string]string{"id": id})
 }
 
+// normalize recomputes what the server reports from the evidence itself:
+// counts, score and assessment come from the listed findings, and the time
+// is the server's. Clients (agents, importers) cannot forge a clean summary
+// or pin a scan as "latest" with a future date.
+func normalize(res *scan.Result) {
+	claimed := res.Summary
+	sm := scan.Summary{Objects: res.Summary.Objects, Bytes: res.Summary.Bytes, Errors: res.Summary.Errors,
+		ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, ByStorageSSE: res.Summary.ByStorageSSE}
+	for _, f := range res.Findings {
+		sm.Findings++
+		sm.ByRisk[f.Risk.String()]++
+		sm.ByFormat[f.Format]++
+		sm.ByMigrate[f.Migrate]++
+		if f.QuantumVulnerable {
+			sm.QuantumVulnerable++
+		}
+	}
+	// Counts beyond the listing (capped uploads, --min-risk) are kept, but
+	// a client can only raise counts, never lower them below what it lists.
+	listed := sm.Findings
+	if claimed.Findings > listed {
+		sm.Findings = claimed.Findings
+		sm.QuantumVulnerable = max(sm.QuantumVulnerable, claimed.QuantumVulnerable)
+		for _, m := range []struct{ dst, src map[string]int }{{sm.ByRisk, claimed.ByRisk}, {sm.ByFormat, claimed.ByFormat}, {sm.ByMigrate, claimed.ByMigrate}} {
+			for k, v := range m.src {
+				m.dst[k] = max(m.dst[k], v)
+			}
+		}
+	}
+	if sm.Objects < sm.Findings {
+		sm.Objects = sm.Findings
+	}
+	res.Summary = sm
+	res.Assessment = scan.Assess(sm, res.Truncated)
+	if claimed.Findings > listed && res.Assessment == scan.AssessmentComplete {
+		// Findings were counted but not listed (for example --min-risk):
+		// anything judged from this upload may miss them.
+		res.Assessment = scan.AssessmentPartial
+	}
+	res.Score = scan.Score(sm)
+	if res.Assessment == scan.AssessmentNone {
+		res.Score = 0
+	}
+	res.Finished = time.Now().UTC()
+}
+
 func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
+	normalize(res)
 	b, err := json.Marshal(res)
 	if err != nil {
 		return "", err
@@ -463,20 +574,111 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 		fin = time.Now().UTC()
 	}
 	sm := res.Summary
-	_, err = s.db.Exec(`INSERT INTO scans(id, job_id, agent_id, location, finished, score, objects, findings, qv, critical, high, result) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+	sumJSON, _ := json.Marshal(sm)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`INSERT INTO scans(id, job_id, agent_id, location, finished, score, objects, findings, qv, critical, high, result, errors, assessment, summary, indexed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
 		id, j.ID, j.AgentID, j.Location, fin.UTC().Format(time.RFC3339Nano), res.Score, sm.Objects, sm.Findings, sm.QuantumVulnerable,
-		sm.ByRisk["critical"], sm.ByRisk["high"], string(b))
-	return id, err
+		sm.ByRisk["critical"], sm.ByRisk["high"], string(b), sm.Errors, res.Assessment, string(sumJSON))
+	if err != nil {
+		return "", err
+	}
+	if err := indexFindings(tx, id, res.Findings); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	keep := s.cfg.KeepScans
+	if keep <= 0 {
+		keep = 100
+	}
+	s.db.Exec(`DELETE FROM scans WHERE agent_id = ? AND location = ? AND id NOT IN
+		(SELECT id FROM scans WHERE agent_id = ? AND location = ? ORDER BY finished DESC LIMIT ?)`, j.AgentID, j.Location, j.AgentID, j.Location, keep)
+	s.pruneFindings()
+	return id, nil
+}
+
+// indexFindings writes one findings row per finding of a scan.
+func indexFindings(tx *Tx, scanID string, fs []scan.Finding) error {
+	st, err := tx.Prepare(`INSERT INTO findings(scan_id, risk, qv, format, location, search, data) VALUES(?,?,?,?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	for _, f := range fs {
+		data, err := json.Marshal(f)
+		if err != nil {
+			return err
+		}
+		hay := f.Location + " " + f.Format + " " + f.Detail
+		for _, a := range f.Algorithms {
+			hay += " " + a.Name
+		}
+		qv := 0
+		if f.QuantumVulnerable {
+			qv = 1
+		}
+		if _, err := st.Exec(scanID, int(f.Risk), qv, f.Format, f.Location, strings.ToLower(hay), string(data)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pruneFindings deletes index rows of scans that no longer exist.
+func (s *Server) pruneFindings() {
+	s.db.Exec(`DELETE FROM findings WHERE scan_id NOT IN (SELECT id FROM scans)`)
+}
+
+// backfillFindings indexes scans stored before the findings index existed.
+func (s *Server) backfillFindings() error {
+	rows, err := s.db.Query(`SELECT id FROM scans WHERE indexed = 0`)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	for _, id := range ids {
+		res, err := s.loadScan(id)
+		if err != nil {
+			s.db.Exec(`UPDATE scans SET indexed = 1 WHERE id = ?`, id) // unreadable: nothing to index
+			continue
+		}
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		tx.Exec(`DELETE FROM findings WHERE scan_id = ?`, id)
+		if err := indexFindings(tx, id, res.Findings); err != nil {
+			tx.Rollback()
+			return err
+		}
+		tx.Exec(`UPDATE scans SET indexed = 1 WHERE id = ?`, id)
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------- scans
 
-const scanCols = `s.id, COALESCE(s.job_id,''), s.agent_id, COALESCE(a.name,''), s.location, s.finished, s.score, s.objects, s.findings, s.qv, s.critical, s.high`
+const scanCols = `s.id, COALESCE(s.job_id,''), s.agent_id, COALESCE(a.name,''), s.location, s.finished, s.score, s.objects, s.findings, s.qv, s.critical, s.high, s.errors, s.assessment`
 
 func scanSummary(row interface{ Scan(...any) error }) (api.ScanSummary, error) {
 	var x api.ScanSummary
 	var fin string
-	err := row.Scan(&x.ID, &x.JobID, &x.AgentID, &x.AgentName, &x.Location, &fin, &x.Score, &x.Objects, &x.Findings, &x.QuantumVulnerable, &x.Critical, &x.High)
+	err := row.Scan(&x.ID, &x.JobID, &x.AgentID, &x.AgentName, &x.Location, &fin, &x.Score, &x.Objects, &x.Findings, &x.QuantumVulnerable, &x.Critical, &x.High, &x.Errors, &x.Assessment)
 	x.Finished, _ = time.Parse(time.RFC3339Nano, fin)
 	return x, err
 }
@@ -507,6 +709,26 @@ func (s *Server) loadScan(id string) (*scan.Result, error) {
 	}
 	var res scan.Result
 	return &res, json.Unmarshal([]byte(raw), &res)
+}
+
+// loadSummary reads a scan's summary without parsing its findings (scans
+// stored before the summary column existed fall back to the full result).
+func (s *Server) loadSummary(id string) (scan.Summary, error) {
+	var raw sql.NullString
+	if err := s.db.QueryRow(`SELECT summary FROM scans WHERE id = ?`, id).Scan(&raw); err != nil {
+		return scan.Summary{}, err
+	}
+	if raw.Valid && raw.String != "" {
+		var sm scan.Summary
+		if err := json.Unmarshal([]byte(raw.String), &sm); err == nil {
+			return sm, nil
+		}
+	}
+	res, err := s.loadScan(id)
+	if err != nil {
+		return scan.Summary{}, err
+	}
+	return res.Summary, nil
 }
 
 func (s *Server) getScan(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
@@ -552,9 +774,18 @@ func (s *Server) scanReport(w http.ResponseWriter, r *http.Request, _ *api.Princ
 }
 
 // latestScans returns the newest scan of every (agent, location).
+// latestCond selects, in a query over scans s, the newest scan of each
+// (agent, location).
+const latestCond = `s.finished = (SELECT MAX(s2.finished) FROM scans s2 WHERE s2.agent_id = s.agent_id AND s2.location = s.location)`
+
+// likeEscape makes s match literally in a LIKE pattern with ESCAPE '\'.
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
 func (s *Server) latestScans() ([]api.ScanSummary, []string, error) {
 	rows, err := s.db.Query(`SELECT ` + scanCols + ` FROM scans s LEFT JOIN agents a ON a.id = s.agent_id
-		WHERE s.finished = (SELECT MAX(s2.finished) FROM scans s2 WHERE s2.agent_id = s.agent_id AND s2.location = s.location)
+		WHERE ` + latestCond + `
 		ORDER BY s.location`)
 	if err != nil {
 		return nil, nil, err
@@ -574,23 +805,29 @@ func (s *Server) latestScans() ([]api.ScanSummary, []string, error) {
 }
 
 func (s *Server) overview(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+	s.SweepJobs(time.Now())
 	latest, ids, err := s.latestScans()
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	ov := api.Overview{Score: 100, ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, Latest: latest, Trend: []api.TrendPoint{}}
+	ov := api.Overview{Assessment: scan.AssessmentNone, ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, Latest: latest, Trend: []api.TrendPoint{}}
 	if ov.Latest == nil {
 		ov.Latest = []api.ScanSummary{}
 	}
-	weighted, weight := 0, 0
+	var total scan.Summary
+	total.ByRisk = ov.ByRisk
+	assessments := map[string]int{}
+	for _, x := range latest {
+		assessments[x.Assessment]++
+		ov.Errors += x.Errors
+	}
 	for _, id := range ids {
-		res, err := s.loadScan(id)
+		sm, err := s.loadSummary(id)
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		sm := res.Summary
 		ov.Sources++
 		ov.Objects += sm.Objects
 		ov.Findings += sm.Findings
@@ -604,13 +841,20 @@ func (s *Server) overview(w http.ResponseWriter, _ *http.Request, _ *api.Princip
 		for k, v := range sm.ByMigrate {
 			ov.ByMigrate[k] += v
 		}
-		weighted += res.Score * max(sm.Findings, 1)
-		weight += max(sm.Findings, 1)
+		total.Objects += sm.Objects
 	}
-	if weight > 0 {
-		ov.Score = weighted / weight
+	// The overall score comes from the summed risk counts, never an average
+	// of per-source scores (which clean sources would dilute).
+	switch {
+	case ov.Sources == 0 || assessments[scan.AssessmentNone] == ov.Sources:
+		ov.Assessment, ov.Score = scan.AssessmentNone, 0
+	case assessments[scan.AssessmentNone] > 0 || assessments[scan.AssessmentPartial] > 0:
+		ov.Assessment, ov.Score = scan.AssessmentPartial, scan.Score(total)
+	default:
+		ov.Assessment, ov.Score = scan.AssessmentComplete, scan.Score(total)
 	}
-	rows, err := s.db.Query(`SELECT finished, score, location FROM scans ORDER BY finished LIMIT 1000`)
+	// The newest 1000 scans, oldest first.
+	rows, err := s.db.Query(`SELECT finished, score, location FROM (SELECT finished, score, location FROM scans ORDER BY finished DESC LIMIT 1000) ORDER BY finished`)
 	if err == nil {
 		for rows.Next() {
 			var t string
@@ -643,44 +887,52 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request, _ *api.Princi
 		}
 		minRisk = rk
 	}
-	search := strings.ToLower(q.Get("q"))
-	format := q.Get("format")
-	qvOnly := q.Get("quantum_vulnerable") == "true"
 	_, ids, err := s.latestScans()
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	out := []scan.Finding{}
+	if len(ids) == 0 {
+		writeJSON(w, 200, []scan.Finding{})
+		return
+	}
+	// "+f.scan_id" keeps SQLite from choosing the scan_id index: walking
+	// findings_order lets it stop at the row limit instead of sorting
+	// every finding of every source.
+	// (The unary + is SQLite syntax; PostgreSQL plans this well without it.)
+	hint := "+"
+	if s.db.Postgres() {
+		hint = ""
+	}
+	where := []string{hint + `f.scan_id IN (?` + strings.Repeat(`,?`, len(ids)-1) + `)`, `f.risk >= ?`}
+	args := make([]any, 0, len(ids)+3)
 	for _, id := range ids {
-		res, err := s.loadScan(id)
-		if err != nil {
-			continue
-		}
-		for _, f := range res.Findings {
-			if f.Risk < minRisk || (format != "" && f.Format != format) || (qvOnly && !f.QuantumVulnerable) {
-				continue
-			}
-			if search != "" {
-				hay := strings.ToLower(f.Location + " " + f.Format + " " + f.Detail)
-				for _, a := range f.Algorithms {
-					hay += " " + strings.ToLower(a.Name)
-				}
-				if !strings.Contains(hay, search) {
-					continue
-				}
-			}
+		args = append(args, id)
+	}
+	args = append(args, int(minRisk))
+	if v := q.Get("format"); v != "" {
+		where, args = append(where, `f.format = ?`), append(args, v)
+	}
+	if q.Get("quantum_vulnerable") == "true" {
+		where = append(where, `f.qv = 1`)
+	}
+	if v := strings.ToLower(q.Get("q")); v != "" {
+		where, args = append(where, `f.search LIKE ? ESCAPE '\'`), append(args, "%"+likeEscape(v)+"%")
+	}
+	rows, err := s.db.Query(`SELECT f.data FROM findings f WHERE `+strings.Join(where, " AND ")+
+		` ORDER BY f.risk DESC, f.location LIMIT 5000`, args...)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []scan.Finding{}
+	for rows.Next() {
+		var raw string
+		var f scan.Finding
+		if rows.Scan(&raw) == nil && json.Unmarshal([]byte(raw), &f) == nil {
 			out = append(out, f)
 		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Risk != out[j].Risk {
-			return out[i].Risk > out[j].Risk
-		}
-		return out[i].Location < out[j].Location
-	})
-	if len(out) > 5000 {
-		out = out[:5000]
 	}
 	writeJSON(w, 200, out)
 }
@@ -711,7 +963,7 @@ func (s *Server) putPolicies(w http.ResponseWriter, r *http.Request, p *api.Prin
 		writeErr(w, 500, err.Error())
 		return
 	}
-	s.Audit(p.Name, "policies.update", "", fmt.Sprintf("default=%s policies=%v", ps.Default, ps.Names()))
+	s.Audit(api.Actor(p), "policies.update", "", fmt.Sprintf("default=%s policies=%v", ps.Default, ps.Names()))
 	writeJSON(w, 200, ps)
 }
 
@@ -743,13 +995,22 @@ func (s *Server) LatestResults() ([]*scan.Result, []api.ScanSummary, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	// Each scan is decoded once and reused while it stays the latest for its
+	// source; stored results never change. Callers must not modify them.
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	next := make(map[string]*scan.Result, len(ids))
 	var out []*scan.Result
 	for _, id := range ids {
-		r, err := s.loadScan(id)
-		if err != nil {
-			return nil, nil, err
+		r := s.cache[id]
+		if r == nil {
+			if r, err = s.loadScan(id); err != nil {
+				return nil, nil, err
+			}
 		}
+		next[id] = r
 		out = append(out, r)
 	}
+	s.cache = next
 	return out, sums, nil
 }

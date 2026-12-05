@@ -2,7 +2,7 @@
 // owners and target dates, documented exceptions, a prioritized plan built
 // from the latest scans, a trend from scan history, and a board report.
 //
-// Rewrap Enterprise. See ee/LICENSE.
+// SPDX-License-Identifier: AGPL-3.0-only (see ee/LICENSE).
 package planning
 
 import (
@@ -75,7 +75,7 @@ func (x *Extension) putConfig(w http.ResponseWriter, r *http.Request, p *api.Pri
 		server.WriteError(w, 500, err.Error())
 		return
 	}
-	x.s.Audit(p.Name, "plan.config.update", "", summary(c))
+	x.s.Audit(api.Actor(p), "plan.config.update", "", summary(c))
 	server.WriteJSON(w, 200, c)
 }
 
@@ -124,11 +124,11 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 	}
 	switch r.URL.Query().Get("format") {
 	case "html":
-		x.s.Audit(p.Name, "plan.board", "", "")
+		x.s.AuditRead(p, "plan.board", "")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		plan.Board(w, pl, plan.BoardOptions{})
 	case "csv":
-		x.s.Audit(p.Name, "plan.export", "", "csv")
+		x.s.AuditRead(p, "plan.export", "csv")
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="rewrap-plan.csv"`)
 		plan.CSV(w, pl)

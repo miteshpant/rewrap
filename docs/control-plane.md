@@ -9,7 +9,7 @@ run scans and migrations, manage policies centrally and keep an audit trail.
 flowchart LR
   subgraph Rewrap server
     UI[Web UI] --- API[JSON API]
-    API --- DB[(SQLite: inventory, jobs,<br/>policies, audit log)]
+    API --- DB[(SQLite or PostgreSQL: inventory,<br/>jobs, policies, audit log)]
   end
   subgraph Your environment
     A1[rewrap-agent<br/>+ local keys / KMS] --- D1[(folders, S3 buckets)]
@@ -36,6 +36,24 @@ Open `http://localhost:8080` and sign in with the admin token. If
 printed once. Serve HTTPS with `--tls-cert` and `--tls-key`, or put the
 server behind a TLS-terminating proxy.
 
+### PostgreSQL and several servers
+
+SQLite suits one server. For high availability, or a database managed like
+your others, point `--db` at PostgreSQL (12 or later); several servers can
+then share it behind a load balancer:
+
+```bash
+export PGPASSWORD=...   # or ~/.pgpass; keep the password out of the URL
+rewrap-server --db 'postgres://rewrap@db.internal:5432/rewrap?sslmode=verify-full' \
+  --audit-key /etc/rewrap/audit-key
+```
+
+The schema is created on first start. `--audit-key` is required with
+PostgreSQL: the key that seals the audit log's head must live outside the
+database (give every server the same file, from your secret store). Job
+claims and audit appends are safe across servers (a job is claimed once;
+audit entries form one chain). The same tests run on both databases in CI.
+
 ## Register and run an agent
 
 Register the agent on the **Agents** page (or `POST /api/v1/agents`), copy the
@@ -58,14 +76,24 @@ token, and write `agent.json` on the host that holds the data:
 REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
 ```
 
+The agent refuses a plain `http://` server URL (its token would travel in
+cleartext) except on loopback addresses; set `"insecure_http": true` only for
+testing.
+
 ### The agent is the security boundary
 
 - It only touches locations listed in its own `sources`, even if the server
-  asks for something else.
+  asks for something else. Paths are compared after resolving symlinks (a
+  link inside a source cannot reach outside it), and database sources must
+  match exactly (query parameters cannot redirect the connection).
+- Credentials in database sources are never sent to the server or logged:
+  the agent reports `postgres://scanner@db/app`, not the password.
 - It only migrates when `allow_migrate` is `true` in its local config.
-- It refuses migrations to policies that are not post-quantum (deprecated or
-  classical, such as `legacy-x25519`) unless `allow_classical_targets` is
-  `true` in its local config, so a compromised server cannot push a downgrade.
+- It refuses migrations to policies that are not post-quantum (deprecated,
+  classical such as `legacy-x25519`, or a KMS type that wraps keys with RSA
+  such as `kms:azure-rsa`) unless `allow_classical_targets` is `true` in its
+  local config, so a compromised server cannot push a downgrade. Built-in
+  policy names cannot be redefined.
 - Keys never leave the agent host. Policies come from the server, so a policy
   change in the UI applies to the next migration everywhere.
 
@@ -77,8 +105,19 @@ REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
 | `plan` | Dry-run migration to a policy; reports what would change |
 | `migrate` | Verified migration to a policy, then a rescan so the inventory updates |
 
-Migrations keep a journal on the agent host (`state_dir`) so an interrupted
-job resumes where it stopped.
+A claimed job is leased to its agent, which renews the lease with
+heartbeats while it works (so a long migration also keeps the agent shown
+as online). If the agent stops (crash, restart, lost network), the lease
+expires after 5 minutes and the job is queued again; after 3 lost leases it
+fails with a clear reason. Migrations keep a journal on the agent host
+(`state_dir`), so a re-run skips what was already migrated and unchanged.
+
+Queued and running jobs can be cancelled: a running job stops at the
+agent's next heartbeat and ends as `cancelled`. Completions are retried, so
+stopping an agent does not leave its job hanging.
+
+Very large scans upload at most 100,000 findings (highest risk first) with
+the full counts; the server marks such evidence `partial`.
 
 ## Roles
 
@@ -89,13 +128,23 @@ job resumes where it stopped.
 | admin | Also register agents, edit policies, read the audit log |
 
 The admin token has the admin role. Single sign-on (OIDC) with role mapping
-is part of the enterprise edition.
+is one of the [team features](team-features.md).
 
 ## Audit log
 
 Every change (agents, jobs, policies, sign-ins) is appended to a hash-chained
-log: each entry's hash covers the previous one, so editing or deleting an
-entry is detected. `GET /api/v1/audit/verify` checks the chain.
+log: each entry's hash covers the previous one and every field is
+length-prefixed. The newest entry is sealed with a key kept outside the
+database (`<db>.audit-key`, mode 0600), so editing, deleting or truncating
+entries is detected by `GET /api/v1/audit/verify`. Someone holding both the
+database and the key can still rewrite history: forward the log to a SIEM
+(see [Team features](team-features.md)) to keep an independent copy. Entries name the actor by display
+name and immutable ID (`alice <usr_…>`). If audit writes fail, `/healthz`
+reports `503 degraded`. Repeated reads of reports and exports are recorded
+once per minute per person.
+
+The bootstrap admin token can be removed once SSO administrators exist:
+start the server with `REWRAP_DISABLE_ADMIN_TOKEN=1`.
 
 ## API
 

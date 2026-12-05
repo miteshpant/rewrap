@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/miteshpant/rewrap/server/servertest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/miteshpant/rewrap/pkg/demo"
 	"github.com/miteshpant/rewrap/pkg/pgp"
+	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/server"
 	"github.com/miteshpant/rewrap/server/api"
 )
@@ -32,7 +34,8 @@ type env struct {
 
 func setup(t *testing.T, allowMigrate bool) *env {
 	t.Helper()
-	s, err := server.New(server.Config{DBPath: filepath.Join(t.TempDir(), "db"), AdminToken: admin})
+	db, key := servertest.DB(t)
+	s, err := server.New(server.Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,5 +265,133 @@ func TestAgentRefusesDowngrade(t *testing.T) {
 	e.agent.RunOnce(context.Background())
 	if j := e.job(plan.ID); j.Status != api.StatusDone {
 		t.Fatalf("plan to a classical policy should still report: %+v", j)
+	}
+}
+
+func TestSymlinkCannotEscapeSources(t *testing.T) {
+	e := setup(t, true)
+	outside := t.TempDir()
+	os.WriteFile(filepath.Join(outside, "id_rsa"), []byte("-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----\n"), 0o600)
+	link := filepath.Join(e.layout.Data, "link")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, loc := range []string{link, link + "/id_rsa"} {
+		var job api.Job
+		e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: e.id, Location: loc}, &job, 201)
+		e.agent.RunOnce(context.Background())
+		if j := e.job(job.ID); j.Status != api.StatusFailed || j.ScanID != "" {
+			t.Fatalf("job through a symlink out of the sources ran: %+v", j)
+		}
+	}
+}
+
+func TestSymlinkedSourceStillWorks(t *testing.T) {
+	e := setup(t, false)
+	// An operator may list a path that is itself a symlink (e.g. /data -> /mnt/data).
+	alias := filepath.Join(t.TempDir(), "alias")
+	os.Symlink(e.layout.Data, alias)
+	e.agent.cfg.Sources = []string{alias}
+	e.agent.RunOnce(context.Background())
+	var job api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: e.id, Location: alias}, &job, 201)
+	e.agent.RunOnce(context.Background())
+	if j := e.job(job.ID); j.Status != api.StatusDone {
+		t.Fatalf("scan of a symlinked source: %+v", j)
+	}
+}
+
+func TestDatabaseSourcesAreExactAndRedacted(t *testing.T) {
+	e := setup(t, false)
+	src := "postgres://scanner:s3cret@db.internal:5432/app"
+	e.agent.cfg.Sources = append(e.agent.cfg.Sources, src)
+	e.agent.RunOnce(context.Background()) // heartbeat
+	var agents []api.Agent
+	e.call("GET", "/api/v1/agents", admin, nil, &agents, 200)
+	for _, a := range agents {
+		for _, s := range a.Sources {
+			if strings.Contains(s, "s3cret") {
+				t.Fatalf("database password sent to the server: %v", a.Sources)
+			}
+		}
+	}
+	if got := e.agent.resolve(src); got == "" {
+		// the operator's own form must resolve
+		t.Fatal("configured database source not allowed")
+	}
+	redacted := "postgres://scanner@db.internal:5432/app"
+	if got := e.agent.resolve(redacted); got != src {
+		t.Fatalf("redacted location must map to the configured source, got %q", got)
+	}
+	for _, evil := range []string{
+		redacted + "?host=attacker.example&sslmode=disable",
+		redacted + "/x?host=attacker.example",
+		"postgres://scanner@attacker.example:5432/app",
+		src + "&host=attacker.example",
+	} {
+		if got := e.agent.resolve(evil); got != "" {
+			t.Errorf("database location %q allowed (resolved to %q)", evil, got)
+		}
+	}
+}
+
+func TestPlainHTTPServerIsRefused(t *testing.T) {
+	t.Setenv("REWRAP_AGENT_TOKEN", "x")
+	base := Config{Sources: []string{t.TempDir()}}
+	for url, ok := range map[string]bool{
+		"http://rewrap.example.com": false, "https://rewrap.example.com": true,
+		"http://127.0.0.1:8080": true, "http://localhost:8080": true, "http://[::1]:8080": true,
+	} {
+		c := base
+		c.Server = url
+		if _, err := New(c, "t"); (err == nil) != ok {
+			t.Errorf("%s: err %v, want allowed=%v", url, err, ok)
+		}
+	}
+	c := base
+	c.Server, c.InsecureHTTP = "http://rewrap.internal", true
+	if _, err := New(c, "t"); err != nil {
+		t.Fatalf("explicit insecure_http: %v", err)
+	}
+}
+
+// Completion must reach the server even when the agent is shutting down
+// (its run context is cancelled).
+func TestCompletionSurvivesShutdown(t *testing.T) {
+	e := setup(t, false)
+	var job api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: e.id, Location: e.layout.Data}, &job, 201)
+	e.call("POST", "/api/v1/agent/jobs/claim", e.agent.token, nil, &job, 200)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := e.agent.complete(ctx, job.ID, api.Completion{Status: api.StatusFailed, Error: "interrupted"}); err != nil {
+		t.Fatal(err)
+	}
+	if j := e.job(job.ID); j.Status != api.StatusFailed {
+		t.Fatalf("completion lost on shutdown: %+v", j)
+	}
+}
+
+func TestHugeScansAreCappedNotLost(t *testing.T) {
+	old := MaxUploadFindings
+	MaxUploadFindings = 3
+	defer func() { MaxUploadFindings = old }()
+	e := setup(t, false)
+	var job api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: e.id, Location: e.layout.Data}, &job, 201)
+	e.agent.RunOnce(context.Background())
+	j := e.job(job.ID)
+	if j.Status != api.StatusDone {
+		t.Fatalf("capped scan: %+v", j)
+	}
+	var scans []api.ScanSummary
+	e.call("GET", "/api/v1/scans", admin, nil, &scans, 200)
+	if len(scans) != 1 || scans[0].Findings <= 3 || scans[0].Assessment != "partial" {
+		t.Fatalf("capped upload must keep the real counts and be marked partial: %+v", scans)
+	}
+	var full scan.Result
+	e.call("GET", "/api/v1/scans/"+scans[0].ID, admin, nil, &full, 200)
+	if len(full.Findings) != 3 || full.Findings[0].Risk < full.Findings[2].Risk {
+		t.Fatalf("listed findings: %d (highest risk first expected)", len(full.Findings))
 	}
 }

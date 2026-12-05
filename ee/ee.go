@@ -1,12 +1,12 @@
-// Package ee assembles the Rewrap Enterprise extensions for rewrap-server:
+// Package ee assembles the team features of rewrap-server:
 // single sign-on, user accounts and roles, personal API tokens, compliance
 // packs, organization-wide CBOM, migration planning and board reports, audit
 // export and SIEM forwarding.
 //
-// Build the server with `go build -tags ee ./cmd/rewrap-server` and point
-// REWRAP_EE_CONFIG at a JSON file (see docs/enterprise.md).
+// They are part of every rewrap-server build; point
+// REWRAP_EE_CONFIG at a JSON file (see docs/team-features.md).
 //
-// Rewrap Enterprise. See ee/LICENSE.
+// SPDX-License-Identifier: AGPL-3.0-only (see ee/LICENSE).
 package ee
 
 import (
@@ -18,7 +18,6 @@ import (
 
 	"github.com/miteshpant/rewrap/ee/auditx"
 	"github.com/miteshpant/rewrap/ee/compliance"
-	"github.com/miteshpant/rewrap/ee/license"
 	"github.com/miteshpant/rewrap/ee/planning"
 	"github.com/miteshpant/rewrap/ee/sso"
 	"github.com/miteshpant/rewrap/ee/users"
@@ -29,9 +28,8 @@ import (
 type Config struct {
 	SSO          *sso.Config           `json:"sso,omitempty"`
 	SessionTTL   string                `json:"session_ttl,omitempty"`
-	SecureCookie bool                  `json:"secure_cookie,omitempty"`
+	SecureCookie *bool                 `json:"secure_cookie,omitempty"` // default true; false only for local plain HTTP
 	AuditForward *auditx.ForwardConfig `json:"audit_forward,omitempty"`
-	LicenseFile  string                `json:"license_file,omitempty"`
 }
 
 // Load reads a JSON config. The SSO client secret may be left empty and
@@ -63,8 +61,8 @@ func Extensions(c Config) ([]server.Extension, error) {
 		}
 		ttl = d
 	}
-	u := users.New(users.Config{SessionTTL: ttl, SecureCookie: c.SecureCookie})
-	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, &license.Extension{File: c.LicenseFile}, &planning.Extension{}}
+	u := users.New(users.Config{SessionTTL: ttl, InsecureCookie: c.SecureCookie != nil && !*c.SecureCookie})
+	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, &planning.Extension{}}
 	if c.SSO != nil {
 		exts = append(exts, sso.New(*c.SSO, u))
 	}

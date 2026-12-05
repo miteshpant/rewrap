@@ -189,3 +189,29 @@ func TestSectorListCoversNamedSectors(t *testing.T) {
 		}
 	}
 }
+
+// The percentage is of reachable sites; the page must say so and show how
+// many sites could not be reached, so a probe outage cannot quietly move
+// the headline.
+func TestUnreachableSitesAreShown(t *testing.T) {
+	dir := t.TempDir()
+	snap := &Snapshot{Date: time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC), Results: []Result{
+		{Domain: "pq.example", Category: "top", Rank: 1, Reachable: true, PostQuantum: true},
+		{Domain: "old.example", Category: "top", Rank: 2, Reachable: true},
+		{Domain: "down1.example", Category: "top", Rank: 3, Error: "timeout"},
+		{Domain: "down2.example", Category: "top", Rank: 4, Error: "refused"},
+	}}
+	snap.Summary = summarize(snap.Results)
+	if snap.Summary.Unreachable != 2 {
+		t.Fatalf("unreachable = %d", snap.Summary.Unreachable)
+	}
+	if err := WriteSite(dir, snap, &Delta{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	html, _ := os.ReadFile(filepath.Join(dir, "index.html"))
+	for _, want := range []string{"of reachable sites support post-quantum TLS", "2 could not be reached"} {
+		if !bytes.Contains(html, []byte(want)) {
+			t.Errorf("dashboard missing %q", want)
+		}
+	}
+}

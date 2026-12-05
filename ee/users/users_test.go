@@ -3,10 +3,10 @@ package users
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/miteshpant/rewrap/server/servertest"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -25,7 +25,8 @@ type h struct {
 
 func setup(t *testing.T) *h {
 	t.Helper()
-	s, err := server.New(server.Config{DBPath: filepath.Join(t.TempDir(), "db"), AdminToken: admin})
+	db, key := servertest.DB(t)
+	s, err := server.New(server.Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,5 +193,54 @@ func TestUpsertKeepsAdminAssignedRole(t *testing.T) {
 	again, _ := x.u.Upsert("iss|erin", "erin@example.com", "Erin", api.RoleViewer)
 	if again.Role != api.RoleOperator {
 		t.Fatalf("SSO login overwrote a locked role: %s", again.Role)
+	}
+}
+
+func TestTokensHaveAMaximumLifetime(t *testing.T) {
+	x := setup(t)
+	_, sid := x.login("iss|amy", "amy@example.com", api.RoleOperator)
+	for _, body := range []map[string]any{{"name": "forever", "role": "viewer"}, {"name": "long", "role": "viewer", "expires_days": 5000}} {
+		code, b := x.do("POST", "/api/v1/ee/tokens", creds{cookie: sid, csrf: true}, body)
+		var tok TokenCreated
+		if code != 201 || json.Unmarshal(b, &tok) != nil || tok.Expires == nil || tok.Expires.After(time.Now().AddDate(1, 0, 1)) {
+			t.Fatalf("%v: token without a bounded lifetime: %d %s", body["name"], code, b)
+		}
+	}
+}
+
+func TestSecureCookieByDefault(t *testing.T) {
+	if !New(Config{}).cfg.SecureCookie {
+		t.Fatal("session cookies must be Secure unless explicitly disabled for local HTTP")
+	}
+}
+
+// Expired sessions, and tokens expired for more than 30 days, are deleted
+// instead of accumulating forever.
+func TestPurgeExpired(t *testing.T) {
+	x := setup(t)
+	usr, err := x.u.Upsert("sub-p", "p@example.com", "P", "viewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	x.u.db.Exec(`INSERT INTO ee_sessions(id_hash, user_id, created, expires) VALUES('old', ?, ?, ?)`, usr.ID, ts(now.Add(-2*time.Hour)), ts(now.Add(-time.Hour)))
+	x.u.db.Exec(`INSERT INTO ee_tokens(id, user_id, name, token_hash, role, created, expires) VALUES('t_old', ?, 'old', 'h1', 'viewer', ?, ?)`, usr.ID, ts(now.AddDate(0, -3, 0)), ts(now.AddDate(0, -2, 0)))
+	x.u.db.Exec(`INSERT INTO ee_tokens(id, user_id, name, token_hash, role, created, expires) VALUES('t_recent', ?, 'recent', 'h2', 'viewer', ?, ?)`, usr.ID, ts(now.AddDate(0, 0, -10)), ts(now.AddDate(0, 0, -1)))
+	sid, err := x.u.NewSession(usr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func(q string) (n int) { x.u.db.QueryRow(q).Scan(&n); return }
+	if n := count(`SELECT COUNT(*) FROM ee_sessions WHERE id_hash = 'old'`); n != 0 {
+		t.Error("expired session kept")
+	}
+	if n := count(`SELECT COUNT(*) FROM ee_sessions WHERE id_hash = '` + hash(sid) + `'`); n != 1 {
+		t.Error("new session missing")
+	}
+	if n := count(`SELECT COUNT(*) FROM ee_tokens WHERE id = 't_old'`); n != 0 {
+		t.Error("token expired two months ago kept")
+	}
+	if n := count(`SELECT COUNT(*) FROM ee_tokens WHERE id = 't_recent'`); n != 1 {
+		t.Error("recently expired token removed (it stays listed for 30 days)")
 	}
 }

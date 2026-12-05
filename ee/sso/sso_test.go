@@ -6,12 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/miteshpant/rewrap/server/servertest"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -98,11 +98,12 @@ type env struct {
 
 func setup(t *testing.T, mutate func(*Config)) *env {
 	idp := newIdP(t)
-	s, err := server.New(server.Config{DBPath: filepath.Join(t.TempDir(), "db"), AdminToken: "admin"})
+	db, key := servertest.DB(t)
+	s, err := server.New(server.Config{DBPath: db, AuditKeyFile: key, AdminToken: "admin"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := users.New(users.Config{})
+	u := users.New(users.Config{InsecureCookie: true}) // plain-HTTP test server
 	var hs *httptest.Server
 	hs = httptest.NewUnstartedServer(s.Handler())
 	hs.Start()
@@ -211,6 +212,96 @@ func TestStateIsSingleUseAndChecked(t *testing.T) {
 		json.NewDecoder(resp.Body).Decode(&info)
 		if !strings.Contains(strings.Join(info.Extensions, ","), "sso") {
 			t.Fatalf("info does not advertise sso: %v", info.Extensions)
+		}
+	}
+}
+
+// Login CSRF: a callback URL started in the attacker's browser must not
+// complete in the victim's.
+func TestStateIsBoundToTheBrowser(t *testing.T) {
+	e := setup(t, nil)
+	resp, err := e.c.Get(e.srv.URL + "/auth/oidc/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth, _ := url.Parse(resp.Header.Get("Location"))
+	q := auth.Query()
+	code := "code-" + q.Get("state")[:8]
+	e.idp.mu.Lock()
+	e.idp.codes[code], e.idp.pkce[code], e.idp.nonces[code] = map[string]any{"sub": "attacker", "email": "attacker@example.com", "email_verified": true}, q.Get("code_challenge"), q.Get("nonce")
+	e.idp.mu.Unlock()
+	victimJar, _ := cookiejar.New(nil)
+	victim := &http.Client{Jar: victimJar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, _ = victim.Get(e.srv.URL + "/auth/oidc/callback?code=" + code + "&state=" + url.QueryEscape(q.Get("state")))
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("callback from another browser accepted: %d", resp.StatusCode)
+	}
+}
+
+// A user whose IdP role mapping is removed loses access everywhere,
+// including personal API tokens.
+func TestLosingTheRoleDisablesTheAccount(t *testing.T) {
+	mapped := true
+	e := setup(t, func(c *Config) { c.DefaultRole = "" })
+	claims := func() map[string]any {
+		g := []string{"staff"}
+		if mapped {
+			g = append(g, "rewrap-ops")
+		}
+		return map[string]any{"sub": "u9", "email": "leaver@example.com", "email_verified": true, "groups": g}
+	}
+	e.login(claims())
+	req, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/ee/tokens", strings.NewReader(`{"name":"ci","role":"viewer"}`))
+	req.Header.Set("X-Rewrap-CSRF", "1")
+	resp, err := e.c.Do(req)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create token: %v %v", err, resp.StatusCode)
+	}
+	var tok struct {
+		Secret string `json:"token"`
+	}
+	json.NewDecoder(resp.Body).Decode(&tok)
+	req, _ = http.NewRequest("GET", e.srv.URL+"/api/v1/me", nil)
+	req.Header.Set("Authorization", "Bearer "+tok.Secret)
+	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != 200 {
+		t.Fatalf("fresh token rejected: %d", resp.StatusCode)
+	}
+
+	mapped = false
+	e.login(claims()) // the IdP no longer maps the user
+	req, _ = http.NewRequest("GET", e.srv.URL+"/api/v1/me", nil)
+	req.Header.Set("Authorization", "Bearer "+tok.Secret)
+	resp, _ = http.DefaultClient.Do(req)
+	if resp.StatusCode != 401 {
+		t.Fatalf("token of a user whose role was removed still works: %d", resp.StatusCode)
+	}
+}
+
+// Microsoft Entra ID sends no email_verified claim, and its email claim is
+// not verified by default. With email_verified_claim set to "xms_edov"
+// (Entra's "email domain owner verified" optional claim), sign-in works
+// only when Entra vouches for the address.
+func TestEntraVerifiedEmailClaim(t *testing.T) {
+	entra := map[string]any{"sub": "e1", "email": "ops@example.com", "groups": []string{"rewrap-ops"}, "xms_edov": true}
+	e := setup(t, nil)
+	if resp := e.login(entra); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("default config accepted a token without email_verified: %d", resp.StatusCode)
+	}
+	e = setup(t, func(c *Config) { c.EmailVerifiedClaim = "xms_edov" })
+	if resp := e.login(entra); resp.StatusCode == http.StatusForbidden {
+		t.Fatal("xms_edov=true refused")
+	}
+	if code, p := e.me(); code != 200 || p.Email != "ops@example.com" {
+		t.Fatalf("not signed in: %d %+v", code, p)
+	}
+	for i, c := range []map[string]any{
+		{"sub": "e2", "email": "x@example.com", "groups": []string{"rewrap-ops"}},                         // claim missing
+		{"sub": "e3", "email": "x@example.com", "groups": []string{"rewrap-ops"}, "xms_edov": false},      // not verified
+		{"sub": "e4", "email": "x@example.com", "groups": []string{"rewrap-ops"}, "email_verified": true}, // wrong claim
+	} {
+		e := setup(t, func(c *Config) { c.EmailVerifiedClaim = "xms_edov" })
+		if resp := e.login(c); resp.StatusCode != http.StatusForbidden {
+			t.Errorf("case %d accepted: %d", i, resp.StatusCode)
 		}
 	}
 }

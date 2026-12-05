@@ -3,7 +3,7 @@
 // collector (Splunk HEC, Elastic, Sentinel, Logforge and others accept one
 // of these formats).
 //
-// Rewrap Enterprise. See ee/LICENSE.
+// SPDX-License-Identifier: AGPL-3.0-only (see ee/LICENSE).
 package auditx
 
 import (
@@ -87,7 +87,7 @@ func (x *Export) Register(s *server.Server) error {
 			server.WriteError(w, 400, err.Error())
 			return
 		}
-		s.Audit(p.Name, "audit.export", "", fmt.Sprintf("%d entries as %s", len(entries), format))
+		s.Audit(api.Actor(p), "audit.export", "", fmt.Sprintf("%d entries as %s", len(entries), format))
 	})
 	return nil
 }

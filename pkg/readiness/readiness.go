@@ -57,6 +57,7 @@ type CategorySummary struct {
 type Summary struct {
 	Scanned     int                        `json:"scanned"`
 	Reachable   int                        `json:"reachable"`
+	Unreachable int                        `json:"unreachable"`
 	PostQuantum int                        `json:"post_quantum"`
 	LegacyTLS   int                        `json:"legacy_tls"`
 	PercentPQ   float64                    `json:"percent_pq"`
@@ -255,6 +256,7 @@ func summarize(rs []Result) Summary {
 	s := Summary{Scanned: len(rs), Categories: map[string]CategorySummary{}, Groups: map[string]int{}}
 	for _, r := range rs {
 		if !r.Reachable {
+			s.Unreachable++
 			continue
 		}
 		s.Reachable++

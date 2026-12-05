@@ -4,15 +4,18 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/miteshpant/rewrap/server/servertest"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/migrate"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/server/api"
 )
@@ -27,7 +30,8 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	s, err := New(Config{DBPath: filepath.Join(t.TempDir(), "rewrap.db"), AdminToken: admin})
+	db, key := servertest.DB(t)
+	s, err := New(Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,8 +131,8 @@ func TestAuth(t *testing.T) {
 }
 
 func TestGeneratedAdminToken(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "db")
-	s, err := New(Config{DBPath: path})
+	path, key := servertest.DB(t)
+	s, err := New(Config{DBPath: path, AuditKeyFile: key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +142,7 @@ func TestGeneratedAdminToken(t *testing.T) {
 		t.Fatalf("generated token %q", tok)
 	}
 	// Restarting keeps the same token valid and does not print a new one.
-	s2, _ := New(Config{DBPath: path})
+	s2, _ := New(Config{DBPath: path, AuditKeyFile: key})
 	defer s2.Close()
 	if s2.GeneratedAdminToken() != "" {
 		t.Fatal("token regenerated on restart")
@@ -182,12 +186,12 @@ func TestScanJobLifecycle(t *testing.T) {
 	}
 	var scans []api.ScanSummary
 	h.json("GET", "/api/v1/scans", admin, nil, &scans, 200)
-	if len(scans) != 1 || scans[0].Score != 40 || scans[0].Critical != 1 || scans[0].Location != "/data/backups/2019" {
+	if len(scans) != 1 || scans[0].Score != 39 || scans[0].Critical != 1 || scans[0].Location != "/data/backups/2019" {
 		t.Fatalf("scans %+v", scans)
 	}
 	var ov api.Overview
 	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
-	if ov.Sources != 1 || ov.Findings != 2 || ov.QuantumVulnerable != 1 || ov.ByRisk["critical"] != 1 || ov.Score != 40 || ov.AgentsOnline != 1 {
+	if ov.Sources != 1 || ov.Findings != 2 || ov.QuantumVulnerable != 1 || ov.ByRisk["critical"] != 1 || ov.Score != scan.Score(scan.Summary{ByRisk: map[string]int{"critical": 1}}) || ov.AgentsOnline != 1 || ov.Assessment != "complete" {
 		t.Fatalf("overview %+v", ov)
 	}
 	var inv []scan.Finding
@@ -334,4 +338,452 @@ func TestImportScan(t *testing.T) {
 	}
 	// Source is required, and importing is not for viewers or agents.
 	h.json("POST", "/api/v1/scans/import", admin, scan.Result{}, nil, 400)
+}
+
+func TestOverviewIsHonest(t *testing.T) {
+	h := newHarness(t)
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Assessment != scan.AssessmentNone || ov.Score != 0 {
+		t.Fatalf("nothing scanned: assessment %q score %d", ov.Assessment, ov.Score)
+	}
+	risky := sampleScan("/a", algo.RiskCritical)
+	h.json("POST", "/api/v1/scans/import", admin, risky, nil, 201)
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	alone := ov.Score
+
+	clean := sampleScan("/b", algo.RiskNone)
+	clean.Summary = scan.Summary{Objects: 1000, Findings: 1000, ByRisk: map[string]int{"none": 1000}}
+	clean.Findings = nil
+	h.json("POST", "/api/v1/scans/import", admin, clean, nil, 201)
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Score != alone || ov.Score >= 40 {
+		t.Fatalf("a clean source diluted the overall score: %d alone, %d with 1000 harmless findings", alone, ov.Score)
+	}
+
+	partial := sampleScan("/c", algo.RiskNone)
+	partial.Summary.Errors = 3
+	h.json("POST", "/api/v1/scans/import", admin, partial, nil, 201)
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Assessment != scan.AssessmentPartial || ov.Errors != 3 {
+		t.Fatalf("errors in a source: assessment %q errors %d", ov.Assessment, ov.Errors)
+	}
+	var scans []api.ScanSummary
+	h.json("GET", "/api/v1/scans", admin, nil, &scans, 200)
+	for _, x := range scans {
+		if x.Location == "/c" && (x.Assessment != scan.AssessmentPartial || x.Errors != 3) {
+			t.Fatalf("scan summary %+v", x)
+		}
+	}
+}
+
+func TestHeartbeatSourcesAreRedacted(t *testing.T) {
+	h := newHarness(t)
+	_, tok := h.agent("db-host", []string{"postgres://scanner:s3cret@db/app?sslmode=require&password=two"}, false)
+	_ = tok
+	var agents []api.Agent
+	h.json("GET", "/api/v1/agents", admin, nil, &agents, 200)
+	if len(agents) != 1 || strings.Contains(strings.Join(agents[0].Sources, " "), "s3cret") || strings.Contains(strings.Join(agents[0].Sources, " "), "two") {
+		t.Fatalf("credentials stored from a heartbeat: %v", agents[0].Sources)
+	}
+}
+
+func TestScanEvidenceCannotBeForged(t *testing.T) {
+	h := newHarness(t)
+	forged := sampleScan("/data", algo.RiskCritical)
+	forged.Score = 100
+	forged.Summary = scan.Summary{Objects: 2, Findings: 0, ByRisk: map[string]int{}}
+	forged.Finished = time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC)
+	h.json("POST", "/api/v1/scans/import", admin, forged, nil, 201)
+
+	var scans []api.ScanSummary
+	h.json("GET", "/api/v1/scans", admin, nil, &scans, 200)
+	x := scans[0]
+	if x.Score >= 40 || x.Critical != 1 || x.Findings != 2 || x.QuantumVulnerable != 1 {
+		t.Fatalf("server kept a forged summary: %+v", x)
+	}
+	if x.Finished.After(time.Now().Add(time.Minute)) {
+		t.Fatalf("server kept a future timestamp: %v", x.Finished)
+	}
+
+	// A newer honest scan of the same source wins.
+	honest := sampleScan("/data", algo.RiskNone)
+	h.json("POST", "/api/v1/scans/import", admin, honest, nil, 201)
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.ByRisk["critical"] != 0 {
+		t.Fatalf("an old scan pinned with a future date still shadows the newer one: %+v", ov.ByRisk)
+	}
+
+	// Findings counted but not listed (for example --min-risk) make the
+	// evidence partial: compliance would otherwise pass on what was filtered.
+	filtered := sampleScan("/filtered", algo.RiskHigh)
+	filtered.Summary.Findings = 50
+	h.json("POST", "/api/v1/scans/import", admin, filtered, nil, 201)
+	h.json("GET", "/api/v1/scans", admin, nil, &scans, 200)
+	for _, s := range scans {
+		if s.Location == "/filtered" && s.Assessment != scan.AssessmentPartial {
+			t.Fatalf("filtered upload not marked partial: %+v", s)
+		}
+	}
+}
+
+func TestAuditTailTruncationIsDetected(t *testing.T) {
+	h := newHarness(t)
+	for i := 0; i < 5; i++ {
+		h.s.Audit("alice <u1>", "x", "t", fmt.Sprint(i))
+	}
+	if ok, _, _ := h.s.VerifyAudit(); !ok {
+		t.Fatal("fresh chain invalid")
+	}
+	h.s.DB().Exec(`DELETE FROM audit WHERE seq = (SELECT MAX(seq) FROM audit)`)
+	if ok, _, _ := h.s.VerifyAudit(); ok {
+		t.Fatal("deleting the newest entry went undetected")
+	}
+}
+
+func TestAuditFieldsCannotShift(t *testing.T) {
+	a := auditHashV2("p", 1, "ts", "actor", "act", "tar\nget", "details")
+	b := auditHashV2("p", 1, "ts", "actor", "act", "tar", "get\ndetails")
+	if a == b {
+		t.Fatal("moving text between fields keeps the hash")
+	}
+}
+
+func TestAuditFailureIsVisible(t *testing.T) {
+	h := newHarness(t)
+	h.s.DB().Exec(`DROP TABLE audit`)
+	h.s.Audit("alice", "x", "", "")
+	code, b := h.do("GET", "/healthz", "", nil)
+	if code != 503 || !bytes.Contains(b, []byte("audit")) {
+		t.Fatalf("health with a broken audit log: %d %s", code, b)
+	}
+}
+
+func TestAuditActorIncludesID(t *testing.T) {
+	h := newHarness(t)
+	var a api.AgentCreated
+	h.json("POST", "/api/v1/agents", admin, map[string]string{"name": "x"}, &a, 201)
+	var entries []api.AuditEntry
+	h.json("GET", "/api/v1/audit", admin, nil, &entries, 200)
+	last := entries[len(entries)-1]
+	if !strings.Contains(last.Actor, "<") {
+		t.Fatalf("audit actor is a display name only: %q", last.Actor)
+	}
+}
+
+func TestBootstrapAdminTokenCanBeDisabled(t *testing.T) {
+	path, key := servertest.DB(t)
+	s, _ := New(Config{DBPath: path, AuditKeyFile: key, AdminToken: "boot"})
+	s.Close()
+	s, err := New(Config{DBPath: path, AuditKeyFile: key, DisableAdminToken: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	req, _ := http.NewRequest("GET", srv.URL+"/api/v1/me", nil)
+	req.Header.Set("Authorization", "Bearer boot")
+	resp, _ := http.DefaultClient.Do(req)
+	if resp.StatusCode != 401 {
+		t.Fatalf("disabled bootstrap token still works: %d", resp.StatusCode)
+	}
+	if s.GeneratedAdminToken() != "" {
+		t.Fatal("a new admin token was generated although it is disabled")
+	}
+}
+
+func TestReadAuditIsDeduplicated(t *testing.T) {
+	h := newHarness(t)
+	p := &api.Principal{ID: "u1", Name: "viewer"}
+	for i := 0; i < 50; i++ {
+		h.s.AuditRead(p, "compliance.report", "nist-pqc")
+	}
+	var n int
+	h.s.DB().QueryRow(`SELECT COUNT(*) FROM audit WHERE action = 'compliance.report'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("50 identical reads within a minute wrote %d audit entries", n)
+	}
+}
+
+func TestLostAgentJobsAreRequeuedThenFailed(t *testing.T) {
+	h := newHarness(t)
+	agentID, tok := h.agent("a", []string{"/data"}, false)
+	var job api.Job
+	h.json("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: agentID, Location: "/data"}, &job, 201)
+	for attempt := 1; attempt <= MaxJobAttempts; attempt++ {
+		var claimed api.Job
+		h.json("POST", "/api/v1/agent/jobs/claim", tok, nil, &claimed, 200)
+		if claimed.ID != job.ID {
+			t.Fatalf("attempt %d: claimed %q", attempt, claimed.ID)
+		}
+		// The agent dies: its lease runs out.
+		h.s.SweepJobs(time.Now().Add(JobLease + time.Minute))
+	}
+	got, _ := h.s.job(job.ID)
+	if got.Status != api.StatusFailed || !strings.Contains(got.Error, "stopped responding") {
+		t.Fatalf("job after %d lost leases: %+v", MaxJobAttempts, got)
+	}
+}
+
+func TestHeartbeatRenewsLeaseAndCarriesCancellation(t *testing.T) {
+	h := newHarness(t)
+	agentID, tok := h.agent("a", []string{"/data"}, false)
+	var job api.Job
+	h.json("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: agentID, Location: "/data"}, &job, 201)
+	h.json("POST", "/api/v1/agent/jobs/claim", tok, nil, &job, 200)
+
+	// A long job: the agent keeps renewing; sweeping just after the
+	// original lease must not take the job away.
+	var hb api.HeartbeatResponse
+	h.json("POST", "/api/v1/agent/heartbeat", tok, api.Heartbeat{Sources: []string{"/data"}, Running: []string{job.ID}}, &hb, 200)
+	h.s.SweepJobs(time.Now().Add(JobLease - time.Second))
+	if got, _ := h.s.job(job.ID); got.Status != api.StatusRunning {
+		t.Fatalf("renewed job taken away: %+v", got)
+	}
+
+	// Cancelling a running job is accepted and delivered to the agent.
+	code, _ := h.do("POST", "/api/v1/jobs/"+job.ID+"/cancel", admin, nil)
+	if code != 202 {
+		t.Fatalf("cancel running job: %d", code)
+	}
+	h.json("POST", "/api/v1/agent/heartbeat", tok, api.Heartbeat{Sources: []string{"/data"}, Running: []string{job.ID}}, &hb, 200)
+	if len(hb.Cancel) != 1 || hb.Cancel[0] != job.ID {
+		t.Fatalf("heartbeat response does not carry the cancellation: %+v", hb)
+	}
+	h.json("POST", "/api/v1/agent/jobs/"+job.ID+"/complete", tok, api.Completion{Status: api.StatusFailed, Error: "cancelled"}, nil, 200)
+	if got, _ := h.s.job(job.ID); got.Status != api.StatusCancelled {
+		t.Fatalf("cancelled job ended as %q", got.Status)
+	}
+}
+
+func TestCountsCanBeRaisedNotLowered(t *testing.T) {
+	h := newHarness(t)
+	res := sampleScan("/x", algo.RiskCritical)
+	res.Summary.Findings, res.Summary.ByRisk = 500, map[string]int{"critical": 400, "none": 100} // more than listed
+	h.json("POST", "/api/v1/scans/import", admin, res, nil, 201)
+	low := sampleScan("/y", algo.RiskCritical)
+	low.Summary.Findings, low.Summary.ByRisk = 1, map[string]int{"none": 1} // fewer than listed: ignored
+	h.json("POST", "/api/v1/scans/import", admin, low, nil, 201)
+	var scans []api.ScanSummary
+	h.json("GET", "/api/v1/scans", admin, nil, &scans, 200)
+	for _, s := range scans {
+		switch s.Location {
+		case "/x":
+			if s.Findings != 500 || s.Critical != 400 || s.Assessment != "partial" {
+				t.Fatalf("claimed counts above the listing were lost: %+v", s)
+			}
+		case "/y":
+			if s.Findings != 2 || s.Critical != 1 {
+				t.Fatalf("claimed counts below the listing were trusted: %+v", s)
+			}
+		}
+	}
+}
+
+func TestOverviewUsesSummariesNotFullResults(t *testing.T) {
+	h := newHarness(t)
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskCritical), nil, 201)
+	// If the overview parsed full results, this would break it.
+	h.s.DB().Exec(`UPDATE scans SET result = '{"findings": "not parsed"}'`)
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Findings != 2 || ov.ByRisk["critical"] != 1 || ov.ByFormat["OpenPGP message"] != 1 {
+		t.Fatalf("overview from summaries: %+v", ov)
+	}
+}
+
+func TestTrendShowsNewestScans(t *testing.T) {
+	h := newHarness(t)
+	base := time.Now().Add(-2000 * time.Hour).UTC()
+	for i := 0; i < 1500; i++ {
+		h.s.DB().Exec(`INSERT INTO scans(id, agent_id, location, finished, score, objects, findings, qv, critical, high, result) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			fmt.Sprintf("s%d", i), "import", "/a", base.Add(time.Duration(i)*time.Hour).Format(time.RFC3339Nano), 50, 1, 1, 0, 0, 0, "{}")
+	}
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	last := ov.Trend[len(ov.Trend)-1].Time
+	if want := base.Add(1499 * time.Hour); !last.Equal(want) {
+		t.Fatalf("trend ends at %v, newest scan is %v", last, want)
+	}
+}
+
+func TestJobListDoesNotParseReports(t *testing.T) {
+	h := newHarness(t)
+	agentID, tok := h.agent("a", []string{"/data"}, true)
+	var job api.Job
+	h.json("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobPlan, AgentID: agentID, Location: "/data", Policy: "pq-hybrid"}, &job, 201)
+	h.json("POST", "/api/v1/agent/jobs/claim", tok, nil, &job, 200)
+	h.json("POST", "/api/v1/agent/jobs/"+job.ID+"/complete", tok, api.Completion{Status: api.StatusDone,
+		Migration: &migrate.Report{Counts: map[string]int{"planned": 7}}}, nil, 200)
+	h.s.DB().Exec(`UPDATE jobs SET result = 'not json'`)
+	var jobs []api.Job
+	h.json("GET", "/api/v1/jobs", admin, nil, &jobs, 200)
+	if jobs[0].Counts["planned"] != 7 {
+		t.Fatalf("counts: %+v", jobs[0].Counts)
+	}
+}
+
+func TestOldScansArePruned(t *testing.T) {
+	h := newHarness(t)
+	h.s.cfg.KeepScans = 3
+	for i := 0; i < 6; i++ {
+		h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskHigh), nil, 201)
+	}
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/b", algo.RiskHigh), nil, 201)
+	var n, nb int
+	h.s.DB().QueryRow(`SELECT COUNT(*) FROM scans WHERE location = '/a'`).Scan(&n)
+	h.s.DB().QueryRow(`SELECT COUNT(*) FROM scans WHERE location = '/b'`).Scan(&nb)
+	if n != 3 || nb != 1 {
+		t.Fatalf("kept %d scans of /a and %d of /b", n, nb)
+	}
+}
+
+// The inventory is served from the findings index, not by parsing every
+// latest scan's full result on each request.
+func TestInventoryUsesFindingsIndex(t *testing.T) {
+	h := newHarness(t)
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskCritical), nil, 201)
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/b", algo.RiskHigh), nil, 201)
+	h.s.DB().Exec(`UPDATE scans SET result = '{"findings": "not parsed"}'`)
+	var inv []scan.Finding
+	h.json("GET", "/api/v1/inventory", admin, nil, &inv, 200)
+	if len(inv) != 4 || inv[0].Risk != algo.RiskCritical || inv[0].Location != "/a/a.gpg" || inv[1].Risk != algo.RiskHigh {
+		t.Fatalf("inventory: %+v", inv)
+	}
+	for q, want := range map[string]int{
+		"risk=high": 2, "q=B.RWP": 2, "format=RWP": 2, "quantum_vulnerable=true": 2,
+		"q=rsa": 2, "q=%25": 0, "q=_": 0, // LIKE wildcards are literal
+		"risk=critical&q=/a/": 1,
+	} {
+		h.json("GET", "/api/v1/inventory?"+q, admin, nil, &inv, 200)
+		if len(inv) != want {
+			t.Errorf("%s: %d findings, want %d", q, len(inv), want)
+		}
+	}
+	// A newer scan of /a replaces its findings; pruned scans leave none behind.
+	h.json("POST", "/api/v1/scans/import", admin, &scan.Result{Tool: "rewrap", Source: "/a", Finished: time.Now().UTC().Add(time.Second)}, nil, 201)
+	h.json("GET", "/api/v1/inventory?q=/a/", admin, nil, &inv, 200)
+	if len(inv) != 0 {
+		t.Fatalf("old scan's findings still listed: %+v", inv)
+	}
+	h.s.DB().Exec(`DELETE FROM scans WHERE location = '/b'`)
+	h.s.pruneFindings()
+	var n int
+	h.s.DB().QueryRow(`SELECT COUNT(*) FROM findings WHERE scan_id NOT IN (SELECT id FROM scans)`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d orphaned findings", n)
+	}
+}
+
+// Scans stored before the index existed are indexed when the server starts.
+func TestFindingsIndexBackfill(t *testing.T) {
+	path, key := servertest.DB(t)
+	s, err := New(Config{DBPath: path, AuditKeyFile: key, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.storeScan(api.Job{AgentID: "import", Location: "/old"}, sampleScan("/old", algo.RiskCritical)); err != nil {
+		t.Fatal(err)
+	}
+	s.DB().Exec(`DELETE FROM findings`)
+	s.DB().Exec(`UPDATE scans SET indexed = 0`)
+	s.Close()
+	s, err = New(Config{DBPath: path, AuditKeyFile: key, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var n int
+	s.DB().QueryRow(`SELECT COUNT(*) FROM findings`).Scan(&n)
+	if n != 2 {
+		t.Fatalf("backfill indexed %d findings", n)
+	}
+}
+
+// LatestResults decodes each scan once and reuses it while it stays the
+// latest for its source.
+func TestLatestResultsAreCached(t *testing.T) {
+	h := newHarness(t)
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskCritical), nil, 201)
+	r1, _, err := h.s.LatestResults()
+	if err != nil || len(r1) != 1 {
+		t.Fatal(r1, err)
+	}
+	h.s.DB().Exec(`UPDATE scans SET result = '{"findings": "not parsed"}'`)
+	r2, _, err := h.s.LatestResults()
+	if err != nil || len(r2) != 1 || r2[0] != r1[0] {
+		t.Fatalf("not served from cache: %v", err)
+	}
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskHigh), nil, 201)
+	r3, _, err := h.s.LatestResults()
+	if err != nil || len(r3) != 1 || r3[0].Findings[0].Risk != algo.RiskHigh {
+		t.Fatalf("new scan not picked up: %+v %v", r3, err)
+	}
+}
+
+// Several servers can share one database (PostgreSQL): a job is claimed
+// once however many claims race, and audit entries from all servers form
+// one valid chain.
+func TestSharedDatabase(t *testing.T) {
+	path, key := servertest.DB(t)
+	var servers []*Server
+	for i := 0; i < 2; i++ {
+		s, err := New(Config{DBPath: path, AuditKeyFile: key, AdminToken: admin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		servers = append(servers, s)
+	}
+	h := &harness{t, servers[0], httptest.NewServer(servers[0].Handler())}
+	t.Cleanup(h.srv.Close)
+	h2 := httptest.NewServer(servers[1].Handler())
+	t.Cleanup(h2.Close)
+	agentID, agentTok := h.agent("a1", []string{"/data"}, false)
+	h.json("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: agentID, Location: "/data"}, nil, 201)
+
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	claimed := 0
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(base string) {
+			defer wg.Done()
+			req, _ := http.NewRequest("POST", base+"/api/v1/agent/jobs/claim", nil)
+			req.Header.Set("Authorization", "Bearer "+agentTok)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return
+			}
+			resp.Body.Close()
+			if resp.StatusCode == 200 {
+				mu.Lock()
+				claimed++
+				mu.Unlock()
+			}
+		}([]string{h.srv.URL, h2.URL}[i%2])
+	}
+	wg.Wait()
+	if claimed != 1 {
+		t.Fatalf("job claimed %d times", claimed)
+	}
+
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			servers[i%2].Audit("test", "concurrent", "", strconv.Itoa(i))
+		}(i)
+	}
+	wg.Wait()
+	for _, s := range servers {
+		if e := s.auditErr.Load(); e != nil {
+			t.Fatalf("audit append failed: %v", e)
+		}
+	}
+	if ok, bad, err := servers[1].VerifyAudit(); !ok || err != nil {
+		t.Fatalf("audit chain broken at %d: %v", bad, err)
+	}
 }

@@ -42,6 +42,12 @@ func (p Policy) EffectiveFormat() string {
 	return p.Format
 }
 
+// QuantumSafeKMS lists KMS recipient types that wrap data keys with a
+// symmetric key held in the KMS (AES-256), which quantum computers do not
+// break. Anything else, including kms:azure-rsa (RSA-OAEP) and unknown types,
+// is not treated as post-quantum.
+var QuantumSafeKMS = map[string]bool{"kms:aws": true, "kms:gcp": true, "kms:vault": true, "kms:azure": true, "kms:pkcs11": true}
+
 // PostQuantum reports whether data migrated to this policy is protected
 // against quantum attacks: post-quantum or hybrid recipients, or wrapping by a
 // KMS (a symmetric key held in the KMS). Deprecated policies are never
@@ -55,7 +61,7 @@ func (p Policy) PostQuantum() bool {
 		return true // validate() accepts only post-quantum KEMs for these formats
 	}
 	if strings.HasPrefix(p.KEM, "kms:") {
-		return true
+		return QuantumSafeKMS[p.KEM]
 	}
 	sc, err := kem.Lookup(p.KEM)
 	return err == nil && sc.PostQuantum()
@@ -141,6 +147,13 @@ func Parse(b []byte) (*Set, error) {
 	for _, p := range f.Policies {
 		if p.Name == "" {
 			return nil, fmt.Errorf("policy without a name")
+		}
+		if b, builtin := Builtin().Get(p.Name); builtin && b != p {
+			// Redefining a built-in name would let a policy file (or a
+			// compromised server) turn "pq-hybrid" into something weaker.
+			return nil, fmt.Errorf("policy %q is built-in and cannot be redefined; give your policy a new name", p.Name)
+		} else if builtin {
+			continue // an identical copy, as servers send the full set
 		}
 		if err := p.validate(); err != nil {
 			return nil, err

@@ -56,6 +56,19 @@ func TestCodeLanguages(t *testing.T) {
 		{"tls.c", "RSA *r = RSA_generate_key(2048, RSA_F4, NULL, NULL);\nEVP_EncryptInit_ex(ctx, EVP_des_ede3_cbc(), NULL, k, iv);\n", []string{"RSA", "3DES"}},
 		{"Crypto.cs", "using var rsa = RSA.Create(2048);\nvar md5 = MD5.Create();\n", []string{"RSA", "MD5"}},
 		{"main.rs", "let key = RsaPrivateKey::new(&mut rng, 2048)?;\n", []string{"RSA"}},
+		// Go: using keys, not only generating them.
+		{"enc.go", "ct, _ := rsa.EncryptPKCS1v15(rand.Reader, pub, msg)\n", []string{"RSA"}},
+		{"oaep.go", "ct, _ := rsa.EncryptOAEP(sha256.New(), rand.Reader, pub, msg, nil)\n", []string{"RSA-OAEP"}},
+		{"sign.go", "s, _ := rsa.SignPSS(rand.Reader, k, crypto.SHA256, h, nil)\nok := ecdsa.VerifyASN1(pub, h, s)\n", []string{"RSA-PSS", "ECDSA"}},
+		{"curve.go", "c := elliptic.P256()\nx, _ := x509.ParsePKCS1PrivateKey(der)\n", []string{"ECDSA", "RSA"}},
+		{"ed.go", "sig := ed25519.Sign(priv, msg)\n", []string{"Ed25519"}},
+		{"dsa.go", "dsa.GenerateParameters(&p, rand.Reader, dsa.L2048N256)\n", []string{"DSA"}},
+		{"tls.go", "cfg := &tls.Config{MinVersion: tls.VersionTLS10}\n", []string{"TLS 1.0"}},
+		// PHP, Ruby and Swift.
+		{"crypto.php", "$k = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA]);\n$c = openssl_encrypt($d, 'des-ede3-cbc', $key);\n$h = sha1($pw);\n", []string{"RSA", "3DES", "SHA-1"}},
+		{"box.php", "$kp = sodium_crypto_box_keypair();\n$s = sodium_crypto_sign_keypair();\n", []string{"X25519", "Ed25519"}},
+		{"crypto.rb", "key = OpenSSL::PKey::RSA.new(2048)\nec = OpenSSL::PKey::EC.generate('prime256v1')\nc = OpenSSL::Cipher.new('aes-128-ecb')\nd = Digest::MD5.hexdigest(x)\n", []string{"RSA", "ECDSA", "AES-128-ECB", "MD5"}},
+		{"Keys.swift", "let k = P256.Signing.PrivateKey()\nlet a = Curve25519.KeyAgreement.PrivateKey()\nlet h = Insecure.SHA1.hash(data: d)\nlet attrs = [kSecAttrKeyType: kSecAttrKeyTypeRSA]\n", []string{"ECDSA", "X25519", "SHA-1", "RSA"}},
 	}
 	for _, c := range cases {
 		f := codeFinding(t, c.name, c.src)

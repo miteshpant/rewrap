@@ -100,3 +100,32 @@ func TestSecrecyRaisesRisk(t *testing.T) {
 		t.Fatalf("AES-256 for 50y = %v, want none", got)
 	}
 }
+
+func TestClassifierEdgeCases(t *testing.T) {
+	cases := []struct {
+		name string
+		kind Kind
+		qv   bool
+		min  Risk
+		max  Risk
+	}{
+		{"AES-256-CTR", Symmetric, false, RiskMedium, RiskMedium},                       // unauthenticated
+		{"TLS_RSA_WITH_AES_256_CBC_SHA", Asymmetric, true, RiskHigh, RiskCritical},      // RSA key transport, not a signature
+		{"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", Asymmetric, true, RiskHigh, RiskHigh}, // classical key exchange
+		{"RSA-2048 with fallback MLKEM", Asymmetric, true, RiskHigh, RiskCritical},      // not a recognised hybrid
+		{"kms:ecdh-p256", Asymmetric, true, RiskHigh, RiskCritical},
+		{"X25519Kyber768Draft00", Asymmetric, false, RiskMedium, RiskMedium}, // pre-standard draft
+		{"Kyber768", Asymmetric, false, RiskMedium, RiskMedium},
+		{"X25519MLKEM768", Asymmetric, false, RiskNone, RiskNone},
+		{"ML-KEM-768+X25519", Asymmetric, false, RiskNone, RiskNone},
+		{"SecP256r1MLKEM768", Asymmetric, false, RiskNone, RiskNone},
+		{"kms:aws", Symmetric, false, RiskNone, RiskNone},
+		{"kms:azure-rsa", Asymmetric, true, RiskHigh, RiskCritical},
+	}
+	for _, c := range cases {
+		i := Classify(c.name)
+		if i.Kind != c.kind || i.QuantumVulnerable != c.qv || i.Risk < c.min || i.Risk > c.max {
+			t.Errorf("%s: kind %s qv %v risk %v (want %s %v %v..%v)", c.name, i.Kind, i.QuantumVulnerable, i.Risk, c.kind, c.qv, c.min, c.max)
+		}
+	}
+}

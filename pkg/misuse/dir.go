@@ -2,8 +2,10 @@ package misuse
 
 import (
 	"context"
+	"fmt"
+	"github.com/miteshpant/rewrap/pkg/store"
+	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -41,10 +43,10 @@ func CheckDir(ctx context.Context, root string, o Options) (*scan.Result, error)
 			}
 			return nil
 		}
-		if !strings.HasSuffix(p, ".go") || (!o.IncludeTests && strings.HasSuffix(p, "_test.go")) {
-			return nil
+		if !strings.HasSuffix(p, ".go") || (!o.IncludeTests && strings.HasSuffix(p, "_test.go")) || !d.Type().IsRegular() {
+			return nil // symlinks, FIFOs and devices are never read
 		}
-		src, err := os.ReadFile(p)
+		src, err := readLimited(p, maxSource)
 		if err != nil {
 			res.AddError(err.Error())
 			return nil
@@ -74,6 +76,21 @@ func testHelper(dir string) bool {
 		return true
 	}
 	return strings.HasSuffix(base, "testing") || (strings.HasSuffix(base, "test") && filepath.Base(filepath.Dir(dir)) == "internal")
+}
+
+const maxSource = 8 << 20 // Go source files larger than this are skipped
+
+func readLimited(p string, max int64) ([]byte, error) {
+	f, err := store.OpenRegular(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err == nil && int64(len(b)) > max {
+		return nil, fmt.Errorf("%s: larger than %d bytes, skipped", p, max)
+	}
+	return b, err
 }
 
 // ToFinding converts a misuse finding into a scan finding.

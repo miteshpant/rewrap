@@ -1,35 +1,24 @@
 #!/usr/bin/env bash
-# Builds the release binaries twice, from two copies of the source in
-# different directories, and fails if any output differs. Release builds use
-# -trimpath and no build IDs, so the same commit and Go version must produce
-# identical bytes. Each build uses its own empty build cache.
+# Builds the release archives twice, from two copies of the source in
+# different directories with separate build caches, and fails if any output
+# differs. Pass the release tag to check a release:
+#   git checkout v1.2.3 && ./scripts/repro-check.sh v1.2.3
+# then compare the printed BINARIES-SHA256SUMS with the one published with
+# the release.
 set -euo pipefail
-version=${1:-repro-check}
+version=${1:-v0.0.0-repro}
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-build() {
-  local src=$1 out=$2
-  mkdir -p "$out"
-  for target in linux/amd64 darwin/arm64 windows/amd64; do
-    os=${target%/*}; arch=${target#*/}
-    for cmd in rewrap rewrap-server rewrap-agent; do
-      (cd "$src" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
-        -ldflags "-s -w -buildid= -X github.com/miteshpant/rewrap.Version=$version" \
-        -o "$out/${cmd}_${os}_${arch}" ./cmd/$cmd)
-    done
-  done
-}
+trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
 for n in a b; do
   mkdir -p "$work/src-$n/nested-$n"
   git archive HEAD | tar -x -C "$work/src-$n/nested-$n"
+  GOCACHE="$work/cache-$n" "$work/src-$n/nested-$n/scripts/release-build.sh" "$version" "$work/out-$n"
+  (cd "$work/out-$n" && sha256sum * | sort) > "$work/$n.sum"
 done
-GOCACHE="$work/cache-a" build "$work/src-a/nested-a" "$work/out-a"
-GOCACHE="$work/cache-b" build "$work/src-b/nested-b" "$work/out-b"
-(cd "$work/out-a" && sha256sum * | sort) > "$work/a.sum"
-(cd "$work/out-b" && sha256sum * | sort) > "$work/b.sum"
 if diff "$work/a.sum" "$work/b.sum"; then
-  echo "reproducible: $(wc -l < "$work/a.sum") binaries identical"
-  cat "$work/a.sum"
+  echo "reproducible: $(wc -l < "$work/a.sum") files identical"
+  cat "$work/out-a/BINARIES-SHA256SUMS"
 else
   echo "builds differ" >&2
   exit 1
