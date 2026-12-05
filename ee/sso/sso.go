@@ -88,7 +88,7 @@ func (s *SSO) Register(srv *server.Server) error {
 		return fmt.Errorf("sso: invalid default_role %q", s.cfg.DefaultRole)
 	}
 	s.s = srv
-	if _, err := srv.DB().Exec(`CREATE TABLE IF NOT EXISTS ee_oidc_state (state TEXT PRIMARY KEY, nonce TEXT NOT NULL, verifier TEXT NOT NULL, created TEXT NOT NULL)`); err != nil {
+	if err := srv.DB().ExecSchema(`CREATE TABLE IF NOT EXISTS ee_oidc_state (state TEXT PRIMARY KEY, nonce TEXT NOT NULL, verifier TEXT NOT NULL, created TEXT NOT NULL)`); err != nil {
 		return err
 	}
 	srv.Handle("GET /auth/oidc/login", http.HandlerFunc(s.login))

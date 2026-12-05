@@ -3,10 +3,10 @@ package users
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/miteshpant/rewrap/server/servertest"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -25,7 +25,8 @@ type h struct {
 
 func setup(t *testing.T) *h {
 	t.Helper()
-	s, err := server.New(server.Config{DBPath: filepath.Join(t.TempDir(), "db"), AdminToken: admin})
+	db, key := servertest.DB(t)
+	s, err := server.New(server.Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
 	if err != nil {
 		t.Fatal(err)
 	}

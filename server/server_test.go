@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/miteshpant/rewrap/server/servertest"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,7 +30,8 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	s, err := New(Config{DBPath: filepath.Join(t.TempDir(), "rewrap.db"), AdminToken: admin})
+	db, key := servertest.DB(t)
+	s, err := New(Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,8 +131,8 @@ func TestAuth(t *testing.T) {
 }
 
 func TestGeneratedAdminToken(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "db")
-	s, err := New(Config{DBPath: path})
+	path, key := servertest.DB(t)
+	s, err := New(Config{DBPath: path, AuditKeyFile: key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +142,7 @@ func TestGeneratedAdminToken(t *testing.T) {
 		t.Fatalf("generated token %q", tok)
 	}
 	// Restarting keeps the same token valid and does not print a new one.
-	s2, _ := New(Config{DBPath: path})
+	s2, _ := New(Config{DBPath: path, AuditKeyFile: key})
 	defer s2.Close()
 	if s2.GeneratedAdminToken() != "" {
 		t.Fatal("token regenerated on restart")
@@ -470,10 +473,10 @@ func TestAuditActorIncludesID(t *testing.T) {
 }
 
 func TestBootstrapAdminTokenCanBeDisabled(t *testing.T) {
-	dir := t.TempDir()
-	s, _ := New(Config{DBPath: filepath.Join(dir, "db"), AdminToken: "boot"})
+	path, key := servertest.DB(t)
+	s, _ := New(Config{DBPath: path, AuditKeyFile: key, AdminToken: "boot"})
 	s.Close()
-	s, err := New(Config{DBPath: filepath.Join(dir, "db"), DisableAdminToken: true})
+	s, err := New(Config{DBPath: path, AuditKeyFile: key, DisableAdminToken: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -676,8 +679,8 @@ func TestInventoryUsesFindingsIndex(t *testing.T) {
 
 // Scans stored before the index existed are indexed when the server starts.
 func TestFindingsIndexBackfill(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "rewrap.db")
-	s, err := New(Config{DBPath: path, AdminToken: admin})
+	path, key := servertest.DB(t)
+	s, err := New(Config{DBPath: path, AuditKeyFile: key, AdminToken: admin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -687,7 +690,7 @@ func TestFindingsIndexBackfill(t *testing.T) {
 	s.DB().Exec(`DELETE FROM findings`)
 	s.DB().Exec(`UPDATE scans SET indexed = 0`)
 	s.Close()
-	s, err = New(Config{DBPath: path, AdminToken: admin})
+	s, err = New(Config{DBPath: path, AuditKeyFile: key, AdminToken: admin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -717,5 +720,70 @@ func TestLatestResultsAreCached(t *testing.T) {
 	r3, _, err := h.s.LatestResults()
 	if err != nil || len(r3) != 1 || r3[0].Findings[0].Risk != algo.RiskHigh {
 		t.Fatalf("new scan not picked up: %+v %v", r3, err)
+	}
+}
+
+// Several servers can share one database (PostgreSQL): a job is claimed
+// once however many claims race, and audit entries from all servers form
+// one valid chain.
+func TestSharedDatabase(t *testing.T) {
+	path, key := servertest.DB(t)
+	var servers []*Server
+	for i := 0; i < 2; i++ {
+		s, err := New(Config{DBPath: path, AuditKeyFile: key, AdminToken: admin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		servers = append(servers, s)
+	}
+	h := &harness{t, servers[0], httptest.NewServer(servers[0].Handler())}
+	t.Cleanup(h.srv.Close)
+	h2 := httptest.NewServer(servers[1].Handler())
+	t.Cleanup(h2.Close)
+	agentID, agentTok := h.agent("a1", []string{"/data"}, false)
+	h.json("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: agentID, Location: "/data"}, nil, 201)
+
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	claimed := 0
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(base string) {
+			defer wg.Done()
+			req, _ := http.NewRequest("POST", base+"/api/v1/agent/jobs/claim", nil)
+			req.Header.Set("Authorization", "Bearer "+agentTok)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return
+			}
+			resp.Body.Close()
+			if resp.StatusCode == 200 {
+				mu.Lock()
+				claimed++
+				mu.Unlock()
+			}
+		}([]string{h.srv.URL, h2.URL}[i%2])
+	}
+	wg.Wait()
+	if claimed != 1 {
+		t.Fatalf("job claimed %d times", claimed)
+	}
+
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			servers[i%2].Audit("test", "concurrent", "", strconv.Itoa(i))
+		}(i)
+	}
+	wg.Wait()
+	for _, s := range servers {
+		if e := s.auditErr.Load(); e != nil {
+			t.Fatalf("audit append failed: %v", e)
+		}
+	}
+	if ok, bad, err := servers[1].VerifyAudit(); !ok || err != nil {
+		t.Fatalf("audit chain broken at %d: %v", bad, err)
 	}
 }

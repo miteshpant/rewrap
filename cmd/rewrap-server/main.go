@@ -28,7 +28,8 @@ func env(key, def string) string {
 
 func main() {
 	addr := flag.String("addr", env("REWRAP_ADDR", ":8080"), "listen address")
-	db := flag.String("db", env("REWRAP_DB", "rewrap.db"), "SQLite database file")
+	db := flag.String("db", env("REWRAP_DB", "rewrap.db"), "SQLite database file, or a postgres:// URL (password from PGPASSWORD or ~/.pgpass)")
+	auditKey := flag.String("audit-key", os.Getenv("REWRAP_AUDIT_KEY_FILE"), "file holding the audit log key (default: <db>.audit-key; required with PostgreSQL)")
 	cert := flag.String("tls-cert", os.Getenv("REWRAP_TLS_CERT"), "TLS certificate (PEM); serve HTTPS when set")
 	key := flag.String("tls-key", os.Getenv("REWRAP_TLS_KEY"), "TLS private key (PEM)")
 	version := flag.Bool("version", false, "print the version")
@@ -38,7 +39,7 @@ func main() {
 		return
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	s, err := server.New(server.Config{DBPath: *db, AdminToken: os.Getenv("REWRAP_ADMIN_TOKEN"), DisableAdminToken: os.Getenv("REWRAP_DISABLE_ADMIN_TOKEN") == "1", Logger: log})
+	s, err := server.New(server.Config{DBPath: *db, AuditKeyFile: *auditKey, AdminToken: os.Getenv("REWRAP_ADMIN_TOKEN"), DisableAdminToken: os.Getenv("REWRAP_DISABLE_ADMIN_TOKEN") == "1", Logger: log})
 	if err != nil {
 		log.Error("start", "err", err)
 		os.Exit(1)

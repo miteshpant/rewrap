@@ -47,7 +47,7 @@ const (
 type Users struct {
 	cfg Config
 	s   *server.Server
-	db  *sql.DB
+	db  *server.DB
 }
 
 // User is an account.
@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS ee_tokens (
 // Register implements server.Extension.
 func (u *Users) Register(s *server.Server) error {
 	u.s, u.db = s, s.DB()
-	if _, err := u.db.Exec(schema); err != nil {
+	if err := u.db.ExecSchema(schema); err != nil {
 		return err
 	}
 	s.AddAuthenticator(u.authenticate)

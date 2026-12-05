@@ -9,7 +9,7 @@ run scans and migrations, manage policies centrally and keep an audit trail.
 flowchart LR
   subgraph Rewrap server
     UI[Web UI] --- API[JSON API]
-    API --- DB[(SQLite: inventory, jobs,<br/>policies, audit log)]
+    API --- DB[(SQLite or PostgreSQL: inventory,<br/>jobs, policies, audit log)]
   end
   subgraph Your environment
     A1[rewrap-agent<br/>+ local keys / KMS] --- D1[(folders, S3 buckets)]
@@ -35,6 +35,24 @@ Open `http://localhost:8080` and sign in with the admin token. If
 `REWRAP_ADMIN_TOKEN` is not set on the first start, a token is generated and
 printed once. Serve HTTPS with `--tls-cert` and `--tls-key`, or put the
 server behind a TLS-terminating proxy.
+
+### PostgreSQL and several servers
+
+SQLite suits one server. For high availability, or a database managed like
+your others, point `--db` at PostgreSQL (12 or later); several servers can
+then share it behind a load balancer:
+
+```bash
+export PGPASSWORD=...   # or ~/.pgpass; keep the password out of the URL
+rewrap-server --db 'postgres://rewrap@db.internal:5432/rewrap?sslmode=verify-full' \
+  --audit-key /etc/rewrap/audit-key
+```
+
+The schema is created on first start. `--audit-key` is required with
+PostgreSQL: the key that seals the audit log's head must live outside the
+database (give every server the same file, from your secret store). Job
+claims and audit appends are safe across servers (a job is claimed once;
+audit entries form one chain). The same tests run on both databases in CI.
 
 ## Register and run an agent
 

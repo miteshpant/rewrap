@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/miteshpant/rewrap/server/servertest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,7 +29,8 @@ const admin = "admin"
 
 func setup(t *testing.T, cfg Config) (*server.Server, *httptest.Server) {
 	t.Helper()
-	s, err := server.New(server.Config{DBPath: filepath.Join(t.TempDir(), "db"), AdminToken: admin})
+	db, key := servertest.DB(t)
+	s, err := server.New(server.Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
 	if err != nil {
 		t.Fatal(err)
 	}

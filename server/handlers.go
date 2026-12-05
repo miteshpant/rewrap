@@ -394,9 +394,16 @@ func (s *Server) claimJob(w http.ResponseWriter, _ *http.Request, p *api.Princip
 		writeErr(w, 500, err.Error())
 		return
 	}
-	if _, err := tx.Exec(`UPDATE jobs SET status = ?, started = ?, lease_until = ?, attempts = attempts + 1 WHERE id = ?`,
-		api.StatusRunning, now(), time.Now().Add(JobLease).UTC().Format(time.RFC3339Nano), id); err != nil {
+	// Only a job that is still queued is taken: when several servers share
+	// the database, a concurrent claim may have won it since the SELECT.
+	upd, err := tx.Exec(`UPDATE jobs SET status = ?, started = ?, lease_until = ?, attempts = attempts + 1 WHERE id = ? AND status = ?`,
+		api.StatusRunning, now(), time.Now().Add(JobLease).UTC().Format(time.RFC3339Nano), id, api.StatusQueued)
+	if err != nil {
 		writeErr(w, 500, err.Error())
+		return
+	}
+	if n, _ := upd.RowsAffected(); n == 0 {
+		w.WriteHeader(http.StatusNoContent) // taken by another claim; the agent asks again
 		return
 	}
 	if err := tx.Commit(); err != nil {
@@ -596,7 +603,7 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 }
 
 // indexFindings writes one findings row per finding of a scan.
-func indexFindings(tx *sql.Tx, scanID string, fs []scan.Finding) error {
+func indexFindings(tx *Tx, scanID string, fs []scan.Finding) error {
 	st, err := tx.Prepare(`INSERT INTO findings(scan_id, risk, qv, format, location, search, data) VALUES(?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
@@ -892,7 +899,12 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request, _ *api.Princi
 	// "+f.scan_id" keeps SQLite from choosing the scan_id index: walking
 	// findings_order lets it stop at the row limit instead of sorting
 	// every finding of every source.
-	where := []string{`+f.scan_id IN (?` + strings.Repeat(`,?`, len(ids)-1) + `)`, `f.risk >= ?`}
+	// (The unary + is SQLite syntax; PostgreSQL plans this well without it.)
+	hint := "+"
+	if s.db.Postgres() {
+		hint = ""
+	}
+	where := []string{hint + `f.scan_id IN (?` + strings.Repeat(`,?`, len(ids)-1) + `)`, `f.risk >= ?`}
 	args := make([]any, 0, len(ids)+3)
 	for _, id := range ids {
 		args = append(args, id)

@@ -28,8 +28,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/server/api"
@@ -37,9 +35,10 @@ import (
 
 // Config configures a server.
 type Config struct {
-	DBPath string // SQLite database file
+	DBPath string // SQLite database file, or a postgres:// URL
 	// AuditKeyFile holds the key that seals the audit log's head, so
 	// deleting the newest entries is detected. Default: DBPath + ".audit-key"
+	// for SQLite; required for PostgreSQL.
 	// (created with mode 0600). Keep it off the database's backups.
 	AuditKeyFile string
 	AdminToken   string // bootstrap admin token; generated (and printed once) if empty
@@ -56,7 +55,7 @@ type Config struct {
 // Server is the control plane.
 type Server struct {
 	cfg       Config
-	db        *sql.DB
+	db        *DB
 	log       *slog.Logger
 	mux       *http.ServeMux
 	generated string
@@ -118,12 +117,18 @@ func New(cfg Config) (*Server, error) {
 	if cfg.OnlineFor == 0 {
 		cfg.OnlineFor = 2 * time.Minute
 	}
-	db, err := sql.Open("sqlite", "file:"+cfg.DBPath+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+	db, err := openDB(cfg.DBPath)
 	if err != nil {
-		return nil, err
+		if db != nil {
+			db.Close()
+		}
+		return nil, fmt.Errorf("server: database: %w", err)
 	}
-	db.SetMaxOpenConns(1) // SQLite: one writer; keeps claims atomic
-	if _, err := db.Exec(schema); err != nil {
+	if db.pg && cfg.AuditKeyFile == "" {
+		db.Close()
+		return nil, errors.New("server: AuditKeyFile is required with PostgreSQL (the audit key must live outside the database)")
+	}
+	if err := db.ExecSchema(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("server: schema: %w", err)
 	}
@@ -170,9 +175,9 @@ var migrations = []string{
 	`ALTER TABLE scans ADD COLUMN indexed INTEGER NOT NULL DEFAULT 0`,
 }
 
-func migrateSchema(db *sql.DB) error {
+func migrateSchema(db *DB) error {
 	for _, m := range migrations {
-		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+		if _, err := db.DB.Exec(db.ddl(m)); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return err
 		}
 	}
@@ -183,7 +188,7 @@ func migrateSchema(db *sql.DB) error {
 func (s *Server) Close() error { return s.db.Close() }
 
 // DB exposes the database to extensions.
-func (s *Server) DB() *sql.DB { return s.db }
+func (s *Server) DB() *DB { return s.db }
 
 // GeneratedAdminToken is set only on the first start without a configured
 // admin token: show it once, it is stored hashed.
@@ -456,6 +461,12 @@ func (s *Server) appendAudit(actor, action, target, details string) error {
 		return err
 	}
 	defer tx.Rollback()
+	if s.db.pg {
+		// Servers sharing the database append one at a time.
+		if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(7271651)`); err != nil {
+			return err
+		}
+	}
 	var prev string
 	var last int64
 	err = tx.QueryRow(`SELECT seq, hash FROM audit ORDER BY seq DESC LIMIT 1`).Scan(&last, &prev)
