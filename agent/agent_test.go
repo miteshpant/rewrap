@@ -264,3 +264,70 @@ func TestAgentRefusesDowngrade(t *testing.T) {
 		t.Fatalf("plan to a classical policy should still report: %+v", j)
 	}
 }
+
+func TestSymlinkCannotEscapeSources(t *testing.T) {
+	e := setup(t, true)
+	outside := t.TempDir()
+	os.WriteFile(filepath.Join(outside, "id_rsa"), []byte("-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----\n"), 0o600)
+	link := filepath.Join(e.layout.Data, "link")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, loc := range []string{link, link + "/id_rsa"} {
+		var job api.Job
+		e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: e.id, Location: loc}, &job, 201)
+		e.agent.RunOnce(context.Background())
+		if j := e.job(job.ID); j.Status != api.StatusFailed || j.ScanID != "" {
+			t.Fatalf("job through a symlink out of the sources ran: %+v", j)
+		}
+	}
+}
+
+func TestSymlinkedSourceStillWorks(t *testing.T) {
+	e := setup(t, false)
+	// An operator may list a path that is itself a symlink (e.g. /data -> /mnt/data).
+	alias := filepath.Join(t.TempDir(), "alias")
+	os.Symlink(e.layout.Data, alias)
+	e.agent.cfg.Sources = []string{alias}
+	e.agent.RunOnce(context.Background())
+	var job api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: e.id, Location: alias}, &job, 201)
+	e.agent.RunOnce(context.Background())
+	if j := e.job(job.ID); j.Status != api.StatusDone {
+		t.Fatalf("scan of a symlinked source: %+v", j)
+	}
+}
+
+func TestDatabaseSourcesAreExactAndRedacted(t *testing.T) {
+	e := setup(t, false)
+	src := "postgres://scanner:s3cret@db.internal:5432/app"
+	e.agent.cfg.Sources = append(e.agent.cfg.Sources, src)
+	e.agent.RunOnce(context.Background()) // heartbeat
+	var agents []api.Agent
+	e.call("GET", "/api/v1/agents", admin, nil, &agents, 200)
+	for _, a := range agents {
+		for _, s := range a.Sources {
+			if strings.Contains(s, "s3cret") {
+				t.Fatalf("database password sent to the server: %v", a.Sources)
+			}
+		}
+	}
+	if got := e.agent.resolve(src); got == "" {
+		// the operator's own form must resolve
+		t.Fatal("configured database source not allowed")
+	}
+	redacted := "postgres://scanner@db.internal:5432/app"
+	if got := e.agent.resolve(redacted); got != src {
+		t.Fatalf("redacted location must map to the configured source, got %q", got)
+	}
+	for _, evil := range []string{
+		redacted + "?host=attacker.example&sslmode=disable",
+		redacted + "/x?host=attacker.example",
+		"postgres://scanner@attacker.example:5432/app",
+		src + "&host=attacker.example",
+	} {
+		if got := e.agent.resolve(evil); got != "" {
+			t.Errorf("database location %q allowed (resolved to %q)", evil, got)
+		}
+	}
+}

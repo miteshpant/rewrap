@@ -27,6 +27,11 @@ func OpenFS(path string) (*FS, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Work on the real path: replacing a file reached through a symlink
+	// must update the target, not turn the link into a regular file.
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	}
 	st, err := os.Stat(abs)
 	if err != nil {
 		return nil, err

@@ -61,11 +61,17 @@ REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
 ### The agent is the security boundary
 
 - It only touches locations listed in its own `sources`, even if the server
-  asks for something else.
+  asks for something else. Paths are compared after resolving symlinks (a
+  link inside a source cannot reach outside it), and database sources must
+  match exactly (query parameters cannot redirect the connection).
+- Credentials in database sources are never sent to the server or logged:
+  the agent reports `postgres://scanner@db/app`, not the password.
 - It only migrates when `allow_migrate` is `true` in its local config.
-- It refuses migrations to policies that are not post-quantum (deprecated or
-  classical, such as `legacy-x25519`) unless `allow_classical_targets` is
-  `true` in its local config, so a compromised server cannot push a downgrade.
+- It refuses migrations to policies that are not post-quantum (deprecated,
+  classical such as `legacy-x25519`, or a KMS type that wraps keys with RSA
+  such as `kms:azure-rsa`) unless `allow_classical_targets` is `true` in its
+  local config, so a compromised server cannot push a downgrade. Built-in
+  policy names cannot be redefined.
 - Keys never leave the agent host. Policies come from the server, so a policy
   change in the UI applies to the next migration everywhere.
 

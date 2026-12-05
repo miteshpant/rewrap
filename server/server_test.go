@@ -372,3 +372,14 @@ func TestOverviewIsHonest(t *testing.T) {
 		}
 	}
 }
+
+func TestHeartbeatSourcesAreRedacted(t *testing.T) {
+	h := newHarness(t)
+	_, tok := h.agent("db-host", []string{"postgres://scanner:s3cret@db/app?sslmode=require&password=two"}, false)
+	_ = tok
+	var agents []api.Agent
+	h.json("GET", "/api/v1/agents", admin, nil, &agents, 200)
+	if len(agents) != 1 || strings.Contains(strings.Join(agents[0].Sources, " "), "s3cret") || strings.Contains(strings.Join(agents[0].Sources, " "), "two") {
+		t.Fatalf("credentials stored from a heartbeat: %v", agents[0].Sources)
+	}
+}

@@ -212,3 +212,24 @@ func TestFSWalkErrorIsReported(t *testing.T) {
 		t.Fatal("an unreadable root must fail the walk")
 	}
 }
+
+func TestOpenFSResolvesSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real.gpg")
+	os.WriteFile(real, []byte("data"), 0o644)
+	link := filepath.Join(dir, "link.gpg")
+	os.Symlink(real, link)
+	st, err := OpenFS(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Put(context.Background(), st.single, strings.NewReader("new"), 3); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Lstat(link); fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("migrating through a symlink replaced the link itself")
+	}
+	if b, _ := os.ReadFile(real); string(b) != "new" {
+		t.Fatalf("target not updated: %q", b)
+	}
+}

@@ -73,15 +73,20 @@ the security of third-party KMS and HSM services themselves.
 
 The agent assumes the server may be compromised.
 
-- It touches only locations in its own `sources` list, whatever a job says.
+- It touches only locations in its own `sources` list, whatever a job says:
+  filesystem paths are compared after resolving symlinks, database sources
+  must match exactly, and credentials in sources are never sent to the
+  server or logged.
 - It migrates only if its local config says `allow_migrate: true`.
 - **It refuses to migrate to a policy that is not post-quantum** (deprecated
   or classical, such as `legacy-x25519`) unless its local config says
   `allow_classical_targets: true`. Without this, a compromised server could
   define a classical policy and push a "migration" that downgrades data.
+  Only KMS types that wrap with a symmetric key count as post-quantum
+  (`kms:azure-rsa` does not), and built-in policy names cannot be redefined.
   Dry runs to any policy are still allowed: they change nothing.
-- Keys stay on the agent host. The server never receives keys or plaintext,
-  only findings (locations, formats, algorithms, key IDs).
+- Keys stay on the agent host. The server never receives keys, credentials
+  or plaintext, only findings (locations, formats, algorithms, key IDs).
 - What a compromised server *can* still do: see the agent's findings, queue
   scans and post-quantum migrations within the allowlist, and withhold or
   alter results it shows to users.

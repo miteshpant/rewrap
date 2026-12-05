@@ -18,6 +18,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/report"
 	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/pkg/store"
 	"github.com/miteshpant/rewrap/server/api"
 )
 
@@ -182,7 +183,7 @@ func cleanSources(in []string) []string {
 	out := []string{}
 	for _, s := range in {
 		if s = strings.TrimSpace(s); s != "" {
-			out = append(out, s)
+			out = append(out, store.Redact(s)) // never store credentials
 		}
 	}
 	return out

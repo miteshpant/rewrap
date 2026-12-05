@@ -163,7 +163,7 @@ func (a *Agent) Run(ctx context.Context) error {
 func (a *Agent) RunOnce(ctx context.Context) (bool, error) {
 	host, _ := os.Hostname()
 	if err := a.call(ctx, "POST", "/api/v1/agent/heartbeat", api.Heartbeat{
-		Version: a.version, Hostname: host, Sources: a.cfg.Sources, CanMigrate: a.cfg.AllowMigrate,
+		Version: a.version, Hostname: host, Sources: a.reportedSources(), CanMigrate: a.cfg.AllowMigrate,
 	}, nil); err != nil {
 		return false, err
 	}
@@ -182,17 +182,70 @@ func (a *Agent) RunOnce(ctx context.Context) (bool, error) {
 	return true, a.call(ctx, "POST", "/api/v1/agent/jobs/"+job.ID+"/complete", c, nil)
 }
 
-func (a *Agent) allowed(loc string) bool {
+// resolve maps a job location to the location to open, or "" when the
+// location is outside this agent's sources. The server may be compromised,
+// so the check is strict:
+//   - database sources must match exactly (the configured URL or its
+//     redacted form); query parameters could otherwise redirect the
+//     connection, and its password, to another host;
+//   - filesystem paths are compared after resolving symlinks, so a link
+//     inside a source cannot reach outside it; the resolved path is opened;
+//   - other locations (s3://, tls://, ssh://) by prefix, as before.
+func (a *Agent) resolve(loc string) string {
 	for _, s := range a.cfg.Sources {
-		base := strings.TrimRight(s, "/")
-		if loc == s || loc == base {
-			return true
-		}
-		if strings.HasPrefix(loc, base+"/") && !strings.Contains(loc[len(base):], "/../") && !strings.HasSuffix(loc, "/..") {
-			return true
+		switch {
+		case store.IsDatabase(s):
+			if loc == s || loc == store.Redact(s) {
+				return s
+			}
+		case strings.Contains(s, "://") || strings.Contains(loc, "://"):
+			if prefixWithin(loc, s) {
+				return loc
+			}
+		default:
+			if real := realWithin(loc, s); real != "" {
+				return real
+			}
 		}
 	}
-	return false
+	return ""
+}
+
+func prefixWithin(loc, source string) bool {
+	base := strings.TrimRight(source, "/")
+	if loc == source || loc == base {
+		return true
+	}
+	return strings.HasPrefix(loc, base+"/") && !strings.Contains(loc[len(base):], "/../") && !strings.HasSuffix(loc, "/..")
+}
+
+// realWithin returns the symlink-free path of loc if it lies inside source
+// (also resolved), or "".
+func realWithin(loc, source string) string {
+	rl, err := filepath.EvalSymlinks(loc)
+	if err != nil {
+		return ""
+	}
+	rs, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		return ""
+	}
+	rl, _ = filepath.Abs(rl)
+	rs, _ = filepath.Abs(rs)
+	rel, err := filepath.Rel(rs, rl)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+		return ""
+	}
+	return rl
+}
+
+// reportedSources are the sources sent to the server: credentials removed.
+func (a *Agent) reportedSources() []string {
+	out := make([]string, len(a.cfg.Sources))
+	for i, s := range a.cfg.Sources {
+		out[i] = store.Redact(s)
+	}
+	return out
 }
 
 func failed(format string, args ...any) api.Completion {
@@ -200,7 +253,8 @@ func failed(format string, args ...any) api.Completion {
 }
 
 func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
-	if !a.allowed(job.Location) {
+	loc := a.resolve(job.Location)
+	if loc == "" {
 		return failed("location %q is not in this agent's sources", job.Location)
 	}
 	if job.Kind == api.JobMigrate && !a.cfg.AllowMigrate {
@@ -224,7 +278,7 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 		}
 		return api.Completion{Status: api.StatusDone, Scan: res}
 	}
-	st, err := store.Open(ctx, job.Location)
+	st, err := store.Open(ctx, loc)
 	if err != nil {
 		return failed("%v", err)
 	}

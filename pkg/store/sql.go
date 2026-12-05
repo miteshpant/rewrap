@@ -84,7 +84,14 @@ func OpenSQL(ctx context.Context, location string) (*SQL, error) {
 	return s, nil
 }
 
-func redact(raw string) string {
+func redact(raw string) string { return Redact(raw) }
+
+// Redact removes passwords from a location URL (user info and password-like
+// query parameters) so it can be shown, logged or sent to a server.
+func Redact(raw string) string {
+	if !strings.Contains(raw, "://") {
+		return raw
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return "database"
@@ -92,7 +99,29 @@ func redact(raw string) string {
 	if u.User != nil {
 		u.User = url.User(u.User.Username())
 	}
+	q := u.Query()
+	changed := false
+	for k := range q {
+		switch strings.ToLower(k) {
+		case "password", "pass", "pwd", "sslpassword", "token", "secret":
+			q.Del(k)
+			changed = true
+		}
+	}
+	if changed {
+		u.RawQuery = q.Encode()
+	}
 	return u.String()
+}
+
+// IsDatabase reports whether a location is a database URL.
+func IsDatabase(loc string) bool {
+	for _, p := range []string{"sqlite://", "postgres://", "postgresql://", "mysql://"} {
+		if strings.HasPrefix(loc, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *SQL) quote(id string) string {
