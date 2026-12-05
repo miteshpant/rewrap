@@ -657,3 +657,14 @@ func TestCloudCommandsNeedScope(t *testing.T) {
 		}
 	}
 }
+
+func TestScanSummaryExplainsScore(t *testing.T) {
+	dir := t.TempDir()
+	if r := cli(t, "", "demo", dir); r.code != 0 {
+		t.Fatalf("demo: %+v", r)
+	}
+	r := cli(t, "", "scan", filepath.Join(dir, "data"), "--secrecy-years", "25")
+	if !strings.Contains(r.stdout, "Held below 40 by ") || strings.Contains(r.stdout, "Exposure score: 0/100") {
+		t.Fatalf("summary does not explain the score, or it saturated:\n%s", r.stdout)
+	}
+}

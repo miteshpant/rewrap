@@ -187,6 +187,7 @@ var funcs = template.FuncMap{
 		}
 		return float64(n) * 100 / float64(total)
 	},
+	"scoreReason": scan.ScoreReason,
 	"scoreClass": func(s int) string {
 		switch {
 		case s >= 85:
@@ -255,6 +256,11 @@ func Markdown(w io.Writer, r *scan.Result) error {
 	default:
 		fmt.Fprintf(&b, "**Exposure score: %d/100** · %d objects scanned · %d with cryptography · %d quantum-vulnerable\n\n",
 			r.Score, s.Objects, s.Findings, s.QuantumVulnerable)
+	}
+	if r.Assessment != scan.AssessmentNone {
+		if why := scan.ScoreReason(s); why != "" {
+			b.WriteString(why + "\n\n")
+		}
 	}
 	if s.Findings == 0 {
 		b.WriteString("No cryptographic material found.\n")

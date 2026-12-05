@@ -2,6 +2,21 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+### Changed
+
+- **Exposure score no longer saturates.** In v0.2.0 any four critical
+  findings scored 0, so a small problem and a huge one looked the same and
+  progress was invisible until most findings were fixed. The worst finding
+  still sets the ceiling (below 40 with any critical finding, 70 with any
+  high, 90 with any medium), but below it the score now falls smoothly with
+  the weighted count of findings: 1 critical scores 36, 10 score 20, 40
+  score 3. Harmless files still never raise it. Expect higher numbers than
+  v0.2.0 for the same data, including in the GitHub Action's `score` output.
+- Reports, the CLI summary and the dashboard say what holds the score down
+  ("Held below 40 by 10 critical findings").
+
 ## v0.2.0
 
 Rewrap is now free and open source, every feature included: the server

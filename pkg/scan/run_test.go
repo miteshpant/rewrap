@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,9 +100,53 @@ func TestScoreBounds(t *testing.T) {
 	if s := Score(Summary{}); s != 100 {
 		t.Fatalf("empty score = %d, want 100", s)
 	}
-	bad := Summary{Findings: 10, ByRisk: map[string]int{"critical": 10}}
-	if s := Score(bad); s != 0 {
-		t.Fatalf("all-critical score = %d, want 0", s)
+	huge := Summary{Findings: 5000, ByRisk: map[string]int{"critical": 5000}}
+	if s := Score(huge); s != 0 {
+		t.Fatalf("5000 critical findings score %d, want 0", s)
+	}
+}
+
+// The score must keep telling estates apart and show progress: 4 critical
+// findings and 40 must not both read 0, and fixing one finding must raise
+// it, while any critical finding still holds it below 40.
+func TestScoreDoesNotSaturate(t *testing.T) {
+	crit := func(c int) int { return Score(Summary{Findings: c, ByRisk: map[string]int{"critical": c}}) }
+	prev := 40
+	for c := 1; c <= 60; c++ {
+		if s := crit(c); s >= 40 || s > prev {
+			t.Fatalf("%d critical findings score %d (previous %d): must stay below 40 and never rise as findings grow", c, s, prev)
+		} else {
+			prev = s
+		}
+	}
+	if crit(4) < 25 || crit(40) < 1 || crit(4)-crit(40) < 20 {
+		t.Fatalf("4 critical score %d, 40 score %d: the scale saturates", crit(4), crit(40))
+	}
+	// The demo data: 10 critical, 2 high, 1 medium of 14 protected objects.
+	demo := Summary{Findings: 14, ByRisk: map[string]int{"critical": 10, "high": 2, "medium": 1, "none": 1}}
+	fixed := Summary{Findings: 14, ByRisk: map[string]int{"critical": 9, "high": 2, "medium": 1, "none": 2}}
+	if s := Score(demo); s < 1 || s >= 40 {
+		t.Fatalf("demo scores %d; want a low but non-zero score below 40", s)
+	}
+	if Score(fixed) <= Score(demo) {
+		t.Fatalf("fixing a critical finding did not raise the score: %d -> %d", Score(demo), Score(fixed))
+	}
+}
+
+func TestScoreReason(t *testing.T) {
+	for _, c := range []struct {
+		s    Summary
+		want string
+	}{
+		{Summary{Findings: 14, ByRisk: map[string]int{"critical": 10, "high": 2, "none": 2}}, "Held below 40 by 10 critical findings"},
+		{Summary{Findings: 3, ByRisk: map[string]int{"high": 1, "none": 2}}, "Held below 70 by 1 high finding"},
+		{Summary{Findings: 3, ByRisk: map[string]int{"medium": 2, "none": 1}}, "Held below 90 by 2 medium findings"},
+		{Summary{Findings: 3, ByRisk: map[string]int{"none": 3}}, "No quantum-vulnerable or weak cryptography found"},
+		{Summary{}, ""},
+	} {
+		if got := ScoreReason(c.s); !strings.HasPrefix(got, c.want) {
+			t.Errorf("ScoreReason(%v) = %q, want prefix %q", c.s.ByRisk, got, c.want)
+		}
 	}
 }
 

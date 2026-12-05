@@ -186,11 +186,14 @@ func TestScanJobLifecycle(t *testing.T) {
 	}
 	var scans []api.ScanSummary
 	h.json("GET", "/api/v1/scans", admin, nil, &scans, 200)
-	if len(scans) != 1 || scans[0].Score != 39 || scans[0].Critical != 1 || scans[0].Location != "/data/backups/2019" {
+	if len(scans) != 1 || scans[0].Score != scan.Score(scan.Summary{ByRisk: map[string]int{"critical": 1, "none": 1}}) || scans[0].Score == 40 || scans[0].Critical != 1 || scans[0].Location != "/data/backups/2019" {
 		t.Fatalf("scans %+v", scans)
 	}
 	var ov api.Overview
 	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if !strings.HasPrefix(ov.ScoreReason, "Held below 40 by 1 critical finding") {
+		t.Fatalf("overview score reason %q", ov.ScoreReason)
+	}
 	if ov.Sources != 1 || ov.Findings != 2 || ov.QuantumVulnerable != 1 || ov.ByRisk["critical"] != 1 || ov.Score != scan.Score(scan.Summary{ByRisk: map[string]int{"critical": 1}}) || ov.AgentsOnline != 1 || ov.Assessment != "complete" {
 		t.Fatalf("overview %+v", ov)
 	}

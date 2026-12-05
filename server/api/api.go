@@ -172,7 +172,8 @@ type TrendPoint struct {
 // Overview aggregates the latest scan of every source.
 type Overview struct {
 	Score             int            `json:"score"`
-	Assessment        string         `json:"assessment"` // complete, partial or none (nothing scanned)
+	ScoreReason       string         `json:"score_reason,omitempty"` // what holds the score down`
+	Assessment        string         `json:"assessment"`             // complete, partial or none (nothing scanned)
 	Errors            int            `json:"errors"`
 	Sources           int            `json:"sources"`
 	Objects           int            `json:"objects"`
