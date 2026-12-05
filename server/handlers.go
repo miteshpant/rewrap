@@ -463,20 +463,20 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 		fin = time.Now().UTC()
 	}
 	sm := res.Summary
-	_, err = s.db.Exec(`INSERT INTO scans(id, job_id, agent_id, location, finished, score, objects, findings, qv, critical, high, result) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err = s.db.Exec(`INSERT INTO scans(id, job_id, agent_id, location, finished, score, objects, findings, qv, critical, high, result, errors, assessment) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		id, j.ID, j.AgentID, j.Location, fin.UTC().Format(time.RFC3339Nano), res.Score, sm.Objects, sm.Findings, sm.QuantumVulnerable,
-		sm.ByRisk["critical"], sm.ByRisk["high"], string(b))
+		sm.ByRisk["critical"], sm.ByRisk["high"], string(b), sm.Errors, scan.Assess(sm, res.Truncated))
 	return id, err
 }
 
 // ---------------------------------------------------------------- scans
 
-const scanCols = `s.id, COALESCE(s.job_id,''), s.agent_id, COALESCE(a.name,''), s.location, s.finished, s.score, s.objects, s.findings, s.qv, s.critical, s.high`
+const scanCols = `s.id, COALESCE(s.job_id,''), s.agent_id, COALESCE(a.name,''), s.location, s.finished, s.score, s.objects, s.findings, s.qv, s.critical, s.high, s.errors, s.assessment`
 
 func scanSummary(row interface{ Scan(...any) error }) (api.ScanSummary, error) {
 	var x api.ScanSummary
 	var fin string
-	err := row.Scan(&x.ID, &x.JobID, &x.AgentID, &x.AgentName, &x.Location, &fin, &x.Score, &x.Objects, &x.Findings, &x.QuantumVulnerable, &x.Critical, &x.High)
+	err := row.Scan(&x.ID, &x.JobID, &x.AgentID, &x.AgentName, &x.Location, &fin, &x.Score, &x.Objects, &x.Findings, &x.QuantumVulnerable, &x.Critical, &x.High, &x.Errors, &x.Assessment)
 	x.Finished, _ = time.Parse(time.RFC3339Nano, fin)
 	return x, err
 }
@@ -579,11 +579,17 @@ func (s *Server) overview(w http.ResponseWriter, _ *http.Request, _ *api.Princip
 		writeErr(w, 500, err.Error())
 		return
 	}
-	ov := api.Overview{Score: 100, ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, Latest: latest, Trend: []api.TrendPoint{}}
+	ov := api.Overview{Assessment: scan.AssessmentNone, ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, Latest: latest, Trend: []api.TrendPoint{}}
 	if ov.Latest == nil {
 		ov.Latest = []api.ScanSummary{}
 	}
-	weighted, weight := 0, 0
+	var total scan.Summary
+	total.ByRisk = ov.ByRisk
+	assessments := map[string]int{}
+	for _, x := range latest {
+		assessments[x.Assessment]++
+		ov.Errors += x.Errors
+	}
 	for _, id := range ids {
 		res, err := s.loadScan(id)
 		if err != nil {
@@ -604,11 +610,17 @@ func (s *Server) overview(w http.ResponseWriter, _ *http.Request, _ *api.Princip
 		for k, v := range sm.ByMigrate {
 			ov.ByMigrate[k] += v
 		}
-		weighted += res.Score * max(sm.Findings, 1)
-		weight += max(sm.Findings, 1)
+		total.Objects += sm.Objects
 	}
-	if weight > 0 {
-		ov.Score = weighted / weight
+	// The overall score comes from the summed risk counts, never an average
+	// of per-source scores (which clean sources would dilute).
+	switch {
+	case ov.Sources == 0 || assessments[scan.AssessmentNone] == ov.Sources:
+		ov.Assessment, ov.Score = scan.AssessmentNone, 0
+	case assessments[scan.AssessmentNone] > 0 || assessments[scan.AssessmentPartial] > 0:
+		ov.Assessment, ov.Score = scan.AssessmentPartial, scan.Score(total)
+	default:
+		ov.Assessment, ov.Score = scan.AssessmentComplete, scan.Score(total)
 	}
 	rows, err := s.db.Query(`SELECT finished, score, location FROM scans ORDER BY finished LIMIT 1000`)
 	if err == nil {

@@ -166,6 +166,39 @@ func inventoryControl(in Input, id, ref string, maxAge time.Duration) Control {
 
 // ---------------------------------------------------------------- packs
 
+// qualify downgrades passes that rest on missing or incomplete evidence: a
+// control never passes because nothing could be read.
+func qualify(cs []Control, sources []api.ScanSummary) []Control {
+	none, partial := 0, 0
+	var gaps []string
+	for _, s := range sources {
+		switch s.Assessment {
+		case "none":
+			none++
+			gaps = append(gaps, s.Location)
+		case "partial":
+			partial++
+			gaps = append(gaps, s.Location)
+		}
+	}
+	for i := range cs {
+		if cs[i].Status != StatusPass {
+			continue
+		}
+		switch {
+		case len(sources) == 0 || none == len(sources):
+			cs[i].Status = StatusNA
+			cs[i].Detail = "No evidence: nothing could be scanned. " + cs[i].Detail
+		case none+partial > 0:
+			cs[i].Status = StatusWarn
+			cs[i].Detail = fmt.Sprintf("Evidence incomplete: %d of %d sources had read errors, were truncated or could not be read, so this result may miss findings. %s",
+				none+partial, len(sources), cs[i].Detail)
+			cs[i].Examples = append(cs[i].Examples, gaps[:min(len(gaps), 5)]...)
+		}
+	}
+	return cs
+}
+
 // Evaluate runs one pack.
 func Evaluate(packID string, in Input) (*Report, error) {
 	var pk *Pack
@@ -191,6 +224,7 @@ func Evaluate(packID string, in Input) (*Report, error) {
 	case "dora":
 		cs = dora(in)
 	}
+	cs = qualify(cs, in.Sources)
 	r := &Report{Pack: *pk, Generated: time.Now().UTC(), Sources: len(in.Sources), Findings: len(in.Findings),
 		Controls: cs, Summary: map[string]int{}, Disclaimer: Disclaimer}
 	for _, c := range cs {

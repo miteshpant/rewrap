@@ -101,6 +101,7 @@ func Read(r io.Reader, o ReadOptions) (*scan.Result, error) {
 		}
 	}
 	walk(b.Components)
+	res0 := len(all)
 	isAlgo := func(c inComponent) bool {
 		return c.Type == "cryptographic-asset" && c.CryptoProperties != nil && c.CryptoProperties.AssetType == "algorithm"
 	}
@@ -157,6 +158,7 @@ func Read(r io.Reader, o ReadOptions) (*scan.Result, error) {
 			add(base+"/"+label(c), []algo.Info{classify(c)}, "cryptographic asset declared in the supplier's CBOM")
 		}
 	}
+	res.Summary.Objects = res0
 	res.Finish()
 	if strings.HasSuffix(res.Source, "://") {
 		res.Source = "cbom"

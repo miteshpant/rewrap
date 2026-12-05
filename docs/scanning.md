@@ -34,5 +34,20 @@ years; broken ciphers (3DES, RC4, ZipCrypto, RSA below 2048) are
 AES-256-GCM, ML-KEM and ML-DSA are **none**. Unencrypted private keys are at
 least **high**.
 
-The exposure score is `100 − risk-weighted share of findings`: 100 means
-nothing found is at risk, 0 means everything found is critical.
+The exposure score starts at 100 and loses 25 points per critical finding, 10
+per high, 3 per medium and 1 per low, down to 0. The worst finding also caps
+it: any critical keeps it below 40, any high below 70, any medium below 90.
+It counts only findings at risk, never safe ones, so a pile of harmless files
+cannot make real problems look small.
+
+Every result also says how complete its evidence is (`assessment`):
+
+| Assessment | Meaning |
+| --- | --- |
+| `complete` | Everything was read. |
+| `partial` | Some objects or directories could not be read, or the scan stopped at `--max-objects`. The score covers only what was read. |
+| `none` | Nothing could be read (for example every request was denied). The score is 0 and reports say "not assessed": missing evidence is never a clean result. |
+
+Compliance controls never pass on missing evidence: with no readable sources
+they are "not assessed", and with partial sources a clean result becomes a
+warning that names the incomplete sources.

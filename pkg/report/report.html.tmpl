@@ -43,8 +43,11 @@ footer{margin-top:40px;color:var(--muted);font-size:13px}
 
 <section class="grid">
   <div class="card score" style="grid-column:span 2">
-    <div class="big c-{{scoreClass .Score}}">{{.Score}}</div>
-    <div><strong>Exposure score</strong> (100 = nothing at risk)<br>
+    {{if eq .Assessment "none"}}<div class="big c-critical">?</div>
+    <div><strong>Not assessed</strong>: nothing could be read ({{.Summary.Errors}} errors). This is not a clean result.<br>
+    {{else}}<div class="big c-{{scoreClass .Score}}">{{.Score}}</div>
+    <div><strong>Exposure score</strong> (100 = nothing at risk)
+    {{if eq .Assessment "partial"}}<br><strong class="c-high">Incomplete evidence:</strong> {{.Summary.Errors}} of {{.Summary.Objects}} objects could not be read{{if .Truncated}}, and the scan stopped at its object limit{{end}}.{{end}}<br>{{end}}
     <span class="muted">{{.Summary.QuantumVulnerable}} of {{.Summary.Findings}} protected objects rely on quantum-vulnerable cryptography.</span></div>
   </div>
   <div class="card kpi"><div class="v">{{.Summary.Objects}}</div><div class="l">objects scanned ({{bytes .Summary.Bytes}})</div></div>

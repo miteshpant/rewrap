@@ -133,6 +133,8 @@ type ScanSummary struct {
 	QuantumVulnerable int       `json:"quantum_vulnerable"`
 	Critical          int       `json:"critical"`
 	High              int       `json:"high"`
+	Errors            int       `json:"errors"`
+	Assessment        string    `json:"assessment"` // complete, partial or none
 }
 
 // TrendPoint is one scan in the score history.
@@ -145,6 +147,8 @@ type TrendPoint struct {
 // Overview aggregates the latest scan of every source.
 type Overview struct {
 	Score             int            `json:"score"`
+	Assessment        string         `json:"assessment"` // complete, partial or none (nothing scanned)
+	Errors            int            `json:"errors"`
 	Sources           int            `json:"sources"`
 	Objects           int            `json:"objects"`
 	Findings          int            `json:"findings"`

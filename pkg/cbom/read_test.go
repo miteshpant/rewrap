@@ -101,3 +101,17 @@ func TestReadRejects(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyCBOMIsNotAssessed(t *testing.T) {
+	res, err := Read(strings.NewReader(`{"bomFormat":"CycloneDX","specVersion":"1.6","components":[]}`), ReadOptions{Vendor: "v"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Assessment != "none" || res.Score != 0 {
+		t.Fatalf("empty CBOM: assessment %q score %d", res.Assessment, res.Score)
+	}
+	full, _ := Read(strings.NewReader(vendorCBOM), ReadOptions{Vendor: "acme"})
+	if full.Assessment != "complete" || full.Summary.Objects == 0 {
+		t.Fatalf("vendor CBOM: %q %d", full.Assessment, full.Summary.Objects)
+	}
+}

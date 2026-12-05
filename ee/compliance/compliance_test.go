@@ -141,3 +141,44 @@ func TestDORAAndHTML(t *testing.T) {
 		t.Fatal("html report incomplete")
 	}
 }
+
+// Absence of evidence is never a pass.
+func TestNoEvidenceNeverPasses(t *testing.T) {
+	for _, pk := range Packs() {
+		r, err := Evaluate(pk.ID, Input{Policies: policy.Builtin()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range r.Controls {
+			if c.Status == StatusPass {
+				t.Errorf("%s %s passes with nothing scanned", pk.ID, c.ID)
+			}
+		}
+		unread := Input{Policies: policy.Builtin(), Sources: []api.ScanSummary{{Location: "/data", Finished: time.Now(), Objects: 1000, Errors: 1000, Assessment: "none"}}}
+		r, _ = Evaluate(pk.ID, unread)
+		for _, c := range r.Controls {
+			if c.Status == StatusPass {
+				t.Errorf("%s %s passes when every read failed", pk.ID, c.ID)
+			}
+		}
+		partial := Input{Policies: policy.Builtin(), Sources: []api.ScanSummary{{Location: "/data", Finished: time.Now(), Objects: 10, Errors: 2, Assessment: "partial"}}}
+		r, _ = Evaluate(pk.ID, partial)
+		for _, c := range r.Controls {
+			if c.Status == StatusPass {
+				t.Errorf("%s %s passes on partial evidence", pk.ID, c.ID)
+			}
+			if c.Status == StatusWarn && !strings.Contains(c.Detail, "incomplete") {
+				t.Errorf("%s %s warns without saying the evidence is incomplete: %s", pk.ID, c.ID, c.Detail)
+			}
+		}
+	}
+}
+
+func TestCompleteEvidenceCanPass(t *testing.T) {
+	in := input(finding("/data/a.rwp", scan.FormatRWP, "X25519MLKEM768", "AES-256-GCM"))
+	in.Sources[0].Assessment, in.Sources[0].Objects = "complete", 1
+	r, _ := Evaluate("nist-pqc", in)
+	if control(t, r, "PQC-2").Status != StatusPass {
+		t.Fatalf("complete clean evidence should pass: %+v", control(t, r, "PQC-2"))
+	}
+}

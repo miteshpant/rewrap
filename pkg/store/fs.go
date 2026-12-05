@@ -59,10 +59,7 @@ func (s *FS) Walk(ctx context.Context, fn func(Object) error) error {
 	}
 	return filepath.WalkDir(s.root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if p == s.root {
-				return err
-			}
-			return nil // unreadable entries are skipped, not fatal
+			return s.walkError(p, d, err, fn)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -82,11 +79,28 @@ func (s *FS) Walk(ctx context.Context, fn func(Object) error) error {
 		}
 		info, err := d.Info()
 		if err != nil {
-			return nil
+			rel, _ := filepath.Rel(s.root, p)
+			return fn(Object{Key: filepath.ToSlash(rel), Err: err})
 		}
 		rel, _ := filepath.Rel(s.root, p)
 		return fn(Object{Key: filepath.ToSlash(rel), Size: info.Size()})
 	})
+}
+
+// walkError handles an entry WalkDir could not read: fatal for the root,
+// otherwise reported to fn as an object with Err set, so the gap counts.
+func (s *FS) walkError(p string, d fs.DirEntry, err error, fn func(Object) error) error {
+	if p == s.root {
+		return err
+	}
+	rel, _ := filepath.Rel(s.root, p)
+	if ferr := fn(Object{Key: filepath.ToSlash(rel), Err: err}); ferr != nil {
+		return ferr
+	}
+	if d != nil && d.IsDir() {
+		return filepath.SkipDir
+	}
+	return nil
 }
 
 // ReadHead implements Store.

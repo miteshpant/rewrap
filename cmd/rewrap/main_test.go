@@ -134,13 +134,20 @@ func TestDemoScanMigrateFlow(t *testing.T) {
 		t.Fatalf("migrate: %+v", r)
 	}
 
-	// After migrating, a re-scan scores better.
+	// After migrating, a re-scan shows less exposure. (The score itself can
+	// stay at its floor: keys and certificates still need manual work.)
 	cli(t, "", "scan", data, "--format", "json", "-o", jsonOut)
-	var after struct{ Score int }
+	var after struct {
+		Score      int
+		Assessment string
+		Summary    struct {
+			QuantumVulnerable int `json:"quantum_vulnerable"`
+		}
+	}
 	b, _ = os.ReadFile(jsonOut)
 	json.Unmarshal(b, &after)
-	if after.Score <= res.Score {
-		t.Fatalf("score did not improve: %d -> %d", res.Score, after.Score)
+	if after.Summary.QuantumVulnerable >= res.Summary.QuantumVulnerable || after.Score < res.Score || after.Assessment != "complete" {
+		t.Fatalf("exposure did not drop: %+v -> %+v", res, after)
 	}
 
 	// report converts a saved scan.

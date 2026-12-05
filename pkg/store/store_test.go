@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"io/fs"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -172,5 +173,42 @@ func TestOpenErrors(t *testing.T) {
 	}
 	if _, err := Open(context.Background(), filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Fatal("missing path accepted")
+	}
+}
+
+func TestFSWalkReportsUnreadableDirectories(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read everything")
+	}
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "locked"), 0o755)
+	os.WriteFile(filepath.Join(dir, "locked", "a"), []byte("x"), 0o644)
+	os.Chmod(filepath.Join(dir, "locked"), 0)
+	defer os.Chmod(filepath.Join(dir, "locked"), 0o755)
+	st, _ := OpenFS(dir)
+	var errs int
+	st.Walk(context.Background(), func(o Object) error {
+		if o.Err != nil {
+			errs++
+		}
+		return nil
+	})
+	if errs != 1 {
+		t.Fatalf("unreadable directory reported %d times, want 1", errs)
+	}
+}
+
+func TestFSWalkErrorIsReported(t *testing.T) {
+	dir := t.TempDir()
+	os.Mkdir(filepath.Join(dir, "sub"), 0o755)
+	st, _ := OpenFS(dir)
+	entries, _ := os.ReadDir(dir)
+	var got []Object
+	err := st.walkError(filepath.Join(dir, "sub"), entries[0], fs.ErrPermission, func(o Object) error { got = append(got, o); return nil })
+	if err != filepath.SkipDir || len(got) != 1 || got[0].Key != "sub" || got[0].Err == nil {
+		t.Fatalf("err %v objects %+v", err, got)
+	}
+	if err := st.walkError(st.root, nil, fs.ErrPermission, func(Object) error { return nil }); err == nil {
+		t.Fatal("an unreadable root must fail the walk")
 	}
 }

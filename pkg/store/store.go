@@ -13,6 +13,10 @@ import (
 type Object struct {
 	Key  string
 	Size int64
+	// Err is set for entries that could not be examined (for example an
+	// unreadable directory). Scans count them as errors so coverage gaps are
+	// visible instead of silently skipped.
+	Err error
 }
 
 // Store is a flat namespace of objects addressed by slash-separated keys.

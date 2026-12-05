@@ -152,3 +152,38 @@ func keys(m map[string]scan.Finding) []string {
 	}
 	return out
 }
+
+type deniedKMS struct{}
+
+func (deniedKMS) ListKeys(context.Context, *kms.ListKeysInput, ...func(*kms.Options)) (*kms.ListKeysOutput, error) {
+	return nil, errors.New("AccessDeniedException")
+}
+func (deniedKMS) DescribeKey(context.Context, *kms.DescribeKeyInput, ...func(*kms.Options)) (*kms.DescribeKeyOutput, error) {
+	return nil, errors.New("AccessDeniedException")
+}
+
+type deniedACM struct{}
+
+func (deniedACM) ListCertificates(context.Context, *acm.ListCertificatesInput, ...func(*acm.Options)) (*acm.ListCertificatesOutput, error) {
+	return nil, errors.New("AccessDeniedException")
+}
+
+type deniedELB struct{}
+
+func (deniedELB) DescribeLoadBalancers(context.Context, *elb.DescribeLoadBalancersInput, ...func(*elb.Options)) (*elb.DescribeLoadBalancersOutput, error) {
+	return nil, errors.New("AccessDenied")
+}
+func (deniedELB) DescribeListeners(context.Context, *elb.DescribeListenersInput, ...func(*elb.Options)) (*elb.DescribeListenersOutput, error) {
+	return nil, errors.New("AccessDenied")
+}
+
+func TestAWSDeniedIsNotAssessed(t *testing.T) {
+	res := ScanAWS(context.Background(), []AWSRegion{{Region: "us-east-1", KMS: deniedKMS{}, ACM: deniedACM{}, ELB: deniedELB{}}}, scan.Options{})
+	if res.Assessment != scan.AssessmentNone || res.Score != 0 {
+		t.Fatalf("every API denied: assessment %q score %d", res.Assessment, res.Score)
+	}
+	full := ScanAWS(context.Background(), clients(), scan.Options{SecrecyYears: 10})
+	if full.Assessment != scan.AssessmentPartial || full.Summary.Objects < 9 {
+		t.Fatalf("one denied key: assessment %q objects %d", full.Assessment, full.Summary.Objects)
+	}
+}

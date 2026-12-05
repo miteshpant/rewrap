@@ -30,6 +30,9 @@ outputs:
   score:
     description: Exposure score, 100 means nothing at risk
     value: ${{ steps.scan.outputs.score }}
+  assessment:
+    description: How complete the evidence is - complete, partial (read errors or truncation) or none (nothing could be read; not a clean result)
+    value: ${{ steps.scan.outputs.assessment }}
   findings:
     description: Objects with cryptographic material
     value: ${{ steps.scan.outputs.findings }}

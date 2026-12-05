@@ -232,6 +232,10 @@ func (r *runner) record(it Item) {
 // holds no cryptography and is not reported.
 func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 	it := Item{Key: obj.Key, Location: r.st.URL(obj.Key)}
+	if obj.Err != nil {
+		it.Status, it.Reason = StatusFailed, "cannot read: "+obj.Err.Error()
+		return it, true
+	}
 	head, _, err := r.st.ReadHead(ctx, obj.Key, scan.HeadSize)
 	if err != nil {
 		it.Status, it.Reason = StatusFailed, err.Error()

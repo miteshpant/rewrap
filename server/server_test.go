@@ -187,7 +187,7 @@ func TestScanJobLifecycle(t *testing.T) {
 	}
 	var ov api.Overview
 	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
-	if ov.Sources != 1 || ov.Findings != 2 || ov.QuantumVulnerable != 1 || ov.ByRisk["critical"] != 1 || ov.Score != 40 || ov.AgentsOnline != 1 {
+	if ov.Sources != 1 || ov.Findings != 2 || ov.QuantumVulnerable != 1 || ov.ByRisk["critical"] != 1 || ov.Score != scan.Score(scan.Summary{ByRisk: map[string]int{"critical": 1}}) || ov.AgentsOnline != 1 || ov.Assessment != "complete" {
 		t.Fatalf("overview %+v", ov)
 	}
 	var inv []scan.Finding
@@ -334,4 +334,41 @@ func TestImportScan(t *testing.T) {
 	}
 	// Source is required, and importing is not for viewers or agents.
 	h.json("POST", "/api/v1/scans/import", admin, scan.Result{}, nil, 400)
+}
+
+func TestOverviewIsHonest(t *testing.T) {
+	h := newHarness(t)
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Assessment != scan.AssessmentNone || ov.Score != 0 {
+		t.Fatalf("nothing scanned: assessment %q score %d", ov.Assessment, ov.Score)
+	}
+	risky := sampleScan("/a", algo.RiskCritical)
+	h.json("POST", "/api/v1/scans/import", admin, risky, nil, 201)
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	alone := ov.Score
+
+	clean := sampleScan("/b", algo.RiskNone)
+	clean.Summary = scan.Summary{Objects: 1000, Findings: 1000, ByRisk: map[string]int{"none": 1000}}
+	clean.Findings = nil
+	h.json("POST", "/api/v1/scans/import", admin, clean, nil, 201)
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Score != alone || ov.Score >= 40 {
+		t.Fatalf("a clean source diluted the overall score: %d alone, %d with 1000 harmless findings", alone, ov.Score)
+	}
+
+	partial := sampleScan("/c", algo.RiskNone)
+	partial.Summary.Errors = 3
+	h.json("POST", "/api/v1/scans/import", admin, partial, nil, 201)
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Assessment != scan.AssessmentPartial || ov.Errors != 3 {
+		t.Fatalf("errors in a source: assessment %q errors %d", ov.Assessment, ov.Errors)
+	}
+	var scans []api.ScanSummary
+	h.json("GET", "/api/v1/scans", admin, nil, &scans, 200)
+	for _, x := range scans {
+		if x.Location == "/c" && (x.Assessment != scan.AssessmentPartial || x.Errors != 3) {
+			t.Fatalf("scan summary %+v", x)
+		}
+	}
 }

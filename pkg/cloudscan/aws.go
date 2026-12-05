@@ -79,16 +79,17 @@ func ScanAWS(ctx context.Context, regions []AWSRegion, o scan.Options) *scan.Res
 	res := &scan.Result{Tool: "rewrap", Version: scan.ToolVersion, Source: "aws://" + strings.Join(names, ","), Started: time.Now().UTC(), Secrecy: o.SecrecyYears,
 		Summary: scan.Summary{ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}}}
 	add := func(f *scan.Finding) { res.Add(*f.Finalize(o), algo.RiskNone) }
+	seen := func() { res.Summary.Objects++ } // every resource examined, found or not
 	fail := func(region, what string, err error) { res.AddError(fmt.Sprintf("%s %s: %v", region, what, err)) }
 	for _, r := range regions {
 		if r.KMS != nil {
-			scanKMS(ctx, r, add, fail)
+			scanKMS(ctx, r, add, seen, fail)
 		}
 		if r.ACM != nil {
-			scanACM(ctx, r, add, fail)
+			scanACM(ctx, r, add, seen, fail)
 		}
 		if r.ELB != nil {
-			scanELB(ctx, r, add, fail)
+			scanELB(ctx, r, add, seen, fail)
 		}
 	}
 	res.Finish()
@@ -125,7 +126,7 @@ func kmsAlgorithm(spec kmstypes.KeySpec, usage kmstypes.KeyUsageType) string {
 	return s
 }
 
-func scanKMS(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail func(string, string, error)) {
+func scanKMS(ctx context.Context, r AWSRegion, add func(*scan.Finding), seen func(), fail func(string, string, error)) {
 	in := &kms.ListKeysInput{}
 	for {
 		out, err := r.KMS.ListKeys(ctx, in)
@@ -134,6 +135,7 @@ func scanKMS(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail fun
 			return
 		}
 		for _, k := range out.Keys {
+			seen()
 			d, err := r.KMS.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: k.KeyId})
 			if err != nil {
 				fail(r.Region, "kms:DescribeKey "+aws.ToString(k.KeyId), err)
@@ -176,7 +178,7 @@ func certAlgorithm(k acmtypes.KeyAlgorithm) string {
 	return s
 }
 
-func scanACM(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail func(string, string, error)) {
+func scanACM(ctx context.Context, r AWSRegion, add func(*scan.Finding), seen func(), fail func(string, string, error)) {
 	// Without Includes, ListCertificates returns only RSA_1024 and RSA_2048
 	// certificates; ask for every key type.
 	in := &acm.ListCertificatesInput{Includes: &acmtypes.Filters{KeyTypes: acmtypes.KeyAlgorithm("").Values()}}
@@ -187,6 +189,7 @@ func scanACM(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail fun
 			return
 		}
 		for _, c := range out.CertificateSummaryList {
+			seen()
 			arn := aws.ToString(c.CertificateArn)
 			id := arn[strings.LastIndex(arn, "/")+1:]
 			a := algo.Classify(certAlgorithm(c.KeyAlgorithm))
@@ -206,7 +209,7 @@ func scanACM(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail fun
 	}
 }
 
-func scanELB(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail func(string, string, error)) {
+func scanELB(ctx context.Context, r AWSRegion, add func(*scan.Finding), seen func(), fail func(string, string, error)) {
 	in := &elb.DescribeLoadBalancersInput{}
 	for {
 		out, err := r.ELB.DescribeLoadBalancers(ctx, in)
@@ -217,6 +220,7 @@ func scanELB(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail fun
 		for _, lb := range out.LoadBalancers {
 			ls, err := r.ELB.DescribeListeners(ctx, &elb.DescribeListenersInput{LoadBalancerArn: lb.LoadBalancerArn})
 			if err != nil {
+				seen() // the load balancer could not be examined
 				fail(r.Region, "elasticloadbalancing:DescribeListeners "+aws.ToString(lb.LoadBalancerName), err)
 				continue
 			}
@@ -224,6 +228,7 @@ func scanELB(ctx context.Context, r AWSRegion, add func(*scan.Finding), fail fun
 				if l.Protocol != elbtypes.ProtocolEnumHttps && l.Protocol != elbtypes.ProtocolEnumTls {
 					continue
 				}
+				seen()
 				policy := aws.ToString(l.SslPolicy)
 				pq := strings.Contains(policy, "PQ")
 				var a algo.Info

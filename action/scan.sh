@@ -24,19 +24,27 @@ if command -v jq >/dev/null; then
   score=$(jq -r '.score' "$json")
   findings=$(jq -r '.summary.findings' "$json")
   qv=$(jq -r '.summary.quantum_vulnerable' "$json")
+  assessment=$(jq -r '.assessment' "$json")
 else
   score=$(sed -n 's/^  "score": \([0-9]*\).*/\1/p' "$json" | head -1)
   findings=$(sed -n 's/^    "findings": \([0-9]*\).*/\1/p' "$json" | head -1)
   qv=$(sed -n 's/^    "quantum_vulnerable": \([0-9]*\).*/\1/p' "$json" | head -1)
+  assessment=$(sed -n 's/^  "assessment": "\([a-z]*\)".*/\1/p' "$json" | head -1)
 fi
 {
   echo "score=${score:-0}"
   echo "findings=${findings:-0}"
   echo "quantum-vulnerable=${qv:-0}"
+  echo "assessment=${assessment:-none}"
   echo "report-file=$json"
   echo "sarif-file=$sarif"
   echo "summary-file=$md"
   echo "gate=$gate"
 } >> "$GITHUB_OUTPUT"
 cat "$md" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-echo "Exposure score ${score:-?}/100: ${findings:-0} objects with cryptography, ${qv:-0} quantum-vulnerable."
+if [ "${assessment:-none}" = none ]; then
+  echo "::warning::Rewrap could not read anything in ${REWRAP_PATH:-the scanned path}: not assessed (this is not a clean result)."
+elif [ "$assessment" = partial ]; then
+  echo "::warning::Rewrap evidence is incomplete: some objects could not be read."
+fi
+echo "Exposure score ${score:-?}/100 (evidence: ${assessment:-none}): ${findings:-0} objects with cryptography, ${qv:-0} quantum-vulnerable."

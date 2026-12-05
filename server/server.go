@@ -104,6 +104,10 @@ func New(cfg Config) (*Server, error) {
 		db.Close()
 		return nil, fmt.Errorf("server: schema: %w", err)
 	}
+	if err := migrateSchema(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("server: schema migration: %w", err)
+	}
 	s := &Server{cfg: cfg, db: db, log: cfg.Logger, mux: http.NewServeMux()}
 	if err := s.bootstrapAdmin(); err != nil {
 		db.Close()
@@ -112,6 +116,21 @@ func New(cfg Config) (*Server, error) {
 	s.auths = []Authenticator{s.tokenAuth}
 	s.routes()
 	return s, nil
+}
+
+// migrations add columns to databases created by earlier versions.
+var migrations = []string{
+	`ALTER TABLE scans ADD COLUMN errors INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE scans ADD COLUMN assessment TEXT NOT NULL DEFAULT 'complete'`,
+}
+
+func migrateSchema(db *sql.DB) error {
+	for _, m := range migrations {
+		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
+	return nil
 }
 
 // Close closes the database.
