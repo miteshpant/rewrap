@@ -424,6 +424,15 @@ var weakSSH = map[string]algo.Info{
 	"arcfour256":                  algo.Classify("RC4"),
 	"aes128-cbc":                  algo.Classify("AES-128-CBC"),
 	"aes256-cbc":                  algo.Classify("AES-256-CBC"),
+	"aes192-cbc":                  algo.Classify("AES-192-CBC"),
+	"blowfish-cbc":                algo.Classify("Blowfish"),
+	"cast128-cbc":                 algo.Classify("CAST128"),
+	"hmac-md5":                    {Name: "hmac-md5", Kind: algo.Hash, Risk: algo.RiskHigh, Advice: "Disable MD5-based MACs; use hmac-sha2-256-etm@openssh.com."},
+	"hmac-md5-96":                 {Name: "hmac-md5-96", Kind: algo.Hash, Risk: algo.RiskHigh, Advice: "Disable MD5-based MACs; use hmac-sha2-256-etm@openssh.com."},
+	"hmac-sha1":                   {Name: "hmac-sha1", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "Prefer hmac-sha2-256-etm@openssh.com over SHA-1 MACs."},
+	"hmac-sha1-96":                {Name: "hmac-sha1-96", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "Prefer hmac-sha2-256-etm@openssh.com over SHA-1 MACs."},
+	"umac-64@openssh.com":         {Name: "umac-64", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "64-bit MAC tags are short: prefer umac-128-etm or hmac-sha2-256-etm."},
+	"hmac-ripemd160":              {Name: "hmac-ripemd160", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "Prefer hmac-sha2-256-etm@openssh.com."},
 }
 
 var sshHostKeys = map[string]string{
@@ -464,6 +473,11 @@ func probeSSH(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 	f := &scan.Finding{Location: t.String(), Format: FormatSSH, Migrate: scan.MigrateManual, Labels: map[string]string{"banner": banner}}
 	var notes []string
 	kexes, hostKeys, ciphers := lists[0], lists[1], lists[2]
+	var macs []string
+	if len(lists) > 4 {
+		macs = lists[4]
+		f.Labels["macs"] = strings.Join(macs, ",")
+	}
 	f.Labels["kex"] = strings.Join(kexes, ",")
 	pq := false
 	var best *algo.Info
@@ -474,13 +488,26 @@ func probeSSH(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 			break
 		}
 	}
+	const kexAdvice = "Key exchange is quantum-vulnerable: recorded sessions can be decrypted later. Enable mlkem768x25519-sha256 (OpenSSH 9.9+) or sntrup761x25519-sha512 (OpenSSH 9.0+)."
 	if !pq {
 		for _, k := range kexes {
 			if i, ok := sshKex[k]; ok {
-				i.Advice = "Key exchange is quantum-vulnerable: recorded sessions can be decrypted later. Enable mlkem768x25519-sha256 (OpenSSH 9.9+) or sntrup761x25519-sha512 (OpenSSH 9.0+)."
+				i.Advice = kexAdvice
 				best = &i
 				break
 			}
+		}
+	}
+	if best == nil {
+		// Not in our table (for example diffie-hellman-group-exchange-*):
+		// every SSH key exchange that is not a post-quantum hybrid is
+		// classical Diffie-Hellman or ECDH.
+		for _, k := range kexes {
+			if strings.HasPrefix(k, "ext-info") || strings.HasPrefix(k, "kex-strict") {
+				continue
+			}
+			best = &algo.Info{Name: "SSH key exchange " + k, Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskHigh, Advice: kexAdvice}
+			break
 		}
 	}
 	if best != nil {
@@ -495,7 +522,7 @@ func probeSSH(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 		}
 	}
 	var weak []string
-	for _, a := range append(append(append([]string{}, kexes...), hostKeys...), ciphers...) {
+	for _, a := range append(append(append(append([]string{}, kexes...), hostKeys...), ciphers...), macs...) {
 		if i, ok := weakSSH[a]; ok {
 			f.Algorithms = append(f.Algorithms, i)
 			weak = append(weak, a)

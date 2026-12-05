@@ -201,3 +201,36 @@ func TestTLSWeakSuitesAreFound(t *testing.T) {
 		t.Fatalf("TLS 1.0 + 3DES + RSA key transport server looks clean: %+v (%s)", f.Labels, n)
 	}
 }
+
+func TestSSHUnknownKexAndWeakMACs(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	signer, _ := ssh.NewSignerFromKey(priv)
+	cfg := &ssh.ServerConfig{NoClientAuth: true, Config: ssh.Config{
+		KeyExchanges: []string{"diffie-hellman-group-exchange-sha256"},
+		Ciphers:      []string{"aes128-ctr"},
+		MACs:         []string{"hmac-sha1"},
+	}}
+	cfg.AddHostKey(signer)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() { ssh.NewServerConn(c, cfg); c.Close() }()
+		}
+	}()
+	f := probe(t, "ssh://"+l.Addr().String())
+	n := names(f)
+	if !f.QuantumVulnerable || !strings.Contains(n, "diffie-hellman-group-exchange-sha256") || f.Labels["pq_key_exchange"] != "no" {
+		t.Fatalf("unrecognised classical key exchange not reported: %s %+v", n, f.Labels)
+	}
+	if !strings.Contains(f.Labels["macs"], "hmac-sha1") || !strings.Contains(n, "hmac-sha1") {
+		t.Fatalf("weak MAC not reported: %s %+v", n, f.Labels)
+	}
+}
