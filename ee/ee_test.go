@@ -253,3 +253,17 @@ func TestPlanningRoutes(t *testing.T) {
 		t.Fatalf("config change not audited: %d", code)
 	}
 }
+
+// Configs written for v0.1.0 may still name a license file; licenses are
+// gone, so the key is accepted and ignored instead of stopping the server.
+func TestLoadConfigAcceptsRetiredLicenseFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "ee.json")
+	os.WriteFile(p, []byte(`{"session_ttl": "8h", "license_file": "/etc/rewrap/license.key"}`), 0o600)
+	cfg, err := Load(p)
+	if err != nil || cfg.SessionTTL != "8h" {
+		t.Fatalf("v0.1.0 config refused: %+v %v", cfg, err)
+	}
+	if _, err := Extensions(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
