@@ -638,3 +638,12 @@ func TestDefaultSecrecyIsTenYears(t *testing.T) {
 		t.Fatalf("default secrecy horizon %d, want 10 (the same as rewrap aws and plans)", res.Secrecy)
 	}
 }
+
+func TestCloudCommandsNeedScope(t *testing.T) {
+	for _, args := range [][]string{{"azure"}, {"gcp"}, {"aws"}} {
+		r := cli(t, "", args...)
+		if r.code != 2 || !strings.Contains(r.stderr, "read-only") {
+			t.Errorf("%v: %+v", args, r)
+		}
+	}
+}

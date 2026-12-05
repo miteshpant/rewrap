@@ -89,6 +89,46 @@ Results use the same formats as other scans (`-o aws.json`, `--format sarif`,
 The AWS integration is tested against recorded API shapes (fakes of the AWS
 SDK clients). Last verified against the AWS SDK for Go v2 on 2026-12-05.
 
+### Azure: `rewrap azure`
+
+```bash
+rewrap azure --subscription 00000000-0000-0000-0000-000000000000 -o azure.html
+rewrap azure --vault https://contoso-kv.vault.azure.net
+```
+
+| Service | What is reported |
+| --- | --- |
+| Key Vault keys | Every key's type, curve or size and operations: RSA and EC keys are quantum-vulnerable (RSA keys that wrap or encrypt are rated by your secrecy horizon); `oct` (AES) keys are not. |
+| Key Vault certificates | Every certificate's key type and expiry. |
+| Application Gateway | Every gateway with an HTTPS listener: its TLS policy and minimum version (a gateway without a policy uses `AppGwSslPolicy20150501`, which allows TLS 1.0), RSA key transport suites in custom policies. Application Gateway offers no post-quantum key exchange. |
+
+Tokens: `AZURE_MANAGEMENT_TOKEN` (Resource Manager, for `--subscription`) and
+`AZURE_ACCESS_TOKEN` (Key Vault), or a managed identity. For example
+`az account get-access-token --resource https://management.azure.com/` and
+`--resource https://vault.azure.net`. Access needed (read-only): Reader on
+the subscriptions, and list/get on keys and certificates in each vault.
+Azure Front Door is not covered yet.
+
+### Google Cloud: `rewrap gcp`
+
+```bash
+rewrap gcp --project my-project -o gcp.html
+```
+
+| Service | What is reported |
+| --- | --- |
+| Cloud KMS | Every key's algorithm and purpose, in every location (or `--location`): RSA and EC keys are quantum-vulnerable; symmetric, HMAC, ML-KEM and ML-DSA keys are not. |
+| Load balancers | Every target HTTPS proxy and SSL proxy: its SSL policy's minimum TLS version and profile (no policy means Google's default, COMPATIBLE with TLS 1.0; COMPATIBLE and custom policies with `TLS_RSA_*` allow RSA key transport). The API does not expose key exchange, so findings ask you to confirm with `rewrap scan tls://`. |
+| SSL certificates | Every Compute Engine SSL certificate's key algorithm and expiry. |
+
+Token: `GOOGLE_OAUTH_ACCESS_TOKEN` (for example `gcloud auth print-access-token`)
+or the metadata server. Roles: `roles/cloudkms.viewer` and
+`roles/compute.viewer`. Certificate Manager certificates are not covered yet.
+
+The Azure and Google Cloud inventories use the providers' REST APIs and are
+tested against recorded response shapes (local fake servers), not against
+live accounts.
+
 ## Certificates
 
 Certificates found on disk, on endpoints and in ACM carry their key algorithm

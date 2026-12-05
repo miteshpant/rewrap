@@ -70,7 +70,9 @@ Inventory
 Rollout
   pqcheck tls://host[:port]...     Test that the network path tolerates a post-quantum handshake
   remediate [platform]             Configuration to enable X25519MLKEM768 (nginx, apache, haproxy, …)
-  aws --region R [--region R2]     Read-only inventory of KMS keys, ACM certificates, load balancer policies
+  aws --region R [--region R2]     Read-only inventory of KMS keys, ACM certificates, load balancers, API Gateway, CloudFront
+  azure --subscription S | --vault URL   Read-only inventory of Key Vault keys and certificates, Application Gateway TLS
+  gcp --project P                  Read-only inventory of Cloud KMS keys, load balancer SSL policies and certificates
 
 Upgrade
   plan <location>                  Show what migrate would change (dry run)
@@ -148,6 +150,8 @@ var commands = map[string]command{
 	"pqcheck":     cmdPQCheck,
 	"remediate":   cmdRemediate,
 	"aws":         cmdAWS,
+	"azure":       cmdAzure,
+	"gcp":         cmdGCP,
 	"misuse":      cmdMisuse,
 	"migrate":     cmdMigrate,
 	"demo":        cmdDemo,
@@ -843,12 +847,16 @@ func cmdAWS(e *env, args []string) error {
 		return err
 	}
 	scan.ToolVersion = rewrap.Version
-	res := cloudscan.ScanAWS(e.ctx, clients, scan.Options{SecrecyYears: *secrecy})
-	if err := emit(e, res, *format, *out); err != nil {
+	return emitCloud(e, cloudscan.ScanAWS(e.ctx, clients, scan.Options{SecrecyYears: *secrecy}), *format, *out, *failOn)
+}
+
+// emitCloud writes a cloud inventory and applies the --fail-on gate.
+func emitCloud(e *env, res *scan.Result, format, out, failOn string) error {
+	if err := emit(e, res, format, out); err != nil {
 		return err
 	}
-	if *failOn != "" {
-		gate, err := algo.ParseRisk(*failOn)
+	if failOn != "" {
+		gate, err := algo.ParseRisk(failOn)
 		if err != nil {
 			return err
 		}
@@ -859,6 +867,49 @@ func cmdAWS(e *env, args []string) error {
 		}
 	}
 	return nil
+}
+
+func cmdAzure(e *env, args []string) error {
+	fs := newFlags(e, "azure")
+	var subs, vaults multiFlag
+	fs.Var(&subs, "subscription", "subscription ID: inventory its key vaults and application gateways (repeatable)")
+	fs.Var(&vaults, "vault", "key vault URL, https://NAME.vault.azure.net (repeatable)")
+	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 || len(subs)+len(vaults) == 0 {
+		return exitError{exitUsage, "azure needs --subscription or --vault (read-only; tokens from AZURE_MANAGEMENT_TOKEN and AZURE_ACCESS_TOKEN, or managed identity; access: " + cloudscan.AzurePermissionsDoc + ")"}
+	}
+	scan.ToolVersion = rewrap.Version
+	res := cloudscan.ScanAzure(e.ctx, cloudscan.AzureConfig{Subscriptions: subs, Vaults: vaults,
+		ARMToken: kms.AzureManagementToken, VaultToken: kms.AzureDefaultToken}, scan.Options{SecrecyYears: *secrecy})
+	return emitCloud(e, res, *format, *out, *failOn)
+}
+
+func cmdGCP(e *env, args []string) error {
+	fs := newFlags(e, "gcp")
+	var projects, locations multiFlag
+	fs.Var(&projects, "project", "project ID (repeatable)")
+	fs.Var(&locations, "location", "Cloud KMS location to list (repeatable; default: all)")
+	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 || len(projects) == 0 {
+		return exitError{exitUsage, "gcp needs at least one --project (read-only; token from GOOGLE_OAUTH_ACCESS_TOKEN or the metadata server; permissions: " + cloudscan.GCPPermissionsDoc + ")"}
+	}
+	scan.ToolVersion = rewrap.Version
+	res := cloudscan.ScanGCP(e.ctx, cloudscan.GCPConfig{Projects: projects, Locations: locations, Token: kms.GCPDefaultToken}, scan.Options{SecrecyYears: *secrecy})
+	return emitCloud(e, res, *format, *out, *failOn)
 }
 
 func cmdMisuse(e *env, args []string) error {

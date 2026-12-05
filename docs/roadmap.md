@@ -175,10 +175,12 @@ builds; findings will state their evidence and confidence.
 can fail, so teams hesitate to enable them.
 
 *Status: done for the path test (`rewrap pqcheck`), configuration guidance
-for nine platforms (`rewrap remediate`) and AWS (KMS, Certificate Manager,
-load balancers; `rewrap aws`). See [Safe rollout](rollout.md). Not yet:
-Azure and Google Cloud scanners, and a dedicated PKI view beyond the
-certificate inventory.*
+for nine platforms (`rewrap remediate`), AWS (KMS, Certificate Manager,
+load balancers, API Gateway, CloudFront; `rewrap aws`), Azure (Key Vault,
+Application Gateway; `rewrap azure`) and Google Cloud (Cloud KMS, load
+balancer SSL policies, certificates; `rewrap gcp`). See
+[Safe rollout](rollout.md). Not yet: Azure Front Door, Google Certificate
+Manager, and a dedicated PKI view beyond the certificate inventory.*
 
 **Build.**
 

@@ -159,3 +159,14 @@ func (a *Azure) Unwrap(r rwp.Recipient) ([]byte, error) {
 	}
 	return a.call("unwrapkey", r.Wrapped)
 }
+
+// AzureManagementToken reads AZURE_MANAGEMENT_TOKEN or asks the managed
+// identity endpoint for an Azure Resource Manager token (used by the
+// read-only Azure inventory).
+func AzureManagementToken(ctx context.Context) (string, error) {
+	if t := os.Getenv("AZURE_MANAGEMENT_TOKEN"); t != "" {
+		return t, nil
+	}
+	return cachedMetadataToken(ctx, "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fmanagement.azure.com%2F",
+		map[string]string{"Metadata": "true"})
+}
