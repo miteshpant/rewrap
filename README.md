@@ -122,6 +122,34 @@ original. Full specification: [spec/RWP-v1.md](./spec/RWP-v1.md).
 The default recipient type, `X25519MLKEM768`, combines X25519 with ML-KEM-768
 (FIPS 203) so the data stays safe if either algorithm holds.
 
+## See it work
+
+All screenshots show real command output on sample data.
+
+**Upgrade the lock, keep the box.** RSA-encrypted OpenPGP archives become
+post-quantum OpenPGP in place, same names and format, each file verified
+before it replaces the original ([guide](docs/migrating.md)). age files work
+the same way.
+
+![Upgrading OpenPGP archives in place](docs/assets/cli-openpgp-upgrade.png)
+
+**The cryptography you don't own.** Libraries inside binaries, jars and
+container images, with what each version can do and the evidence
+([guide](docs/supply-chain.md)).
+
+![Finding cryptographic libraries](docs/assets/cli-libs.png)
+
+**Turn it on without breaking things.** Test that a network path carries the
+larger post-quantum handshake before switching, then get the exact
+configuration ([guide](docs/rollout.md)).
+
+![Testing network paths and getting configuration](docs/assets/cli-pqcheck.png)
+
+**Catch the mistakes AI will find first.** Crypto misuse in Go, with SARIF,
+suppressions and safe automatic fixes ([rules and benchmark](docs/misuse.md)).
+
+![Finding and fixing crypto misuse](docs/assets/cli-misuse.png)
+
 ## Use it from Go
 
 ```go
@@ -184,6 +212,20 @@ allowed locally. See [docs/control-plane.md](docs/control-plane.md).
 REWRAP_ADMIN_TOKEN=change-me rewrap-server --addr :8080 --db rewrap.db
 REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
 ```
+
+### From findings to a plan
+
+The **Plan** page (Enterprise) groups findings into systems with owners and
+target dates, ranks them with a score that explains itself, tracks accepted
+risks and suppliers, and updates as scans and migrations run
+([guide](docs/planning.md)). The same plan is available from the open-source
+CLI with `rewrap board`.
+
+![Migration plan](docs/assets/plan.png)
+
+One click produces a self-contained, printable report for leadership:
+
+![Board report](docs/assets/board-report.png)
 
 ## SDKs
 

@@ -39,6 +39,8 @@ Teams that use OpenPGP can keep using it: Rewrap re-encrypts each message to
 a **post-quantum OpenPGP key**, and the result is still an OpenPGP file with
 the same name.
 
+![Upgrading OpenPGP archives in place](assets/cli-openpgp-upgrade.png)
+
 ```bash
 # 1. Create a post-quantum OpenPGP key (v6: ML-DSA-65 + Ed25519 signing key,
 #    ML-KEM-768 + X25519 encryption subkey).

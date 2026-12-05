@@ -5,6 +5,8 @@ libraries, container base images, appliances, cloud services. You cannot
 change that code, but you can know where it is, what it can do, and who has
 to fix it.
 
+![rewrap libs output](assets/cli-libs.png)
+
 ## Find cryptographic libraries
 
 `rewrap libs` reads executables, shared libraries, Java archives, unpacked

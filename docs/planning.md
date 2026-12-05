@@ -4,6 +4,8 @@ A scan answers "what is at risk". Leadership asks different questions: what
 comes first, who owns it, when will it be done, and what have we decided not
 to fix yet. Planning turns findings into that answer.
 
+![Migration plan in the control plane](assets/plan.png)
+
 It works the same way in two places:
 
 - **CLI (open source):** `rewrap board` reads saved scans and a planning file
@@ -11,6 +13,10 @@ It works the same way in two places:
 - **Control plane (Enterprise):** the **Plan** page uses the latest scan of
   every source, keeps the planning file centrally, and adds a trend from the
   scan history.
+
+The board report:
+
+![Board report](assets/board-report.png)
 
 ## The planning file
 

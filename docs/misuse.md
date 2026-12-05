@@ -4,6 +4,8 @@ Capable AI will find implementation mistakes (reused nonces, predictable
 randomness, weak key derivation) long before anyone breaks the mathematics.
 `rewrap misuse` finds them in Go code today.
 
+![rewrap misuse output](assets/cli-misuse.png)
+
 ```bash
 rewrap misuse .                          # summary
 rewrap misuse . -o misuse.sarif          # for GitHub code scanning

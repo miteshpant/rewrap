@@ -6,6 +6,8 @@ firewalls, proxies and load balancers mishandle a ClientHello split across
 segments: connections hang or reset. That fear, more than missing software,
 is why teams hesitate. Rewrap gives you three tools to remove it.
 
+![rewrap pqcheck and remediate output](assets/cli-pqcheck.png)
+
 ## 1. Test the path first: `rewrap pqcheck`
 
 ```bash
