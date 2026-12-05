@@ -55,8 +55,8 @@ git checkout v<version>
 ./scripts/repro-check.sh v<version>      # builds twice and compares
 ```
 
-Compare the printed hashes with `BINARIES-SHA256SUMS` from the release (use
-the Go version named in `go.mod`). `rewrap-server-ee` embeds the licence
+Compare the printed hashes with `BINARIES-SHA256SUMS` from the release (Go
+selects the toolchain named on the `toolchain` line of `go.mod`). `rewrap-server-ee` embeds the licence
 vendor key, so it matches only when you set `VENDOR_PUBKEY` to the published
 key; every other binary matches as is.
 

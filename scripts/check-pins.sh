@@ -12,3 +12,10 @@ if [ -n "$bad" ]; then
   echo "$bad" >&2
   exit 1
 fi
+# Container base images: pinned by digest for the same reason.
+bad=$(grep -HnE '^FROM\s' Dockerfile | grep -vE '@sha256:[0-9a-f]{64}' || true)
+if [ -n "$bad" ]; then
+  echo "base images not pinned by digest:" >&2
+  echo "$bad" >&2
+  exit 1
+fi
