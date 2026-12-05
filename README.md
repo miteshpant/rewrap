@@ -158,6 +158,7 @@ files of any size in constant memory. A KMS can be plugged in with
 | `rewrap inspect <file>` | Show an RWP header (no key needed) |
 | `rewrap keygen` / `keys` / `policies` | Manage the local keyring and list policies |
 | `rewrap report <scan.json>` | Convert a saved scan |
+| `rewrap board --config plan.json <scan.json>...` | Prioritized migration plan: board report, CSV work list or JSON ([planning](docs/planning.md)) |
 | `rewrap demo [dir]` | Generate sample data |
 
 S3 uses the standard AWS credential chain. Set `REWRAP_S3_ENDPOINT` for MinIO
@@ -227,6 +228,7 @@ post-quantum TLS key exchange:
 | Scanner: 17 file formats, filesystem and S3, HTML/JSON/SARIF/CSV/CycloneDX reports | Done |
 | Migration: verified rewrap and OpenPGP import, dry run, resumable journal | Done |
 | Standards-first migration: OpenPGP and age files upgraded in place to post-quantum OpenPGP / age (`rewrap pgp keygen`, `rewrap age keygen`, `openpgp-pq` / `age-pq` policies, `--keep-original`) | Done (roadmap phase 1.1, 1.2) |
+| Migration planning: systems, owners, target dates, explained priority scores, exceptions with approver and expiry, board report, CSV work list (`rewrap board`; Plan page in Enterprise) | Done (roadmap phase 2) |
 | Control plane: server, web UI, agents with local allowlists, central policies, hash-chained audit log | Done |
 | KMS backends: Vault/OpenBao Transit, AWS KMS, Google Cloud KMS, Azure Key Vault | Done |
 | Python and TypeScript SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done |

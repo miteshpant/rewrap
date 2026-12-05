@@ -426,3 +426,38 @@ func TestAgeUpgradeFlow(t *testing.T) {
 		t.Fatal("age file not upgraded")
 	}
 }
+
+func TestBoardCommand(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	if r := cli(t, "", "demo", data); r.code != 0 {
+		t.Fatalf("demo: %+v", r)
+	}
+	scanFile := filepath.Join(dir, "scan.json")
+	if r := cli(t, "", "scan", data, "--format", "json", "-o", scanFile); r.code != 0 && r.code != 3 {
+		t.Fatalf("scan: %+v", r)
+	}
+	cfg := filepath.Join(dir, "plan.json")
+	os.WriteFile(cfg, []byte(`{"organization":"Example Corp","systems":[{"id":"demo","name":"Demo data","owner":"sec@example.com",
+		"classification":"restricted","exposure":"backup","patterns":["`+filepath.ToSlash(data)+`"],"target_date":"2027-06-30"}]}`), 0o600)
+	html := filepath.Join(dir, "board.html")
+	if r := cli(t, "", "board", "--config", cfg, "-o", html, scanFile); r.code != 0 {
+		t.Fatalf("board: %+v", r)
+	}
+	b, _ := os.ReadFile(html)
+	if !strings.Contains(string(b), "Demo data") || !strings.Contains(string(b), "Example Corp") {
+		t.Fatal("board report missing system or organization")
+	}
+	r := cli(t, "", "board", "--config", cfg, "--format", "csv", scanFile)
+	if r.code != 0 || !strings.HasPrefix(r.stdout, "score,location") || !strings.Contains(r.stdout, "demo") {
+		t.Fatalf("csv: %+v", r)
+	}
+	r = cli(t, "", "board", "--format", "json", scanFile)
+	if r.code != 0 || !strings.Contains(r.stdout, `"top_risks"`) {
+		t.Fatalf("json without config: %+v", r)
+	}
+	os.WriteFile(cfg, []byte(`{"exceptions":[{"id":"x","pattern":"/","reason":"r"}]}`), 0o600)
+	if r := cli(t, "", "board", "--config", cfg, scanFile); r.code == 0 || !strings.Contains(r.stderr, "approver") {
+		t.Fatalf("invalid config accepted: %+v", r)
+	}
+}

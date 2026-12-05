@@ -1,6 +1,7 @@
 // Package ee assembles the Rewrap Enterprise extensions for rewrap-server:
 // single sign-on, user accounts and roles, personal API tokens, compliance
-// packs, organization-wide CBOM, audit export and SIEM forwarding.
+// packs, organization-wide CBOM, migration planning and board reports, audit
+// export and SIEM forwarding.
 //
 // Build the server with `go build -tags ee ./cmd/rewrap-server` and point
 // REWRAP_EE_CONFIG at a JSON file (see docs/enterprise.md).
@@ -18,6 +19,7 @@ import (
 	"github.com/miteshpant/rewrap/ee/auditx"
 	"github.com/miteshpant/rewrap/ee/compliance"
 	"github.com/miteshpant/rewrap/ee/license"
+	"github.com/miteshpant/rewrap/ee/planning"
 	"github.com/miteshpant/rewrap/ee/sso"
 	"github.com/miteshpant/rewrap/ee/users"
 	"github.com/miteshpant/rewrap/server"
@@ -62,7 +64,7 @@ func Extensions(c Config) ([]server.Extension, error) {
 		ttl = d
 	}
 	u := users.New(users.Config{SessionTTL: ttl, SecureCookie: c.SecureCookie})
-	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, &license.Extension{File: c.LicenseFile}}
+	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, &license.Extension{File: c.LicenseFile}, &planning.Extension{}}
 	if c.SSO != nil {
 		exts = append(exts, sso.New(*c.SSO, u))
 	}

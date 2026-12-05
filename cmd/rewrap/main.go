@@ -31,6 +31,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/migrate"
 	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/pkg/pgp"
+	"github.com/miteshpant/rewrap/pkg/plan"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/readiness"
 	"github.com/miteshpant/rewrap/pkg/report"
@@ -48,6 +49,8 @@ Inventory
   scan <path|s3://bucket/prefix>   Find cryptographic material and score its exposure
   scan tls://host[:port] ssh://host   Check endpoints for post-quantum key exchange (or --targets file)
   report <scan.json> -o <file>     Convert a saved scan to html, json, sarif or csv
+  board --config plan.json <scan.json>...   Prioritized migration plan and board report
+                                   (html, json or csv): systems, owners, target dates, exceptions
   inspect <file>                   Show the header of an RWP file (no key needed)
 
 Upgrade
@@ -120,6 +123,7 @@ var commands = map[string]command{
 	"scan":     cmdScan,
 	"report":   cmdReport,
 	"plan":     cmdPlan,
+	"board":    cmdBoard,
 	"migrate":  cmdMigrate,
 	"demo":     cmdDemo,
 	"sign":     cmdSign,
@@ -581,6 +585,85 @@ func cmdReport(e *env, args []string) error {
 		f = report.FormatForPath(*out)
 	}
 	return emit(e, &res, f, *out)
+}
+
+func cmdBoard(e *env, args []string) error {
+	fs := newFlags(e, "board")
+	cfgPath := fs.String("config", "", "planning file: systems, owners, target dates and exceptions (JSON)")
+	format := fs.String("format", "", "html, json or csv (default: from -o extension, else html)")
+	out := fs.String("o", "", "output file (default stdout)")
+	org := fs.String("org", "", "organization name shown in the report")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return exitError{exitUsage, "board needs one or more saved scans (rewrap scan <location> --format json -o scan.json)"}
+	}
+	cfg := &plan.Config{}
+	if *cfgPath != "" {
+		b, err := os.ReadFile(*cfgPath)
+		if err != nil {
+			return err
+		}
+		if cfg, err = plan.ParseConfig(b); err != nil {
+			return fmt.Errorf("%s: %w", *cfgPath, err)
+		}
+	}
+	var results []*scan.Result
+	for _, path := range pos {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var res scan.Result
+		if err := json.Unmarshal(b, &res); err != nil {
+			return fmt.Errorf("%s is not a rewrap JSON scan: %w", path, err)
+		}
+		results = append(results, &res)
+	}
+	p := plan.Build(results, cfg.Systems, cfg.Exceptions, time.Now())
+	p.Organization = cfg.Organization
+	if *org != "" {
+		p.Organization = *org
+	}
+	f := *format
+	if f == "" {
+		switch strings.ToLower(filepath.Ext(*out)) {
+		case ".json":
+			f = "json"
+		case ".csv":
+			f = "csv"
+		default:
+			f = "html"
+		}
+	}
+	var w io.Writer = e.stdout
+	if *out != "" {
+		file, err := os.Create(*out)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		w = file
+	}
+	switch f {
+	case "html":
+		err = plan.Board(w, p, plan.BoardOptions{})
+	case "csv":
+		err = plan.CSV(w, p)
+	case "json":
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		err = enc.Encode(p)
+	default:
+		return exitError{exitUsage, "unknown format " + f + " (html, json or csv)"}
+	}
+	if err == nil && *out != "" {
+		fmt.Fprintf(e.stderr, "%d at risk, %d ready, %d accepted, %d overdue systems → %s\n",
+			p.Totals.AtRisk, p.Totals.Ready, p.Totals.Excepted, p.Totals.Overdue, *out)
+	}
+	return err
 }
 
 func loadPGPKeys(paths []string, passphrase string) (openpgp.EntityList, error) {

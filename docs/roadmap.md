@@ -69,6 +69,10 @@ original" as an option.
 **Problem.** Scans produce thousands of findings. Leaders need to know what
 comes first, who owns it, and when it will be done.
 
+*Status: done. See [Migration planning](planning.md). PDF export is the
+browser's print of the board report; Jira export is the CSV work list.
+Vendor dependencies join the report with phase 4.*
+
 **Build.**
 
 1. **Systems and owners:** group findings into systems (by location patterns,

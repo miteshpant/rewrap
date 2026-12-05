@@ -271,21 +271,21 @@ const views = {
     v.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Policies'), h('div', { class: 'muted' }, 'Applications and migrations name a policy; the algorithm behind it is decided here.'))),
       table([
         { label: 'Name', render: p => [h('strong', {}, p.name), p.name === ps.default ? h('span', { class: 'muted' }, ' (default)') : null] },
-        { label: 'Format', render: p => p.format === 'openpgp' ? 'OpenPGP' : 'RWP' },
+        { label: 'Format', render: p => ({ openpgp: 'OpenPGP', age: 'age' })[p.format] || 'RWP' },
         { label: 'Recipient type', render: p => h('code', {}, p.kem) },
         { label: 'Secrecy', num: true, render: p => (p.secrecy_years || 0) + ' y' },
         { label: 'Status', render: p => p.deprecated ? pill('deprecated', 'c-high') : pill('active', 'c-none') },
         { label: 'Description', render: p => p.description || '' },
       ], ps.policies));
     if (can('admin')) {
-      const custom = { default: ps.default, policies: ps.policies.filter(p => !['pq-hybrid', 'pq-hybrid-25y', 'pq-fips', 'cnsa2', 'openpgp-pq', 'legacy-x25519'].includes(p.name)) };
+      const custom = { default: ps.default, policies: ps.policies.filter(p => !['pq-hybrid', 'pq-hybrid-25y', 'pq-fips', 'cnsa2', 'openpgp-pq', 'age-pq', 'legacy-x25519'].includes(p.name)) };
       const ta = h('textarea', { id: 'pjson', class: 'mono', spellcheck: 'false' });
       ta.value = JSON.stringify(custom, null, 2);
       v.append(h('h2', {}, 'Custom policies'), h('form', { class: 'card', onsubmit: async e => {
         e.preventDefault();
         let body; try { body = JSON.parse(ta.value); } catch (err) { toast('Invalid JSON: ' + err.message); return; }
         try { await api('PUT', '/api/v1/policies', body); toast('Policies saved'); route(); } catch (err) { toast(err.message); }
-      } }, h('label', { for: 'pjson' }, 'JSON, merged over the built-in policies. RWP recipient types: X25519MLKEM768, P256MLKEM768, MLKEM1024, kms:aws, kms:gcp, kms:azure, kms:vault. OpenPGP policies: "format": "openpgp" with kem ML-KEM-768+X25519 or ML-KEM-1024+X448.'), ta,
+      } }, h('label', { for: 'pjson' }, 'JSON, merged over the built-in policies. RWP recipient types: X25519MLKEM768, P256MLKEM768, MLKEM1024, kms:aws, kms:gcp, kms:azure, kms:vault. OpenPGP policies: "format": "openpgp" with kem ML-KEM-768+X25519 or ML-KEM-1024+X448. age policies: "format": "age" with kem mlkem768x25519.'), ta,
         h('button', { class: 'btn primary', type: 'submit', style: 'margin-top:10px' }, 'Save policies')));
     }
   },
@@ -307,6 +307,47 @@ const views = {
       hasExt('audit-export') ? h('div', { class: 'actions', style: 'margin-top:12px' },
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/audit/export?format=jsonl', 'rewrap-audit.jsonl') }, 'Export JSON lines'),
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/audit/export?format=cef', 'rewrap-audit.cef') }, 'Export CEF')) : null);
+  },
+
+  async plan(v) {
+    const [p, cfg] = await Promise.all([api('GET', '/api/v1/ee/plan'), api('GET', '/api/v1/ee/plan/config')]);
+    const t = p.totals;
+    v.append(h('div', { class: 'head' },
+      h('div', {}, h('h1', {}, 'Migration plan'), h('div', { class: 'muted' }, 'Findings from the latest scans, grouped into systems with owners and target dates, highest priority first.')),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn primary', onclick: () => openBlob('/api/v1/ee/plan?format=html') }, 'Board report'),
+        h('button', { class: 'btn', onclick: () => download('/api/v1/ee/plan?format=csv', 'rewrap-plan.csv') }, 'CSV'),
+        h('button', { class: 'btn', onclick: () => download('/api/v1/ee/plan', 'rewrap-plan.json') }, 'JSON'))));
+    v.append(h('div', { class: 'tiles' },
+      [[t.progress + '%', 'ready'], [t.at_risk, 'at risk'], [t.overdue_systems, 'systems overdue'], [t.excepted, 'accepted risks'], [t.unassigned, 'at risk without an owner']]
+        .map(([n, l]) => h('div', { class: 'card tile' }, h('strong', {}, String(n)), h('div', { class: 'muted' }, l)))));
+    v.append(h('h2', {}, 'Systems'), table([
+      { label: 'System', render: s => [h('strong', {}, s.system.name), h('div', { class: 'muted' }, (s.system.patterns || []).join(', '))] },
+      { label: 'Owner', render: s => s.system.owner || '' },
+      { label: 'Target', render: s => s.system.target_date || 'not set' },
+      { label: 'Progress', num: true, render: s => s.progress + '%' },
+      { label: 'At risk', num: true, render: s => s.at_risk },
+      { label: 'Status', render: s => s.overdue ? pill('overdue', 'c-critical') : s.at_risk === 0 ? pill('done', 'c-none') : pill('on track', 'c-low') },
+    ], p.systems, 'No systems yet. Define them below to assign owners and target dates.'));
+    v.append(h('h2', {}, 'Top risks'), table([
+      { label: 'Score', num: true, render: i => h('strong', {}, String(i.priority.score)) },
+      { label: 'Location', cls: 'wrap', render: i => h('code', {}, i.finding.location) },
+      { label: 'System', render: i => i.system || h('span', { class: 'muted' }, 'unassigned') },
+      { label: 'Why', cls: 'wrap', render: i => i.priority.factors.map(f => `${f.why} (+${f.points})`).join('; ') },
+    ], p.top_risks, 'Nothing at risk.'));
+    if ((p.expired_exceptions || []).length) {
+      v.append(h('div', { class: 'card error', style: 'margin-top:12px' }, `${plural(p.expired_exceptions.length, 'exception')} expired: ` + p.expired_exceptions.map(e => e.id).join(', ') + '. The findings they covered are back in the plan.'));
+    }
+    if (can('admin')) {
+      const ta = h('textarea', { id: 'plancfg', class: 'mono', spellcheck: 'false' });
+      ta.value = JSON.stringify(cfg, null, 2);
+      v.append(h('h2', {}, 'Systems and exceptions'), h('form', { class: 'card', onsubmit: async e => {
+        e.preventDefault();
+        let body; try { body = JSON.parse(ta.value); } catch (err) { toast('Invalid JSON: ' + err.message); return; }
+        try { await api('PUT', '/api/v1/ee/plan/config', body); toast('Plan saved'); route(); } catch (err) { toast(err.message); }
+      } }, h('label', { for: 'plancfg' }, 'Systems: id, name, owner, classification (public, internal, confidential, restricted), secrecy_years, exposure (internet, third-party, backup, internal), patterns (location prefixes or globs), target_date (YYYY-MM-DD). Exceptions: id, pattern, reason, approver, expires (required; exceptions cannot be permanent).'), ta,
+        h('button', { class: 'btn primary', type: 'submit', style: 'margin-top:10px' }, 'Save plan')));
+    }
   },
 
   async compliance(v) {
@@ -394,7 +435,8 @@ function poll() {
 
 async function route(quiet) {
   const name = (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'overview';
-  if (name === 'compliance' || name === 'users' || name === 'tokens') { if (!hasExt(name === 'compliance' ? 'compliance' : 'users')) { location.hash = '#/'; return; } }
+  const needs = { compliance: 'compliance', plan: 'planning', users: 'users', tokens: 'users' }[name];
+  if (needs && !hasExt(needs)) { location.hash = '#/'; return; }
   const fn = views[name] || views.overview;
   document.querySelectorAll('.side a').forEach(a => a.classList.toggle('active', a.dataset.route === name));
   const v = h('div');

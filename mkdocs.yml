@@ -35,6 +35,7 @@ nav:
   - Roadmap: roadmap.md
   - Scanning: scanning.md
   - Migrating: migrating.md
+  - Migration planning: planning.md
   - Go SDK: sdk.md
   - Python and TypeScript SDKs: sdks.md
   - Key management (KMS): kms.md
