@@ -308,6 +308,21 @@ post-quantum TLS key exchange:
 Six phases, from standards-first migration to AI-era misuse detection: see
 [docs/roadmap.md](docs/roadmap.md).
 
+## Support the project
+
+Rewrap is free for everyone, every feature included. If it helps your
+organization, please consider
+**[sponsoring its development on GitHub](https://github.com/sponsors/miteshpant)**.
+Sponsorship pays for maintenance, new scanners and an independent
+cryptographic audit.
+
+**Commercial support.** Support contracts, help rolling out Rewrap,
+post-quantum migration assessments, custom integrations and training are
+available. [Open a commercial support request](https://github.com/miteshpant/rewrap/issues/new?template=commercial-support.yml)
+(no confidential details in the public request) and the maintainer will
+follow up privately. Security vulnerabilities go through
+[private reporting](SECURITY.md), not issues.
+
 ## Licensing
 
 Rewrap is free and open source, every feature included. Libraries, SDKs,

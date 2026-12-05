@@ -1,0 +1,37 @@
+name: Commercial support
+description: Support contracts, help with a rollout, migration assessments, or custom work.
+title: "[Commercial support] "
+labels: [commercial-support]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for your interest. This issue is public: do not include confidential details,
+        hostnames, findings or credentials. The maintainer will reply here and continue privately.
+  - type: input
+    id: org
+    attributes:
+      label: Organization
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What do you need?
+      multiple: true
+      options:
+        - Support contract (response times, private security fixes)
+        - Help rolling out Rewrap (agents, control plane, SSO)
+        - Post-quantum migration assessment
+        - Custom scanner, integration or feature
+        - Training
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Scope and timeline
+      description: Size of the environment, deadlines (for example CNSA 2.0 or PCI DSS), and how you would like to be contacted.
+    validations:
+      required: true
