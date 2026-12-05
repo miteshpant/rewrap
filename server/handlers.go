@@ -880,8 +880,24 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request, _ *api.Princi
 		}
 		minRisk = rk
 	}
-	where := []string{`f.scan_id IN (SELECT s.id FROM scans s WHERE ` + latestCond + `)`, `f.risk >= ?`}
-	args := []any{int(minRisk)}
+	_, ids, err := s.latestScans()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if len(ids) == 0 {
+		writeJSON(w, 200, []scan.Finding{})
+		return
+	}
+	// "+f.scan_id" keeps SQLite from choosing the scan_id index: walking
+	// findings_order lets it stop at the row limit instead of sorting
+	// every finding of every source.
+	where := []string{`+f.scan_id IN (?` + strings.Repeat(`,?`, len(ids)-1) + `)`, `f.risk >= ?`}
+	args := make([]any, 0, len(ids)+3)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	args = append(args, int(minRisk))
 	if v := q.Get("format"); v != "" {
 		where, args = append(where, `f.format = ?`), append(args, v)
 	}
