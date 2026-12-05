@@ -82,7 +82,7 @@ next to it, so anyone can see why one item comes first and challenge it.
 | Secrecy horizon | 0–35 | Data that must stay secret for 25+ years is the main "harvest now, decrypt later" target. |
 | Exposure | 10–20 | Internet-facing or shared with third parties: 20; backups: 15; internal: 10. |
 | Cryptographic risk | 0–30 | The finding's risk level (critical 30, high 22, medium 12, low 5). |
-| Effort | 3–15 | Quick wins first: header-only rewraps 15, re-encryption with the current key 8, manual changes 3. |
+| Effort | 3–15 | Quick wins first: RWP upgrades with Rewrap's own keys 15, re-encryption with another tool's key 8, manual changes 3. |
 
 Findings with no cryptographic risk score 0 and count as **ready**.
 Progress is ready items out of all items, *including accepted risks*:

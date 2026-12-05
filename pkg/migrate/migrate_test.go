@@ -9,9 +9,11 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -244,6 +246,59 @@ func TestItemsAreSortedAndExplained(t *testing.T) {
 	for _, it := range rep.Items {
 		if it.Status == StatusSkipped && it.Reason == "" {
 			t.Fatalf("skipped item without reason: %+v", it)
+		}
+	}
+}
+
+// Harvest now, decrypt later: an attacker kept the pre-migration copy and
+// later recovers its data key (by breaking the classical recipient). By
+// default migration re-encrypts with a fresh data key, so that key must not
+// open the upgraded file.
+func TestDefaultMigrationRekeys(t *testing.T) {
+	f := setup(t)
+	old := read(t, f, "backups/2019.rwp")
+	rep, err := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range rep.Items {
+		if it.Key == "backups/2019.rwp" && (it.Action != ActionRekey || it.Status != StatusDone) {
+			t.Fatalf("item %+v", it)
+		}
+	}
+	upgraded := read(t, f, "backups/2019.rwp")
+	_, oldDEK, err := rwp.UnwrapDEK(bytes.NewReader(old), f.client.Identities()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, newDEK, err := rwp.UnwrapDEK(bytes.NewReader(upgraded), f.client.Identities()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(oldDEK, newDEK) {
+		t.Fatal("the upgraded file still uses the pre-migration data key")
+	}
+	oh, _ := rwp.HeaderLength(old)
+	nh, _ := rwp.HeaderLength(upgraded)
+	graft := append(append([]byte{}, old[:oh]...), upgraded[nh:]...)
+	if _, err := f.client.DecryptStream(io.Discard, bytes.NewReader(graft)); err == nil {
+		t.Fatal("the old copy's key decrypts the upgraded payload")
+	}
+	pt, err := f.client.Decrypt(upgraded)
+	if err != nil || !bytes.Equal(pt, f.legacy["backups/2019.rwp"]) {
+		t.Fatalf("upgraded content wrong: %v", err)
+	}
+}
+
+func TestHeaderOnlyIsExplicitAndWarns(t *testing.T) {
+	f := setup(t)
+	rep, err := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", HeaderOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range rep.Items {
+		if it.Key == "backups/2019.rwp" && (it.Action != ActionRewrap || !strings.Contains(it.Reason, "older copies")) {
+			t.Fatalf("header-only item must say older copies stay exposed: %+v", it)
 		}
 	}
 }

@@ -252,7 +252,7 @@ var riskPoints = map[algo.Risk]int{algo.RiskNone: 0, algo.RiskLow: 5, algo.RiskM
 //	secrecy horizon  0-35  years the data must stay secret (25+ = 35)
 //	exposure         10-20 internet or third parties > backups > internal
 //	crypto risk      0-30  the finding's risk level
-//	effort           3-15  quick wins first: header-only rewrap > re-encrypt > manual
+//	effort           3-15  quick wins first: RWP upgrade > re-encrypt with another key > manual
 func Score(f scan.Finding, sys *System) Priority {
 	if f.Risk == algo.RiskNone && !f.QuantumVulnerable {
 		return Priority{Factors: []Factor{{"crypto risk", 0, "no cryptographic risk found"}}}
@@ -277,7 +277,7 @@ func Score(f scan.Finding, sys *System) Priority {
 	var ew string
 	switch f.Migrate {
 	case scan.MigrateRewrap:
-		eff, ew = 15, "quick win: header-only rewrap, no plaintext or downtime"
+		eff, ew = 15, "quick win: RWP upgrade with rewrap migrate, no other key or downtime"
 	case scan.MigrateWithKey:
 		eff, ew = 8, "re-encrypt with the current key"
 	default:

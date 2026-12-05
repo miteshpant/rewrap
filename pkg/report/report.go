@@ -201,7 +201,7 @@ var funcs = template.FuncMap{
 	"migrateLabel": func(m string) string {
 		switch m {
 		case scan.MigrateRewrap:
-			return "Header-only rewrap"
+			return "Rewrap migrate (RWP, no other key needed)"
 		case scan.MigrateWithKey:
 			return "Decrypt & re-encrypt (needs key)"
 		}

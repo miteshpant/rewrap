@@ -146,6 +146,12 @@ new header (new `policy`, new `recipients`, same `salt`, `chunk` and `aead`)
 with a new MAC, and copies the payload unchanged. It SHOULD verify the new
 file by decrypting it before replacing the old one.
 
+A rewrap keeps the DEK. Whoever holds a copy of the file from before the
+rewrap and can unwrap the DEK from one of its old recipients (for example by
+breaking a classical recipient key) can decrypt the rewrapped file as well.
+To protect against "harvest now, decrypt later" when older copies may exist,
+implementations SHOULD re-encrypt with a fresh DEK and salt instead.
+
 ## Compliance
 
 A file is compliant with a policy when its `policy` equals the policy name and

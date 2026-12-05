@@ -102,6 +102,9 @@ type JobRequest struct {
 	Location     string `json:"location"`
 	Policy       string `json:"policy,omitempty"`
 	SecrecyYears int    `json:"secrecy_years,omitempty"`
+	// HeaderOnly migrates RWP files by rewriting only the header (the data
+	// key stays the same: older copies stay exposed). Default: re-encrypt.
+	HeaderOnly bool `json:"header_only,omitempty"`
 }
 
 // Job is a unit of work for an agent.
@@ -113,6 +116,7 @@ type Job struct {
 	Location     string         `json:"location"`
 	Policy       string         `json:"policy,omitempty"`
 	SecrecyYears int            `json:"secrecy_years,omitempty"`
+	HeaderOnly   bool           `json:"header_only,omitempty"`
 	Status       string         `json:"status"`
 	CreatedBy    string         `json:"created_by,omitempty"`
 	Created      time.Time      `json:"created"`

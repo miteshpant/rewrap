@@ -65,7 +65,7 @@ A live sample report is published at
 
 | Format | What it reports | Automatic upgrade |
 | --- | --- | --- |
-| RWP (Rewrap) | Policy, recipient algorithms, key IDs | Header-only rewrap |
+| RWP (Rewrap) | Policy, recipient algorithms, key IDs | Re-encryption with a fresh data key (or header-only rewrap) |
 | OpenPGP messages (binary and armored) | RSA / ECDH / ElGamal / ML-KEM recipients, symmetric ciphers, missing integrity protection | **In place to post-quantum OpenPGP** (`--policy openpgp-pq`), or import to RWP |
 | OpenPGP keys | Algorithm and size, unencrypted secret keys | Manual (rotate) |
 | age | X25519, ssh-rsa, ssh-ed25519, ML-KEM-768 hybrid, scrypt recipients | **In place to post-quantum age** (`--policy age-pq`) |
@@ -109,15 +109,21 @@ flowchart LR
       H[Header: policy, recipients<br/>DEK wrapped per key] --> M[Header MAC]
       M --> P[Payload: AES-256-GCM chunks<br/>keyed by the DEK]
     end
-    H -. rewrap replaces only this .-> H2[New header:<br/>DEK wrapped with<br/>X25519 + ML-KEM-768]
+    P -. migrate: decrypt, re-encrypt .-> N[New file: fresh DEK<br/>wrapped with X25519 + ML-KEM-768]
 ```
 
-Every file has its own random data key (DEK). The payload is encrypted once
-with that key; the header carries the DEK wrapped for each recipient key. To
-upgrade, Rewrap unwraps the DEK with the old key, wraps it with the new one,
-writes a new authenticated header and copies the payload byte for byte. Each
-upgraded file is verified by decrypting it fully before it replaces the
+Every file has its own random data key (DEK). The payload is encrypted with
+it; the header carries the DEK wrapped for each recipient key. To upgrade,
+Rewrap decrypts the file with the old key and re-encrypts it with a **fresh
+data key** wrapped for the post-quantum key. Each upgraded file is verified
+by decrypting it and comparing the plaintext hash before it replaces the
 original. Full specification: [spec/RWP-v1.md](./spec/RWP-v1.md).
+
+Why a fresh key: an attacker who recorded the old file can decrypt it once
+the old key is broken, and if the upgrade kept the same data key, the new
+file with it. `--header-only` rewrites only the header (much faster, payload
+copied byte for byte) for data where no older copies can exist; see
+[Migrating](docs/migrating.md#old-copies-and-harvest-now-decrypt-later).
 
 The default recipient type, `X25519MLKEM768`, combines X25519 with ML-KEM-768
 (FIPS 203) so the data stays safe if either algorithm holds.
@@ -270,7 +276,7 @@ post-quantum TLS key exchange:
 
 | Area | Status |
 | --- | --- |
-| RWP format, hybrid X25519 + ML-KEM-768, streaming, header-only rewrap | Done |
+| RWP format, hybrid X25519 + ML-KEM-768, streaming, verified re-encryption (header-only rewrap optional) | Done |
 | Go SDK: encrypt/decrypt/rewrap by policy, pluggable KMS providers | Done |
 | Local keyring with rotation, public-key import/export | Done |
 | Scanner: 17 file formats, filesystem and S3, HTML/JSON/SARIF/CSV/CycloneDX reports | Done |

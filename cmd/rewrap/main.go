@@ -1076,6 +1076,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	fs.Var(&ageRecipients, "age-recipient", "post-quantum age recipient (age1pq1…) or a file of them (repeatable; age policies)")
 	journal := fs.String("journal", "", "progress journal (JSONL) used to resume interrupted runs")
 	replace := fs.Bool("replace-original", false, "delete imported originals after a verified write")
+	headerOnly := fs.Bool("header-only", false, "RWP: rewrite only the header (fast; the data key stays the same, so older copies of each file stay exposed once the old key is broken). Default: re-encrypt with a fresh data key")
 	keep := fs.Bool("keep-original", false, "openpgp policies: write the post-quantum copy next to the original (name.pq.gpg) instead of replacing it")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	jsonOut := fs.Bool("json", false, "print the migration report as JSON")
@@ -1128,7 +1129,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 		}
 	}
 	rep, err := migrate.Run(e.ctx, st, cl, migrate.Options{
-		Target: *pol, DryRun: dryRun, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: *keep, AgeIdentities: ageIdentities, AgeRecipients: ageRcpts, Journal: *journal,
+		Target: *pol, DryRun: dryRun, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: *keep, HeaderOnly: *headerOnly, AgeIdentities: ageIdentities, AgeRecipients: ageRcpts, Journal: *journal,
 		ReplaceOriginal: *replace, Workers: *workers,
 	})
 	if err != nil {

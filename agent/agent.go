@@ -347,7 +347,7 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 			}
 			ageRcpts = append(ageRcpts, rs...)
 		}
-		opts := migrate.Options{AgeIdentities: ageIDs, AgeRecipients: ageRcpts, Target: job.Policy, DryRun: job.Kind == api.JobPlan, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: a.cfg.KeepOriginal, Workers: a.cfg.Workers}
+		opts := migrate.Options{AgeIdentities: ageIDs, AgeRecipients: ageRcpts, Target: job.Policy, DryRun: job.Kind == api.JobPlan, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: a.cfg.KeepOriginal, Workers: a.cfg.Workers, HeaderOnly: job.HeaderOnly}
 		if job.Kind == api.JobMigrate {
 			if err := os.MkdirAll(a.cfg.StateDir, 0o700); err != nil {
 				return failed("%v", err)

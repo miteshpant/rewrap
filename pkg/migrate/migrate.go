@@ -50,7 +50,8 @@ const (
 
 // Actions.
 const (
-	ActionRewrap     = "rewrap"
+	ActionRewrap     = "rewrap" // header-only: new key wrapping, same data key and payload
+	ActionRekey      = "rekey"  // full re-encryption with a fresh data key
 	ActionImportPGP  = "import-pgp"
 	ActionUpgradePGP = "upgrade-openpgp"
 	ActionUpgradeAge = "upgrade-age"
@@ -73,7 +74,13 @@ type Options struct {
 	AgeIdentities   []age.Identity     // age policies: current identities to decrypt, and the new one to verify
 	AgeRecipients   []age.Recipient    // age policies: post-quantum (age1pq1) recipients to upgrade to
 	ReplaceOriginal bool               // delete imported originals after a verified write
-	Progress        func(Item)
+	// HeaderOnly upgrades RWP files by rewriting only the header: fast, but
+	// the data key and payload stay the same, so anyone holding an older copy
+	// of the file (backups, previous object versions, an attacker's
+	// recording) can still decrypt it once the old key is broken. The
+	// default re-encrypts with a fresh data key.
+	HeaderOnly bool
+	Progress   func(Item)
 }
 
 // Item is the outcome for one object.
@@ -267,12 +274,19 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 			it.Status, it.Reason, it.Action = StatusSkipped, "already compliant", ActionNone
 			return it, true
 		}
-		it.Action = ActionRewrap
+		it.Action = ActionRekey
+		if r.o.HeaderOnly {
+			it.Action = ActionRewrap
+			it.Reason = headerOnlyNote
+		}
 		if r.o.DryRun {
 			it.Status = StatusPlanned
 			return it, true
 		}
-		return r.rewrap(ctx, it), true
+		if r.o.HeaderOnly {
+			return r.rewrap(ctx, it), true
+		}
+		return r.rekey(ctx, it), true
 
 	case scan.FormatOpenPGP:
 		if r.format == policy.FormatOpenPGP {
@@ -315,6 +329,36 @@ func tempFile() (*os.File, error) { return os.CreateTemp("", "rewrap-migrate-*")
 func cleanup(f *os.File) {
 	f.Close()
 	os.Remove(f.Name())
+}
+
+const headerOnlyNote = "header-only: the data key is unchanged, so older copies of this file stay exposed once the old key is broken"
+
+// rekey re-encrypts an RWP object with a fresh data key and verifies the
+// result decrypts to the same plaintext.
+func (r *runner) rekey(ctx context.Context, it Item) Item {
+	src, err := r.st.Open(ctx, it.Key)
+	if err != nil {
+		return fail(it, err)
+	}
+	tmp, err := tempFile()
+	if err != nil {
+		src.Close()
+		return fail(it, err)
+	}
+	defer cleanup(tmp)
+	sum, err := r.c.RekeyStream(tmp, src, r.o.Target)
+	src.Close()
+	if err != nil {
+		return fail(it, err)
+	}
+	if err := r.verify(tmp, sum); err != nil {
+		return fail(it, fmt.Errorf("verification failed, original left untouched: %w", err))
+	}
+	if err := r.put(ctx, it.Key, tmp); err != nil {
+		return fail(it, err)
+	}
+	it.Status, it.Output = StatusDone, it.Location
+	return it
 }
 
 // rewrap replaces the header of an RWP object and verifies the result.

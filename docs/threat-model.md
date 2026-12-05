@@ -45,8 +45,12 @@ the security of third-party KMS and HSM services themselves.
   modification, truncation, reordering and extension are detected.
 - Header metadata is authenticated **but not encrypted**. Do not put secrets
   in `meta`.
-- Header-only rewrap changes recipients without touching the payload; it needs
-  an old private key and cannot be done by someone who only has the files.
+- Migration re-encrypts with a fresh data key by default. A header-only
+  rewrap (`--header-only`) keeps the data key and payload: anyone holding a
+  copy from before the upgrade can decrypt the upgraded file too once the old
+  key is broken, so it is only for data with no older copies. Either way,
+  older copies (backups, previous object versions, recordings) remain
+  protected only by the old key.
 
 ### Migration engine
 

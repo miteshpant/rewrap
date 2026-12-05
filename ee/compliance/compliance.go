@@ -253,7 +253,7 @@ func nistPQC(in Input) []Control {
 			broken, "%d objects use algorithms that are broken or disallowed today (for example 3DES, RC4, MD5, ZipCrypto, RSA below 2048 bits).",
 			"No broken or disallowed algorithms found."),
 		failIf(in, "PQC-5", "No data remains under deprecated policies", "Organizational policy (crypto agility)",
-			deprecated, "%d RWP objects are still under a deprecated policy. Run a migrate job to the current policy (header-only).",
+			deprecated, "%d RWP objects are still under a deprecated policy. Run a migrate job to the current policy (re-encrypts with a fresh data key).",
 			"No RWP objects under deprecated policies."),
 	}
 }

@@ -143,6 +143,7 @@ var migrations = []string{
 	`ALTER TABLE scans ADD COLUMN errors INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE scans ADD COLUMN assessment TEXT NOT NULL DEFAULT 'complete'`,
 	`ALTER TABLE audit ADD COLUMN hv INTEGER NOT NULL DEFAULT 1`, // hash format version
+	`ALTER TABLE jobs ADD COLUMN header_only INTEGER NOT NULL DEFAULT 0`,
 }
 
 func migrateSchema(db *sql.DB) error {

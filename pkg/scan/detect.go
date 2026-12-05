@@ -55,7 +55,7 @@ const adviceReanchor = "Classical signature: countersign it with a hybrid post-q
 
 // How a finding can be migrated.
 const (
-	MigrateRewrap  = "rewrap"            // header-only upgrade, no plaintext needed
+	MigrateRewrap  = "rewrap"            // RWP: rewrap migrate re-encrypts with its own keys
 	MigrateWithKey = "decrypt-reencrypt" // needs the current private key or passphrase
 	MigrateManual  = "manual"            // rotate keys / reissue certificates
 )
@@ -228,7 +228,7 @@ func detectRWP(_ string, data []byte, o Options) *Finding {
 			if f.minRisk < algo.RiskLow {
 				f.minRisk = algo.RiskLow
 			}
-			f.Advice = fmt.Sprintf("Run `rewrap migrate --policy %s` (header-only, no re-encryption).", o.Target)
+			f.Advice = fmt.Sprintf("Run `rewrap migrate --policy %s` (re-encrypts with a fresh data key).", o.Target)
 		}
 	}
 	return f

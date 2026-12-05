@@ -206,7 +206,7 @@ func allowed(loc string, sources []string) bool {
 
 // ---------------------------------------------------------------- jobs
 
-const jobCols = `j.id, j.kind, j.agent_id, COALESCE(a.name,''), j.location, COALESCE(j.policy,''), COALESCE(j.secrecy_years,0),
+const jobCols = `j.id, j.kind, j.agent_id, COALESCE(a.name,''), j.location, COALESCE(j.policy,''), COALESCE(j.secrecy_years,0), j.header_only,
  j.status, COALESCE(j.created_by,''), j.created, j.started, j.finished, COALESCE(j.error,''), COALESCE(j.scan_id,''), COALESCE(j.result,'')`
 
 func scanJob(row interface{ Scan(...any) error }) (api.Job, error) {
@@ -214,7 +214,7 @@ func scanJob(row interface{ Scan(...any) error }) (api.Job, error) {
 	var created string
 	var started, finished sql.NullString
 	var result string
-	err := row.Scan(&j.ID, &j.Kind, &j.AgentID, &j.AgentName, &j.Location, &j.Policy, &j.SecrecyYears,
+	err := row.Scan(&j.ID, &j.Kind, &j.AgentID, &j.AgentName, &j.Location, &j.Policy, &j.SecrecyYears, &j.HeaderOnly,
 		&j.Status, &j.CreatedBy, &created, &started, &finished, &j.Error, &j.ScanID, &result)
 	if err != nil {
 		return j, err
@@ -306,8 +306,8 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request, p *api.Princi
 		return
 	}
 	id := newID("job_")
-	_, err = s.db.Exec(`INSERT INTO jobs(id, kind, agent_id, location, policy, secrecy_years, status, created_by, created) VALUES(?,?,?,?,?,?,?,?,?)`,
-		id, in.Kind, in.AgentID, in.Location, in.Policy, in.SecrecyYears, api.StatusQueued, p.Name, now())
+	_, err = s.db.Exec(`INSERT INTO jobs(id, kind, agent_id, location, policy, secrecy_years, status, created_by, created, header_only) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		id, in.Kind, in.AgentID, in.Location, in.Policy, in.SecrecyYears, api.StatusQueued, p.Name, now(), in.HeaderOnly)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return

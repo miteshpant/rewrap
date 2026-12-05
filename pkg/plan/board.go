@@ -74,7 +74,7 @@ th{background:#f6f8fa}.bar{display:inline-block;vertical-align:middle;margin-rig
 
 <h2>How priorities are scored</h2>
 <p class="why">Each item scores 0–100: how long the data must stay secret (up to 35), exposure (internet or third parties 20, backups 15, internal 10),
-cryptographic risk (up to 30) and effort (header-only rewraps 15, re-encryption 8, manual changes 3, so quick wins come first).
+cryptographic risk (up to 30) and effort (RWP upgrades with Rewrap's own keys 15, re-encryption with another tool's key 8, manual changes 3, so quick wins come first).
 Accepted risks are excluded until their expiry date.</p>
 </body></html>
 `))
