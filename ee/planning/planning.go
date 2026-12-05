@@ -12,6 +12,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/miteshpant/rewrap/pkg/cbom"
 	"github.com/miteshpant/rewrap/pkg/plan"
 	"github.com/miteshpant/rewrap/server"
 	"github.com/miteshpant/rewrap/server/api"
@@ -37,6 +38,7 @@ func (x *Extension) Register(s *server.Server) error {
 	s.Route("GET /api/v1/ee/plan", api.RoleViewer, x.plan)
 	s.Route("GET /api/v1/ee/plan/config", api.RoleViewer, x.getConfig)
 	s.Route("PUT /api/v1/ee/plan/config", api.RoleAdmin, x.putConfig)
+	s.Route("POST /api/v1/ee/plan/cbom", api.RoleOperator, x.importCBOM)
 	return nil
 }
 
@@ -77,8 +79,29 @@ func (x *Extension) putConfig(w http.ResponseWriter, r *http.Request, p *api.Pri
 	server.WriteJSON(w, 200, c)
 }
 
+// importCBOM stores a supplier's CycloneDX CBOM as a scan, so its findings
+// join the inventory and the plan (attributed with ?vendor=<id>).
+func (x *Extension) importCBOM(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	vendor := r.URL.Query().Get("vendor")
+	if vendor == "" {
+		server.WriteError(w, 400, "vendor is required (?vendor=<id from the planning file>)")
+		return
+	}
+	res, err := cbom.Read(http.MaxBytesReader(w, r.Body, 64<<20), cbom.ReadOptions{Vendor: vendor})
+	if err != nil {
+		server.WriteError(w, 400, err.Error())
+		return
+	}
+	id, err := x.s.ImportScan(p.Name, res)
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	server.WriteJSON(w, 201, map[string]any{"id": id, "findings": len(res.Findings), "quantum_vulnerable": res.Summary.QuantumVulnerable})
+}
+
 func summary(c *plan.Config) string {
-	b, _ := json.Marshal(map[string]int{"systems": len(c.Systems), "exceptions": len(c.Exceptions)})
+	b, _ := json.Marshal(map[string]int{"systems": len(c.Systems), "exceptions": len(c.Exceptions), "vendors": len(c.Vendors)})
 	return string(b)
 }
 
@@ -93,7 +116,7 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 		server.WriteError(w, 500, err.Error())
 		return
 	}
-	pl := plan.Build(results, c.Systems, c.Exceptions, x.Now())
+	pl := plan.Build(results, c.Systems, c.Exceptions, x.Now(), c.Vendors...)
 	pl.Organization = c.Organization
 	if pl.Trend, err = x.trend(); err != nil {
 		server.WriteError(w, 500, err.Error())

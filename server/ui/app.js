@@ -335,6 +335,28 @@ const views = {
       { label: 'System', render: i => i.system || h('span', { class: 'muted' }, 'unassigned') },
       { label: 'Why', cls: 'wrap', render: i => i.priority.factors.map(f => `${f.why} (+${f.points})`).join('; ') },
     ], p.top_risks, 'Nothing at risk.'));
+    if ((p.vendors || []).length) {
+      v.append(h('h2', {}, 'Vendor dependencies'), table([
+        { label: 'Vendor', render: x => [h('strong', {}, x.vendor.name), h('div', { class: 'muted' }, x.vendor.contact || '')] },
+        { label: 'Post-quantum status', render: x => x.no_plan ? pill('no plan', 'c-critical') : x.vendor.status },
+        { label: 'At risk', num: true, render: x => x.at_risk },
+        { label: 'Committed', render: x => x.vendor.due_date || '' },
+        { label: 'Notes', cls: 'wrap', render: x => [x.mismatch ? 'claims deployed, but findings are quantum-vulnerable' : '', x.overdue ? 'overdue' : '', x.stale ? 'not reviewed in the last year' : ''].filter(Boolean).join('; ') },
+      ], p.vendors));
+      if (can('operator')) {
+        const sel = h('select', { 'aria-label': 'Vendor' }, p.vendors.map(x => h('option', { value: x.vendor.id }, x.vendor.name)));
+        const file = h('input', { type: 'file', accept: '.json', 'aria-label': 'CycloneDX CBOM file' });
+        v.append(h('form', { class: 'card', style: 'margin-top:12px', onsubmit: async e => {
+          e.preventDefault();
+          if (!file.files[0]) { toast('Choose a CBOM file'); return; }
+          try {
+            const r = await fetch('/api/v1/ee/plan/cbom?vendor=' + encodeURIComponent(sel.value), { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json', 'X-Rewrap-CSRF': '1' }, body: await file.files[0].text(), credentials: 'same-origin' });
+            const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText);
+            toast(`Imported ${plural(j.findings, 'finding')} (${j.quantum_vulnerable} quantum-vulnerable)`); route();
+          } catch (err) { toast(err.message); }
+        } }, h('label', {}, 'Import a supplier\'s CycloneDX CBOM'), h('div', { class: 'actions' }, sel, file, h('button', { class: 'btn', type: 'submit' }, 'Import'))));
+      }
+    }
     if ((p.expired_exceptions || []).length) {
       v.append(h('div', { class: 'card error', style: 'margin-top:12px' }, `${plural(p.expired_exceptions.length, 'exception')} expired: ` + p.expired_exceptions.map(e => e.id).join(', ') + '. The findings they covered are back in the plan.'));
     }
@@ -345,7 +367,7 @@ const views = {
         e.preventDefault();
         let body; try { body = JSON.parse(ta.value); } catch (err) { toast('Invalid JSON: ' + err.message); return; }
         try { await api('PUT', '/api/v1/ee/plan/config', body); toast('Plan saved'); route(); } catch (err) { toast(err.message); }
-      } }, h('label', { for: 'plancfg' }, 'Systems: id, name, owner, classification (public, internal, confidential, restricted), secrecy_years, exposure (internet, third-party, backup, internal), patterns (location prefixes or globs), target_date (YYYY-MM-DD). Exceptions: id, pattern, reason, approver, expires (required; exceptions cannot be permanent).'), ta,
+      } }, h('label', { for: 'plancfg' }, 'Systems: id, name, owner, classification (public, internal, confidential, restricted), secrecy_years, exposure (internet, third-party, backup, internal), patterns (location prefixes or globs), target_date (YYYY-MM-DD). Exceptions: id, pattern, reason, approver, expires (required; exceptions cannot be permanent). Vendors: id, name, contact, status (unknown, no-plan, planned, available, deployed), patterns, roadmap, evidence, due_date, last_reviewed.'), ta,
         h('button', { class: 'btn primary', type: 'submit', style: 'margin-top:10px' }, 'Save plan')));
     }
   },

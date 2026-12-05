@@ -36,6 +36,9 @@ nav:
   - Scanning: scanning.md
   - Migrating: migrating.md
   - Migration planning: planning.md
+  - The cryptography you don't own: supply-chain.md
+  - Capability matrix: capabilities.md
+  - Vendor questionnaire: vendor-questionnaire.md
   - Go SDK: sdk.md
   - Python and TypeScript SDKs: sdks.md
   - Key management (KMS): kms.md

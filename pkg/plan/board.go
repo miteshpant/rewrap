@@ -40,6 +40,7 @@ th{background:#f6f8fa}.bar{background:#eaeef2;border-radius:4px;height:8px;width
 <div class="tile"><b>{{.P.Totals.Overdue}}</b>systems overdue</div>
 <div class="tile"><b>{{.P.Totals.Excepted}}</b>accepted risks</div>
 <div class="tile"><b>{{.P.Totals.Unassigned}}</b>at risk without an owner</div>
+{{if .P.Vendors}}<div class="tile"><b>{{.P.Totals.VendorsWithoutPlan}}</b>vendors without a plan</div>{{end}}
 </div>
 {{with .P.Trend}}<h2>Trend: quantum-vulnerable findings</h2><p>{{sparkline .}}</p>{{end}}
 
@@ -57,6 +58,13 @@ th{background:#f6f8fa}.bar{background:#eaeef2;border-radius:4px;height:8px;width
 <td class="why">{{range $i, $f := .Priority.Factors}}{{if $i}}; {{end}}{{$f.Why}} (+{{$f.Points}}){{end}}</td></tr>
 {{else}}<tr><td colspan="4">Nothing at risk.</td></tr>{{end}}
 </table>
+
+{{with .P.Vendors}}<h2>Vendor dependencies</h2>
+<table><tr><th>Vendor</th><th>Post-quantum status</th><th>At risk</th><th>Committed date</th><th>Evidence</th><th>Notes</th></tr>
+{{range .}}<tr><td>{{.Vendor.Name}}</td><td>{{if .NoPlan}}<span class="overdue">no plan</span>{{else}}{{.Vendor.Status}}{{end}}</td><td>{{.AtRisk}}</td>
+<td>{{date .Vendor.DueDate}}</td><td class="why">{{.Vendor.Evidence}}</td>
+<td class="why">{{if .Mismatch}}<span class="overdue">claims deployed, but findings are quantum-vulnerable</span>; {{end}}{{if .Overdue}}<span class="overdue">overdue</span>; {{end}}{{if .Stale}}not reviewed in the last year{{end}}</td></tr>{{end}}
+</table>{{end}}
 
 {{if or .P.Exceptions .P.ExpiredExceptions}}<h2>Accepted risks</h2>
 <table><tr><th>ID</th><th>Scope</th><th>Reason</th><th>Approver</th><th>Expires</th></tr>
@@ -110,14 +118,14 @@ func Board(w io.Writer, p *Plan, o BoardOptions) error {
 // tools or spreadsheets.
 func CSV(w io.Writer, p *Plan) error {
 	cw := csv.NewWriter(w)
-	cw.Write([]string{"score", "location", "format", "risk", "quantum_vulnerable", "system", "owner", "migrate", "exception", "why", "advice"})
+	cw.Write([]string{"score", "location", "format", "risk", "quantum_vulnerable", "system", "owner", "vendor", "migrate", "exception", "why", "advice"})
 	for _, it := range p.Items {
 		var why []string
 		for _, f := range it.Priority.Factors {
 			why = append(why, fmt.Sprintf("%s (+%d)", f.Why, f.Points))
 		}
 		cw.Write([]string{strconv.Itoa(it.Priority.Score), csvSafe(it.Finding.Location), it.Finding.Format, it.Finding.Risk.String(),
-			strconv.FormatBool(it.Finding.QuantumVulnerable), it.System, csvSafe(it.Owner), it.Finding.Migrate, it.Exception,
+			strconv.FormatBool(it.Finding.QuantumVulnerable), it.System, csvSafe(it.Owner), it.Vendor, it.Finding.Migrate, it.Exception,
 			strings.Join(why, "; "), csvSafe(it.Finding.Advice)})
 	}
 	cw.Flush()

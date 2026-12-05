@@ -48,6 +48,7 @@ func (s *Server) routes() {
 	s.Route("POST /api/v1/jobs", api.RoleOperator, s.createJob)
 	s.Route("POST /api/v1/jobs/{id}/cancel", api.RoleOperator, s.cancelJob)
 	s.Route("GET /api/v1/scans", api.RoleViewer, s.listScans)
+	s.Route("POST /api/v1/scans/import", api.RoleOperator, s.importScan)
 	s.Route("GET /api/v1/scans/{id}", api.RoleViewer, s.getScan)
 	s.Route("GET /api/v1/scans/{id}/report", api.RoleViewer, s.scanReport)
 	s.Route("GET /api/v1/inventory", api.RoleViewer, s.inventory)
@@ -418,6 +419,37 @@ func (s *Server) completeJob(w http.ResponseWriter, r *http.Request, p *api.Prin
 	}
 	s.Audit(p.Name, "job.complete", id, detail)
 	writeJSON(w, 200, map[string]string{"status": c.Status})
+}
+
+// ImportAgent is the agent ID recorded for scans imported through the API
+// (for example `rewrap libs` results from CI, or supplier CBOMs).
+const ImportAgent = "import"
+
+// ImportScan stores a scan produced outside an agent. The latest import per
+// source replaces the previous one in the inventory.
+func (s *Server) ImportScan(actor string, res *scan.Result) (string, error) {
+	if res.Source == "" {
+		return "", errors.New("scan source is required")
+	}
+	id, err := s.storeScan(api.Job{AgentID: ImportAgent, Location: res.Source}, res)
+	if err == nil {
+		s.Audit(actor, "scan.import", res.Source, fmt.Sprintf("%d findings", len(res.Findings)))
+	}
+	return id, err
+}
+
+func (s *Server) importScan(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	var res scan.Result
+	if err := readJSON(r, &res, 64<<20); err != nil {
+		writeErr(w, 400, "invalid scan: "+err.Error())
+		return
+	}
+	id, err := s.ImportScan(p.Name, &res)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 201, map[string]string{"id": id})
 }
 
 func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {

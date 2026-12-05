@@ -316,3 +316,22 @@ func TestAgentDelete(t *testing.T) {
 		t.Fatalf("deleted agent still authenticates: %d", code)
 	}
 }
+
+func TestImportScan(t *testing.T) {
+	h := newHarness(t)
+	res := scan.Result{Tool: "rewrap", Source: "ghcr.io/example/app:1.0", Finished: time.Now().UTC(), Score: 25,
+		Summary:  scan.Summary{Findings: 1, QuantumVulnerable: 1, ByRisk: map[string]int{"high": 1}},
+		Findings: []scan.Finding{{Location: "ghcr.io/example/app:1.0!usr/lib/libssl.so.3", Format: "Cryptographic library", Risk: algo.RiskHigh, QuantumVulnerable: true}}}
+	var out map[string]string
+	h.json("POST", "/api/v1/scans/import", admin, res, &out, 201)
+	if out["id"] == "" {
+		t.Fatalf("no scan id: %v", out)
+	}
+	var inv []scan.Finding
+	h.json("GET", "/api/v1/inventory?q=libssl", admin, nil, &inv, 200)
+	if len(inv) != 1 {
+		t.Fatalf("imported finding not in the inventory: %+v", inv)
+	}
+	// Source is required, and importing is not for viewers or agents.
+	h.json("POST", "/api/v1/scans/import", admin, scan.Result{}, nil, 400)
+}

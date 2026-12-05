@@ -136,6 +136,13 @@ runs continuously, and the threat model and review status are public.
 libraries, appliances, cloud services. It cannot be changed directly, only
 tracked and pushed.
 
+*Status: done for OpenSSL, Go, Java runtimes and Bouncy Castle (`rewrap libs`,
+[capability matrix](capabilities.md)), supplier CBOM import, and the vendor
+register in the plan and board report ([guide](supply-chain.md)). Not yet:
+BoringSSL/AWS-LC, libgcrypt, GnuTLS, NSS and .NET (no reliable version
+markers or not yet implemented); pulling images straight from a registry
+(use `docker save`).*
+
 **Build.**
 
 1. **Binary and container scanning:** identify cryptographic libraries and

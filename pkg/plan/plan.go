@@ -60,11 +60,30 @@ type Exception struct {
 	Ticket   string `json:"ticket,omitempty"`
 }
 
+// Vendor statuses: what the supplier has told you about post-quantum support.
+var vendorStatuses = map[string]bool{"unknown": true, "no-plan": true, "planned": true, "available": true, "deployed": true}
+
+// Vendor is a supplier whose products contain cryptography you cannot change
+// yourself.
+type Vendor struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Contact      string   `json:"contact,omitempty"`
+	Products     []string `json:"products,omitempty"`
+	Patterns     []string `json:"patterns,omitempty"` // locations of their software; findings imported with --vendor <id> match too
+	Status       string   `json:"status"`             // unknown, no-plan, planned, available, deployed
+	Roadmap      string   `json:"roadmap,omitempty"`  // what they committed to
+	Evidence     string   `json:"evidence,omitempty"` // link or reference to their statement, CBOM or test
+	DueDate      string   `json:"due_date,omitempty"` // when they committed to deliver
+	LastReviewed string   `json:"last_reviewed,omitempty"`
+}
+
 // Config holds the planning inputs maintained by people.
 type Config struct {
 	Organization string      `json:"organization,omitempty"`
 	Systems      []System    `json:"systems"`
 	Exceptions   []Exception `json:"exceptions,omitempty"`
+	Vendors      []Vendor    `json:"vendors,omitempty"`
 }
 
 const dateLayout = "2006-01-02"
@@ -101,6 +120,25 @@ func (c *Config) Validate() error {
 		}
 		if s.TargetDate != "" && !validDate(s.TargetDate) {
 			errs = append(errs, fmt.Errorf("%s: target_date %q is not YYYY-MM-DD", where, s.TargetDate))
+		}
+	}
+	vIDs := map[string]bool{}
+	for i, v := range c.Vendors {
+		where := fmt.Sprintf("vendors[%d] (%s)", i, v.ID)
+		if v.ID == "" || v.Name == "" {
+			errs = append(errs, fmt.Errorf("%s: id and name are required", where))
+		}
+		if vIDs[v.ID] {
+			errs = append(errs, fmt.Errorf("%s: duplicate id", where))
+		}
+		vIDs[v.ID] = true
+		if !vendorStatuses[v.Status] {
+			errs = append(errs, fmt.Errorf("%s: status %q must be unknown, no-plan, planned, available or deployed", where, v.Status))
+		}
+		for _, d := range []string{v.DueDate, v.LastReviewed} {
+			if d != "" && !validDate(d) {
+				errs = append(errs, fmt.Errorf("%s: date %q is not YYYY-MM-DD", where, d))
+			}
 		}
 	}
 	exIDs := map[string]bool{}
@@ -262,6 +300,37 @@ type Item struct {
 	Owner     string       `json:"owner,omitempty"`
 	Priority  Priority     `json:"priority"`
 	Exception string       `json:"exception,omitempty"` // ID of the exception that covers it
+	Vendor    string       `json:"vendor,omitempty"`
+}
+
+// VendorStatus is a supplier's exposure in the inventory.
+type VendorStatus struct {
+	Vendor   Vendor `json:"vendor"`
+	Findings int    `json:"findings"`
+	AtRisk   int    `json:"at_risk"`
+	NoPlan   bool   `json:"no_plan"`  // status unknown or no-plan
+	Overdue  bool   `json:"overdue"`  // past the committed date with findings at risk
+	Mismatch bool   `json:"mismatch"` // claims deployed, but findings are quantum-vulnerable
+	Stale    bool   `json:"stale"`    // not reviewed in the last year
+}
+
+// matchVendor returns the vendor a finding belongs to, or nil.
+func matchVendor(f scan.Finding, vendors []Vendor) *Vendor {
+	for i := range vendors {
+		if f.Labels["vendor"] != "" && f.Labels["vendor"] == vendors[i].ID {
+			return &vendors[i]
+		}
+	}
+	var best *Vendor
+	bestLen := -1
+	for i := range vendors {
+		for _, p := range vendors[i].Patterns {
+			if ok, n := matches(p, f.Location); ok && n > bestLen {
+				best, bestLen = &vendors[i], n
+			}
+		}
+	}
+	return best
 }
 
 // SystemStatus is a system's migration progress.
@@ -285,6 +354,9 @@ type Totals struct {
 	Unassigned int `json:"unassigned"` // at-risk findings outside any system
 	Overdue    int `json:"overdue_systems"`
 	Progress   int `json:"progress"`
+	// VendorsWithoutPlan counts suppliers with findings at risk and no
+	// stated post-quantum plan.
+	VendorsWithoutPlan int `json:"vendors_without_plan"`
 }
 
 // TrendPoint is the number of quantum-vulnerable findings on a date, across
@@ -305,6 +377,7 @@ type Plan struct {
 	Exceptions        []Exception    `json:"exceptions,omitempty"`
 	ExpiredExceptions []Exception    `json:"expired_exceptions,omitempty"`
 	Trend             []TrendPoint   `json:"trend,omitempty"`
+	Vendors           []VendorStatus `json:"vendors,omitempty"`
 }
 
 // TopN is the number of top risks listed.
@@ -313,7 +386,7 @@ const TopN = 10
 func ready(f scan.Finding) bool { return f.Risk == algo.RiskNone && !f.QuantumVulnerable }
 
 // Build scores all findings and computes progress per system.
-func Build(results []*scan.Result, systems []System, exceptions []Exception, now time.Time) *Plan {
+func Build(results []*scan.Result, systems []System, exceptions []Exception, now time.Time, vendors ...Vendor) *Plan {
 	today := now.UTC().Format(dateLayout)
 	p := &Plan{Generated: now.UTC(), Systems: []SystemStatus{}, TopRisks: []Item{}, Items: []Item{}}
 	var active []Exception
@@ -325,6 +398,10 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 		}
 	}
 	p.Exceptions = active
+	vstat := map[string]*VendorStatus{}
+	for _, v := range vendors {
+		vstat[v.ID] = &VendorStatus{Vendor: v}
+	}
 	status := map[string]*SystemStatus{}
 	for _, s := range systems {
 		status[s.ID] = &SystemStatus{System: s}
@@ -343,6 +420,15 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 				if ok, _ := matches(e.Pattern, f.Location); ok && !ready(f) {
 					it.Exception = e.ID
 					break
+				}
+			}
+			var vs *VendorStatus
+			if v := matchVendor(f, vendors); v != nil {
+				it.Vendor = v.ID
+				vs = vstat[v.ID]
+				vs.Findings++
+				if !ready(f) && it.Exception == "" {
+					vs.AtRisk++
 				}
 			}
 			p.Totals.Findings++
@@ -379,6 +465,19 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 		}
 		p.Systems = append(p.Systems, *st)
 	}
+	yearAgo := now.UTC().AddDate(-1, 0, 0).Format(dateLayout)
+	for _, v := range vendors {
+		vs := vstat[v.ID]
+		vs.NoPlan = v.Status == "unknown" || v.Status == "no-plan"
+		vs.Overdue = vs.AtRisk > 0 && v.DueDate != "" && v.DueDate < today
+		vs.Mismatch = vs.AtRisk > 0 && v.Status == "deployed"
+		vs.Stale = v.LastReviewed == "" || v.LastReviewed < yearAgo
+		if vs.NoPlan && vs.AtRisk > 0 {
+			p.Totals.VendorsWithoutPlan++
+		}
+		p.Vendors = append(p.Vendors, *vs)
+	}
+	sort.SliceStable(p.Vendors, func(i, j int) bool { return p.Vendors[i].AtRisk > p.Vendors[j].AtRisk })
 	// Systems: overdue first, then nearest target date, then highest score.
 	sort.SliceStable(p.Systems, func(i, j int) bool {
 		a, b := p.Systems[i], p.Systems[j]

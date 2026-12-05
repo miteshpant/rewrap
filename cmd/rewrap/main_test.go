@@ -473,3 +473,36 @@ func TestVersionVerify(t *testing.T) {
 		}
 	}
 }
+
+func TestLibsCommand(t *testing.T) {
+	dir := t.TempDir()
+	lib := append(bytes.Repeat([]byte("\x7fELF"), 10), []byte("\x00OpenSSL 3.0.13 30 Jan 2024\x00")...)
+	os.WriteFile(filepath.Join(dir, "libcrypto.so.3"), lib, 0o644)
+	r := cli(t, "", "libs", dir, "--format", "json")
+	if r.code != 0 && r.code != 3 || !strings.Contains(r.stdout, "OpenSSL 3.0.13") || !strings.Contains(r.stdout, `"confidence"`) {
+		t.Fatalf("libs: %+v", r)
+	}
+	if r := cli(t, "", "libs", dir, "--fail-on", "high"); r.code != 3 {
+		t.Fatalf("fail-on gate: %+v", r)
+	}
+	if r := cli(t, "", "libs", "--matrix"); r.code != 0 || !strings.Contains(r.stdout, "OpenSSL") || !strings.Contains(r.stdout, "3.5.0") {
+		t.Fatalf("matrix: %+v", r)
+	}
+}
+
+func TestImportCBOM(t *testing.T) {
+	dir := t.TempDir()
+	in := filepath.Join(dir, "acme.cdx.json")
+	os.WriteFile(in, []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"component":{"name":"Gateway","version":"7"}},
+		"components":[{"type":"library","bom-ref":"l","name":"tls"},{"type":"cryptographic-asset","bom-ref":"a","name":"RSA-2048",
+		"cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"pke","nistQuantumSecurityLevel":0}}}],
+		"dependencies":[{"ref":"l","dependsOn":["a"]}]}`), 0o600)
+	out := filepath.Join(dir, "acme.json")
+	if r := cli(t, "", "import-cbom", "--vendor", "acme", "-o", out, in); r.code != 0 {
+		t.Fatalf("import: %+v", r)
+	}
+	r := cli(t, "", "board", "--format", "csv", out)
+	if r.code != 0 || !strings.Contains(r.stdout, "cbom://acme/Gateway 7/tls") {
+		t.Fatalf("imported CBOM not usable by board: %+v", r)
+	}
+}

@@ -268,8 +268,26 @@ func TestPlanningRoutes(t *testing.T) {
 	if code != 200 || !strings.HasPrefix(body, "score,location") {
 		t.Fatalf("csv: %d %s", code, body)
 	}
+	// Supplier CBOM: attributed to the vendor in the plan.
+	if code, body := put(`{"systems":[],"vendors":[{"id":"acme","name":"Acme","status":"unknown"}]}`); code != 200 {
+		t.Fatalf("vendors: %d %s", code, body)
+	}
+	req, _ := http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/cbom?vendor=acme", strings.NewReader(`{"bomFormat":"CycloneDX","specVersion":"1.6",
+		"components":[{"type":"application","bom-ref":"app","name":"Gateway"},{"type":"cryptographic-asset","bom-ref":"a","name":"RSA-2048",
+		"cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"pke","nistQuantumSecurityLevel":0}}}],
+		"dependencies":[{"ref":"app","dependsOn":["a"]}]}`))
+	req.Header.Set("Authorization", "Bearer "+admin)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("cbom import: %v %v", resp.StatusCode, err)
+	}
+	resp.Body.Close()
+	code, body = get(t, hs.URL+"/api/v1/ee/plan")
+	if code != 200 || !strings.Contains(body, `"vendors_without_plan":1`) || !strings.Contains(body, `"vendor":"acme"`) {
+		t.Fatalf("vendor exposure missing from plan: %s", body)
+	}
 	code, body = get(t, hs.URL+"/api/v1/audit")
-	if code != 200 || !strings.Contains(body, "plan.config.update") {
+	if code != 200 || !strings.Contains(body, "plan.config.update") || !strings.Contains(body, "scan.import") {
 		t.Fatalf("config change not audited: %d", code)
 	}
 }

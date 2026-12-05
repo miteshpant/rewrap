@@ -155,3 +155,50 @@ func TestEmptyPlanHasEmptyLists(t *testing.T) {
 		t.Fatalf("empty plan has null lists (clients iterate them): %s", b)
 	}
 }
+
+func TestVendors(t *testing.T) {
+	gw := f("cbom://acme/Gateway 7/tls", algo.RiskHigh, true, scan.MigrateManual)
+	gw.Labels = map[string]string{"vendor": "acme"}
+	res := &scan.Result{Findings: []scan.Finding{
+		gw,
+		f("/opt/globex/bin/agent", algo.RiskHigh, true, scan.MigrateManual),
+		f("/opt/initech/lib/libssl.so.3", algo.RiskNone, false, scan.MigrateManual),
+	}}
+	vendors := []Vendor{
+		{ID: "acme", Name: "Acme", Status: "deployed", Contact: "pq@acme.example", LastReviewed: "2026-10-01"},
+		{ID: "globex", Name: "Globex", Status: "unknown", Patterns: []string{"/opt/globex/"}, DueDate: "2026-11-01"},
+		{ID: "initech", Name: "Initech", Status: "available", Patterns: []string{"/opt/initech/"}, LastReviewed: "2024-01-01"},
+	}
+	p := Build([]*scan.Result{res}, nil, nil, now, vendors...)
+	got := map[string]VendorStatus{}
+	for _, v := range p.Vendors {
+		got[v.Vendor.ID] = v
+	}
+	if a := got["acme"]; a.AtRisk != 1 || !a.Mismatch {
+		t.Fatalf("acme claims deployed but has a vulnerable finding: %+v", a)
+	}
+	if g := got["globex"]; g.AtRisk != 1 || !g.Overdue || !g.NoPlan {
+		t.Fatalf("globex: %+v", g)
+	}
+	if i := got["initech"]; i.AtRisk != 0 || !i.Stale {
+		t.Fatalf("initech: %+v", i)
+	}
+	if p.Totals.VendorsWithoutPlan != 1 {
+		t.Fatalf("totals %+v", p.Totals)
+	}
+	for _, it := range p.Items {
+		if it.Finding.Location == "/opt/globex/bin/agent" && it.Vendor != "globex" {
+			t.Fatalf("item not attributed to vendor: %+v", it)
+		}
+	}
+	var buf bytes.Buffer
+	Board(&buf, p, BoardOptions{})
+	for _, want := range []string{"Vendor dependencies", "Globex", "no plan", "claims deployed"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("board missing %q", want)
+		}
+	}
+	if _, err := ParseConfig([]byte(`{"vendors":[{"id":"v","name":"V","status":"maybe"}]}`)); err == nil {
+		t.Fatal("invalid vendor status accepted")
+	}
+}

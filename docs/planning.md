@@ -60,6 +60,9 @@ It works the same way in two places:
 | `target_date` | The system's migration milestone. A system with work left after this date is **overdue**. |
 | Exceptions | Documented risk acceptances. An approver and an expiry date are required: exceptions cannot be permanent. Expired exceptions are listed and their findings return to the plan. |
 
+Suppliers go in a `vendors` list; see
+[The cryptography you don't own](supply-chain.md#vendor-register).
+
 The file is validated strictly: unknown fields, invalid dates and exceptions
 without an approver or expiry are rejected with every problem listed.
 
@@ -104,6 +107,7 @@ Values that a spreadsheet would treat as formulas are escaped.
 | `GET /api/v1/ee/plan` | viewer | The plan as JSON; `?format=html` for the board report, `?format=csv` for the work list |
 | `GET /api/v1/ee/plan/config` | viewer | The planning file |
 | `PUT /api/v1/ee/plan/config` | admin | Replace the planning file (validated; audited as `plan.config.update`) |
+| `POST /api/v1/ee/plan/cbom?vendor=<id>` | operator | Import a supplier's CycloneDX CBOM (audited as `scan.import`) |
 
 The trend counts quantum-vulnerable findings over the last year: for each day,
 the latest scan of every source known by then. Progress therefore updates

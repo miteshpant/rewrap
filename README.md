@@ -158,6 +158,8 @@ files of any size in constant memory. A KMS can be plugged in with
 | `rewrap inspect <file>` | Show an RWP header (no key needed) |
 | `rewrap keygen` / `keys` / `policies` | Manage the local keyring and list policies |
 | `rewrap report <scan.json>` | Convert a saved scan |
+| `rewrap libs <dir or image.tar>` | Cryptographic libraries in binaries, jars and container images ([guide](docs/supply-chain.md)) |
+| `rewrap import-cbom --vendor V <cbom.json>` | Import a supplier's CycloneDX CBOM |
 | `rewrap board --config plan.json <scan.json>...` | Prioritized migration plan: board report, CSV work list or JSON ([planning](docs/planning.md)) |
 | `rewrap demo [dir]` | Generate sample data |
 
@@ -230,6 +232,7 @@ post-quantum TLS key exchange:
 | Standards-first migration: OpenPGP and age files upgraded in place to post-quantum OpenPGP / age (`rewrap pgp keygen`, `rewrap age keygen`, `openpgp-pq` / `age-pq` policies, `--keep-original`) | Done (roadmap phase 1.1, 1.2) |
 | Migration planning: systems, owners, target dates, explained priority scores, exceptions with approver and expiry, board report, CSV work list (`rewrap board`; Plan page in Enterprise) | Done (roadmap phase 2) |
 | Trust: SLSA provenance, SBOM, Sigstore-signed releases and images, reproducible builds checked in CI, daily fuzzing of every parser, published [threat model](docs/threat-model.md) (`rewrap version --verify`) | Done (roadmap phase 3; external audit not yet done) |
+| Supply chain: cryptographic libraries in binaries, jars and container images (`rewrap libs`), [capability matrix](docs/capabilities.md), supplier CBOM import, vendor register with a [questionnaire](docs/vendor-questionnaire.md) | Done (roadmap phase 4) |
 | Control plane: server, web UI, agents with local allowlists, central policies, hash-chained audit log | Done |
 | KMS backends: Vault/OpenBao Transit, AWS KMS, Google Cloud KMS, Azure Key Vault | Done |
 | Python and TypeScript SDKs, interoperable with Go (shared vectors + CLI round trips in CI) | Done |

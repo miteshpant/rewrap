@@ -26,10 +26,12 @@ import (
 	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/agex"
 	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/cbom"
 	"github.com/miteshpant/rewrap/pkg/demo"
 	"github.com/miteshpant/rewrap/pkg/kem"
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/kms"
+	"github.com/miteshpant/rewrap/pkg/libscan"
 	"github.com/miteshpant/rewrap/pkg/migrate"
 	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/pkg/pgp"
@@ -51,9 +53,12 @@ Inventory
   scan <path|s3://bucket/prefix>   Find cryptographic material and score its exposure
   scan tls://host[:port] ssh://host   Check endpoints for post-quantum key exchange (or --targets file)
   report <scan.json> -o <file>     Convert a saved scan to html, json, sarif or csv
+  import-cbom --vendor V <cbom.json> -o scan.json   Import a supplier's CycloneDX CBOM as a scan
   board --config plan.json <scan.json>...   Prioritized migration plan and board report
                                    (html, json or csv): systems, owners, target dates, exceptions
   inspect <file>                   Show the header of an RWP file (no key needed)
+  libs <dir|image.tar|file>        Find cryptographic libraries (OpenSSL, Go, Java, Bouncy Castle) in
+                                   binaries, root filesystems and docker save images; --matrix lists versions
 
 Upgrade
   plan <location>                  Show what migrate would change (dry run)
@@ -115,24 +120,26 @@ type env struct {
 type command func(e *env, args []string) error
 
 var commands = map[string]command{
-	"version":  cmdVersion,
-	"keygen":   cmdKeygen,
-	"keys":     cmdKeys,
-	"policies": cmdPolicies,
-	"encrypt":  cmdEncrypt,
-	"decrypt":  cmdDecrypt,
-	"inspect":  cmdInspect,
-	"scan":     cmdScan,
-	"report":   cmdReport,
-	"plan":     cmdPlan,
-	"board":    cmdBoard,
-	"migrate":  cmdMigrate,
-	"demo":     cmdDemo,
-	"sign":     cmdSign,
-	"index":    cmdIndex,
-	"pgp":      cmdPGP,
-	"age":      cmdAge,
-	"verify":   cmdVerify,
+	"version":     cmdVersion,
+	"keygen":      cmdKeygen,
+	"keys":        cmdKeys,
+	"policies":    cmdPolicies,
+	"encrypt":     cmdEncrypt,
+	"decrypt":     cmdDecrypt,
+	"inspect":     cmdInspect,
+	"scan":        cmdScan,
+	"report":      cmdReport,
+	"plan":        cmdPlan,
+	"board":       cmdBoard,
+	"libs":        cmdLibs,
+	"import-cbom": cmdImportCBOM,
+	"migrate":     cmdMigrate,
+	"demo":        cmdDemo,
+	"sign":        cmdSign,
+	"index":       cmdIndex,
+	"pgp":         cmdPGP,
+	"age":         cmdAge,
+	"verify":      cmdVerify,
 }
 
 type exitError struct {
@@ -635,6 +642,76 @@ func cmdReport(e *env, args []string) error {
 	return emit(e, &res, f, *out)
 }
 
+func cmdImportCBOM(e *env, args []string) error {
+	fs := newFlags(e, "import-cbom")
+	vendor := fs.String("vendor", "", "supplier name (used in locations and to match vendors in the planning file)")
+	format := fs.String("format", "", "json (default with -o), html, sarif, csv or cyclonedx")
+	out := fs.String("o", "", "output file (default: summary on stdout)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, "import-cbom needs one CycloneDX file"}
+	}
+	f, err := os.Open(pos[0])
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	scan.ToolVersion = rewrap.Version
+	res, err := cbom.Read(f, cbom.ReadOptions{Vendor: *vendor})
+	if err != nil {
+		return fmt.Errorf("%s: %w", pos[0], err)
+	}
+	return emit(e, res, *format, *out)
+}
+
+func cmdLibs(e *env, args []string) error {
+	fs := newFlags(e, "libs")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	matrix := fs.Bool("matrix", false, "print the capability matrix and exit")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if *matrix {
+		tw := tabwriter.NewWriter(e.stdout, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "LIBRARY\tSINCE\tCAPABILITY\tSOURCE")
+		for _, m := range libscan.Matrix() {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", m.Library, m.Since, m.Capability, m.Source)
+		}
+		tw.Flush()
+		fmt.Fprintf(e.stdout, "\nLast verified %s. Details: docs/capabilities.md\n", libscan.MatrixVerified)
+		return nil
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, "libs needs one directory, image tarball (docker save) or file"}
+	}
+	scan.ToolVersion = rewrap.Version
+	res, err := libscan.Scan(e.ctx, pos[0], libscan.Options{})
+	if err != nil {
+		return err
+	}
+	if err := emit(e, res, *format, *out); err != nil {
+		return err
+	}
+	if *failOn != "" {
+		gate, err := algo.ParseRisk(*failOn)
+		if err != nil {
+			return err
+		}
+		for _, f := range res.Findings {
+			if f.Risk >= gate {
+				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
+			}
+		}
+	}
+	return nil
+}
+
 func cmdBoard(e *env, args []string) error {
 	fs := newFlags(e, "board")
 	cfgPath := fs.String("config", "", "planning file: systems, owners, target dates and exceptions (JSON)")
@@ -670,7 +747,7 @@ func cmdBoard(e *env, args []string) error {
 		}
 		results = append(results, &res)
 	}
-	p := plan.Build(results, cfg.Systems, cfg.Exceptions, time.Now())
+	p := plan.Build(results, cfg.Systems, cfg.Exceptions, time.Now(), cfg.Vendors...)
 	p.Organization = cfg.Organization
 	if *org != "" {
 		p.Organization = *org
