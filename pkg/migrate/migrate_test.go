@@ -217,12 +217,39 @@ func TestTamperedFileNotRewritten(t *testing.T) {
 func TestJournalResume(t *testing.T) {
 	f := setup(t)
 	journal := filepath.Join(t.TempDir(), "j.jsonl")
-	os.WriteFile(journal, []byte(`{"key":"backups/2019.rwp","status":"done"}`+"\n"), 0o644)
+	rep, _ := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", Journal: journal})
+	if rep.Counts[StatusDone] == 0 {
+		t.Fatalf("first run: %+v", rep.Counts)
+	}
+	rep, _ = Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", Journal: journal})
+	for _, it := range rep.Items {
+		if it.Key == "backups/2019.rwp" && (it.Status != StatusSkipped || it.Reason != "already migrated (journal)") {
+			t.Fatalf("journaled, unchanged item reprocessed: %+v", it)
+		}
+	}
+}
+
+// The journal must not vouch for a file that changed after it was migrated
+// (for example a backup job wrote it again with legacy cryptography).
+func TestJournalDoesNotTrustChangedFiles(t *testing.T) {
+	f := setup(t)
+	journal := filepath.Join(t.TempDir(), "j.jsonl")
+	Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", Journal: journal})
+	legacy, _ := f.client.Encrypt([]byte("rewritten by a backup job"), "legacy-x25519")
+	os.WriteFile(filepath.Join(f.root, "backups/2019.rwp"), legacy, 0o644)
+	// Entries from older versions carry no content version: not trusted either.
+	jf, _ := os.OpenFile(journal, os.O_APPEND|os.O_WRONLY, 0)
+	jf.WriteString(`{"key":"backups/2020.rwp","status":"done"}` + "\n")
+	jf.Close()
 	rep, _ := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", Journal: journal})
 	for _, it := range rep.Items {
-		if it.Key == "backups/2019.rwp" && it.Status != StatusSkipped {
-			t.Fatalf("journaled item reprocessed: %+v", it)
+		if it.Key == "backups/2019.rwp" && it.Status != StatusDone {
+			t.Fatalf("changed file skipped because of the journal: %+v", it)
 		}
+	}
+	h, _ := rwp.ReadHeader(bytes.NewReader(read(t, f, "backups/2019.rwp")))
+	if h.Policy != "pq-hybrid" {
+		t.Fatalf("file left under %s", h.Policy)
 	}
 }
 

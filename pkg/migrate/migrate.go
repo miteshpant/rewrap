@@ -94,6 +94,10 @@ type Item struct {
 	Output   string `json:"output,omitempty"`
 	Time     string `json:"time,omitempty"`
 
+	// ContentVersion is the version of the content migration wrote; the
+	// journal skips the object on a rerun only while it is unchanged.
+	ContentVersion string `json:"content_version,omitempty"`
+
 	version    string // content version read before migrating (in-place replacement only if unchanged)
 	versionErr error
 }
@@ -113,7 +117,7 @@ type runner struct {
 	st      store.Store
 	c       *rewrap.Client
 	o       Options
-	done    map[string]bool
+	done    map[string]string // journal: key -> content version written by migration
 	mu      sync.Mutex
 	journal *os.File
 	rep     *Report
@@ -155,7 +159,7 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 	if o.Workers <= 0 {
 		o.Workers = 4
 	}
-	r := &runner{format: target.EffectiveFormat(), st: st, c: c, o: o, done: map[string]bool{},
+	r := &runner{format: target.EffectiveFormat(), st: st, c: c, o: o, done: map[string]string{},
 		rep: &Report{Target: o.Target, DryRun: o.DryRun, Started: time.Now().UTC(), Counts: map[string]int{}}}
 	if o.Journal != "" {
 		if err := r.openJournal(); err != nil {
@@ -204,8 +208,8 @@ func (r *runner) openJournal() error {
 		sc := bufio.NewScanner(bytes.NewReader(b))
 		for sc.Scan() {
 			var it Item
-			if json.Unmarshal(sc.Bytes(), &it) == nil && it.Status == StatusDone {
-				r.done[it.Key] = true
+			if json.Unmarshal(sc.Bytes(), &it) == nil && it.Status == StatusDone && it.ContentVersion != "" {
+				r.done[it.Key] = it.ContentVersion
 			}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -251,6 +255,11 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 		it.Status, it.Reason = StatusFailed, "cannot read: "+obj.Err.Error()
 		return it, true
 	}
+	if v := r.done[obj.Key]; v != "" && v == it.version {
+		// Migrated earlier and unchanged since: skip without reading it.
+		it.Status, it.Reason, it.Action = StatusSkipped, "already migrated (journal)", ActionNone
+		return it, true
+	}
 	head, _, err := r.st.ReadHead(ctx, obj.Key, scan.HeadSize)
 	if err != nil {
 		it.Status, it.Reason = StatusFailed, err.Error()
@@ -261,10 +270,6 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 		return it, false
 	}
 	it.Format = f.Format
-	if r.done[obj.Key] {
-		it.Status, it.Reason, it.Action = StatusSkipped, "already migrated (journal)", ActionNone
-		return it, true
-	}
 
 	switch f.Format {
 	case scan.FormatRWP:
@@ -292,9 +297,9 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 			return it, true
 		}
 		if r.o.HeaderOnly {
-			return r.rewrap(ctx, it), true
+			return r.written(ctx, r.rewrap(ctx, it)), true
 		}
-		return r.rekey(ctx, it), true
+		return r.written(ctx, r.rekey(ctx, it)), true
 
 	case scan.FormatOpenPGP:
 		if r.format == policy.FormatOpenPGP {
@@ -486,6 +491,14 @@ func (r *runner) replace(ctx context.Context, it Item, dest string, f *os.File) 
 	return vs.PutIf(ctx, dest, f, st.Size(), it.version)
 }
 
+// written records the version of what migration wrote, for the journal.
+func (r *runner) written(ctx context.Context, it Item) Item {
+	if vs, ok := r.st.(store.Versioned); ok && it.Status == StatusDone {
+		it.ContentVersion, _ = vs.Version(ctx, it.Key)
+	}
+	return it
+}
+
 func (r *runner) put(ctx context.Context, key string, f *os.File) error {
 	st, err := f.Stat()
 	if err != nil {
@@ -524,7 +537,7 @@ func (r *runner) planPGPUpgrade(ctx context.Context, it Item, head []byte) Item 
 		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
 		return it
 	}
-	return r.upgradePGP(ctx, it)
+	return r.written(ctx, r.upgradePGP(ctx, it))
 }
 
 // upgradePGP re-encrypts an OpenPGP message to post-quantum keys and replaces
@@ -642,7 +655,7 @@ func (r *runner) planAgeUpgrade(ctx context.Context, it Item, head []byte) Item 
 		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
 		return it
 	}
-	return r.upgradeAge(ctx, it)
+	return r.written(ctx, r.upgradeAge(ctx, it))
 }
 
 // upgradeAge re-encrypts an age file to post-quantum recipients, streaming,
