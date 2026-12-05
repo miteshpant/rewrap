@@ -52,7 +52,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "\n  Admin token (shown once, stored hashed): %s\n  Set REWRAP_ADMIN_TOKEN to choose your own.\n\n", tok)
 	}
 
-	hs := &http.Server{Addr: *addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	// Uploads of large scans are slow but bounded; idle connections are not kept forever.
+	hs := &http.Server{Addr: *addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 5 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 1 << 20}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {

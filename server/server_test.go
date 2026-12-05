@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/migrate"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/server/api"
 )
@@ -575,5 +576,63 @@ func TestCountsCanBeRaisedNotLowered(t *testing.T) {
 				t.Fatalf("claimed counts below the listing were trusted: %+v", s)
 			}
 		}
+	}
+}
+
+func TestOverviewUsesSummariesNotFullResults(t *testing.T) {
+	h := newHarness(t)
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskCritical), nil, 201)
+	// If the overview parsed full results, this would break it.
+	h.s.DB().Exec(`UPDATE scans SET result = '{"findings": "not parsed"}'`)
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Findings != 2 || ov.ByRisk["critical"] != 1 || ov.ByFormat["OpenPGP message"] != 1 {
+		t.Fatalf("overview from summaries: %+v", ov)
+	}
+}
+
+func TestTrendShowsNewestScans(t *testing.T) {
+	h := newHarness(t)
+	base := time.Now().Add(-2000 * time.Hour).UTC()
+	for i := 0; i < 1500; i++ {
+		h.s.DB().Exec(`INSERT INTO scans(id, agent_id, location, finished, score, objects, findings, qv, critical, high, result) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			fmt.Sprintf("s%d", i), "import", "/a", base.Add(time.Duration(i)*time.Hour).Format(time.RFC3339Nano), 50, 1, 1, 0, 0, 0, "{}")
+	}
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	last := ov.Trend[len(ov.Trend)-1].Time
+	if want := base.Add(1499 * time.Hour); !last.Equal(want) {
+		t.Fatalf("trend ends at %v, newest scan is %v", last, want)
+	}
+}
+
+func TestJobListDoesNotParseReports(t *testing.T) {
+	h := newHarness(t)
+	agentID, tok := h.agent("a", []string{"/data"}, true)
+	var job api.Job
+	h.json("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobPlan, AgentID: agentID, Location: "/data", Policy: "pq-hybrid"}, &job, 201)
+	h.json("POST", "/api/v1/agent/jobs/claim", tok, nil, &job, 200)
+	h.json("POST", "/api/v1/agent/jobs/"+job.ID+"/complete", tok, api.Completion{Status: api.StatusDone,
+		Migration: &migrate.Report{Counts: map[string]int{"planned": 7}}}, nil, 200)
+	h.s.DB().Exec(`UPDATE jobs SET result = 'not json'`)
+	var jobs []api.Job
+	h.json("GET", "/api/v1/jobs", admin, nil, &jobs, 200)
+	if jobs[0].Counts["planned"] != 7 {
+		t.Fatalf("counts: %+v", jobs[0].Counts)
+	}
+}
+
+func TestOldScansArePruned(t *testing.T) {
+	h := newHarness(t)
+	h.s.cfg.KeepScans = 3
+	for i := 0; i < 6; i++ {
+		h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskHigh), nil, 201)
+	}
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/b", algo.RiskHigh), nil, 201)
+	var n, nb int
+	h.s.DB().QueryRow(`SELECT COUNT(*) FROM scans WHERE location = '/a'`).Scan(&n)
+	h.s.DB().QueryRow(`SELECT COUNT(*) FROM scans WHERE location = '/b'`).Scan(&nb)
+	if n != 3 || nb != 1 {
+		t.Fatalf("kept %d scans of /a and %d of /b", n, nb)
 	}
 }

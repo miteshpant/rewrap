@@ -45,8 +45,11 @@ type Config struct {
 	// DisableAdminToken removes the bootstrap admin token (for example once
 	// SSO administrators exist). No new one is generated.
 	DisableAdminToken bool
-	Logger            *slog.Logger  // default: discard
-	OnlineFor         time.Duration // agents seen within this window are online (default 2m)
+	// KeepScans is how many scans are kept per source (default 100); older
+	// ones are deleted when a new one arrives.
+	KeepScans int
+	Logger    *slog.Logger  // default: discard
+	OnlineFor time.Duration // agents seen within this window are online (default 2m)
 }
 
 // Server is the control plane.
@@ -147,6 +150,9 @@ var migrations = []string{
 	`ALTER TABLE jobs ADD COLUMN lease_until TEXT`,
 	`ALTER TABLE jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE jobs ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE scans ADD COLUMN summary TEXT`, // the scan's Summary, so overviews need not parse full results
+	`ALTER TABLE jobs ADD COLUMN counts TEXT`,   // migration outcome counts, so job lists need not parse reports
+	`CREATE INDEX IF NOT EXISTS scans_finished ON scans(finished)`,
 }
 
 func migrateSchema(db *sql.DB) error {
