@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -25,7 +26,7 @@ type S3 struct {
 	bucket string
 	prefix string
 
-	lastUploadParts int // for tests
+	lastUploadParts atomic.Int32 // for tests; written by concurrent uploads
 }
 
 // Objects larger than multipartThreshold are uploaded in parts (a single
@@ -205,7 +206,7 @@ func (s *S3) put(ctx context.Context, key string, r io.Reader, size int64, ifMat
 		in.Body = bytes.NewReader(b)
 		in.ContentLength = aws.Int64(int64(len(b)))
 	}
-	s.lastUploadParts = 1
+	s.lastUploadParts.Store(int32(1))
 	_, err := s.client.PutObject(ctx, in)
 	return conditionErr(err)
 }
@@ -263,7 +264,7 @@ func (s *S3) multipart(ctx context.Context, key string, r io.Reader, a *attrs, i
 	if _, err := s.client.CompleteMultipartUpload(ctx, done); err != nil {
 		return abort(conditionErr(err))
 	}
-	s.lastUploadParts = len(parts)
+	s.lastUploadParts.Store(int32(len(parts)))
 	return nil
 }
 

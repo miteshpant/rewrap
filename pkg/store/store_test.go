@@ -298,8 +298,8 @@ func TestS3LargeObjectsUseMultipart(t *testing.T) {
 	if !bytes.Equal(got, data) {
 		t.Fatalf("multipart upload corrupted the object (%d bytes back)", len(got))
 	}
-	if st.lastUploadParts < 2 {
-		t.Fatalf("large object was not uploaded in parts (%d)", st.lastUploadParts)
+	if st.lastUploadParts.Load() < 2 {
+		t.Fatalf("large object was not uploaded in parts (%d)", st.lastUploadParts.Load())
 	}
 }
 
