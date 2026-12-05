@@ -35,6 +35,7 @@ nav:
   - U.S. government guidance: guidance.md
   - Roadmap: roadmap.md
   - Scanning: scanning.md
+  - Detection benchmark: benchmark.md
   - Migrating: migrating.md
   - Migration planning: planning.md
   - The cryptography you don't own: supply-chain.md
