@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 	"time"
@@ -155,7 +156,7 @@ type detector func(name string, data []byte, o Options) *Finding
 
 var detectors = []detector{
 	detectRWP, detectRWS, detectAge, detectPGP, detectPEM, detectCMS,
-	detectOpenSSL, detectZip, detectJKS, detectDERCert, detectPKCS12, detectJWE,
+	detectOpenSSL, detectZip, detectJKS, detectDERCert, detectDERKey, detectPKCS12, detectJWE,
 	detectCode,
 }
 
@@ -479,6 +480,11 @@ func detectPEM(name string, data []byte, o Options) *Finding {
 		b, rest = pem.Decode(rest)
 		if b == nil {
 			break
+		}
+		// A header and footer with no body (documentation, a template, a
+		// truncated file) is not a key.
+		if len(b.Bytes) == 0 {
+			continue
 		}
 		switch b.Type {
 		case "CERTIFICATE", "TRUSTED CERTIFICATE":
@@ -837,7 +843,106 @@ func detectJKS(_ string, data []byte, _ Options) *Finding {
 	f.addInfo(algo.Info{Name: kind + " key protection", Kind: algo.Symmetric, Risk: algo.RiskHigh,
 		Advice: "Legacy Java keystore with weak (SHA-1/3DES-based) key protection: convert to PKCS#12 with AES-256, or move keys to a KMS/HSM."})
 	f.note("%s keystore", kind)
+	// Certificates are stored in the clear, so the key types are visible.
+	for _, c := range jksCertificates(data) {
+		certInfo(f, c)
+	}
 	return f
+}
+
+// jksCertificates returns the certificates in a JKS or JCEKS keystore:
+// trusted certificate entries and the chains of private key entries. It
+// stops quietly at anything it does not understand (secret key entries in
+// JCEKS are Java-serialized).
+func jksCertificates(data []byte) []*x509.Certificate {
+	r := bytes.NewReader(data[8:])
+	var out []*x509.Certificate
+	read := func(n int) ([]byte, bool) {
+		if n < 0 || n > r.Len() {
+			return nil, false
+		}
+		b := make([]byte, n)
+		_, err := io.ReadFull(r, b)
+		return b, err == nil
+	}
+	readU16 := func() (int, bool) {
+		b, ok := read(2)
+		if !ok {
+			return 0, false
+		}
+		return int(binary.BigEndian.Uint16(b)), true
+	}
+	readU32 := func() (int, bool) {
+		b, ok := read(4)
+		if !ok {
+			return 0, false
+		}
+		return int(binary.BigEndian.Uint32(b)), true
+	}
+	readCert := func() bool {
+		n, ok := readU16() // certificate type, e.g. "X.509"
+		if !ok {
+			return false
+		}
+		if _, ok := read(n); !ok {
+			return false
+		}
+		n, ok = readU32()
+		if !ok {
+			return false
+		}
+		der, ok := read(n)
+		if !ok {
+			return false
+		}
+		if c, err := x509.ParseCertificate(der); err == nil {
+			out = append(out, c)
+		}
+		return true
+	}
+	count, ok := readU32()
+	if !ok {
+		return nil
+	}
+	for i := 0; i < count && i < 1000; i++ {
+		tag, ok := readU32()
+		if !ok {
+			break
+		}
+		n, ok := readU16() // alias
+		if !ok {
+			break
+		}
+		if _, ok := read(n + 8); !ok { // alias and timestamp
+			break
+		}
+		switch tag {
+		case 1: // private key: protected key, then the certificate chain
+			n, ok := readU32()
+			if !ok {
+				return out
+			}
+			if _, ok := read(n); !ok {
+				return out
+			}
+			chain, ok := readU32()
+			if !ok {
+				return out
+			}
+			for j := 0; j < chain && j < 20; j++ {
+				if !readCert() {
+					return out
+				}
+			}
+		case 2: // trusted certificate
+			if !readCert() {
+				return out
+			}
+		default:
+			return out
+		}
+	}
+	return out
 }
 
 func detectDERCert(_ string, data []byte, _ Options) *Finding {
@@ -863,6 +968,65 @@ func detectDERCert(_ string, data []byte, _ Options) *Finding {
 	certInfo(f, c)
 	return f
 }
+
+// detectDERKey finds unencrypted private keys stored as DER (PKCS#8,
+// PKCS#1 or SEC 1), as Java and many cloud tools write them.
+func detectDERKey(_ string, data []byte, _ Options) *Finding {
+	if len(data) < 32 || data[0] != 0x30 {
+		return nil
+	}
+	n := derLength(data)
+	if n <= 0 || n > len(data) || n > 64<<10 {
+		return nil
+	}
+	der := data[:n]
+	var typ string
+	switch {
+	case parses(x509.ParsePKCS8PrivateKey, der):
+		typ = "PRIVATE KEY"
+	case parses(x509.ParsePKCS1PrivateKey, der):
+		typ = "RSA PRIVATE KEY"
+	case parses(x509.ParseECPrivateKey, der):
+		typ = "EC PRIVATE KEY"
+	default:
+		return nil
+	}
+	f := &Finding{Format: FormatPrivateKey, Migrate: MigrateManual}
+	privateKeyInfo(f, &pem.Block{Type: typ, Bytes: der})
+	return f
+}
+
+func parses[T any](parse func([]byte) (T, error), der []byte) bool {
+	_, err := parse(der)
+	return err == nil
+}
+
+// derLength returns the length of the DER element at the start of data,
+// header included, or 0.
+func derLength(data []byte) int {
+	if len(data) < 2 {
+		return 0
+	}
+	l := int(data[1])
+	if l < 0x80 {
+		return l + 2
+	}
+	k := l & 0x7f
+	if k == 0 || k > 3 || len(data) < 2+k {
+		return 0
+	}
+	l = 0
+	for _, b := range data[2 : 2+k] {
+		l = l<<8 | int(b)
+	}
+	return l + 2 + k
+}
+
+// PKCS#12 bag types (RFC 7292): a private key, encrypted or not.
+var (
+	oidKeyBag         = []byte{0x06, 0x0b, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x01}
+	oidShroudedKeyBag = []byte{0x06, 0x0b, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x02}
+)
 
 // pkcs7Data and pkcs7SignedData are the content types a PFX wraps.
 var (
@@ -897,6 +1061,12 @@ func detectPKCS12(name string, data []byte, _ Options) *Finding {
 	f := &Finding{Format: FormatPKCS12, Migrate: MigrateManual}
 	oidScan(f, data)
 	f.note("password-protected keystore (contains private keys)")
+	if bytes.Contains(data, oidShroudedKeyBag) || bytes.Contains(data, oidKeyBag) {
+		// As for encrypted PKCS#8: the key type is hidden by the password,
+		// but keys in PKCS#12 files are RSA or elliptic-curve in practice.
+		f.addInfo(algo.Info{Name: "private key (algorithm hidden by encryption)", Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskHigh,
+			Advice: "Encrypted private key: open the keystore once to inventory its algorithm; RSA and elliptic-curve keys are quantum-vulnerable."})
+	}
 	f.minRisk = algo.RiskMedium
 	f.Advice = "Keystores with private keys: re-export with AES-256 (PBES2) or move the keys into a KMS/HSM."
 	return f
