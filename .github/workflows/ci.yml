@@ -35,9 +35,10 @@ jobs:
         env:
           GOFIPS140: v1.0.0
           GODEBUG: fips140=on
-        # pkg/netscan is excluded: in FIPS mode Go's TLS/SSH clients cannot
-        # speak the legacy algorithms the probe tests need (docs/fips.md).
-        run: go test $(go list ./pkg/... | grep -v /netscan) ./cmd/rewrap
+        # Network probes (pkg/netscan, pkg/readiness) are excluded: in FIPS
+        # mode Go's TLS/SSH clients cannot speak the classical and legacy
+        # algorithms the probe tests need (docs/fips.md).
+        run: go test $(go list ./pkg/... | grep -v -e /netscan -e /readiness) ./cmd/rewrap
       - name: FIPS build reports its mode
         run: |
           make fips
