@@ -58,6 +58,10 @@ token, and write `agent.json` on the host that holds the data:
 REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
 ```
 
+The agent refuses a plain `http://` server URL (its token would travel in
+cleartext) except on loopback addresses; set `"insecure_http": true` only for
+testing.
+
 ### The agent is the security boundary
 
 - It only touches locations listed in its own `sources`, even if the server
@@ -100,8 +104,18 @@ is part of the enterprise edition.
 ## Audit log
 
 Every change (agents, jobs, policies, sign-ins) is appended to a hash-chained
-log: each entry's hash covers the previous one, so editing or deleting an
-entry is detected. `GET /api/v1/audit/verify` checks the chain.
+log: each entry's hash covers the previous one and every field is
+length-prefixed. The newest entry is sealed with a key kept outside the
+database (`<db>.audit-key`, mode 0600), so editing, deleting or truncating
+entries is detected by `GET /api/v1/audit/verify`. Someone holding both the
+database and the key can still rewrite history: forward the log to a SIEM
+(Enterprise) to keep an independent copy. Entries name the actor by display
+name and immutable ID (`alice <usr_…>`). If audit writes fail, `/healthz`
+reports `503 degraded`. Repeated reads of reports and exports are recorded
+once per minute per person.
+
+The bootstrap admin token can be removed once SSO administrators exist:
+start the server with `REWRAP_DISABLE_ADMIN_TOKEN=1`.
 
 ## API
 

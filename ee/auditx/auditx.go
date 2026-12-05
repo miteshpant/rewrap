@@ -87,7 +87,7 @@ func (x *Export) Register(s *server.Server) error {
 			server.WriteError(w, 400, err.Error())
 			return
 		}
-		s.Audit(p.Name, "audit.export", "", fmt.Sprintf("%d entries as %s", len(entries), format))
+		s.Audit(api.Actor(p), "audit.export", "", fmt.Sprintf("%d entries as %s", len(entries), format))
 	})
 	return nil
 }

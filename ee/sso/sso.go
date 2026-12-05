@@ -9,6 +9,7 @@ package sso
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"errors"
@@ -102,6 +103,8 @@ func (s *SSO) oauth(ctx context.Context) (*oidc.Provider, *oauth2.Config, error)
 		Endpoint: s.provider.Endpoint(), Scopes: s.cfg.Scopes}, nil
 }
 
+const stateCookie = "rewrap_oidc_state"
+
 func random() string {
 	b := make([]byte, 24)
 	rand.Read(b)
@@ -127,6 +130,10 @@ func (s *SSO) login(w http.ResponseWriter, r *http.Request) {
 		page(w, 500, "Could not start sign-in.")
 		return
 	}
+	// Bind the sign-in to this browser: the callback must come back with the
+	// same state in this cookie (prevents login CSRF with a stolen callback URL).
+	http.SetCookie(w, &http.Cookie{Name: stateCookie, Value: state, Path: "/auth/oidc", MaxAge: 600,
+		HttpOnly: true, Secure: s.users.SecureCookies(), SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, oc.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
 }
 
@@ -137,6 +144,12 @@ func (s *SSO) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := r.URL.Query().Get("state")
+	c, cerr := r.Cookie(stateCookie)
+	http.SetCookie(w, &http.Cookie{Name: stateCookie, Value: "", Path: "/auth/oidc", MaxAge: -1, HttpOnly: true, Secure: s.users.SecureCookies()})
+	if cerr != nil || subtle.ConstantTimeCompare([]byte(c.Value), []byte(state)) != 1 {
+		page(w, http.StatusBadRequest, "This sign-in was started in another browser or has expired. Start again.")
+		return
+	}
 	var nonce, verifier, created string
 	db := s.s.DB()
 	err := db.QueryRow(`SELECT nonce, verifier, created FROM ee_oidc_state WHERE state = ?`, state).Scan(&nonce, &verifier, &created)
@@ -183,7 +196,10 @@ func (s *SSO) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	role := s.role(email, claims)
 	if role == "" {
-		s.s.Audit(email, "auth.denied", idt.Subject, "no role mapping")
+		// The identity provider no longer grants a role: revoke what the
+		// account already has (sessions and API tokens), not just this sign-in.
+		s.users.Deprovision(idt.Issuer+"|"+idt.Subject, "no role mapping at sign-in")
+		s.s.Audit(email+" <"+idt.Issuer+"|"+idt.Subject+">", "auth.denied", idt.Subject, "no role mapping")
 		page(w, http.StatusForbidden, "Your account is not assigned a Rewrap role. Ask an administrator.")
 		return
 	}
@@ -202,7 +218,7 @@ func (s *SSO) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.users.SetCookie(w, sid)
-	s.s.Audit(email, "auth.login", u.ID, "sso role="+u.Role)
+	s.s.Audit(email+" <"+u.ID+">", "auth.login", u.ID, "sso role="+u.Role)
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 

@@ -33,6 +33,10 @@ func (s *Server) routes() {
 			writeErr(w, 503, "database unavailable")
 			return
 		}
+		if e, _ := s.auditErr.Load().(string); e != "" {
+			writeJSON(w, 503, map[string]string{"status": "degraded", "audit": "audit log writes are failing: " + e})
+			return
+		}
 		writeJSON(w, 200, map[string]string{"status": "ok"})
 	})
 	s.mux.HandleFunc("GET /api/v1/info", func(w http.ResponseWriter, _ *http.Request) {
@@ -103,7 +107,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, p *api.Prin
 		writeErr(w, 500, err.Error())
 		return
 	}
-	s.Audit(p.Name, "agent.create", a.ID, a.Name)
+	s.Audit(api.Actor(p), "agent.create", a.ID, a.Name)
 	writeJSON(w, 201, a)
 }
 
@@ -120,7 +124,7 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request, p *api.Prin
 	}
 	s.db.Exec(`UPDATE jobs SET status = ?, finished = ?, error = 'agent deleted' WHERE agent_id = ? AND status IN (?, ?)`,
 		api.StatusCancelled, now(), id, api.StatusQueued, api.StatusRunning)
-	s.Audit(p.Name, "agent.delete", id, "")
+	s.Audit(api.Actor(p), "agent.delete", id, "")
 	writeJSON(w, 200, map[string]string{"status": "deleted"})
 }
 
@@ -312,7 +316,7 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request, p *api.Princi
 	if in.Policy != "" {
 		detail += " to policy " + in.Policy
 	}
-	s.Audit(p.Name, "job.create", id, detail)
+	s.Audit(api.Actor(p), "job.create", id, detail)
 	j, _ := s.job(id)
 	writeJSON(w, 201, j)
 }
@@ -328,7 +332,7 @@ func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request, p *api.Princi
 		writeErr(w, 409, "only queued jobs can be cancelled")
 		return
 	}
-	s.Audit(p.Name, "job.cancel", id, "")
+	s.Audit(api.Actor(p), "job.cancel", id, "")
 	writeJSON(w, 200, map[string]string{"status": api.StatusCancelled})
 }
 
@@ -418,7 +422,7 @@ func (s *Server) completeJob(w http.ResponseWriter, r *http.Request, p *api.Prin
 	if c.Error != "" {
 		detail += " (" + c.Error + ")"
 	}
-	s.Audit(p.Name, "job.complete", id, detail)
+	s.Audit(api.Actor(p), "job.complete", id, detail)
 	writeJSON(w, 200, map[string]string{"status": c.Status})
 }
 
@@ -453,7 +457,42 @@ func (s *Server) importScan(w http.ResponseWriter, r *http.Request, p *api.Princ
 	writeJSON(w, 201, map[string]string{"id": id})
 }
 
+// normalize recomputes what the server reports from the evidence itself:
+// counts, score and assessment come from the listed findings, and the time
+// is the server's. Clients (agents, importers) cannot forge a clean summary
+// or pin a scan as "latest" with a future date.
+func normalize(res *scan.Result) {
+	claimed := res.Summary.Findings
+	sm := scan.Summary{Objects: res.Summary.Objects, Bytes: res.Summary.Bytes, Errors: res.Summary.Errors,
+		ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, ByStorageSSE: res.Summary.ByStorageSSE}
+	for _, f := range res.Findings {
+		sm.Findings++
+		sm.ByRisk[f.Risk.String()]++
+		sm.ByFormat[f.Format]++
+		sm.ByMigrate[f.Migrate]++
+		if f.QuantumVulnerable {
+			sm.QuantumVulnerable++
+		}
+	}
+	if sm.Objects < sm.Findings {
+		sm.Objects = sm.Findings
+	}
+	res.Summary = sm
+	res.Assessment = scan.Assess(sm, res.Truncated)
+	if claimed > len(res.Findings) && res.Assessment == scan.AssessmentComplete {
+		// Findings were counted but not listed (for example --min-risk):
+		// anything judged from this upload may miss them.
+		res.Assessment = scan.AssessmentPartial
+	}
+	res.Score = scan.Score(sm)
+	if res.Assessment == scan.AssessmentNone {
+		res.Score = 0
+	}
+	res.Finished = time.Now().UTC()
+}
+
 func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
+	normalize(res)
 	b, err := json.Marshal(res)
 	if err != nil {
 		return "", err
@@ -466,7 +505,7 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	sm := res.Summary
 	_, err = s.db.Exec(`INSERT INTO scans(id, job_id, agent_id, location, finished, score, objects, findings, qv, critical, high, result, errors, assessment) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		id, j.ID, j.AgentID, j.Location, fin.UTC().Format(time.RFC3339Nano), res.Score, sm.Objects, sm.Findings, sm.QuantumVulnerable,
-		sm.ByRisk["critical"], sm.ByRisk["high"], string(b), sm.Errors, scan.Assess(sm, res.Truncated))
+		sm.ByRisk["critical"], sm.ByRisk["high"], string(b), sm.Errors, res.Assessment)
 	return id, err
 }
 
@@ -724,7 +763,7 @@ func (s *Server) putPolicies(w http.ResponseWriter, r *http.Request, p *api.Prin
 		writeErr(w, 500, err.Error())
 		return
 	}
-	s.Audit(p.Name, "policies.update", "", fmt.Sprintf("default=%s policies=%v", ps.Default, ps.Names()))
+	s.Audit(api.Actor(p), "policies.update", "", fmt.Sprintf("default=%s policies=%v", ps.Default, ps.Names()))
 	writeJSON(w, 200, ps)
 }
 

@@ -9,7 +9,7 @@ subscription. Everything else in Rewrap stays open source.
 | --- | --- |
 | Single sign-on (OIDC) | Okta, Microsoft Entra ID, Google Workspace, Keycloak, Auth0… Authorization code flow with PKCE; IdP groups map to roles |
 | Users and roles | viewer / operator / admin; admins can override and lock a role, or disable an account |
-| Personal API tokens | For scripts and CI, never more privileged than their owner, optional expiry |
+| Personal API tokens | For scripts and CI, never more privileged than their owner, 90-day default and one-year maximum lifetime |
 | Compliance packs | NIST PQC transition (IR 8547), NSA CNSA 2.0, PCI DSS v4.0, EU DORA: evidence reports in HTML and JSON |
 | Migration planning | Systems, owners, target dates and documented exceptions; prioritized plan, progress trend, board report and CSV work list ([details](planning.md)) |
 | Organization-wide CBOM | CycloneDX 1.6 across every source |
@@ -41,7 +41,6 @@ Release archives include a prebuilt `rewrap-server-ee` for Linux.
     "allowed_domains": ["example.com"]
   },
   "session_ttl": "12h",
-  "secure_cookie": true,
   "audit_forward": {"url": "https://siem.example.com/ingest", "format": "cef", "interval": "30s", "token_env": "SIEM_TOKEN"},
   "license_file": "/etc/rewrap/license.key"
 }
@@ -50,8 +49,17 @@ Release archives include a prebuilt `rewrap-server-ee` for Linux.
 - The OIDC client secret comes from `REWRAP_OIDC_CLIENT_SECRET` (keep it out
   of the file). Register the redirect URL with your IdP.
 - Leave `default_role` empty to refuse sign-in to users without a mapped group.
-- Browser sessions use an HttpOnly, SameSite=Lax cookie; state-changing
-  requests also require the `X-Rewrap-CSRF` header, which the UI sends.
+- Browser sessions use a Secure, HttpOnly, SameSite=Lax cookie;
+  state-changing requests also require the `X-Rewrap-CSRF` header, which the
+  UI sends. Serve the control plane over HTTPS; for a local plain-HTTP trial
+  only, set `"secure_cookie": false`.
+- Each sign-in is bound to the browser that started it (a short-lived state
+  cookie), so a stolen callback URL cannot sign someone else in.
+- When the identity provider stops granting a user a role, their next
+  sign-in attempt disables the account and deletes its sessions and API
+  tokens.
+- Personal API tokens expire after 90 days by default and after one year at
+  most.
 
 ## Compliance packs
 

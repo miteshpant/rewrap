@@ -39,6 +39,18 @@ type Principal struct {
 	Email string `json:"email,omitempty"`
 }
 
+// Actor is how a principal is recorded in the audit log: the display name
+// (which users control) plus the immutable ID, so names cannot be spoofed.
+func Actor(p *Principal) string {
+	if p == nil {
+		return "unknown"
+	}
+	if p.ID == "" || p.ID == p.Name {
+		return p.Name
+	}
+	return p.Name + " <" + p.ID + ">"
+}
+
 // Job kinds.
 const (
 	JobScan    = "scan"

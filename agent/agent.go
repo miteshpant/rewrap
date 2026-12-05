@@ -19,7 +19,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,6 +66,9 @@ type Config struct {
 	// post-quantum (for example legacy-x25519). Off by default, so a
 	// compromised server cannot push a downgrade.
 	AllowClassicalTargets bool `json:"allow_classical_targets,omitempty"`
+	// InsecureHTTP allows a plain-HTTP server URL (the agent token would be
+	// sent in cleartext). Loopback addresses are always allowed.
+	InsecureHTTP bool `json:"insecure_http,omitempty"`
 }
 
 // LoadConfig reads a JSON config file.
@@ -98,6 +103,9 @@ func New(cfg Config, version string) (*Agent, error) {
 	}
 	if len(cfg.Sources) == 0 {
 		return nil, errors.New("agent: at least one source is required")
+	}
+	if u, err := url.Parse(cfg.Server); err != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (cfg.InsecureHTTP || loopback(u.Hostname())))) {
+		return nil, fmt.Errorf("agent: server %q must use https (the agent token is sent with every request); set insecure_http only for testing", cfg.Server)
 	}
 	tok, err := loadToken(cfg)
 	if err != nil {
@@ -180,6 +188,14 @@ func (a *Agent) RunOnce(ctx context.Context) (bool, error) {
 		a.Log.Warn("job failed", "id", job.ID, "err", c.Error)
 	}
 	return true, a.call(ctx, "POST", "/api/v1/agent/jobs/"+job.ID+"/complete", c, nil)
+}
+
+func loopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // resolve maps a job location to the location to open, or "" when the

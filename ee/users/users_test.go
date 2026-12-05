@@ -194,3 +194,21 @@ func TestUpsertKeepsAdminAssignedRole(t *testing.T) {
 		t.Fatalf("SSO login overwrote a locked role: %s", again.Role)
 	}
 }
+
+func TestTokensHaveAMaximumLifetime(t *testing.T) {
+	x := setup(t)
+	_, sid := x.login("iss|amy", "amy@example.com", api.RoleOperator)
+	for _, body := range []map[string]any{{"name": "forever", "role": "viewer"}, {"name": "long", "role": "viewer", "expires_days": 5000}} {
+		code, b := x.do("POST", "/api/v1/ee/tokens", creds{cookie: sid, csrf: true}, body)
+		var tok TokenCreated
+		if code != 201 || json.Unmarshal(b, &tok) != nil || tok.Expires == nil || tok.Expires.After(time.Now().AddDate(1, 0, 1)) {
+			t.Fatalf("%v: token without a bounded lifetime: %d %s", body["name"], code, b)
+		}
+	}
+}
+
+func TestSecureCookieByDefault(t *testing.T) {
+	if !New(Config{}).cfg.SecureCookie {
+		t.Fatal("session cookies must be Secure unless explicitly disabled for local HTTP")
+	}
+}

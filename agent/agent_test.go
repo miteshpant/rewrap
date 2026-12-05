@@ -331,3 +331,23 @@ func TestDatabaseSourcesAreExactAndRedacted(t *testing.T) {
 		}
 	}
 }
+
+func TestPlainHTTPServerIsRefused(t *testing.T) {
+	t.Setenv("REWRAP_AGENT_TOKEN", "x")
+	base := Config{Sources: []string{t.TempDir()}}
+	for url, ok := range map[string]bool{
+		"http://rewrap.example.com": false, "https://rewrap.example.com": true,
+		"http://127.0.0.1:8080": true, "http://localhost:8080": true, "http://[::1]:8080": true,
+	} {
+		c := base
+		c.Server = url
+		if _, err := New(c, "t"); (err == nil) != ok {
+			t.Errorf("%s: err %v, want allowed=%v", url, err, ok)
+		}
+	}
+	c := base
+	c.Server, c.InsecureHTTP = "http://rewrap.internal", true
+	if _, err := New(c, "t"); err != nil {
+		t.Fatalf("explicit insecure_http: %v", err)
+	}
+}

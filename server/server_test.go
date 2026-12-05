@@ -182,7 +182,7 @@ func TestScanJobLifecycle(t *testing.T) {
 	}
 	var scans []api.ScanSummary
 	h.json("GET", "/api/v1/scans", admin, nil, &scans, 200)
-	if len(scans) != 1 || scans[0].Score != 40 || scans[0].Critical != 1 || scans[0].Location != "/data/backups/2019" {
+	if len(scans) != 1 || scans[0].Score != 39 || scans[0].Critical != 1 || scans[0].Location != "/data/backups/2019" {
 		t.Fatalf("scans %+v", scans)
 	}
 	var ov api.Overview
@@ -381,5 +381,124 @@ func TestHeartbeatSourcesAreRedacted(t *testing.T) {
 	h.json("GET", "/api/v1/agents", admin, nil, &agents, 200)
 	if len(agents) != 1 || strings.Contains(strings.Join(agents[0].Sources, " "), "s3cret") || strings.Contains(strings.Join(agents[0].Sources, " "), "two") {
 		t.Fatalf("credentials stored from a heartbeat: %v", agents[0].Sources)
+	}
+}
+
+func TestScanEvidenceCannotBeForged(t *testing.T) {
+	h := newHarness(t)
+	forged := sampleScan("/data", algo.RiskCritical)
+	forged.Score = 100
+	forged.Summary = scan.Summary{Objects: 2, Findings: 0, ByRisk: map[string]int{}}
+	forged.Finished = time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC)
+	h.json("POST", "/api/v1/scans/import", admin, forged, nil, 201)
+
+	var scans []api.ScanSummary
+	h.json("GET", "/api/v1/scans", admin, nil, &scans, 200)
+	x := scans[0]
+	if x.Score >= 40 || x.Critical != 1 || x.Findings != 2 || x.QuantumVulnerable != 1 {
+		t.Fatalf("server kept a forged summary: %+v", x)
+	}
+	if x.Finished.After(time.Now().Add(time.Minute)) {
+		t.Fatalf("server kept a future timestamp: %v", x.Finished)
+	}
+
+	// A newer honest scan of the same source wins.
+	honest := sampleScan("/data", algo.RiskNone)
+	h.json("POST", "/api/v1/scans/import", admin, honest, nil, 201)
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.ByRisk["critical"] != 0 {
+		t.Fatalf("an old scan pinned with a future date still shadows the newer one: %+v", ov.ByRisk)
+	}
+
+	// Findings counted but not listed (for example --min-risk) make the
+	// evidence partial: compliance would otherwise pass on what was filtered.
+	filtered := sampleScan("/filtered", algo.RiskHigh)
+	filtered.Summary.Findings = 50
+	h.json("POST", "/api/v1/scans/import", admin, filtered, nil, 201)
+	h.json("GET", "/api/v1/scans", admin, nil, &scans, 200)
+	for _, s := range scans {
+		if s.Location == "/filtered" && s.Assessment != scan.AssessmentPartial {
+			t.Fatalf("filtered upload not marked partial: %+v", s)
+		}
+	}
+}
+
+func TestAuditTailTruncationIsDetected(t *testing.T) {
+	h := newHarness(t)
+	for i := 0; i < 5; i++ {
+		h.s.Audit("alice <u1>", "x", "t", fmt.Sprint(i))
+	}
+	if ok, _, _ := h.s.VerifyAudit(); !ok {
+		t.Fatal("fresh chain invalid")
+	}
+	h.s.DB().Exec(`DELETE FROM audit WHERE seq = (SELECT MAX(seq) FROM audit)`)
+	if ok, _, _ := h.s.VerifyAudit(); ok {
+		t.Fatal("deleting the newest entry went undetected")
+	}
+}
+
+func TestAuditFieldsCannotShift(t *testing.T) {
+	a := auditHashV2("p", 1, "ts", "actor", "act", "tar\nget", "details")
+	b := auditHashV2("p", 1, "ts", "actor", "act", "tar", "get\ndetails")
+	if a == b {
+		t.Fatal("moving text between fields keeps the hash")
+	}
+}
+
+func TestAuditFailureIsVisible(t *testing.T) {
+	h := newHarness(t)
+	h.s.DB().Exec(`DROP TABLE audit`)
+	h.s.Audit("alice", "x", "", "")
+	code, b := h.do("GET", "/healthz", "", nil)
+	if code != 503 || !bytes.Contains(b, []byte("audit")) {
+		t.Fatalf("health with a broken audit log: %d %s", code, b)
+	}
+}
+
+func TestAuditActorIncludesID(t *testing.T) {
+	h := newHarness(t)
+	var a api.AgentCreated
+	h.json("POST", "/api/v1/agents", admin, map[string]string{"name": "x"}, &a, 201)
+	var entries []api.AuditEntry
+	h.json("GET", "/api/v1/audit", admin, nil, &entries, 200)
+	last := entries[len(entries)-1]
+	if !strings.Contains(last.Actor, "<") {
+		t.Fatalf("audit actor is a display name only: %q", last.Actor)
+	}
+}
+
+func TestBootstrapAdminTokenCanBeDisabled(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := New(Config{DBPath: filepath.Join(dir, "db"), AdminToken: "boot"})
+	s.Close()
+	s, err := New(Config{DBPath: filepath.Join(dir, "db"), DisableAdminToken: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	req, _ := http.NewRequest("GET", srv.URL+"/api/v1/me", nil)
+	req.Header.Set("Authorization", "Bearer boot")
+	resp, _ := http.DefaultClient.Do(req)
+	if resp.StatusCode != 401 {
+		t.Fatalf("disabled bootstrap token still works: %d", resp.StatusCode)
+	}
+	if s.GeneratedAdminToken() != "" {
+		t.Fatal("a new admin token was generated although it is disabled")
+	}
+}
+
+func TestReadAuditIsDeduplicated(t *testing.T) {
+	h := newHarness(t)
+	p := &api.Principal{ID: "u1", Name: "viewer"}
+	for i := 0; i < 50; i++ {
+		h.s.AuditRead(p, "compliance.report", "nist-pqc")
+	}
+	var n int
+	h.s.DB().QueryRow(`SELECT COUNT(*) FROM audit WHERE action = 'compliance.report'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("50 identical reads within a minute wrote %d audit entries", n)
 	}
 }

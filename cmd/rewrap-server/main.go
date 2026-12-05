@@ -38,7 +38,7 @@ func main() {
 		return
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	s, err := server.New(server.Config{DBPath: *db, AdminToken: os.Getenv("REWRAP_ADMIN_TOKEN"), Logger: log})
+	s, err := server.New(server.Config{DBPath: *db, AdminToken: os.Getenv("REWRAP_ADMIN_TOKEN"), DisableAdminToken: os.Getenv("REWRAP_DISABLE_ADMIN_TOKEN") == "1", Logger: log})
 	if err != nil {
 		log.Error("start", "err", err)
 		os.Exit(1)

@@ -102,7 +102,7 @@ func setup(t *testing.T, mutate func(*Config)) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := users.New(users.Config{})
+	u := users.New(users.Config{InsecureCookie: true}) // plain-HTTP test server
 	var hs *httptest.Server
 	hs = httptest.NewUnstartedServer(s.Handler())
 	hs.Start()
@@ -212,5 +212,66 @@ func TestStateIsSingleUseAndChecked(t *testing.T) {
 		if !strings.Contains(strings.Join(info.Extensions, ","), "sso") {
 			t.Fatalf("info does not advertise sso: %v", info.Extensions)
 		}
+	}
+}
+
+// Login CSRF: a callback URL started in the attacker's browser must not
+// complete in the victim's.
+func TestStateIsBoundToTheBrowser(t *testing.T) {
+	e := setup(t, nil)
+	resp, err := e.c.Get(e.srv.URL + "/auth/oidc/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth, _ := url.Parse(resp.Header.Get("Location"))
+	q := auth.Query()
+	code := "code-" + q.Get("state")[:8]
+	e.idp.mu.Lock()
+	e.idp.codes[code], e.idp.pkce[code], e.idp.nonces[code] = map[string]any{"sub": "attacker", "email": "attacker@example.com", "email_verified": true}, q.Get("code_challenge"), q.Get("nonce")
+	e.idp.mu.Unlock()
+	victimJar, _ := cookiejar.New(nil)
+	victim := &http.Client{Jar: victimJar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, _ = victim.Get(e.srv.URL + "/auth/oidc/callback?code=" + code + "&state=" + url.QueryEscape(q.Get("state")))
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("callback from another browser accepted: %d", resp.StatusCode)
+	}
+}
+
+// A user whose IdP role mapping is removed loses access everywhere,
+// including personal API tokens.
+func TestLosingTheRoleDisablesTheAccount(t *testing.T) {
+	mapped := true
+	e := setup(t, func(c *Config) { c.DefaultRole = "" })
+	claims := func() map[string]any {
+		g := []string{"staff"}
+		if mapped {
+			g = append(g, "rewrap-ops")
+		}
+		return map[string]any{"sub": "u9", "email": "leaver@example.com", "email_verified": true, "groups": g}
+	}
+	e.login(claims())
+	req, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/ee/tokens", strings.NewReader(`{"name":"ci","role":"viewer"}`))
+	req.Header.Set("X-Rewrap-CSRF", "1")
+	resp, err := e.c.Do(req)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create token: %v %v", err, resp.StatusCode)
+	}
+	var tok struct {
+		Secret string `json:"token"`
+	}
+	json.NewDecoder(resp.Body).Decode(&tok)
+	req, _ = http.NewRequest("GET", e.srv.URL+"/api/v1/me", nil)
+	req.Header.Set("Authorization", "Bearer "+tok.Secret)
+	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != 200 {
+		t.Fatalf("fresh token rejected: %d", resp.StatusCode)
+	}
+
+	mapped = false
+	e.login(claims()) // the IdP no longer maps the user
+	req, _ = http.NewRequest("GET", e.srv.URL+"/api/v1/me", nil)
+	req.Header.Set("Authorization", "Bearer "+tok.Secret)
+	resp, _ = http.DefaultClient.Do(req)
+	if resp.StatusCode != 401 {
+		t.Fatalf("token of a user whose role was removed still works: %d", resp.StatusCode)
 	}
 }
