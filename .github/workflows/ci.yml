@@ -180,7 +180,19 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: maven
+      # Maven Central rate-limits GitHub's shared runners (HTTP 429). setup-java's
+      # cache misses completely whenever pom.xml changes, so every dependency
+      # update downloaded everything again and failed. This cache falls back to
+      # the newest earlier one, including setup-java's own, so only the changed
+      # artifacts are downloaded.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('sdk/java/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-
+            setup-java-${{ runner.os }}-x64-maven-
+            setup-java-${{ runner.os }}-
       - name: Java SDK
         working-directory: sdk/java
         run: mvn -B -q test
