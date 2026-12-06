@@ -519,7 +519,7 @@ func TestVersionVerify(t *testing.T) {
 	for _, c := range []struct {
 		version, tag string
 		dev          bool
-	}{{"0.2.0", "v0.2.0", false}, {"v0.2.0", "v0.2.0", false}, {"0.3.0-dev", "v0.3.0-dev", true}} {
+	}{{"0.3.0", "v0.3.0", false}, {"v0.3.0", "v0.3.0", false}, {"0.4.0-dev", "v0.4.0-dev", true}} {
 		rewrap.Version = c.version
 		r := cli(t, "", "version", "--verify")
 		if r.code != 0 {

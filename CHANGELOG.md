@@ -2,7 +2,29 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.3.0
+
+Rewrap is now easy to try: one command installs a verified release without
+Go, and the score shows progress. This release adds a published detection
+benchmark (its first run found and fixed six scanner gaps), integrations
+for the tools security teams already use, and the materials for an
+independent review.
+
+### Upgrade notes
+
+- **Exposure scores change.** The same data scores higher than in v0.2.0
+  (see "Changed" below). A CI gate on the GitHub Action's `score` output
+  may need a new threshold. `--fail-on` gates on finding risk and is
+  unaffected.
+- **More findings, by design.** DER private keys, keys indented in YAML,
+  and OpenSSL 3 key generation in C are now detected. Java and PKCS#12
+  keystores holding RSA or EC keys are now rated quantum-vulnerable. A scan
+  of the same data can report more than v0.2.0 did.
+- **Java SDK** now depends on Bouncy Castle 1.87 (`bcprov-jdk18on`), which
+  moved its ML-KEM classes. If your application pins an older Bouncy
+  Castle, update it with the SDK. The SDK's API is unchanged.
+- **Builds use Go 1.27.4** (release archives, container image, CI). The
+  minimum for `go install` stays Go 1.26.
 
 ### Added
 
@@ -62,6 +84,12 @@ Gaps found by the first run of the detection benchmark:
   v0.2.0 for the same data, including in the GitHub Action's `score` output.
 - Reports, the CLI summary and the dashboard say what holds the score down
   ("Held below 40 by 10 critical findings").
+- **Dependencies:** Go 1.27.4; TypeScript SDK built with TypeScript 7;
+  Java SDK on Bouncy Castle 1.87, gson 2.15 and JUnit 6; updated GitHub
+  Actions (Node 24 runtime). Dependabot now groups minor and patch updates,
+  one pull request per ecosystem. The container workflow builds the image
+  on pull requests that change it, without pushing. Maven retries Maven
+  Central on 429 and 503.
 
 ## v0.2.0
 
