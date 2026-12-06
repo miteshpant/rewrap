@@ -5,8 +5,8 @@ has a test in CI (`scripts/test-integrations.sh`, `scripts/validate-cbom.sh`
 and `pkg/cbom`), and the page says what that test covers. The GitHub Action
 is on its own page: [CI integration](ci.md).
 
-The hooks and the GitLab template first ship in the release after v0.2.0.
-The examples below use `v0.3.0` for that release: use the latest release tag.
+The hooks and the GitLab template ship from v0.3.0. The examples below pin
+`v0.3.0`: use the latest release tag.
 
 ## pre-commit
 

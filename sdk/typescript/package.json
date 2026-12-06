@@ -1,6 +1,6 @@
 {
   "name": "rewrap-sdk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "TypeScript SDK for Rewrap: post-quantum encryption by policy, upgradable without re-encryption (RWP v1).",
   "license": "Apache-2.0",
   "type": "module",

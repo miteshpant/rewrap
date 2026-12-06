@@ -13,7 +13,7 @@
     project's release workflow: it checks the Sigstore signature if you have
     `cosign`, the GitHub build attestation if you have `gh` signed in, and
     otherwise checksums that the docs site copied from a release it had
-    verified. Set `REWRAP_VERSION=v0.2.0` for a specific release, or
+    verified. Set `REWRAP_VERSION=v0.3.0` for a specific release, or
     `REWRAP_INSTALL_DIR` to install elsewhere.
     [Read the script](https://github.com/miteshpant/rewrap/blob/main/install.sh)
     before you run it.
