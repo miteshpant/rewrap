@@ -39,9 +39,11 @@ and cloud KMS providers' own security.
 
 1. **KEM combiner.** The shared secret is
    `SHA3-256(label || ss_mlkem || ss_x25519 || eph_x25519 || pk_x25519)`.
-   Unlike X-Wing, it does not hash the ML-KEM ciphertext, relying on
-   ML-KEM's ciphertext binding. Is it IND-CCA2 secure if either component
-   is broken? Is the P-256 variant equally sound? Should we switch to
+   It follows X-Wing: the same inputs in the same order, including leaving
+   out the ML-KEM ciphertext (relying on ML-KEM's ciphertext binding). It
+   differs only in a Rewrap-specific label placed first instead of last.
+   Does X-Wing's security argument carry over, so that it stays IND-CCA2
+   secure if either component is broken? Is the P-256 variant equally sound? Should we switch to
    X-Wing or the IETF hybrid combiner once they are final?
 2. **Key wrapping.** Each data key is wrapped with AES-256-GCM under a
    fresh KEM shared secret with a fixed zero nonce (`kemwrap.go`). Is
