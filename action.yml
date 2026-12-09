@@ -1,5 +1,5 @@
 name: Rewrap quantum crypto scan
-description: Find quantum-vulnerable and broken cryptography in your repository; results in code scanning, the job summary and pull request comments.
+description: Find quantum-vulnerable and broken cryptography in your repository.
 author: miteshpant
 branding:
   icon: shield
