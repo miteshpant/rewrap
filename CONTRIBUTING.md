@@ -47,7 +47,6 @@ Go 1.26 or newer is required.
 
 ## Licenses
 
-Code under `server/`, `agent/`, `ee/` (except `ee/hsm/`), `cmd/rewrap-server/`
-and `cmd/rewrap-agent/` is AGPL-3.0; everything else is Apache-2.0
-(see [LICENSING.md](./LICENSING.md)). Apache-2.0 code must not import
-AGPL-3.0 code.
+The code is under the Functional Source License, FSL-1.1-ALv2 ([LICENSE](./LICENSE));
+the SDKs in `sdk/` are Apache-2.0 and the specification in `spec/` is
+CC-BY-4.0 (see [LICENSING.md](./LICENSING.md)).

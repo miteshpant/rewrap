@@ -1,9 +1,9 @@
 # Team features
 
-Everything in Rewrap is free and open source, including the features teams
+Everything in Rewrap is free to use, including the features teams
 need to run it across an organization. They are part of every
-`rewrap-server` build and live in `ee/` (AGPL-3.0, like the server; the HSM
-provider is Apache-2.0 like the CLI).
+`rewrap-server` build and live in `ee/`, under the same license as the rest of
+Rewrap ([LICENSING.md](https://github.com/miteshpant/rewrap/blob/main/LICENSING.md)).
 
 | Feature | What it does |
 | --- | --- |

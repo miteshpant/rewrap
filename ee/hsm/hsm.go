@@ -11,7 +11,7 @@
 //
 // with the user PIN in $REWRAP_HSM_PIN. Build the CLI or agent with -tags hsm (cgo required).
 //
-// SPDX-License-Identifier: Apache-2.0 (see ee/hsm/LICENSE).
+// SPDX-License-Identifier: FSL-1.1-ALv2
 package hsm
 
 import (

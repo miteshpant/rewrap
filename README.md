@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/miteshpant/rewrap/actions/workflows/ci.yml/badge.svg)](https://github.com/miteshpant/rewrap/actions/workflows/ci.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/miteshpant/rewrap.svg)](https://pkg.go.dev/github.com/miteshpant/rewrap)
-[![License](https://img.shields.io/badge/license-Apache--2.0%20%2F%20AGPL--3.0-blue)](./LICENSING.md)
+[![License](https://img.shields.io/badge/license-FSL--1.1--ALv2-blue)](./LICENSING.md)
 [![Open in GitHub Codespaces](https://img.shields.io/badge/demo-Open%20in%20Codespaces-black?logo=github)](https://codespaces.new/miteshpant/rewrap)
 
 Data encrypted today with RSA or elliptic-curve keys can be copied now and
@@ -126,9 +126,11 @@ follow up privately. Security vulnerabilities go through
 
 ## Licensing
 
-Rewrap is free and open source, every feature included. Libraries, SDKs,
-the CLI and the HSM provider are **Apache-2.0**; the server, agent and team
-features (`server/`, `agent/`, `ee/`) are **AGPL-3.0**: free to use and
-self-host, and anyone who offers a modified version as a network service
-must share their changes. The format specification is CC-BY-4.0. See
+Rewrap is free to use, every feature included. From v0.4.0 the code is
+source-available under the **Functional Source License (FSL-1.1-ALv2)**: use,
+modify and self-host it for any purpose, including in production at any
+scale, except offering a competing commercial product or service. Each
+release becomes **Apache-2.0** open source two years after it is published.
+The SDKs (`sdk/`) are Apache-2.0 and the format specification is CC-BY-4.0.
+v0.3.0 and earlier keep their original Apache-2.0 / AGPL-3.0 terms. See
 [LICENSING.md](./LICENSING.md). Contributions need the [CLA](./CLA.md).

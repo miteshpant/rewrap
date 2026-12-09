@@ -25,7 +25,7 @@ class Rewrap < Formula
   desc "Find quantum-vulnerable cryptography and migrate it to post-quantum"
   homepage "https://github.com/miteshpant/rewrap"
   version "$v"
-  license all_of: ["Apache-2.0", "AGPL-3.0-only"]
+  license "FSL-1.1-ALv2"
 
   on_macos do
     on_arm do

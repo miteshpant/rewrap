@@ -5,7 +5,7 @@
 // keep their own keys, and report only metadata (scan findings and
 // migration outcomes).
 //
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: FSL-1.1-ALv2
 package server
 
 import (

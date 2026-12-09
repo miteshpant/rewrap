@@ -15,7 +15,8 @@ repository, you agree that:
    no-charge, royalty-free, irrevocable license to reproduce, prepare
    derivative works of, publicly display, sublicense and distribute your
    contribution and derivative works, under any license, including the
-   project's open-source licenses and any other license it may offer.
+   project's current licenses and any other license it may offer, including
+   commercial licenses.
 3. **Patent license.** You grant the same parties a perpetual, worldwide,
    non-exclusive, no-charge, royalty-free, irrevocable patent license to make,
    use, sell, offer for sale, import and otherwise transfer your contribution,

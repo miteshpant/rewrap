@@ -3,7 +3,7 @@
 // produces evidence reports for assessors. It is an aid for assessments,
 // not an attestation.
 //
-// SPDX-License-Identifier: AGPL-3.0-only (see ee/LICENSE).
+// SPDX-License-Identifier: FSL-1.1-ALv2
 package compliance
 
 import (

@@ -1,5 +1,5 @@
 // Rewrap control plane UI. No framework, no build step.
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: FSL-1.1-ALv2
 'use strict';
 
 const RISKS = ['critical', 'high', 'medium', 'low', 'none'];

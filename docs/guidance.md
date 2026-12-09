@@ -6,7 +6,7 @@ released a [Joint Statement on Recent Advances in Cryptographic and
 Cybersecurity Capabilities](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities).
 
 !!! note
-    Rewrap is an independent open-source project. It is not affiliated with,
+    Rewrap is an independent project. It is not affiliated with,
     or endorsed by, any government agency. Read the statement itself; the
     quotes below are excerpts.
 

@@ -3,7 +3,7 @@
 Rewrap has not been reviewed by an independent party. This page is the
 package for one: what to review, in what order, with which questions, and
 what already exists to help. It is written for auditors, and for programs
-that fund audits of open-source security software.
+that fund audits of freely available security software.
 
 **Status:** not commissioned. When a review is published, the report, the
 fixes and their tests will be linked here and from the README.
