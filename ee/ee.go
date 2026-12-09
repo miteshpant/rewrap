@@ -6,7 +6,7 @@
 // They are part of every rewrap-server build; point
 // REWRAP_EE_CONFIG at a JSON file (see docs/team-features.md).
 //
-// SPDX-License-Identifier: AGPL-3.0-only (see ee/LICENSE).
+// SPDX-License-Identifier: FSL-1.1-ALv2
 package ee
 
 import (

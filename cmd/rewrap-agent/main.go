@@ -1,7 +1,7 @@
 // Command rewrap-agent runs next to the data and executes jobs from a Rewrap
 // server with local keys.
 //
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: FSL-1.1-ALv2
 package main
 
 import (

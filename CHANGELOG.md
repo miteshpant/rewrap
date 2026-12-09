@@ -2,6 +2,17 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+### Changed
+
+- **License: Functional Source License (FSL-1.1-ALv2) from v0.4.0.** Rewrap
+  stays free to use, modify and self-host for any purpose, at any scale,
+  except offering a competing commercial product or service. Each release
+  becomes Apache-2.0 two years after it is published. The SDKs (`sdk/`) stay
+  Apache-2.0 and the RWP specification stays CC-BY-4.0. v0.3.0 and earlier
+  keep their Apache-2.0 / AGPL-3.0 terms. See LICENSING.md.
+
 ## v0.3.0
 
 Rewrap is now easy to try: one command installs a verified release without

@@ -3,7 +3,7 @@
 // collector (Splunk HEC, Elastic, Sentinel, Logforge and others accept one
 // of these formats).
 //
-// SPDX-License-Identifier: AGPL-3.0-only (see ee/LICENSE).
+// SPDX-License-Identifier: FSL-1.1-ALv2
 package auditx
 
 import (

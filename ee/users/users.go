@@ -2,7 +2,7 @@
 // tokens to the Rewrap server. Accounts are created by single sign-on
 // (ee/sso); roles are viewer, operator and admin.
 //
-// SPDX-License-Identifier: AGPL-3.0-only (see ee/LICENSE).
+// SPDX-License-Identifier: FSL-1.1-ALv2
 package users
 
 import (
