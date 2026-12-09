@@ -2,11 +2,25 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.4.0
+
+The first release under the Functional Source License. Functionally it is
+v0.3.0 with the new license; earlier versions are retracted.
+
+### Upgrade notes
+
+- **New license.** Rewrap stays free to use, modify and self-host for any
+  purpose, at any scale, including in production. Offering it, or a
+  modified version, in a competing commercial product or service now needs
+  a commercial license. Each release becomes Apache-2.0 two years after it
+  is published. See LICENSING.md.
+- **v0.1.0 to v0.3.0 are retracted** in go.mod: `go get` and `go install
+  @latest` skip them, and Go warns anyone who pins one. They keep their
+  original Apache-2.0 / AGPL-3.0 terms. Upgrade to v0.4.0.
 
 ### Changed
 
-- **License: Functional Source License (FSL-1.1-ALv2) from v0.4.0.** Rewrap
+- **License: Functional Source License (FSL-1.1-ALv2).** Rewrap
   stays free to use, modify and self-host for any purpose, at any scale,
   except offering a competing commercial product or service. Each release
   becomes Apache-2.0 two years after it is published. The SDKs (`sdk/`) stay

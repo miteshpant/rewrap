@@ -4,7 +4,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.miteshpant</groupId>
   <artifactId>rewrap-sdk</artifactId>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
   <name>Rewrap Java SDK</name>
   <description>Post-quantum encryption by policy (RWP v1), upgradable without re-encryption.</description>
   <url>https://github.com/miteshpant/rewrap</url>

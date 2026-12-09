@@ -21,7 +21,7 @@ inputs:
     description: Post or update a summary comment on pull requests (needs permissions pull-requests write)
     default: "false"
   version:
-    description: Rewrap release to download (for example v0.3.0). Defaults to the tag this action was referenced by; set it when you pin the action by commit SHA. A binary is installed only if its signature or attestation verifies; otherwise the action builds from source.
+    description: Rewrap release to download (for example v0.4.0). Defaults to the tag this action was referenced by; set it when you pin the action by commit SHA. A binary is installed only if its signature or attestation verifies; otherwise the action builds from source.
     default: ""
   token:
     description: Token for downloading releases and commenting
