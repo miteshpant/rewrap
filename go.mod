@@ -4,6 +4,11 @@ go 1.26.0
 
 toolchain go1.27.4
 
+// v0.1.0 to v0.3.0 were published under Apache-2.0 and AGPL-3.0 and are
+// superseded by v0.4.0, the first release under FSL-1.1-ALv2. Retracted so
+// that go get @latest and go list skip them; they remain downloadable.
+retract [v0.1.0, v0.3.0]
+
 require (
 	filippo.io/age v1.4.0
 	github.com/ProtonMail/go-crypto v1.5.2

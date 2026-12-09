@@ -6,7 +6,7 @@ and `pkg/cbom`), and the page says what that test covers. The GitHub Action
 is on its own page: [CI integration](ci.md).
 
 The hooks and the GitLab template ship from v0.3.0. The examples below pin
-`v0.3.0`: use the latest release tag.
+`v0.4.0`: use the latest release tag.
 
 ## pre-commit
 
@@ -16,7 +16,7 @@ to `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/miteshpant/rewrap
-    rev: v0.3.0           # a release tag; pre-commit builds it with Go
+    rev: v0.4.0           # a release tag; pre-commit builds it with Go
     hooks:
       - id: rewrap-scan     # private keys, certificates, encrypted files, crypto API calls
         args: ["--fail-on", "critical"]
@@ -38,7 +38,7 @@ fails `rewrap-misuse`.
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/miteshpant/rewrap/v0.3.0/ci/gitlab/rewrap.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/miteshpant/rewrap/v0.4.0/ci/gitlab/rewrap.gitlab-ci.yml
 
 rewrap-scan:
   variables:

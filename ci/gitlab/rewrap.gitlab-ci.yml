@@ -2,7 +2,7 @@
 # release tag of miteshpant/rewrap:
 #
 #   include:
-#     - remote: https://raw.githubusercontent.com/miteshpant/rewrap/v0.3.0/ci/gitlab/rewrap.gitlab-ci.yml
+#     - remote: https://raw.githubusercontent.com/miteshpant/rewrap/v0.4.0/ci/gitlab/rewrap.gitlab-ci.yml
 #
 #   rewrap-scan:
 #     variables:

@@ -23,10 +23,17 @@ done
 
 run() { # name, PATH, script, [extra env...]
   local name=$1 path=$2 script=$3; shift 3
-  rm -rf "$work/bin"
-  env -i HOME="$work" PATH="$path" REWRAP_INSTALL_DIR="$work/bin" "$@" sh "$script" 2> "$work/log" \
+  # A fresh directory per install: macOS can kill a newly written binary
+  # placed where another one was executed moments before.
+  local dir="$work/bin-$name"
+  env -i HOME="$work" PATH="$path" REWRAP_INSTALL_DIR="$dir" "$@" sh "$script" 2> "$work/log" \
     || { cat "$work/log"; echo "FAIL: $name: install failed"; exit 1; }
-  "$work/bin/rewrap" version | grep -q "^rewrap $tag" || { echo "FAIL: $name: wrong version"; exit 1; }
+  local got
+  got=$("$dir/rewrap" version 2>&1) || true
+  case "$got" in
+    "rewrap $tag"*) ;;
+    *) cat "$work/log"; echo "FAIL: $name: rewrap version printed: $got"; exit 1 ;;
+  esac
   grep "Checked with" "$work/log"
   echo "ok: $name"
 }
