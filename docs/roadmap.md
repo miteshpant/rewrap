@@ -1,237 +1,124 @@
 # Roadmap
 
-Rewrap finds the cryptography that will break and upgrades it. This roadmap
-turns that into a product security teams can adopt for their most sensitive
-data. Each phase lists the problem in plain words, what we build, how we will
-know it works, and the risks we are watching.
+Rewrap already finds quantum-vulnerable cryptography and upgrades the common
+file formats (see [Roadmap to v0.4](roadmap-v0.md) for what's done). The next
+twelve months turn it into something a security team runs end to end on its
+own: **discover, prioritize, plan, fix, verify and report**.
 
-Every phase ships as reviewed pull requests with tests written first.
+## How to read this page
 
-| Phase | Theme | Main audience |
-| --- | --- | --- |
-| 1 | Upgrade the lock, keep the box (standard formats) | Security engineers |
-| 2 | From findings to a plan | CISOs, boards, regulators |
-| 3 | Prove the tool is trustworthy | Procurement, security review |
-| 4 | The cryptography you don't own | Risk and vendor management |
-| 5 | Turn it on without breaking things | Network and platform teams |
-| 6 | Catch the mistakes AI will find first | Developers |
+- Work is split into three phases. Each phase is a GitHub
+  [milestone](https://github.com/miteshpant/rewrap/milestones) and ends with a
+  release.
+- Every step says what gets built, how we check it's delivered, and its
+  status: ⬜ not started · 🟡 in progress · ✅ done.
+- When a step is done, its **Result** cell gets a real, measured number or a
+  link to the evidence (a CI run, a benchmark, a release). No step is marked
+  done without one.
+- Each phase ends with a **gate**: the conditions that must hold before the
+  next phase starts.
+- The [scorecard](#scorecard) at the bottom gets new numbers at every gate,
+  so progress is visible over time.
 
----
+## Starting point (v0.4.0, December 2026)
 
-## Phase 1: Upgrade the lock, keep the box
+Measured with [`scripts/baseline.py`](https://github.com/miteshpant/rewrap/blob/main/scripts/baseline.py) on a 4-CPU Linux
+machine. Run it yourself: `python3 scripts/baseline.py`.
 
-**Problem.** Upgrading should not require adopting a new file format. Teams
-use OpenPGP, age and S/MIME today and want to keep their tools.
-
-**Build.**
-
-1. **OpenPGP archives → post-quantum OpenPGP** (first). *Status: done,
-   except independent interoperability testing (no stable independent
-   implementation reads the IETF post-quantum OpenPGP format yet).*
-   - Generate post-quantum OpenPGP keys: v6 keys with an ML-DSA-65 + Ed25519
-     primary key and an ML-KEM-768 + X25519 encryption subkey
-     (`rewrap pgp keygen`).
-   - A policy can name a target format: `format: openpgp`. Migration decrypts
-     each legacy message with the old key and re-encrypts it, still as
-     OpenPGP, to the post-quantum key.
-   - Upgraded files keep their name and format. Each one is verified by
-     decrypting it with the new key and comparing a hash of the content
-     before the original is replaced. Already post-quantum messages are
-     skipped.
-   - Clear compatibility guidance: post-quantum OpenPGP needs recent tools on
-     every system that must read the archives; `--keep-original` writes the
-     upgraded copy next to the original until readers are ready.
-2. **age files → age with hybrid post-quantum recipients.** *Status: done
-   (age v1.4 library; readers need age v1.3+).*
-3. **S/MIME / CMS → CMS with ML-KEM recipients** (KEMRecipientInfo).
-   *Status: on hold. No Go library writes post-quantum CMS yet, and shipping
-   a hand-written encoder without an independent reader to validate against
-   (for example OpenSSL 3.5 or later) would risk unreadable mail archives.
-   Resumes when CI can validate output with such a reader.*
-4. **Format-aware policies everywhere:** scan compliance, control plane jobs,
-   reports and compliance packs understand `format`.
-5. **Interoperability evidence:** tests that read our output with an
-   independent implementation where one is available, published in the docs.
-
-**Done when.** A directory of RSA-encrypted PGP archives can be upgraded in
-place to post-quantum OpenPGP with one command, the result opens with the new
-key in an independent OpenPGP implementation, rerunning does nothing, and no
-failure path can lose data. The same holds for age, then CMS.
-
-**Risks.** Post-quantum OpenPGP and CMS are new; reader support varies. We
-document which tools can read the output and keep "write alongside, keep the
-original" as an option.
+| Measure | Result |
+| --- | --- |
+| Scan 100,000 files (289 MB) | 5.7–6.0 s, 36 MB peak memory |
+| Planted files with cryptography found | 467 of 467 |
+| Ordinary files wrongly flagged | 0 of 99,500 |
+| Download, demo data and first HTML report (scripted, clean machine) | 3.5 s |
+| Detection benchmark categories | 9 ([benchmark](benchmark.md)) |
+| Largest scan tested | 100,000 files |
 
 ---
 
-## Phase 2: From findings to a plan
+## Phase A (to March 2027): a team can run it in an afternoon
 
-**Problem.** Scans produce thousands of findings. Leaders need to know what
-comes first, who owns it, and when it will be done.
+[Milestone](https://github.com/miteshpant/rewrap/milestone/1) · ships as
+v0.5.0
 
-*Status: done. See [Migration planning](planning.md). PDF export is the
-browser's print of the board report; Jira export is the CSV work list.
-Vendor dependencies join the report with phase 4.*
+**Goal:** a security team with no help goes from nothing to a working
+inventory, with owners and tickets, in one afternoon.
 
-**Build.**
+| Step | What gets built | Done when | Status | Result |
+| --- | --- | --- | --- | --- |
+| A1 One-command self-hosting | `docker-compose.yml` with the server, PostgreSQL and one agent, plus `rewrap up` to write and start it | CI brings the stack up, checks `/healthz` and completes a scan job; a timed run on a fresh VM takes under 10 minutes | ⬜ | |
+| A2 Agent installers | Linux (deb, rpm, systemd), macOS (Homebrew service) and Windows (MSI, Windows service) packages | CI installs each package in a clean machine and the agent completes a job | ⬜ | |
+| A3 First-run wizard | Guided setup in the web UI: organization, agent token, sources (folders, buckets, cloud accounts, domains), first scan | A browser test covers the whole wizard; a first-time user gets a report in 15 minutes or less, timed | ⬜ | |
+| A4 Owners and applications | Import a CSV or ServiceNow CMDB export that maps hosts, buckets and repos to applications and owners; findings get owners automatically | Tests with a sample CMDB; on real data, at least 90% of findings get an owner | ⬜ | |
+| A5 Ticketing | Jira and ServiceNow: one ticket per system or finding group, no duplicates, closed automatically when a rescan shows the fix | Integration tests against a Jira Cloud sandbox and a ServiceNow developer instance | ⬜ | |
+| A6 Trend dashboard | Exposure score and critical findings over time, per organization and per system, with CSV export | Tests with scans seeded across dates | ⬜ | |
+| A7 Government inventory export | Export with the fields US federal agencies report for quantum-vulnerable systems | Field mapping checked against current OMB guidance and documented | ⬜ | |
+| A8 "Run Rewrap for your team" guide | One page from install to first tickets, and a 10-minute video | A new team follows it alone with no blocking gaps | ⬜ | |
+| A9 Release v0.5.0 | Tag the Phase A release | Release workflow green; fresh `brew upgrade` and compose installs both work | ⬜ | |
 
-1. **Systems and owners:** group findings into systems (by location patterns,
-   tags or agent), each with an owner, data classification and secrecy
-   horizon.
-2. **Prioritization:** a transparent score combining how long data must stay
-   secret, exposure (internet-facing, backups, third parties), cryptographic
-   risk and migration effort (header-only rewrap versus manual).
-3. **Migration plan:** milestones with target dates per system, progress
-   tracked automatically from scans and migrations, with a burn-down chart.
-4. **Exceptions:** documented risk acceptances with an approver and an expiry
-   date, so nothing is silently ignored.
-5. **Board and regulator report:** a one-page summary (HTML and PDF): status,
-   trend, top risks, vendor dependencies (from phase 4), next milestones.
-
-**Done when.** From a fresh install, a team can import scans, assign owners,
-generate a dated plan and a board report in under an hour, and progress
-updates without manual edits.
-
-**Risks.** Over-complex project management. We keep the model small and
-export to existing tools (CSV, Jira) rather than replacing them.
+**Gate A:** teams run Rewrap at least weekly; a new user reaches a first
+report in 15 minutes or less; findings have become tickets in a real team's
+tracker.
 
 ---
 
-## Phase 3: Prove the tool is trustworthy
+## Phase B (to June 2027): coverage that closes the loop
 
-**Problem.** Rewrap touches keys and sensitive data. Buyers need evidence
-that it is safe, not promises.
+Ships as v0.6.0
 
-*Status: done for binaries and container images, except the external review
-(a maintainer decision; scope and materials are prepared in the
-[threat model](threat-model.md)). Signing and provenance apply from the next
-release; see [Verify a release](verify.md). **Not done:** SDK packages are not
-published to PyPI, npm or Maven Central yet. The publishing workflow (PyPI
-attestations, npm provenance, signed Maven artifacts) is ready and waits for
-the registry accounts (see [SDKs](sdks.md#publishing)); until then, install
-the SDKs from this repository. Fuzzing
-covers the format and the file parsers, not every input (see the
-[threat model](threat-model.md)).*
-Threat modelling found that a compromised server could push a downgrade
-migration; agents now refuse non-post-quantum targets by default.*
+**Goal:** Rewrap doesn't stop at a report. It reaches the places teams say it
+misses, and it fixes the most common findings, certificates included.
 
-**Build.**
+| Step | What gets built | Done when | Status | Result |
+| --- | --- | --- | --- | --- |
+| B1 Certificate lifecycle | ACME (public and private CAs), AWS Certificate Manager and cert-manager integrations to reissue weak or expiring certificates | Integration tests against Pebble, a local AWS emulator and a kind cluster; a real certificate reissued through Rewrap | ⬜ | |
+| B2 Kubernetes scanner | Read-only scan of Secrets, TLS Secrets, Ingress TLS and service-mesh mTLS policy | End-to-end test on a kind cluster; Kubernetes category added to the benchmark | ⬜ | |
+| B3 Windows certificate stores and AD CS | Machine and user certificate stores, and AD CS templates (algorithm, key size, validity) | CI on a Windows runner with seeded certificates; Windows category in the benchmark | ⬜ | |
+| B4 Passive network discovery | Import Zeek `ssl.log`/`ssh.log` and firewall TLS logs to see what's negotiated in real traffic | Fixture logs produce exactly the expected findings | ⬜ | |
+| B5 Deeper code analysis | Syntax-aware analysis for Go, Python, Java and JavaScript (key sizes, modes); misuse rules for Python and Java | A harder source-code corpus in the benchmark; precision and recall published with no regression | ⬜ | |
+| B6 CMS and ZIP migration | Upgrade CMS enveloped data to ML-KEM recipients (RFC 9629); re-encrypt ZipCrypto archives with AES-256 | Round-trip tests; output opens in OpenSSL (CMS) and 7-Zip (ZIP) | ⬜ | |
+| B7 A harder, public benchmark | Sanitized real-world samples; other open-source inventory tools run on the same corpus | Results page published with reproducible commands; CI still gates on regressions | ⬜ | |
+| B8 Release v0.6.0 | Tag the Phase B release | Release workflow green; fresh installs work | ⬜ | |
 
-1. **Signed releases and provenance:** binaries, container images and SDK
-   packages signed (Sigstore), with SLSA build provenance and an SBOM for
-   Rewrap itself; `rewrap version --verify` explains how to check them.
-2. **Continuous fuzzing** of every parser and the format (OSS-Fuzz or a
-   scheduled CI job), with a public crash triage policy.
-3. **Threat model** for the format, the agent and the server, published in the
-   docs.
-4. **Reproducible builds** checked in CI.
-5. **External review** of the RWP specification and the cryptographic code.
-   Preparation (review package, scope, known limitations) is engineering work;
-   commissioning the review is a maintainer decision.
-
-**Done when.** Anyone can verify a downloaded binary in one command, fuzzing
-runs continuously, and the threat model and review status are public.
-
-**Risks.** An external review costs money and time; until it happens the
-"unaudited" notice stays.
+**Gate B:** a real team fixed something end to end through Rewrap (a
+reissued certificate or a migrated file) and a rescan showed their score
+rise; the benchmark is published with the new categories.
 
 ---
 
-## Phase 4: The cryptography you don't own
+## Phase C (to December 2027): ready for the largest teams
 
-**Problem.** Most cryptography sits inside products a company buys:
-libraries, appliances, cloud services. It cannot be changed directly, only
-tracked and pushed.
+Ships as v1.0.0
 
-*Status: done for OpenSSL, Go, Java runtimes and Bouncy Castle (`rewrap libs`,
-[capability matrix](capabilities.md)), supplier CBOM import, and the vendor
-register in the plan and board report ([guide](supply-chain.md)). Not yet:
-BoringSSL/AWS-LC, libgcrypt, GnuTLS, NSS and .NET (no reliable version
-markers or not yet implemented); pulling images straight from a registry
-(use `docker save`).*
+**Goal:** a cautious enterprise can run Rewrap at scale and trust it with its
+data.
 
-**Build.**
+| Step | What gets built | Done when | Status | Result |
+| --- | --- | --- | --- | --- |
+| C1 Independent audit | The review scoped in [audit.md](audit.md) | Report published; every finding has a fix, a regression test and a CHANGELOG note | ⬜ | |
+| C2 Scale and reliability | Load test with 10 million objects and 1,000 agents; high-availability guide; backup and restore | Results and setup published; restore drill repeated each release | ⬜ | |
+| C3 Enterprise access | Permissions per system or business unit, SCIM provisioning, tenants for service providers | Tests for each permission rule; users provisioned through SCIM | ⬜ | |
+| C4 Support tiers | Published support options with response times | Published | ⬜ | |
+| C5 Ecosystem | CBOM exchange with CBOMkit, Dependency-Track, SIEM apps (Splunk, Microsoft Sentinel), a cloud marketplace listing | Each has a tested example in the docs | ⬜ | |
+| C6 Public proof | Two case studies with real teams and one conference talk | Published | ⬜ | |
+| C7 Release v1.0.0 | Compatibility policy for the RWP format, API and CLI | Policy published; v1.0.0 release workflow green | ⬜ | |
 
-1. **Binary and container scanning:** identify cryptographic libraries and
-   their versions inside executables and images (OpenSSL, BoringSSL, Go
-   crypto, Java, .NET, libgcrypt) and whether those versions support
-   post-quantum algorithms.
-2. **Capability matrix:** a maintained table of libraries and platforms and
-   the versions where hybrid ML-KEM and ML-DSA became available.
-3. **Vendor register:** suppliers, their products, their stated post-quantum
-   roadmap and evidence, with a standard questionnaire to send them.
-4. **CBOM import:** accept vendors' CycloneDX CBOMs and merge them into the
-   inventory.
-
-**Done when.** A scan of a container registry shows which images can and
-cannot do post-quantum TLS, and the board report shows exposure by vendor.
-
-**Risks.** Version-based detection can be wrong for patched or backported
-builds; findings will state their evidence and confidence.
+**Gate C:** the audit report is published and v1.0.0 is released.
 
 ---
 
-## Phase 5: Turn it on without breaking things
+## Scorecard
 
-**Problem.** Post-quantum handshakes are larger. Old middleboxes and clients
-can fail, so teams hesitate to enable them.
+Updated at each gate with measured numbers. Targets can change after
+feedback from the teams using Rewrap.
 
-*Status: done for the path test (`rewrap pqcheck`), configuration guidance
-for nine platforms (`rewrap remediate`), AWS (KMS, Certificate Manager,
-load balancers, API Gateway, CloudFront; `rewrap aws`), Azure (Key Vault,
-Application Gateway; `rewrap azure`) and Google Cloud (Cloud KMS, load
-balancer SSL policies, certificates; `rewrap gcp`). See
-[Safe rollout](rollout.md). Not yet: Azure Front Door, Google Certificate
-Manager, and a dedicated PKI view beyond the certificate inventory.*
-
-**Build.**
-
-1. **Compatibility test:** check that large post-quantum handshakes survive a
-   given network path (proxies, firewalls, load balancers) before switching.
-2. **Remediation guidance:** exact configuration for nginx, Apache, HAProxy,
-   Envoy, Caddy, Kubernetes ingress, AWS, Azure and Google Cloud load
-   balancers, attached to each endpoint finding.
-3. **Cloud configuration scanner** (read-only): load balancer and CDN TLS
-   policies, KMS key types, certificate inventories, storage encryption
-   settings in AWS, Azure and Google Cloud.
-4. **PKI planning:** certificate inventory with expiry and algorithm, and a
-   view of what moves when post-quantum certificates become available.
-
-**Done when.** For a failing endpoint, Rewrap shows the exact change, can test
-that the path tolerates it, and a cloud account scan needs only read-only
-credentials.
-
-**Risks.** Cloud APIs change; each provider integration has recorded test
-fixtures and a clear "last verified" date.
-
----
-
-## Phase 6: Catch the mistakes AI will find first
-
-**Problem.** Capable AI will find implementation mistakes (reused nonces,
-predictable randomness, weak key derivation) long before it breaks the
-mathematics.
-
-*Status: done for Go (`rewrap misuse`): nine rules, function-level data
-flow, suppressions, SARIF, autofixes for the two mechanical cases, a labeled
-benchmark enforced in CI and a hand-reviewed run on about 22,700 files of real
-Go code ([results](misuse.md)). Not yet: Python, Java and TypeScript;
-cross-function data flow; opening fix pull requests automatically.*
-
-**Build.**
-
-1. **Misuse detection** beyond API names: nonce or IV reuse, ECB mode, static
-   IVs, keys from passwords without a proper KDF, non-cryptographic random
-   number generators, disabled certificate verification, hardcoded secrets.
-2. **Data-flow awareness** for Go first, then Python, Java and TypeScript, so
-   findings point at the real cause, with low false-positive rates measured
-   on public code.
-3. **Fix suggestions and pull requests:** replace a vulnerable call with the
-   policy-based SDK call or a safe standard-library pattern, with tests.
-4. **Benchmarks:** published precision and recall on a labeled corpus.
-
-**Done when.** On a labeled benchmark, the detector finds the common misuse
-classes with published precision, and suggested fixes compile and pass tests.
-
-**Risks.** Static analysis noise. We publish measured precision and default to
-high-confidence findings only.
+| Measure | v0.4.0 (Dec 2026) | Gate A target | Gate A actual | Gate B target | Gate B actual | Gate C target | Gate C actual |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Teams running Rewrap weekly | 0 | 3 | | 3 to 5 | | 5+ | |
+| Minutes from install to first report (new user, by hand) | not yet timed | 15 or less | | 15 or less | | 15 or less | |
+| Findings with an owner | no owner support | 90% | | 90% | | 95% | |
+| Findings fixed end to end through Rewrap | 0 | 0 | | 1+ team | | routine | |
+| Benchmark categories | 9 | 9 | | 12 | | 12+, compared with other tools | |
+| Largest scan tested | 100,000 files | 1 million | | 1 million | | 10 million | |
+| Scan time, 100,000 files | 6 s | no slower | | no slower | | no slower | |
+| Ordinary files wrongly flagged (baseline corpus) | 0 | 0 | | 0 | | 0 | |
