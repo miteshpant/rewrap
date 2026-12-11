@@ -91,6 +91,38 @@ jobs:
       - name: Install with Homebrew and run as a service
         run: scripts/test-homebrew.sh
 
+  msi:
+    # The Windows installer: built on Linux with wixl, as releases are, then
+    # installed on Windows; the agent runs as the RewrapAgent service until
+    # it completes a scan job, and uninstalling removes it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Build the MSI
+        run: |
+          sudo apt-get install -y -qq wixl >/dev/null
+          TARGETS=windows/amd64 scripts/release-build.sh v0.0.0-ci dist
+          scripts/package-windows.sh v0.0.0-ci dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: msi
+          path: dist/*.msi
+  msi-install:
+    needs: msi
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: msi
+          path: dist
+      - name: Install, enroll, run as a service, uninstall
+        shell: pwsh
+        run: scripts/test-msi.ps1 -Msi (Get-ChildItem dist/*.msi).FullName
+
   install-script:
     # install.sh against the latest real release, with each way it checks a
     # download, on Linux and macOS.

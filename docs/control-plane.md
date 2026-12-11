@@ -109,6 +109,15 @@ on the host that holds the data:
     brew services start rewrap
     ```
 
+=== "Windows"
+
+    Run the `.msi` from the release page, then in an administrator PowerShell:
+
+    ```powershell
+    & 'C:\Program Files\Rewrap\rewrap-agent.exe' enroll --server https://rewrap.example.com --source D:\Data
+    Set-Service RewrapAgent -StartupType Automatic; Start-Service RewrapAgent
+    ```
+
 `enroll` asks for the token (or reads `REWRAP_AGENT_TOKEN`), so it never
 appears in your shell history. It writes the server and sources into the
 agent's config and the token into a separate file. On Linux both are readable
@@ -123,6 +132,13 @@ example with `setfacl -R -m u:rewrap:rX /srv/data`, and write access too if
 migrations are allowed. The service doesn't start until the agent is enrolled.
 Upgrades keep your config and restart the agent. Logs:
 `journalctl -u rewrap-agent`.
+
+On Windows the `RewrapAgent` service runs as LocalSystem, so it can read the
+folders you list. The installer sets it to start manually until the agent is
+enrolled. `enroll` writes `C:\ProgramData\Rewrap\agent.json` and the token
+file, readable only by SYSTEM and Administrators. Logs go to
+`C:\ProgramData\Rewrap\agent.log`. Uninstalling stops and removes the
+service.
 
 ## Register and run an agent by hand
 

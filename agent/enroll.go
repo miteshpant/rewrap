@@ -123,5 +123,8 @@ func writePrivate(path string, data []byte, mode os.FileMode, gid int) error {
 			return fmt.Errorf("enroll: set group of %s: %w", path, err)
 		}
 	}
-	return os.Rename(tmp.Name(), path)
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	return restrict(path)
 }

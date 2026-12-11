@@ -11,9 +11,10 @@ All notable changes to Rewrap. Dates are release dates.
   first scan through the server and prints the result. Secrets are generated
   once and kept; the web UI listens on 127.0.0.1 only. `--scan` points the
   agent at a folder (read-only). See docs/control-plane.md.
-- **Agent installers for Linux and macOS.** Releases include `.deb` and `.rpm`
-  packages with a hardened systemd service that runs the agent as its own
-  `rewrap` user, and the Homebrew formula gains `brew services` support.
+- **Agent installers for Linux, macOS and Windows.** Releases include `.deb`
+  and `.rpm` packages with a hardened systemd service that runs the agent as
+  its own `rewrap` user, and a Windows `.msi` that registers the
+  `RewrapAgent` service. The Homebrew formula gains `brew services` support.
   `rewrap-agent enroll` sets the server, sources and token in one command,
   reading the token so it stays out of shell history.
 

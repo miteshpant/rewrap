@@ -92,7 +92,7 @@ func enroll(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "darwin":
 		fmt.Fprintln(stdout, "Start it:  brew services start rewrap")
 	case "windows":
-		fmt.Fprintln(stdout, "Start it:  Start-Service RewrapAgent")
+		fmt.Fprintln(stdout, "Start it:  Set-Service RewrapAgent -StartupType Automatic; Start-Service RewrapAgent")
 	}
 	return 0
 }
