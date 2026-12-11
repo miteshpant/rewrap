@@ -1,53 +1,126 @@
 # Rewrap
 
-**Find every quantum-vulnerable key, certificate, endpoint and encrypted file you own. Free, in five minutes.**
+**Find the encryption a quantum computer will break, and fix it. Free.**
 
 [![CI](https://github.com/miteshpant/rewrap/actions/workflows/ci.yml/badge.svg)](https://github.com/miteshpant/rewrap/actions/workflows/ci.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/miteshpant/rewrap.svg)](https://pkg.go.dev/github.com/miteshpant/rewrap)
 [![License](https://img.shields.io/badge/license-FSL--1.1--ALv2-blue)](./LICENSING.md)
 [![Open in GitHub Codespaces](https://img.shields.io/badge/demo-Open%20in%20Codespaces-black?logo=github)](https://codespaces.new/miteshpant/rewrap)
 
-Data encrypted today with RSA or elliptic-curve keys can be copied now and
-decrypted once a large quantum computer exists ("harvest now, decrypt
-later"). Most organizations can't say where that cryptography is. Rewrap
-finds it: in files and buckets, on TLS and SSH endpoints, in source code,
-databases and cloud accounts. Each finding is rated by how long the data must
-stay secret. Scanning is read-only: no keys needed, nothing decrypted, nothing
+Rewrap finds the cryptography that a quantum computer will break (RSA and
+elliptic-curve keys, old ciphers) in your files, buckets, websites, servers,
+code and cloud accounts, tells you what to fix first, and upgrades what it
+can. Scanning is read-only: no keys needed, nothing decrypted, nothing
 uploaded.
 
-## Try it
+## 1. Install
 
 ```bash
-curl -fsSL https://miteshpant.github.io/rewrap/install.sh | sh   # or: brew install miteshpant/tap/rewrap
-
-rewrap scan ~/Documents -o report.html   # any folder, or s3://bucket/prefix
-rewrap scan tls://example.com            # does this site negotiate post-quantum TLS?
+brew install miteshpant/tap/rewrap                              # macOS or Linux with Homebrew
+curl -fsSL https://miteshpant.github.io/rewrap/install.sh | sh   # or: macOS and Linux, no Homebrew
 ```
 
+No install at all: `docker run --rm -v "$PWD:/data" ghcr.io/miteshpant/rewrap scan /data`.
+Windows and other options: [Getting started](docs/getting-started.md).
 The install script checks that the release was built and signed by this
-project before installing it. No install at all:
-`docker run --rm -v "$PWD:/data" ghcr.io/miteshpant/rewrap scan /data`.
-Windows, Go and other options are in [Getting started](docs/getting-started.md).
-No data to hand? `rewrap demo` creates a folder full of legacy crypto to scan,
-and a [live sample report](https://miteshpant.github.io/rewrap/demo-report.html)
-shows the result.
+project before installing it.
+
+## 2. Scan
+
+Pick what you want to check. Add `-o report.html` to any command for a report
+you can open in a browser and share.
+
+| To check | Run |
+| --- | --- |
+| A folder (files, keys, certificates, archives and source code inside it) | `rewrap scan ~/Documents -o report.html` |
+| One file | `rewrap scan backup.tar.gpg` |
+| An S3 bucket | `rewrap scan s3://my-bucket/prefix -o report.html` |
+| A website | `rewrap scan tls://example.com` |
+| An SSH server | `rewrap scan ssh://host.example.com` |
+| Many websites and servers | `rewrap scan --targets targets.txt -o report.html` (one `tls://` or `ssh://` address per line) |
+| A database | `rewrap scan postgres://user@host:5432/db` (password in `PGPASSWORD`) |
+| A cloud account | `rewrap aws --region us-east-1` · `rewrap azure --subscription ID` · `rewrap gcp --project ID` |
+| Apps and container images, for old crypto libraries | `rewrap libs /Applications` |
+
+Nothing to scan yet? `rewrap demo` creates a folder of sample files with old
+cryptography, and here is a [sample report](https://miteshpant.github.io/rewrap/demo-report.html).
 
 ![Quantum Exposure Report](docs/assets/report.png)
 
-## What it finds
+## 3. Read the result
 
-| Where | What Rewrap reports |
+Each finding gets a risk level:
+
+- **critical**: broken today (3DES, RC4, ZipCrypto, RSA under 2048 bits), or
+  breakable by a quantum computer when the data must stay secret for 10 years
+  or more. Fix first.
+- **high**: breakable by a quantum computer, with a shorter secrecy need; or a
+  private key stored without protection.
+- **medium** and **low**: weaker than it should be (for example a mode
+  without integrity checks, or AES-128), not urgent.
+- **none**: already safe (AES-256-GCM, ML-KEM, ML-DSA).
+
+By default Rewrap assumes data must stay secret for 10 years. Change it with
+`--secrecy-years`, for example `--secrecy-years 25` for health, legal or
+national-security data. Each finding also says how to fix it: Rewrap upgrades
+it in place, or the report says what to do by hand.
+
+## 4. Fix
+
+**First, see what would change.** Nothing is modified:
+
+```bash
+rewrap plan ~/archive
+```
+
+**Then upgrade.** Every new file is checked before it replaces the original.
+Try it on a copy first.
+
+| What was found | What to run |
 | --- | --- |
-| Files and S3 | OpenPGP, age, CMS/S-MIME, JWE, encrypted ZIP and `openssl enc` files; certificates; private keys, including unencrypted ones and keys pasted into config files; keystores; archives opened recursively |
-| TLS and SSH endpoints | Whether post-quantum key exchange is supported and actually chosen; SSL 3.0, TLS 1.0/1.1, weak suites; weak SSH algorithms |
-| Source code | Crypto API calls in 10 languages, with line numbers, as SARIF for code scanning |
-| Cloud | KMS keys, certificates and TLS policies in AWS, Azure and Google Cloud (read-only) |
-| Databases | Encrypted values, tokens and keys in SQLite, PostgreSQL and MySQL columns (sampled, read-only) |
-| Binaries and images | Which cryptographic library and version is inside (`rewrap libs`) |
+| OpenPGP (`.gpg`, `.pgp`) files | `rewrap pgp keygen --name "Archive" -o pq.asc --public pq.pub.asc`, then `rewrap migrate ~/archive --policy openpgp-pq --pgp-key old.asc --pgp-key pq.asc --pgp-recipient pq.pub.asc --keep-original` |
+| age files | `rewrap age keygen -o pq.txt`, then `rewrap migrate ~/backups --policy age-pq --age-identity old.txt --age-identity pq.txt --age-recipient age1pq1…` |
+| `openssl enc` or encrypted ZIP files | Decrypt with the original tool, then `rewrap keygen` (once) and `rewrap encrypt -o file.rwp file` |
+| Any file you want protected against quantum attacks | `rewrap keygen` (once), then `rewrap encrypt -o file.rwp file`; read it back with `rewrap decrypt file.rwp` |
+| A website or server without post-quantum TLS | `rewrap pqcheck tls://example.com` to test the network path, then `rewrap remediate nginx` for the config (also Apache, HAProxy, Caddy, Envoy, Go, AWS, CDNs: run `rewrap remediate` for the list) |
+| Unprotected private keys, old certificates | Reported with advice: move keys into a KMS or HSM, or protect them, then rotate; reissue certificates. Done by hand today |
+| Crypto mistakes in Go code | `rewrap misuse ./src --fix` fixes the safe ones and lists the rest |
 
-Results come as HTML, JSON, SARIF, CSV or a CycloneDX 1.6 cryptographic bill
-of materials. A scan that can't read everything says so instead of reporting a
-clean score. The complete list is in [Everything Rewrap does](docs/features.md).
+`--keep-original` writes the upgraded OpenPGP copy next to the original. Keep
+it until everyone who reads those files has tools that support post-quantum
+OpenPGP. Details: [Migrating](docs/migrating.md).
+
+**Try the whole loop on sample data:**
+
+```bash
+rewrap demo demo                       # sample files and their keys
+rewrap scan demo/data                  # score before
+rewrap migrate demo/data --keyring demo/keys/keyring.json --pgp-key demo/keys/pgp-private.asc --yes
+rewrap scan demo/data                  # score after
+```
+
+## 5. Check
+
+Scan again. Fixed findings drop out and the score goes up. To keep it that
+way, run Rewrap in CI: a [GitHub Action](docs/ci.md) and a GitLab template can
+fail a build when a critical finding appears.
+
+## How fast and how accurate
+
+Measured on v0.4.0 (December 2026), 4-CPU Linux machine, with
+[`scripts/baseline.py`](scripts/baseline.py). Run it yourself:
+`python3 scripts/baseline.py`.
+
+| Test | Result |
+| --- | --- |
+| Scan 100,000 files (289 MB) | about 6 seconds, 36 MB of memory |
+| Files with cryptography planted among them | all 467 found |
+| Ordinary files wrongly flagged | 0 of 99,500 |
+| Download, sample data and first report | 3.5 seconds (scripted) |
+
+There is also a [detection benchmark](docs/benchmark.md) across nine file and
+protocol categories, checked on every change. These numbers are updated at
+each [roadmap](docs/roadmap.md) milestone.
 
 > **Status: early, unaudited.** Scanning is read-only and safe to run
 > anywhere. Migration rewrites data: the cryptography uses only Go
@@ -56,28 +129,18 @@ clean score. The complete list is in [Everything Rewrap does](docs/features.md).
 > ([what it would cover](docs/audit.md)). Try migrations on copies first.
 > See [SECURITY.md](./SECURITY.md).
 
-## Then what?
+## For teams
 
-**Upgrade what you found, in the formats you already use.** OpenPGP and age
-files are upgraded in place to post-quantum OpenPGP and age, so existing
-tools keep reading them. For data you encrypt yourselves, data keys can stay
-in your KMS or HSM, or use hybrid X25519 + ML-KEM-768 keys. Every file is
-verified before it replaces the original, and nothing locks you in.
-[Migrating](docs/migrating.md)
+- **Plan the work:** group findings into systems with owners and deadlines,
+  and get a one-page report for leadership. [Migration planning](docs/planning.md)
+- **Many hosts:** a server and agents, with single sign-on, compliance
+  evidence (NIST, CNSA 2.0, PCI DSS, DORA) and a tamper-evident audit log.
+  [Control plane](docs/control-plane.md)
+- **Other tools:** reports as HTML, JSON, SARIF, CSV or a CycloneDX
+  cryptographic bill of materials; pre-commit hooks, a Helm chart,
+  Dependency-Track and CBOMkit. [Integrations](docs/integrations.md)
 
-**Plan the work.** Group findings into systems with owners and deadlines, get
-priorities with reasons, and a one-page report for leadership.
-[Migration planning](docs/planning.md)
-
-**Run it for a team.** A server and agents for many hosts, with single
-sign-on, compliance evidence (NIST, CNSA 2.0, PCI DSS, DORA) and a
-tamper-evident audit log, all free. [Control plane](docs/control-plane.md)
-
-**Gate it in CI.** A GitHub Action reports findings to code scanning and can
-fail a build when critical findings appear. There is also a GitLab CI
-template, pre-commit hooks, a Helm chart, and CBOM exchange with
-Dependency-Track and CBOMkit. [CI integration](docs/ci.md) ·
-[Integrations](docs/integrations.md)
+Everything Rewrap does is listed in [features](docs/features.md).
 
 ## Why now
 
