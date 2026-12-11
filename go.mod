@@ -2,7 +2,7 @@ module github.com/miteshpant/rewrap
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 // v0.1.0 to v0.3.0 were published under Apache-2.0 and AGPL-3.0 and are
 // superseded by v0.4.0, the first release under FSL-1.1-ALv2. Retracted so
