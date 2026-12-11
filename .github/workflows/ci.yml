@@ -59,6 +59,38 @@ jobs:
         if: always()
         run: docker compose --project-directory "$RUNNER_TEMP/stack" down -v || true
 
+  packages:
+    # .deb and .rpm: built reproducibly, installed in clean Debian and Rocky
+    # Linux containers, and the .deb run as a real systemd service; each time
+    # the agent completes a scan job against a server.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Build packages (twice, to check they are reproducible)
+        run: |
+          TARGETS="linux/amd64 linux/arm64" scripts/release-build.sh v0.0.0-ci dist
+          scripts/package-linux.sh v0.0.0-ci dist
+          (cd dist && sha256sum *.deb *.rpm) > first.sums
+          scripts/package-linux.sh v0.0.0-ci dist
+          (cd dist && sha256sum --check --strict ../first.sums)
+      - name: Install and run
+        run: TEST_SYSTEMD=1 scripts/test-packages.sh dist
+
+  homebrew:
+    # The release formula installed from a local tap on macOS, and the agent
+    # run with `brew services` until it completes a scan job.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Install with Homebrew and run as a service
+        run: scripts/test-homebrew.sh
+
   install-script:
     # install.sh against the latest real release, with each way it checks a
     # download, on Linux and macOS.

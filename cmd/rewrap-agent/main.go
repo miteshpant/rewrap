@@ -19,6 +19,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "enroll" {
+		os.Exit(enroll(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	cfgPath := flag.String("config", os.Getenv("REWRAP_AGENT_CONFIG"), "agent config file (JSON)")
 	once := flag.Bool("once", false, "send one heartbeat, run at most one job, and exit")
 	version := flag.Bool("version", false, "print the version")

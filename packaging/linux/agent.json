@@ -1,0 +1,10 @@
+{
+  "server": "https://rewrap.example.com",
+  "token_file": "/etc/rewrap/agent-token",
+  "sources": ["/srv/data"],
+  "allow_migrate": false,
+  "state_dir": "/var/lib/rewrap/agent",
+  "keyring": "/var/lib/rewrap/keyring.json",
+  "secrecy_years": 10,
+  "poll_interval": "15s"
+}

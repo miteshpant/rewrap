@@ -79,7 +79,52 @@ database (give every server the same file, from your secret store). Job
 claims and audit appends are safe across servers (a job is claimed once;
 audit entries form one chain). The same tests run on both databases in CI.
 
-## Register and run an agent
+## Install an agent as a service
+
+Register the agent on the server's **Agents** page and copy its token. Then,
+on the host that holds the data:
+
+=== "Debian, Ubuntu"
+
+    ```bash
+    sudo apt install ./rewrap_<version>_amd64.deb          # from the release page
+    sudo rewrap-agent enroll --server https://rewrap.example.com --source /srv/data
+    sudo systemctl enable --now rewrap-agent
+    ```
+
+=== "RHEL, Rocky, Fedora"
+
+    ```bash
+    sudo dnf install ./rewrap-<version>-1.x86_64.rpm      # from the release page
+    sudo rewrap-agent enroll --server https://rewrap.example.com --source /srv/data
+    sudo systemctl enable --now rewrap-agent
+    ```
+
+=== "macOS"
+
+    ```bash
+    brew install miteshpant/tap/rewrap
+    rewrap-agent enroll --config "$(brew --prefix)/etc/rewrap/agent.json" \
+      --server https://rewrap.example.com --source ~/Documents
+    brew services start rewrap
+    ```
+
+`enroll` asks for the token (or reads `REWRAP_AGENT_TOKEN`), so it never
+appears in your shell history. It writes the server and sources into the
+agent's config and the token into a separate file. On Linux both are readable
+only by root and the `rewrap` group. Add `--allow-migrate` to let the server
+ask this agent to rewrite data. Run `enroll` again to change the server or
+sources.
+
+On Linux the package creates a `rewrap` system user, and the service runs as
+that user with systemd hardening. The rest of the system is read-only to it,
+and it gets no extra privileges. Give the user read access to each source, for
+example with `setfacl -R -m u:rewrap:rX /srv/data`, and write access too if
+migrations are allowed. The service doesn't start until the agent is enrolled.
+Upgrades keep your config and restart the agent. Logs:
+`journalctl -u rewrap-agent`.
+
+## Register and run an agent by hand
 
 Register the agent on the **Agents** page (or `POST /api/v1/agents`), copy the
 token, and write `agent.json` on the host that holds the data:
