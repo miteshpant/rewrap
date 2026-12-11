@@ -12,6 +12,15 @@ All notable changes to Rewrap. Dates are release dates.
   GO-2026-7051 (net/http), and GO-2026-7052 (net/http HTTP/2). v0.4.0 binaries
   were built with Go 1.27.4.
 
+### Fixed
+
+- **Reports no longer claim that only file headers are read.** Text files,
+  archives and database columns are read further; the footer now says the
+  scan was read-only.
+- **An empty result is explained.** When no cryptography is found, the HTML
+  report says nothing is at quantum risk but that this does not mean the data
+  is protected, instead of "0 of 0 protected objects".
+
 ## v0.4.0
 
 The first release under the Functional Source License. Functionally it is
