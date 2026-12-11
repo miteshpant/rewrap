@@ -30,6 +30,35 @@ jobs:
       - name: End-to-end demo
         run: make demo
 
+  self-hosting:
+    # `rewrap up` from nothing: builds the image, starts PostgreSQL, the
+    # server and an agent, registers the agent and completes a first scan
+    # through the server. Fails if any step does.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Build the image
+        run: docker build -t rewrap:ci --build-arg VERSION=ci .
+      - name: rewrap up
+        run: |
+          go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap
+          start=$(date +%s)
+          "$RUNNER_TEMP/rewrap" up --dir "$RUNNER_TEMP/stack" --image rewrap:ci | tee "$RUNNER_TEMP/up.log"
+          echo "rewrap up took $(( $(date +%s) - start ))s (images already local)"
+          grep -q "First scan:   score" "$RUNNER_TEMP/up.log"
+          curl -fsS http://127.0.0.1:8080/healthz
+          # A second run reuses the installation: same token, agent still online.
+          "$RUNNER_TEMP/rewrap" up --dir "$RUNNER_TEMP/stack" --no-scan | grep -q "Rewrap is running"
+      - name: Logs
+        if: failure()
+        run: docker compose --project-directory "$RUNNER_TEMP/stack" logs
+      - name: Clean up
+        if: always()
+        run: docker compose --project-directory "$RUNNER_TEMP/stack" down -v || true
+
   install-script:
     # install.sh against the latest real release, with each way it checks a
     # download, on Linux and macOS.

@@ -102,6 +102,9 @@ Keys and policies
   keys                             List keys
   policies                         List policies
 
+Control plane
+  up [--scan <folder>]             Start the server, PostgreSQL and an agent with Docker, and run a first scan
+
 Other
   index --list sites.txt --out dir   Build the Quantum Readiness Index dashboard for a list of sites
   demo [dir]                       Create sample data with legacy cryptography
@@ -160,6 +163,7 @@ var commands = map[string]command{
 	"pgp":         cmdPGP,
 	"age":         cmdAge,
 	"verify":      cmdVerify,
+	"up":          cmdUp,
 }
 
 type exitError struct {

@@ -2,6 +2,16 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+### Added
+
+- **`rewrap up`: a team server in one command.** With Docker installed, it
+  starts PostgreSQL, the server and an agent, registers the agent, runs a
+  first scan through the server and prints the result. Secrets are generated
+  once and kept; the web UI listens on 127.0.0.1 only. `--scan` points the
+  agent at a folder (read-only). See docs/control-plane.md.
+
 ## v0.4.0
 
 The first release under the Functional Source License. Functionally it is

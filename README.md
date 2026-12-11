@@ -133,9 +133,10 @@ each [roadmap](docs/roadmap.md) milestone.
 
 - **Plan the work:** group findings into systems with owners and deadlines,
   and get a one-page report for leadership. [Migration planning](docs/planning.md)
-- **Many hosts:** a server and agents, with single sign-on, compliance
-  evidence (NIST, CNSA 2.0, PCI DSS, DORA) and a tamper-evident audit log.
-  [Control plane](docs/control-plane.md)
+- **A server for your team in one command:** `rewrap up` starts the server,
+  PostgreSQL and an agent with Docker and runs a first scan. Agents on many
+  hosts, single sign-on, compliance evidence (NIST, CNSA 2.0, PCI DSS, DORA)
+  and a tamper-evident audit log. [Control plane](docs/control-plane.md)
 - **Other tools:** reports as HTML, JSON, SARIF, CSV or a CycloneDX
   cryptographic bill of materials; pre-commit hooks, a Helm chart,
   Dependency-Track and CBOMkit. [Integrations](docs/integrations.md)

@@ -21,6 +21,31 @@ flowchart LR
 keep their own keyring or KMS access, and send back only scan findings and
 migration outcomes.
 
+## Quick start: one command
+
+With Docker installed:
+
+```bash
+rewrap up                      # server, PostgreSQL and an agent, then a first scan of demo data
+rewrap up --scan ~/Documents   # point the agent at a folder of yours (read-only)
+```
+
+`rewrap up` writes an installation to `~/.rewrap/stack` (`--dir` to choose
+another place): a `compose.yml`, a `.env` with a generated admin token and
+database password, the audit key and the agent's configuration. It starts the
+containers, registers the agent, runs a first scan through the server and
+prints the result. Then open `http://127.0.0.1:8080` and sign in with
+`REWRAP_ADMIN_TOKEN` from `.env`.
+
+Running it again is safe: secrets are kept, and a changed `--scan` or `--port`
+is applied. Stop with `docker compose --project-directory ~/.rewrap/stack down`
+(add `-v` to delete the database too).
+
+The web UI listens on 127.0.0.1 only. PostgreSQL is not published, and the
+agent reaches the server over Compose's private network. Before serving other
+machines, put a TLS proxy in front of the server and read the rest of this
+page. CI runs `rewrap up` on every change.
+
 ## Run the server
 
 ```bash

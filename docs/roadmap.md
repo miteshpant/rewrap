@@ -46,7 +46,7 @@ inventory, with owners and tickets, in one afternoon.
 
 | Step | What gets built | Done when | Status | Result |
 | --- | --- | --- | --- | --- |
-| A1 One-command self-hosting | `docker-compose.yml` with the server, PostgreSQL and one agent, plus `rewrap up` to write and start it | CI brings the stack up, checks `/healthz` and completes a scan job; a timed run on a fresh VM takes under 10 minutes | ⬜ | |
+| A1 One-command self-hosting | `docker-compose.yml` with the server, PostgreSQL and one agent, plus `rewrap up` to write and start it | CI brings the stack up, checks `/healthz` and completes a scan job; a timed run on a fresh VM takes under 10 minutes | 🟡 | `rewrap up` and the CI job `self-hosting` built. With images already downloaded: 7 s (root) and 11 s (non-root user) from nothing to a finished first scan. Fresh-VM timing, including image downloads, still to do |
 | A2 Agent installers | Linux (deb, rpm, systemd), macOS (Homebrew service) and Windows (MSI, Windows service) packages | CI installs each package in a clean machine and the agent completes a job | ⬜ | |
 | A3 First-run wizard | Guided setup in the web UI: organization, agent token, sources (folders, buckets, cloud accounts, domains), first scan | A browser test covers the whole wizard; a first-time user gets a report in 15 minutes or less, timed | ⬜ | |
 | A4 Owners and applications | Import a CSV or ServiceNow CMDB export that maps hosts, buckets and repos to applications and owners; findings get owners automatically | Tests with a sample CMDB; on real data, at least 90% of findings get an owner | ⬜ | |
