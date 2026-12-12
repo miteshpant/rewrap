@@ -17,6 +17,10 @@ All notable changes to Rewrap. Dates are release dates.
   `RewrapAgent` service. The Homebrew formula gains `brew services` support.
   `rewrap-agent enroll` sets the server, sources and token in one command,
   reading the token so it stays out of shell history.
+- **Setup guide in the web UI.** A new installation opens a four-step guide
+  for administrators: name the organization, choose what to scan, connect an
+  agent (install and enroll commands filled in for Linux, macOS or Windows),
+  and run the first scan, ending on the score and the findings to fix first.
 
 ### Security
 

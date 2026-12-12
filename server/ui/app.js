@@ -143,7 +143,9 @@ const views = {
       h('div', { class: 'card kpi' }, h('div', { class: 'v c-critical' }, (ov.by_risk.critical || 0).toLocaleString()), h('div', { class: 'l' }, 'critical'))));
     if (!ov.sources) {
       v.append(h('div', { class: 'card empty', style: 'margin-top:16px' },
-        h('p', {}, 'No scans yet.'), h('p', {}, 'Register an agent on the ', h('a', { href: '#/agents' }, 'Agents'), ' page, then start a scan from ', h('a', { href: '#/jobs' }, 'Jobs'), '.')));
+        h('p', {}, 'No scans yet.'),
+        can('admin') ? h('p', {}, h('a', { class: 'btn primary', href: '#/setup' }, 'Start the setup guide')) : null,
+        h('p', {}, 'Or register an agent on the ', h('a', { href: '#/agents' }, 'Agents'), ' page, then start a scan from ', h('a', { href: '#/jobs' }, 'Jobs'), '.')));
       return;
     }
     v.append(h('div', { class: 'two', style: 'margin-top:12px' },
@@ -454,6 +456,251 @@ const views = {
   },
 };
 
+// ---------------------------------------------------------------- setup wizard
+
+// The first-run guide: name the organization, choose what to scan, connect an
+// agent, run the first scan. Each step uses the same API as the rest of the UI.
+const SOURCE_KINDS = [
+  { id: 'folder', label: 'Folder', ph: '/srv/data  or  D:\\Shares\\Finance', make: v => v,
+    ok: v => /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(v), hint: 'an absolute path on the agent\'s machine' },
+  { id: 's3', label: 'S3 bucket', ph: 'my-bucket/backups', make: v => 's3://' + v.replace(/^s3:\/\//, ''),
+    ok: v => /^(s3:\/\/)?[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](\/.*)?$/.test(v), hint: 'a bucket name, optionally with a prefix' },
+  { id: 'tls', label: 'Website or TLS service', ph: 'www.example.com  or  mail.example.com:465', make: v => 'tls://' + v.replace(/^(tls|https?):\/\//, '').replace(/\/.*$/, ''),
+    ok: v => /^((tls|https?):\/\/)?[A-Za-z0-9.-]+(:\d+)?\/?$/.test(v), hint: 'a host name, optionally with a port' },
+  { id: 'db', label: 'Database', ph: 'postgres://scanner@db.internal:5432/app', make: v => v,
+    ok: v => /^(postgres|postgresql|mysql|sqlite):\/\//.test(v) && !/:[^@/]*@/.test(v.replace(/^[a-z]+:\/\//, '')), hint: 'a postgres://, mysql:// or sqlite:// address, without a password' },
+];
+
+function shellQuote(s) { return /^[A-Za-z0-9_\/.:@%+=,-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'"; }
+function psQuote(s) { return "'" + s.replace(/'/g, "''") + "'"; }
+
+function copyBlock(text, label) {
+  const pre = h('pre', { class: 'secret mono' }, text);
+  return h('div', { class: 'copy' }, pre, h('button', { class: 'btn small', type: 'button', 'aria-label': 'Copy ' + (label || 'command'), onclick: async e => {
+    try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; setTimeout(() => { e.target.textContent = 'Copy'; }, 1500); }
+    catch (_) { toast('Select the text and copy it'); }
+  } }, 'Copy'));
+}
+
+function installSteps(platform, server, sources) {
+  const src = sources.map(x => '--source ' + shellQuote(x)).join(' ');
+  const rel = 'https://github.com/miteshpant/rewrap/releases/latest';
+  switch (platform) {
+    case 'deb': return [
+      ['Download the .deb for your machine from the releases page, then install it:', `sudo apt install ./rewrap_*_amd64.deb`],
+      ['Enroll the agent (it asks for the token below):', `sudo rewrap-agent enroll --server ${shellQuote(server)} ${src}`],
+      ['Start it:', 'sudo systemctl enable --now rewrap-agent'], rel];
+    case 'rpm': return [
+      ['Download the .rpm for your machine from the releases page, then install it:', `sudo dnf install ./rewrap-*.x86_64.rpm`],
+      ['Enroll the agent (it asks for the token below):', `sudo rewrap-agent enroll --server ${shellQuote(server)} ${src}`],
+      ['Start it:', 'sudo systemctl enable --now rewrap-agent'], rel];
+    case 'mac': return [
+      ['Install with Homebrew:', 'brew install miteshpant/tap/rewrap'],
+      ['Enroll the agent (it asks for the token below):', `rewrap-agent enroll --config "$(brew --prefix)/etc/rewrap/agent.json" --server ${shellQuote(server)} ${src}`],
+      ['Start it:', 'brew services start rewrap'], null];
+    case 'win': return [
+      ['Download and run the .msi from the releases page. Then, in PowerShell as administrator, enroll the agent (it asks for the token below):',
+        `& 'C:\\Program Files\\Rewrap\\rewrap-agent.exe' enroll --server ${psQuote(server)} ` + sources.map(x => '--source ' + psQuote(x)).join(' ')],
+      ['Start it:', 'Set-Service RewrapAgent -StartupType Automatic; Start-Service RewrapAgent'], rel];
+  }
+  return [];
+}
+
+views.setup = async function setup(v) {
+  if (!can('admin')) { v.append(h('div', { class: 'card empty' }, 'Setup needs an administrator.')); return; }
+  const st = await api('GET', '/api/v1/setup');
+  const saved = JSON.parse(sessionStorage.getItem('rewrap-setup') || '{}');
+  const w = Object.assign({ step: 1, org: st.org_name || '', sources: [], agentId: '', agentName: '', token: '', platform: 'deb', server: location.origin }, saved);
+  const save = () => { const { token, ...keep } = w; sessionStorage.setItem('rewrap-setup', JSON.stringify(keep)); };
+  const body = h('div');
+  const steps = ['Name', 'What to scan', 'Connect an agent', 'First scan'];
+  const stepper = () => h('ol', { class: 'stepper', 'aria-label': 'Setup steps' }, steps.map((t, i) =>
+    h('li', { class: i + 1 === w.step ? 'now' : i + 1 < w.step ? 'done' : '', 'aria-current': i + 1 === w.step ? 'step' : null }, h('span', {}, i + 1), t)));
+  const go = n => { w.step = n; save(); render(); };
+  const skip = async () => {
+    if (!confirm('Skip the setup guide? You can open it again from the Overview page.')) return;
+    try { await api('PUT', '/api/v1/setup', { completed: true }); sessionStorage.removeItem('rewrap-setup'); document.querySelector('.side a[data-route="setup"]').hidden = true; location.hash = '#/'; } catch (e) { toast(e.message); }
+  };
+  v.append(h('div', { class: 'head' },
+    h('div', {}, h('h1', {}, 'Get started'), h('div', { class: 'muted' }, 'Four steps to your first quantum-exposure report. About 15 minutes.')),
+    h('button', { class: 'link', type: 'button', onclick: skip }, 'Skip setup')), body);
+
+  const render = () => {
+    clearTimeout(timer);
+    body.replaceChildren(stepper(), ({ 1: stepName, 2: stepSources, 3: stepAgent, 4: stepScan })[w.step]());
+    const f = body.querySelector('input,select,button.primary'); if (f) f.focus();
+  };
+
+  function stepName() {
+    const name = h('input', { id: 'org', required: true, maxlength: 100, value: w.org, placeholder: 'Acme Security', autocomplete: 'organization' });
+    return h('form', { class: 'card wizard', onsubmit: async e => {
+      e.preventDefault();
+      try { await api('PUT', '/api/v1/setup', { org_name: name.value }); w.org = name.value.trim(); go(2); } catch (err) { toast(err.message); }
+    } },
+      h('h2', {}, 'What is your organization called?'),
+      h('p', { class: 'muted' }, 'It appears on reports and the dashboard.'),
+      h('label', { for: 'org' }, 'Organization name'), name,
+      h('div', { class: 'actions next' }, h('button', { class: 'btn primary', type: 'submit' }, 'Continue')));
+  }
+
+  function stepSources() {
+    const list = h('div', { class: 'sources' });
+    const err = h('p', { class: 'error', role: 'alert' });
+    const rows = (w.sources.length ? w.sources : [{ kind: 'folder', value: '' }]).map(x => ({ ...x }));
+    const draw = () => list.replaceChildren(...rows.map((r, i) => {
+      const kind = SOURCE_KINDS.find(k => k.id === r.kind) || SOURCE_KINDS[0];
+      return h('div', { class: 'source-row' },
+        h('select', { 'aria-label': 'Kind of source ' + (i + 1), onchange: e => { r.kind = e.target.value; draw(); } },
+          SOURCE_KINDS.map(k => h('option', { value: k.id, selected: k.id === r.kind }, k.label))),
+        h('input', { 'aria-label': kind.label + ' ' + (i + 1), value: r.value, placeholder: kind.ph, oninput: e => { r.value = e.target.value; } }),
+        rows.length > 1 ? h('button', { class: 'btn small', type: 'button', 'aria-label': 'Remove source ' + (i + 1), onclick: () => { rows.splice(i, 1); draw(); } }, 'Remove') : null);
+    }));
+    draw();
+    return h('form', { class: 'card wizard', onsubmit: e => {
+      e.preventDefault();
+      const out = [];
+      for (const r of rows) {
+        const val = r.value.trim(); if (!val) continue;
+        const k = SOURCE_KINDS.find(x => x.id === r.kind);
+        if (!k.ok(val)) { err.textContent = `"${val}" doesn't look like ${k.hint}.`; return; }
+        out.push({ kind: r.kind, value: val, location: k.make(val) });
+      }
+      if (!out.length) { err.textContent = 'Add at least one place to scan.'; return; }
+      w.sources = out; go(3);
+    } },
+      h('h2', {}, 'What should Rewrap look at first?'),
+      h('p', { class: 'muted' }, 'Pick a few places that hold sensitive data: file shares, backups, buckets, public websites, databases. Scans only read; nothing is changed or uploaded. You can add more later.'),
+      list,
+      h('button', { class: 'btn small', type: 'button', onclick: () => { rows.push({ kind: 'folder', value: '' }); draw(); list.lastChild.querySelector('input').focus(); } }, 'Add another'),
+      err,
+      h('div', { class: 'actions next' }, h('button', { class: 'btn', type: 'button', onclick: () => go(1) }, 'Back'), h('button', { class: 'btn primary', type: 'submit' }, 'Continue')));
+  }
+
+  function stepAgent() {
+    const box = h('div', { class: 'card wizard' });
+    const locations = w.sources.map(x => x.location);
+    const drawWaiting = async () => {
+      const agents = await api('GET', '/api/v1/agents').catch(() => []);
+      const a = agents.find(x => x.id === w.agentId);
+      const status = box.querySelector('#agent-status');
+      if (!status || !document.body.contains(box)) return; // left the page
+      if (a && a.online) {
+        status.replaceChildren(pill('connected', 'st-done'), ` ${a.name}${a.hostname ? ' on ' + a.hostname : ''} is connected and reports ${plural(a.sources.length, 'source')}.`);
+        box.querySelector('#to-scan').disabled = false;
+        return;
+      }
+      timer = setTimeout(drawWaiting, 2000);
+    };
+    const drawCreated = () => {
+      const steps = installSteps(w.platform, w.server, locations);
+      const rel = steps.pop();
+      box.replaceChildren(
+        h('h2', {}, 'Install the agent next to your data'),
+        h('p', { class: 'muted' }, 'The agent runs on a machine that can reach the places you chose. It reads them, keeps any keys on that machine, and sends back only what it found.'),
+        h('div', { class: 'tabs', role: 'tablist' }, [['deb', 'Debian / Ubuntu'], ['rpm', 'RHEL / Rocky / Fedora'], ['mac', 'macOS'], ['win', 'Windows']].map(([id, label]) =>
+          h('button', { type: 'button', role: 'tab', 'aria-selected': String(w.platform === id), class: 'tab' + (w.platform === id ? ' on' : ''), onclick: () => { w.platform = id; save(); drawCreated(); } }, label))),
+        rel ? h('p', {}, h('a', { href: rel, target: '_blank', rel: 'noopener' }, 'Releases page'), ' (download the newest version).') : null,
+        ...steps.map(([what, cmd]) => [h('p', {}, what), copyBlock(cmd)]).flat(),
+        h('p', {}, h('strong', {}, `Token for ${w.agentName}`), ' (paste it when enroll asks; it is shown only now):'),
+        w.token ? copyBlock(w.token, 'token') : h('p', { class: 'error' }, 'The token is no longer shown. ', h('button', { class: 'link', type: 'button', onclick: newToken }, 'Create a new one')),
+        h('p', { id: 'agent-status', role: 'status', 'aria-live': 'polite' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` Waiting for ${w.agentName} to connect…`),
+        h('div', { class: 'actions next' },
+          h('button', { class: 'btn', type: 'button', onclick: () => go(2) }, 'Back'),
+          h('button', { class: 'btn primary', type: 'button', id: 'to-scan', disabled: true, onclick: () => go(4) }, 'Continue')));
+      drawWaiting();
+    };
+    async function newToken() {
+      try {
+        if (w.agentId) await api('DELETE', `/api/v1/agents/${w.agentId}`).catch(() => {});
+        const a = await api('POST', '/api/v1/agents', { name: w.agentName });
+        Object.assign(w, { agentId: a.id, token: a.token }); save(); drawCreated();
+      } catch (e) { toast(e.message); }
+    }
+    (async () => {
+      const agents = await api('GET', '/api/v1/agents');
+      if (w.agentId && agents.some(a => a.id === w.agentId)) { drawCreated(); return; }
+      const existing = agents.filter(a => a.online);
+      const name = h('input', { id: 'agent-name', required: true, value: w.agentName || 'agent-1', pattern: '[A-Za-z0-9._\\-]{1,64}', title: 'Letters, digits, dots, dashes and underscores' });
+      const server = h('input', { id: 'server-url', required: true, type: 'url', value: w.server });
+      box.replaceChildren(
+        h('h2', {}, 'Connect an agent'),
+        existing.length ? h('div', { class: 'card', style: 'margin:8px 0 12px' },
+          h('p', {}, `${plural(existing.length, 'agent')} already connected: `, existing.map(a => h('strong', {}, a.name + ' ')),
+            h('span', { class: 'muted' }, '(for example the one rewrap up starts).')),
+          h('div', { class: 'actions' }, existing.map(a => h('button', { class: 'btn', type: 'button', onclick: () => { Object.assign(w, { agentId: a.id, agentName: a.name, token: '' }); go(4); } }, `Scan with ${a.name}`)))) : null,
+        h('form', { onsubmit: async e => {
+          e.preventDefault();
+          w.agentName = name.value.trim(); w.server = server.value.trim().replace(/\/+$/, ''); await newToken();
+        } },
+          h('label', { for: 'agent-name' }, 'Name for the new agent'), name,
+          h('label', { for: 'server-url' }, 'Address the agent uses to reach this server'), server,
+          h('p', { class: 'muted' }, 'Agents on other machines need an address they can reach, over HTTPS. 127.0.0.1 works only on this machine.'),
+          h('div', { class: 'actions next' }, h('button', { class: 'btn', type: 'button', onclick: () => go(2) }, 'Back'), h('button', { class: 'btn primary', type: 'submit' }, 'Create agent token'))));
+      const f = box.querySelector('button.primary'); if (f) f.focus();
+    })().catch(e => toast(e.message));
+    return box;
+  }
+
+  function stepScan() {
+    const box = h('div', { class: 'card wizard' });
+    const progress = h('div', { role: 'status', 'aria-live': 'polite' });
+    const results = h('div');
+    const run = async btn => {
+      btn.disabled = true;
+      try {
+        const agents = await api('GET', '/api/v1/agents');
+        const a = agents.find(x => x.id === w.agentId);
+        if (!a) throw new Error('The agent is no longer registered. Go back and create it again.');
+        const ids = [];
+        for (const loc of a.sources) ids.push((await api('POST', '/api/v1/jobs', { kind: 'scan', agent_id: a.id, location: loc })).id);
+        const wait = async () => {
+          if (!document.body.contains(box)) return; // left the page
+          const jobs = (await api('GET', '/api/v1/jobs')).filter(j => ids.includes(j.id));
+          progress.replaceChildren(table([
+            { label: 'Status', render: j => pill(j.status, 'st-' + j.status) },
+            { label: 'Location', cls: 'wrap', render: j => [h('code', {}, j.location), j.error ? h('div', { class: 'error', style: 'font-size:12px' }, j.error) : null] },
+          ], jobs));
+          if (jobs.every(j => ['done', 'failed', 'cancelled'].includes(j.status))) { showResults(); return; }
+          timer = setTimeout(wait, 1500);
+        };
+        await wait();
+      } catch (e) { toast(e.message); btn.disabled = false; }
+    };
+    const showResults = async () => {
+      const [ov, worst] = await Promise.all([api('GET', '/api/v1/overview'), api('GET', '/api/v1/inventory?risk=high')]);
+      results.replaceChildren(
+        h('h2', {}, 'Your first results'),
+        h('div', { class: 'grid' },
+          ov.assessment === 'none'
+            ? h('div', { class: 'card kpi score' }, h('div', { class: 'v c-critical' }, '?'), h('div', { class: 'l' }, 'Nothing could be read. Check the agent can read the sources.'))
+            : h('div', { class: 'card kpi score', id: 'first-score' }, h('div', { class: 'v c-' + scoreClass(ov.score) }, ov.score), h('div', { class: 'l' }, 'Exposure score (100 = nothing at risk)')),
+          h('div', { class: 'card kpi' }, h('div', { class: 'v' }, ov.objects.toLocaleString()), h('div', { class: 'l' }, 'objects scanned')),
+          h('div', { class: 'card kpi' }, h('div', { class: 'v c-high' }, ov.quantum_vulnerable.toLocaleString()), h('div', { class: 'l' }, 'quantum-vulnerable'))),
+        h('h2', {}, worst.length ? 'Fix these first' : 'No high or critical findings'),
+        worst.length ? table([
+          { label: 'Risk', render: f => pill(f.risk, 'c-' + f.risk) },
+          { label: 'Location', cls: 'wrap', render: f => h('code', {}, f.location) },
+          { label: 'What to do', render: f => f.advice || f.migrate },
+        ], worst.slice(0, 5)) : null,
+        h('div', { class: 'actions next' },
+          ov.latest.length ? h('button', { class: 'btn', type: 'button', onclick: () => openReport(ov.latest[0].id) }, 'Open the full report') : null,
+          h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+            try { await api('PUT', '/api/v1/setup', { completed: true }); sessionStorage.removeItem('rewrap-setup'); document.querySelector('.side a[data-route="setup"]').hidden = true; toast('Setup complete'); location.hash = '#/'; } catch (e) { toast(e.message); }
+          } }, 'Finish: go to the dashboard')));
+    };
+    box.append(
+      h('h2', {}, 'Run the first scan'),
+      h('p', { class: 'muted' }, `${w.agentName} scans every source it reported. Large folders take a few minutes; you can leave this page and come back.`),
+      h('div', { class: 'actions next' },
+        h('button', { class: 'btn', type: 'button', onclick: () => go(3) }, 'Back'),
+        h('button', { class: 'btn primary', type: 'button', id: 'run-scan', onclick: e => run(e.target) }, 'Run the first scan')),
+      progress, results);
+    return box;
+  }
+
+  render();
+};
+
 // ---------------------------------------------------------------- shell
 
 function poll() {
@@ -486,6 +733,16 @@ function showLogin() {
   document.getElementById('sso').hidden = !hasExt('sso');
 }
 
+async function maybeSetup() {
+  // A new installation opens the setup guide for administrators.
+  if (!can('admin')) return;
+  try {
+    const st = await api('GET', '/api/v1/setup');
+    document.querySelector('.side a[data-route="setup"]').hidden = st.completed;
+    if (!st.completed && st.scans === 0 && (location.hash === '' || location.hash === '#/')) location.hash = '#/setup';
+  } catch (_) {}
+}
+
 async function start() {
   try { info = await (await fetch('/api/v1/info')).json(); } catch (_) {}
   try {
@@ -497,6 +754,7 @@ async function start() {
   document.querySelectorAll('.side a').forEach(el => {
     el.hidden = (el.dataset.role && !can(el.dataset.role)) || (el.dataset.ext && !hasExt(el.dataset.ext));
   });
+  await maybeSetup();
   route();
 }
 

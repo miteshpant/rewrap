@@ -45,6 +45,8 @@ func (s *Server) routes() {
 	// Users.
 	s.Route("GET /api/v1/me", api.RoleViewer, func(w http.ResponseWriter, _ *http.Request, p *api.Principal) { writeJSON(w, 200, p) })
 	s.Route("GET /api/v1/overview", api.RoleViewer, s.overview)
+	s.Route("GET /api/v1/setup", api.RoleViewer, s.getSetup)
+	s.Route("PUT /api/v1/setup", api.RoleAdmin, s.putSetup)
 	s.Route("GET /api/v1/agents", api.RoleViewer, s.listAgents)
 	s.Route("POST /api/v1/agents", api.RoleAdmin, s.createAgent)
 	s.Route("DELETE /api/v1/agents/{id}", api.RoleAdmin, s.deleteAgent)

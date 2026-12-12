@@ -37,6 +37,14 @@ containers, registers the agent, runs a first scan through the server and
 prints the result. Then open `http://127.0.0.1:8080` and sign in with
 `REWRAP_ADMIN_TOKEN` from `.env`.
 
+When an administrator signs in to a new installation, a **setup guide**
+opens. It walks through four steps: name the organization, choose what to
+scan (folders, S3 buckets, websites, databases), connect an agent (with the
+install and enroll commands for your platform, filled in), and run the first
+scan. It ends on the score and the findings to fix first. "Skip setup"
+closes it; it stays under **Get started** until it is finished. If an agent
+is already connected (as with `rewrap up`), the guide offers to scan with it.
+
 Running it again is safe: secrets are kept, and a changed `--scan` or `--port`
 is applied. Stop with `docker compose --project-directory ~/.rewrap/stack down`
 (add `-v` to delete the database too).

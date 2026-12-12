@@ -169,6 +169,15 @@ type TrendPoint struct {
 	Location string    `json:"location"`
 }
 
+// Setup is the first-run state the web UI's setup wizard reads.
+type Setup struct {
+	OrgName      string `json:"org_name"`
+	Completed    bool   `json:"completed"` // finished or skipped by an admin
+	Agents       int    `json:"agents"`
+	AgentsOnline int    `json:"agents_online"`
+	Scans        int    `json:"scans"`
+}
+
 // Overview aggregates the latest scan of every source.
 type Overview struct {
 	Score             int            `json:"score"`

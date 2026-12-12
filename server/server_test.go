@@ -790,3 +790,43 @@ func TestSharedDatabase(t *testing.T) {
 		t.Fatalf("audit chain broken at %d: %v", bad, err)
 	}
 }
+
+func TestSetup(t *testing.T) {
+	h := newHarness(t)
+	var st api.Setup
+	h.json("GET", "/api/v1/setup", admin, nil, &st, 200)
+	if st.Completed || st.OrgName != "" || st.Agents != 0 || st.Scans != 0 {
+		t.Fatalf("fresh server: %+v", st)
+	}
+	if code, _ := h.do("GET", "/api/v1/setup", "", nil); code != 401 {
+		t.Fatalf("unauthenticated GET: %d", code)
+	}
+	for _, bad := range []string{"", "   ", "two\nlines", strings.Repeat("x", 101)} {
+		if code, _ := h.do("PUT", "/api/v1/setup", admin, map[string]any{"org_name": bad}); code != 400 {
+			t.Errorf("org name %q: status %d, want 400", bad, code)
+		}
+	}
+	h.json("PUT", "/api/v1/setup", admin, map[string]any{"org_name": "  Acme Security "}, &st, 200)
+	if st.OrgName != "Acme Security" || st.Completed {
+		t.Fatalf("after naming: %+v", st)
+	}
+	var ag api.AgentCreated
+	h.json("POST", "/api/v1/agents", admin, map[string]string{"name": "a1"}, &ag, 201)
+	h.json("PUT", "/api/v1/setup", admin, map[string]any{"completed": true}, &st, 200)
+	if !st.Completed || st.Agents != 1 || st.OrgName != "Acme Security" {
+		t.Fatalf("after completing: %+v", st)
+	}
+	// An agent token cannot change setup.
+	if code, _ := h.do("PUT", "/api/v1/setup", ag.Token, map[string]any{"completed": false}); code != 403 && code != 401 {
+		t.Fatalf("agent PUT: %d", code)
+	}
+	var entries []api.AuditEntry
+	h.json("GET", "/api/v1/audit", admin, nil, &entries, 200)
+	seen := map[string]bool{}
+	for _, e := range entries {
+		seen[e.Action] = true
+	}
+	if !seen["setup.org_name"] || !seen["setup.completed"] {
+		t.Fatalf("setup changes not audited: %v", seen)
+	}
+}

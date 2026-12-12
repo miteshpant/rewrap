@@ -123,6 +123,33 @@ jobs:
         shell: pwsh
         run: scripts/test-msi.ps1 -Msi (Get-ChildItem dist/*.msi).FullName
 
+  ui-e2e:
+    # The web UI's setup guide in a real browser: sign in, name the
+    # organization, add a folder, create an agent token, enroll and start the
+    # agent with it, run the first scan, finish. No console errors allowed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Build
+        run: for c in rewrap rewrap-server rewrap-agent; do go build -o "$RUNNER_TEMP/bin/$c" "./cmd/$c"; done
+      - name: Install Playwright and Chromium
+        working-directory: server/ui/e2e
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: Setup guide, end to end
+        run: mkdir -p "$RUNNER_TEMP/shots" && SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/wizard.mjs "$RUNNER_TEMP/bin"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: setup-guide-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
   install-script:
     # install.sh against the latest real release, with each way it checks a
     # download, on Linux and macOS.
