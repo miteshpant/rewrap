@@ -87,9 +87,20 @@ has_files() { # tag
 if [ -n "$latest" ] && ! has_files "$version"; then
   newest=$version
   say "rewrap install: $newest is still being published; looking for the release before it."
-  list=$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "https://api.github.com/repos/$repo/releases?per_page=10") \
-    || die "could not list releases; try again in a few minutes"
-  tags=$(printf '%s\n' "$list" | awk -F'"' '$2 == "tag_name" && $4 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ { print $4 }')
+  # The releases feed on github.com, newest first; the API as a fallback
+  # (its unauthenticated limit is easily reached from a shared address).
+  tags=""
+  if feed=$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "https://github.com/$repo/releases.atom"); then
+    tags=$(printf '%s\n' "$feed" | awk '{
+      while (match($0, /releases\/tag\/v[0-9]+\.[0-9]+\.[0-9]+"/)) {
+        t = substr($0, RSTART + 13, RLENGTH - 14); if (!seen[t]++) print t
+        $0 = substr($0, RSTART + RLENGTH)
+      } }')
+  fi
+  if [ -z "$tags" ] && list=$(curl -fsSL --proto '=https' --tlsv1.2 "https://api.github.com/repos/$repo/releases?per_page=10"); then
+    tags=$(printf '%s\n' "$list" | awk -F'"' '$2 == "tag_name" && $4 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ { print $4 }')
+  fi
+  [ -n "$tags" ] || die "could not list releases; try again in a few minutes"
   version=""
   for t in $tags; do
     [ "$t" = "$newest" ] && continue
