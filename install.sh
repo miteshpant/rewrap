@@ -6,6 +6,8 @@
 #
 # Options (environment variables):
 #   REWRAP_VERSION=v0.2.0      install this release instead of the latest
+#                              (the latest is used only once its files are
+#                              uploaded; until then, the release before it)
 #   REWRAP_INSTALL_DIR=DIR     install here (default ~/.local/bin, or
 #                              /usr/local/bin when run as root)
 #
@@ -50,6 +52,7 @@ case "$(uname -m)" in
 esac
 
 version="${REWRAP_VERSION:-}"
+latest=""
 if [ -z "$version" ]; then
   if [ -n "$PINNED_VERSION" ]; then
     version="$PINNED_VERSION"
@@ -58,6 +61,7 @@ if [ -z "$version" ]; then
     url=$(curl -fsSIL -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest") \
       || die "could not find the latest release"
     version="${url##*/}"
+    latest=yes
   fi
 fi
 case "$version" in
@@ -67,6 +71,30 @@ esac
 case "$version" in
   *[!0-9A-Za-z.v-]*) die "'$version' is not a release version" ;;
 esac
+
+# A release is published a few minutes before its build has uploaded the
+# files. Asked for the latest one in that window, install the newest release
+# whose archive and signature are already there, and say so. A version asked
+# for by name is never swapped.
+has_files() { # tag
+  for f in "rewrap_${1#v}_${os}_${arch}.tar.gz" SHA256SUMS SHA256SUMS.sigstore.json; do
+    curl -fsSIL --proto '=https' --tlsv1.2 -o /dev/null "$base/$1/$f" || return 1
+  done
+}
+if [ -n "$latest" ] && ! has_files "$version"; then
+  newest=$version
+  say "rewrap install: $newest is still being published; looking for the release before it."
+  tags=$(curl -fsSL --proto '=https' --tlsv1.2 "https://api.github.com/repos/$repo/releases?per_page=10" \
+    | sed -n 's/.*"tag_name": *"\(v[0-9][0-9.]*\)".*/\1/p') \
+    || die "could not list releases; try again in a few minutes"
+  version=""
+  for t in $tags; do
+    [ "$t" = "$newest" ] && continue
+    if has_files "$t"; then version=$t; break; fi
+  done
+  [ -n "$version" ] || die "no release has a download for $os/$arch yet; try again in a few minutes"
+  say "rewrap install: installing $version instead. Run this again in a few minutes for $newest."
+fi
 
 name="rewrap_${version#v}_${os}_${arch}"
 archive="$name.tar.gz"

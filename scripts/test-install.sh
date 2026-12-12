@@ -8,8 +8,12 @@ set -euo pipefail
 src=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-tag=$(gh api repos/miteshpant/rewrap/releases/latest --jq .tag_name)
-echo "Latest release: $tag"
+# The newest release whose Linux and macOS archives are uploaded: what the
+# installer gives while a just-published release is still building.
+latest=$(gh api repos/miteshpant/rewrap/releases/latest --jq .tag_name)
+tag=$(gh api "repos/miteshpant/rewrap/releases?per_page=10" --jq \
+  '[.[] | select(.draft|not) | select(.prerelease|not) | select([.assets[].name] | index("SHA256SUMS.sigstore.json"))][0].tag_name')
+echo "Latest release: $latest; newest with its files uploaded: $tag"
 
 # A PATH with only the tools install.sh needs, without cosign or gh.
 bare="$work/bare"
@@ -40,6 +44,14 @@ run() { # name, PATH, script, [extra env...]
 
 run cosign "$(dirname "$(command -v cosign)"):$bare" "$src/install.sh"
 run gh "$(dirname "$(command -v gh)"):$bare" "$src/install.sh" GH_TOKEN="$GH_TOKEN"
+
+# Fallback: if the latest release has no files yet, the installer takes the
+# newest one that has them. Simulated with a latest release that does not
+# exist.
+sed 's|^    version="${url##\*/}"$|    version=v99.0.0|' "$src/install.sh" > "$work/unbuilt.sh"
+grep -q 'version=v99.0.0' "$work/unbuilt.sh" || { echo "FAIL: could not simulate an unbuilt release"; exit 1; }
+run fallback "$(dirname "$(command -v cosign)"):$bare" "$work/unbuilt.sh"
+grep -q "installing $tag instead" "$work/log" || { cat "$work/log"; echo "FAIL: fallback: no notice"; exit 1; }
 
 gh release download "$tag" -R miteshpant/rewrap -D "$work/rel" -p SHA256SUMS -p SHA256SUMS.sigstore.json
 cosign verify-blob "$work/rel/SHA256SUMS" --bundle "$work/rel/SHA256SUMS.sigstore.json" \
