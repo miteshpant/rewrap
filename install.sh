@@ -78,15 +78,18 @@ esac
 # for by name is never swapped.
 has_files() { # tag
   for f in "rewrap_${1#v}_${os}_${arch}.tar.gz" SHA256SUMS SHA256SUMS.sigstore.json; do
-    curl -fsSIL --proto '=https' --tlsv1.2 -o /dev/null "$base/$1/$f" || return 1
+    # GitHub answers a release file with a redirect to its storage, or 404.
+    # The redirect is not followed: signed storage links can refuse HEAD.
+    code=$(curl -sSI --proto '=https' --tlsv1.2 -o /dev/null -w '%{http_code}' "$base/$1/$f") || return 1
+    case "$code" in 2?? | 3??) ;; *) return 1 ;; esac
   done
 }
 if [ -n "$latest" ] && ! has_files "$version"; then
   newest=$version
   say "rewrap install: $newest is still being published; looking for the release before it."
-  tags=$(curl -fsSL --proto '=https' --tlsv1.2 "https://api.github.com/repos/$repo/releases?per_page=10" \
-    | sed -n 's/.*"tag_name": *"\(v[0-9][0-9.]*\)".*/\1/p') \
+  list=$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "https://api.github.com/repos/$repo/releases?per_page=10") \
     || die "could not list releases; try again in a few minutes"
+  tags=$(printf '%s\n' "$list" | awk -F'"' '$2 == "tag_name" && $4 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ { print $4 }')
   version=""
   for t in $tags; do
     [ "$t" = "$newest" ] && continue
