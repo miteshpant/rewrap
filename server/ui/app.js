@@ -334,6 +334,13 @@ const views = {
       h('div', { class: 'actions' },
         h('button', { class: 'btn primary', onclick: () => openBlob('/api/v1/ee/plan?format=html') }, 'Board report'),
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/plan?format=csv', 'rewrap-plan.csv') }, 'CSV'),
+        h('button', { class: 'btn', title: 'Inventory of quantum-vulnerable cryptography in the fields OMB M-23-02 asks of federal agencies', onclick: async () => {
+          try {
+            const r = await api('GET', '/api/v1/ee/plan?format=federal-summary');
+            if (!confirm('Federal inventory (OMB M-23-02)\n\n' + r.text + '\nDownload the CSV?')) return;
+            download('/api/v1/ee/plan?format=federal', 'quantum-vulnerable-inventory.csv');
+          } catch (e) { toast(e.message); }
+        } }, 'Federal inventory'),
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/plan', 'rewrap-plan.json') }, 'JSON'))));
     v.append(h('div', { class: 'tiles' },
       [[t.progress + '%', 'ready'], [t.at_risk, 'at risk'], [t.at_risk ? t.owner_coverage + '%' : '–', 'of findings at risk have an owner'], [t.overdue_systems, 'systems overdue'], [t.excepted, 'accepted risks']]

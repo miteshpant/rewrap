@@ -40,10 +40,19 @@ type System struct {
 	// Patterns are location prefixes, globs with * and ?, "host:NAME" (a
 	// machine: network locations on it and files an agent on it scanned)
 	// or "bucket:NAME" (an S3 bucket).
-	Patterns   []string `json:"patterns"`
-	Source     string   `json:"source,omitempty"`      // where the system came from, e.g. "import: cmdb.csv"
-	TargetDate string   `json:"target_date,omitempty"` // YYYY-MM-DD: migration milestone
-	Notes      string   `json:"notes,omitempty"`
+	Patterns []string `json:"patterns"`
+	Source   string   `json:"source,omitempty"` // where the system came from, e.g. "import: cmdb.csv"
+	// Federal reporting (OMB M-23-02 / M-26-15 inventories), usually from
+	// the CMDB: the system's FISMA identifier, its FIPS 199 impact level
+	// (low, moderate, high), whether it is a High Value Asset ("yes"/"no"),
+	// where it runs, and its operating system.
+	FISMAID    string `json:"fisma_id,omitempty"`
+	FIPS199    string `json:"fips199,omitempty"`
+	HVA        string `json:"hva,omitempty"`
+	Hosting    string `json:"hosting,omitempty"`
+	OS         string `json:"os,omitempty"`
+	TargetDate string `json:"target_date,omitempty"` // YYYY-MM-DD: migration milestone
+	Notes      string `json:"notes,omitempty"`
 }
 
 // secrecy returns the system's secrecy horizon in years.
@@ -124,6 +133,12 @@ func (c *Config) Validate() error {
 		}
 		if _, ok := exposures[s.Exposure]; !ok {
 			errs = append(errs, fmt.Errorf("%s: exposure %q must be internet, third-party, backup or internal", where, s.Exposure))
+		}
+		if s.FIPS199 != "" && s.FIPS199 != "low" && s.FIPS199 != "moderate" && s.FIPS199 != "high" {
+			errs = append(errs, fmt.Errorf("%s: fips199 %q must be low, moderate or high", where, s.FIPS199))
+		}
+		if s.HVA != "" && s.HVA != "yes" && s.HVA != "no" {
+			errs = append(errs, fmt.Errorf("%s: hva %q must be yes or no", where, s.HVA))
 		}
 		if s.SecrecyYears < 0 || s.SecrecyYears > 100 {
 			errs = append(errs, fmt.Errorf("%s: secrecy_years must be between 0 and 100", where))

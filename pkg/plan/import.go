@@ -52,6 +52,11 @@ var columnAliases = map[string][]string{
 	"target_date":    {"target_date", "migration_date", "due_date"},
 	"notes":          {"notes", "comments", "short_description", "description"},
 	"status":         {"install_status", "operational_status", "lifecycle_status", "status", "state", "hardware_status"},
+	"fisma_id":       {"fisma_id", "fisma_system_id", "fisma_identifier", "u_fisma_id", "fisma", "emass_id", "system_id"},
+	"fips199":        {"fips_199", "fips199", "fips_199_categorization", "fips_199_impact", "security_categorization", "impact_level", "u_fips_199"},
+	"hva":            {"hva", "high_value_asset", "is_hva", "u_hva", "u_high_value_asset"},
+	"hosting":        {"hosting", "hosting_environment", "hosting_model", "deployment_model", "u_hosting"},
+	"os":             {"os", "operating_system", "os_version", "os_name"},
 }
 
 // Asset columns and how their values become patterns.
@@ -102,7 +107,7 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 	}
 	res := &Imported{Columns: map[string]string{}}
 	idx := map[string]int{}
-	for _, role := range []string{"app", "owner", "team", "classification", "exposure", "target_date", "notes", "status"} {
+	for _, role := range []string{"app", "owner", "team", "classification", "exposure", "target_date", "notes", "status", "fisma_id", "fips199", "hva", "hosting", "os"} {
 		explicit := map[string]string{"app": o.AppColumn, "owner": o.OwnerColumn, "team": o.TeamColumn}[role]
 		i, name, err := pick(explicit, role)
 		if err != nil {
@@ -243,6 +248,39 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 				warn("date:"+d, fmt.Sprintf("row %d: target date %q is not YYYY-MM-DD", n+2, d))
 			}
 		}
+		if v := get(row, idx["fisma_id"]); v != "" && s.FISMAID == "" {
+			s.FISMAID = v
+		}
+		if v := get(row, idx["fips199"]); v != "" {
+			if f, ok := normFIPS199(v); ok {
+				if fipsRank[f] > fipsRank[s.FIPS199] {
+					s.FIPS199 = f // the highest impact among its rows
+				}
+			} else {
+				warn("fips:"+v, fmt.Sprintf("row %d: FIPS 199 level %q not recognized (use low, moderate or high)", n+2, v))
+			}
+		}
+		if v := get(row, idx["hva"]); v != "" {
+			if yes, ok := normYesNo(v); ok {
+				if yes {
+					s.HVA = "yes"
+				} else if s.HVA == "" {
+					s.HVA = "no"
+				}
+			}
+		}
+		for _, f := range []struct {
+			field *string
+			v     string
+		}{{&s.Hosting, get(row, idx["hosting"])}, {&s.OS, get(row, idx["os"])}} {
+			switch {
+			case f.v == "":
+			case *f.field == "":
+				*f.field = f.v
+			case !strings.EqualFold(*f.field, f.v):
+				*f.field = "mixed"
+			}
+		}
 		for _, p := range pats {
 			if !contains(s.Patterns, p) {
 				s.Patterns = append(s.Patterns, p)
@@ -269,6 +307,31 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 		return nil, fmt.Errorf("import: none of %d rows had both an application and an asset", res.Rows)
 	}
 	return res, nil
+}
+
+var fipsRank = map[string]int{"": 0, "low": 1, "moderate": 2, "high": 3}
+
+func normFIPS199(v string) (string, bool) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	switch {
+	case strings.Contains(v, "high"):
+		return "high", true
+	case strings.Contains(v, "mod") || v == "medium":
+		return "moderate", true
+	case strings.Contains(v, "low"):
+		return "low", true
+	}
+	return "", false
+}
+
+func normYesNo(v string) (yes, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "yes", "y", "true", "1", "hva":
+		return true, true
+	case "no", "n", "false", "0":
+		return false, true
+	}
+	return false, false
 }
 
 // retired reports whether a status value marks an asset as gone.

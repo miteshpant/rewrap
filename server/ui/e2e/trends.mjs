@@ -103,12 +103,18 @@ await page.getByRole('heading', { name: 'Trends' }).waitFor();
 const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'CSV' }).click()]);
 const csv = readFileSync(await dl.path(), 'utf8').trim().split('\n');
 if (csv[0] !== 'date,scope,owner,score,progress,at_risk,critical,quantum_vulnerable,owned' || csv.length < 31) fail('csv: ' + csv.slice(0, 2).join(' | '));
-if (shots) {
-  await page.goto(url + '/#/plan');
-  await page.getByRole('heading', { name: 'Migration plan' }).waitFor();
-  await page.screenshot({ path: join(shots, 'plan.png') });
-}
+await page.goto(url + '/#/plan');
+await page.getByRole('heading', { name: 'Migration plan' }).waitFor();
+if (shots) await page.screenshot({ path: join(shots, 'plan.png') });
+// Federal inventory: the summary says what is missing (the sample CMDB has
+// no FISMA IDs), then the CSV downloads.
+let dialogText = '';
+page.once('dialog', d => { dialogText = d.message(); d.accept(); });
+const [fed] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Federal inventory' }).click()]);
+if (!/\d+ rows: \d+ instances/.test(dialogText) || !dialogText.includes('Missing a FISMA system ID for')) fail('federal summary: ' + dialogText);
+const fedCsv = readFileSync(await fed.path(), 'utf8').trim().split('\n');
+if (!fedCsv[0].startsWith('Priority,Agency system ID (FISMA)') || fedCsv.length < 10) fail('federal csv: ' + fedCsv.slice(0, 2).join(' | '));
 if (errors.length) fail('console errors: ' + errors.join(' | '));
 await browser.close();
-console.log(`trends OK: ${t.points.length} days, at risk ${first.at_risk} → ${last.at_risk}, progress ${first.progress}% → ${last.progress}%; ${improving} applications improving, ${stalled} stalled`);
+console.log(`federal inventory: ${fedCsv.length - 1} rows; trends OK: ${t.points.length} days, at risk ${first.at_risk} → ${last.at_risk}, progress ${first.progress}% → ${last.progress}%; ${improving} applications improving, ${stalled} stalled`);
 cleanup();

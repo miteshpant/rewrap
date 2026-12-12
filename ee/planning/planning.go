@@ -193,6 +193,15 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 		x.s.AuditRead(p, "plan.board", "")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		plan.Board(w, pl, plan.BoardOptions{})
+	case "federal":
+		x.s.AuditRead(p, "plan.export", "federal")
+		rows, _ := plan.FederalInventory(results, c.Systems, c.Exceptions, c.Vendors)
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="quantum-vulnerable-inventory.csv"`)
+		plan.WriteFederalCSV(w, rows)
+	case "federal-summary":
+		rows, sum := plan.FederalInventory(results, c.Systems, c.Exceptions, c.Vendors)
+		server.WriteJSON(w, 200, map[string]any{"summary": sum, "text": sum.String(), "preview": rows[:min(len(rows), 10)]})
 	case "csv":
 		x.s.AuditRead(p, "plan.export", "csv")
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")

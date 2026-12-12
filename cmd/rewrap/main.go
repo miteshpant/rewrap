@@ -1051,7 +1051,7 @@ func cmdLibs(e *env, args []string) error {
 func cmdBoard(e *env, args []string) error {
 	fs := newFlags(e, "board")
 	cfgPath := fs.String("config", "", "planning file: systems, owners, target dates and exceptions (JSON)")
-	format := fs.String("format", "", "html, json or csv (default: from -o extension, else html)")
+	format := fs.String("format", "", "html, json, csv, or federal (the OMB M-23-02 inventory of quantum-vulnerable cryptography, CSV) (default: from -o extension, else html)")
 	out := fs.String("o", "", "output file (default stdout)")
 	org := fs.String("org", "", "organization name shown in the report")
 	pos, err := parse(fs, args)
@@ -1117,8 +1117,16 @@ func cmdBoard(e *env, args []string) error {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		err = enc.Encode(p)
+	case "federal":
+		// The OMB M-23-02 / M-26-15 inventory of quantum-vulnerable
+		// cryptography, as CSV; what is missing goes to standard error.
+		rows, sum := plan.FederalInventory(results, cfg.Systems, cfg.Exceptions, cfg.Vendors)
+		if err = plan.WriteFederalCSV(w, rows); err == nil {
+			fmt.Fprint(e.stderr, sum.String())
+		}
+		return err
 	default:
-		return exitError{exitUsage, "unknown format " + f + " (html, json or csv)"}
+		return exitError{exitUsage, "unknown format " + f + " (html, json, csv or federal)"}
 	}
 	if err == nil && *out != "" {
 		fmt.Fprintf(e.stderr, "%d at risk, %d ready, %d accepted, %d overdue systems → %s\n",

@@ -84,3 +84,20 @@ func TestTicketsSyncAcme(t *testing.T) {
 		t.Fatalf("no tracker named: %d", r.code)
 	}
 }
+
+func TestBoardFederal(t *testing.T) {
+	dir := t.TempDir()
+	planPath := filepath.Join(dir, "plan.json")
+	os.WriteFile(filepath.Join(dir, "cmdb.csv"), []byte("Application,Owner,Host name,FISMA ID,FIPS 199,HVA\nPortal,Ann,web-01,AG-1,Moderate,No\n"), 0o644)
+	if r := cli(t, "", "owners", "import", filepath.Join(dir, "cmdb.csv"), "--plan", planPath); r.code != 0 {
+		t.Fatal(r.stderr)
+	}
+	res := scan.Result{Source: "tls://web-01", Findings: []scan.Finding{{Location: "tls://web-01:443", Format: "TLS endpoint", Algorithms: []algo.Info{algo.Classify("ECDH-P256")}, QuantumVulnerable: true, Risk: algo.RiskHigh}}}
+	b, _ := json.Marshal(res)
+	sp := filepath.Join(dir, "s.json")
+	os.WriteFile(sp, b, 0o644)
+	r := cli(t, "", "board", "--config", planPath, "--format", "federal", sp)
+	if r.code != 0 || !strings.Contains(r.stdout, "1,AG-1,Portal,moderate,no,ECDH-P256,256,Key establishment,TLS endpoint,1,") || !strings.Contains(r.stderr, "1 rows: 1 instances") {
+		t.Fatalf("federal: %d\n%s\n%s", r.code, r.stdout, r.stderr)
+	}
+}

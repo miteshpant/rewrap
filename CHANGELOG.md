@@ -45,6 +45,13 @@ All notable changes to Rewrap. Dates are release dates.
   it, with what holds it down; it is a strict verdict that stays low while
   any critical finding remains, so in a large estate it rises only near the
   end. The overview API gains `progress`.
+- **Federal inventory export (OMB M-23-02).** `rewrap board --format federal`
+  and the Plan page's Federal inventory write the annual inventory of
+  quantum-vulnerable cryptography: one row per system, algorithm and
+  function, prioritized by High Value Asset, FIPS 199 impact and how long the
+  data must stay protected, and say which systems lack a FISMA ID, FIPS 199
+  level or HVA flag. The CMDB import reads those fields too. See
+  docs/federal-inventory.md.
 
 ### Security
 

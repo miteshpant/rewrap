@@ -474,3 +474,27 @@ func TestTrends(t *testing.T) {
 		}
 	}
 }
+
+// A7: the federal inventory (OMB M-23-02 fields) from the server.
+func TestFederalInventoryRoute(t *testing.T) {
+	_, hs := setup(t, Config{})
+	seedScan(t, hs, "files-01")
+	r, _ := http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/owners", strings.NewReader("Application,Owner,Host name,FISMA ID,FIPS 199,HVA\nFile Server,Dana,files-01,AG-7,High,Yes\n"))
+	r.Header.Set("Authorization", "Bearer "+admin)
+	if resp, err := http.DefaultClient.Do(r); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("owners: %v %v", resp, err)
+	}
+	code, body := get(t, hs.URL+"/api/v1/ee/plan?format=federal")
+	lines := strings.Split(strings.TrimSpace(body), "\n")
+	if code != 200 || !strings.HasPrefix(lines[0], "Priority,Agency system ID (FISMA),System name,FIPS 199 impact,High Value Asset") ||
+		len(lines) != 2 || !strings.HasPrefix(lines[1], "1,AG-7,File Server,high,yes,RSA,") {
+		t.Fatalf("federal csv: %d\n%s", code, body)
+	}
+	code, body = get(t, hs.URL+"/api/v1/ee/plan?format=federal-summary")
+	if code != 200 || !strings.Contains(body, `"systems":1`) || !strings.Contains(body, "1 rows: 1 instances") {
+		t.Fatalf("summary: %d %s", code, body)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/audit"); code != 200 || !strings.Contains(body, "plan.export") {
+		t.Fatal("export not audited")
+	}
+}
