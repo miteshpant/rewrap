@@ -46,7 +46,13 @@ closes it; it stays under **Get started** until it is finished. If an agent
 is already connected (as with `rewrap up`), the guide offers to scan with it.
 
 Running it again is safe: secrets are kept, and a changed `--scan` or `--port`
-is applied. Stop with `docker compose --project-directory ~/.rewrap/stack down`
+is applied. Team settings (tickets, single sign-on, audit forwarding) go in
+`config/server.json`, read as `REWRAP_EE_CONFIG`; restart the server after
+editing it. Jira, ServiceNow and single sign-on credentials go in `.env`
+(`REWRAP_JIRA_EMAIL`, `REWRAP_JIRA_TOKEN`, `REWRAP_SERVICENOW_TOKEN` or
+`REWRAP_SERVICENOW_USER` and `REWRAP_SERVICENOW_PASSWORD`,
+`REWRAP_OIDC_CLIENT_SECRET`); run `rewrap up` again to apply them.
+[Run Rewrap for your team](team-guide.md) walks through all of it. Stop with `docker compose --project-directory ~/.rewrap/stack down`
 (add `-v` to delete the database too).
 
 The web UI listens on 127.0.0.1 only. PostgreSQL is not published, and the

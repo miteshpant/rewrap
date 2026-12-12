@@ -17,6 +17,19 @@ All notable changes to Rewrap. Dates are release dates.
   `RewrapAgent` service. The Homebrew formula gains `brew services` support.
   `rewrap-agent enroll` sets the server, sources and token in one command,
   reading the token so it stays out of shell history.
+- **Run Rewrap for your team**: a one-page guide (docs/team-guide.md) from
+  install to the first tickets, with backups, upgrades and what to do when
+  something goes wrong. `rewrap up` now writes `config/server.json` for team
+  settings (tickets, single sign-on, audit forwarding) and passes Jira,
+  ServiceNow and single sign-on credentials from `.env` to the server.
+  From following it as a first-time user: the setup guide now opens on
+  first sign-in after `rewrap up` too; sign-in accepts the token pasted with
+  its quotes from `.env`; the Agents page shows the enroll commands; the
+  Jobs form picks an online agent; a ticket sync that fails says so instead
+  of "nothing to change"; errors in the server's configuration file name
+  the line and column; the board report uses the organization name from
+  the setup guide; and the agent started by `rewrap up` keeps a fixed host
+  name, so its findings stay matched to their owner.
 - **Setup guide in the web UI.** A new installation opens a four-step guide
   for administrators: name the organization, choose what to scan, connect an
   agent (install and enroll commands filled in for Linux, macOS or Windows),

@@ -49,7 +49,8 @@ page.on('pageerror', e => errors.push(e.message));
 const t0 = Date.now();
 
 await page.goto(url);
-await page.fill('#token', admin);
+// Pasted as it appears in .env, quotes included: the sign-in accepts it.
+await page.fill('#token', `"${admin}"`);
 await page.click('text=Sign in with token');
 await page.waitForURL(/#\/setup$/, { timeout: 10000 }).catch(() => fail('the setup guide did not open for a new installation'));
 

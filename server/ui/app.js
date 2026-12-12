@@ -210,7 +210,9 @@ const views = {
       if (!agents.length) v.append(h('div', { class: 'card empty' }, 'Register an agent first on the ', h('a', { href: '#/agents' }, 'Agents'), ' page.'));
       else {
         const loc = h('select', { id: 'loc', required: true });
-        const agentSel = h('select', { id: 'agent', onchange: () => fillLoc() }, agents.map(a => h('option', { value: a.id }, a.name + (a.online ? '' : ' (offline)'))));
+        const firstOnline = (agents.find(a => a.online) || agents[0]).id;
+        const agentSel = h('select', { id: 'agent', onchange: () => fillLoc() }, agents.map(a => h('option', { value: a.id, selected: a.id === firstOnline }, a.name + (a.online ? '' : ' (offline)'))));
+        agentSel.value = firstOnline;
         const fillLoc = () => {
           const a = agents.find(x => x.id === agentSel.value);
           loc.replaceChildren(...(a.sources.length ? a.sources.map(s => h('option', { value: s }, s)) : [h('option', { value: '' }, 'agent has not reported sources yet')]));
@@ -261,11 +263,16 @@ const views = {
         try {
           const a = await api('POST', '/api/v1/agents', { name: name.value });
           const cfg = JSON.stringify({ server: location.origin, sources: ['/data/backups', 's3://bucket/prefix'], allow_migrate: false, keyring: '/etc/rewrap/keyring.json' }, null, 2);
+          const server = /^https:/.test(location.origin) ? location.origin : 'https://rewrap.example.com';
           out.replaceChildren(h('div', { class: 'card', style: 'margin-top:12px' },
             h('strong', {}, `Agent "${a.name}" registered. Copy the token now: it is not shown again.`),
             h('label', {}, 'Token'), h('div', { class: 'secret mono' }, a.token),
-            h('label', {}, 'agent.json'), h('pre', { class: 'secret mono' }, cfg),
-            h('label', {}, 'Run'), h('pre', { class: 'secret mono' }, 'REWRAP_AGENT_TOKEN=<token> rewrap-agent --config agent.json')));
+            h('label', {}, 'On the machine, after installing the agent package (Linux shown)'),
+            h('pre', { class: 'secret mono' }, `sudo rewrap-agent enroll --server ${server} --source /srv/data\nsudo systemctl enable --now rewrap-agent`),
+            h('p', { class: 'muted' }, 'enroll asks for the token, so it stays out of shell history. ', h('a', { href: '#/setup' }, 'Get started'), ' shows the commands for macOS and Windows too.'),
+            h('details', {}, h('summary', {}, 'Run it by hand instead'),
+              h('label', {}, 'agent.json'), h('pre', { class: 'secret mono' }, cfg),
+              h('label', {}, 'Run'), h('pre', { class: 'secret mono' }, 'REWRAP_AGENT_TOKEN=<token> rewrap-agent --config agent.json'))));
           name.value = '';
         } catch (err) { toast(err.message); }
       } }, h('div', { style: 'flex:1' }, h('label', { for: 'agent-name' }, 'New agent name'), name), h('button', { class: 'btn primary', type: 'submit' }, 'Register agent')), out);
@@ -384,7 +391,7 @@ const views = {
       const showRun = run => {
         if (!run) { runOut.replaceChildren(); return; }
         const head = h('p', { class: 'muted' }, `${run.dry_run ? 'Preview' : 'Sync'} by ${(run.by || '').split(' <')[0]}, ${ago(run.time)}: `,
-          run.actions.length ? plural(run.actions.length, 'change') : 'nothing to change, every ticket matches the latest scans',
+          run.actions.length ? plural(run.actions.length, 'change') : run.error ? 'it could not finish' : 'nothing to change, every ticket matches the latest scans',
           run.dry_run && run.actions.length ? '. Nothing was changed yet.' : '.');
         runOut.replaceChildren(head, ...(run.error ? [h('p', { class: 'error' }, run.error)] : []),
           ...(run.actions.length ? [table([
@@ -800,7 +807,7 @@ views.setup = async function setup(v) {
         h('h2', {}, 'Connect an agent'),
         existing.length ? h('div', { class: 'card', style: 'margin:8px 0 12px' },
           h('p', {}, `${plural(existing.length, 'agent')} already connected: `, existing.map(a => h('strong', {}, a.name + ' ')),
-            h('span', { class: 'muted' }, '(for example the one rewrap up starts).')),
+            h('span', { class: 'muted' }, '(for example the one rewrap up starts). It scans the places it was set up with, not the ones above; the one rewrap up starts scans the folder given to rewrap up --scan, sample files by default.')),
           h('div', { class: 'actions' }, existing.map(a => h('button', { class: 'btn', type: 'button', onclick: () => { Object.assign(w, { agentId: a.id, agentName: a.name, token: '' }); go(4); } }, `Scan with ${a.name}`)))) : null,
         h('form', { onsubmit: async e => {
           e.preventDefault();
@@ -913,7 +920,12 @@ async function maybeSetup() {
   try {
     const st = await api('GET', '/api/v1/setup');
     document.querySelector('.side a[data-route="setup"]').hidden = st.completed;
-    if (!st.completed && st.scans === 0 && (location.hash === '' || location.hash === '#/')) location.hash = '#/setup';
+    // Until it is finished or skipped, open it on the first visit of each
+    // browser session (rewrap up has already run a scan by then).
+    if (!st.completed && !sessionStorage.getItem('rewrap-setup-shown') && (location.hash === '' || location.hash === '#/')) {
+      sessionStorage.setItem('rewrap-setup-shown', '1');
+      location.hash = '#/setup';
+    }
   } catch (_) {}
 }
 
@@ -934,7 +946,8 @@ async function start() {
 
 document.getElementById('login-form').addEventListener('submit', async e => {
   e.preventDefault();
-  sessionStorage.setItem('rewrap-token', document.getElementById('token').value.trim());
+  // Accept the value as copied from .env: with or without the name and quotes.
+  sessionStorage.setItem('rewrap-token', document.getElementById('token').value.trim().replace(/^REWRAP_ADMIN_TOKEN=/, '').replace(/^["']|["']$/g, ''));
   document.getElementById('login-error').textContent = '';
   try { await api('GET', '/api/v1/me'); start(); } catch (err) {
     sessionStorage.removeItem('rewrap-token');

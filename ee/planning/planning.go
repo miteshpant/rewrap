@@ -184,6 +184,9 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 	}
 	pl := plan.Build(results, c.Systems, c.Exceptions, x.Now(), c.Vendors...)
 	pl.Organization = c.Organization
+	if pl.Organization == "" {
+		pl.Organization, _ = x.s.Setting("org_name") // named in the setup guide
+	}
 	if pl.Trend, err = x.trend(); err != nil {
 		server.WriteError(w, 500, err.Error())
 		return

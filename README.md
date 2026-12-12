@@ -132,7 +132,8 @@ each [roadmap](docs/roadmap.md) milestone.
 ## For teams
 
 `rewrap up` starts a team server (the server, PostgreSQL and an agent, with
-Docker) and runs a first scan. From there:
+Docker) and runs a first scan. [Run Rewrap for your team](docs/team-guide.md)
+is one page from install to the first tickets. From there:
 
 1. **Get started in the browser.** A setup guide names the organization,
    picks what to scan, and shows the exact commands to install and connect an

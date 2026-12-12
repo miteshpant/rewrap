@@ -190,6 +190,15 @@ func Prepare(o Options) (*Settings, error) {
 			return nil, err
 		}
 	}
+	serverCfg := filepath.Join(cfgDir, "server.json")
+	if _, err := os.Stat(serverCfg); errors.Is(err, os.ErrNotExist) {
+		// The server's team settings (REWRAP_EE_CONFIG). Written once and
+		// then left to the administrator: tickets, single sign-on, audit
+		// forwarding. Empty means the defaults.
+		if err := os.WriteFile(serverCfg, []byte("{}\n"), 0o600); err != nil {
+			return nil, err
+		}
+	}
 	agentCfg, _ := json.MarshalIndent(map[string]any{
 		"server":        "http://server:8080",
 		"insecure_http": true, // private Compose network; see compose.yml

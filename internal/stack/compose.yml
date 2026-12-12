@@ -34,6 +34,16 @@ services:
     environment:
       REWRAP_ADMIN_TOKEN: ${REWRAP_ADMIN_TOKEN:?run rewrap up to create .env}
       PGPASSWORD: ${REWRAP_DB_PASSWORD}
+      # Team settings (tickets, single sign-on, audit forwarding): edit
+      # config/server.json, then `docker compose restart server`.
+      REWRAP_EE_CONFIG: /config/server.json
+      # Tracker credentials: add them to .env, then run `rewrap up` again.
+      REWRAP_JIRA_EMAIL: ${REWRAP_JIRA_EMAIL:-}
+      REWRAP_JIRA_TOKEN: ${REWRAP_JIRA_TOKEN:-}
+      REWRAP_SERVICENOW_TOKEN: ${REWRAP_SERVICENOW_TOKEN:-}
+      REWRAP_SERVICENOW_USER: ${REWRAP_SERVICENOW_USER:-}
+      REWRAP_SERVICENOW_PASSWORD: ${REWRAP_SERVICENOW_PASSWORD:-}
+      REWRAP_OIDC_CLIENT_SECRET: ${REWRAP_OIDC_CLIENT_SECRET:-}
     volumes: ["./config:/config:ro"]
     ports: ["127.0.0.1:${REWRAP_PORT:-8080}:8080"]
     depends_on:
@@ -42,6 +52,9 @@ services:
 
   agent:
     image: ${REWRAP_IMAGE}
+    # A fixed host name: findings are matched to owners by host, and the
+    # container's random name would change every time it is recreated.
+    hostname: rewrap-agent
     entrypoint: ["rewrap-agent"]
     command: ["--config", "/config/agent.json"]
     user: "${REWRAP_UID:-65532}:${REWRAP_GID:-65532}"

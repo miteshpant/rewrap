@@ -177,6 +177,11 @@ func TestLoadConfig(t *testing.T) {
 	if _, err := Load(p); err == nil {
 		t.Fatal("unknown field accepted")
 	}
+	// A syntax error names the line, as the team guide promises.
+	os.WriteFile(p, []byte("{\n  \"tickets\": {\n    \"unassigned\": true,\n  }\n}\n"), 0o600)
+	if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "line 4, column 3") {
+		t.Fatalf("trailing comma: %v", err)
+	}
 	if _, err := Extensions(Config{SessionTTL: "soon"}); err == nil {
 		t.Fatal("bad duration accepted")
 	}
@@ -195,6 +200,16 @@ func TestPlanningRoutes(t *testing.T) {
 		defer resp.Body.Close()
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(b)
+	}
+	// Without a name in the planning file, the board report uses the one
+	// given in the setup guide.
+	req, _ := http.NewRequest("PUT", hs.URL+"/api/v1/setup", strings.NewReader(`{"org_name":"Acme Setup"}`))
+	req.Header.Set("Authorization", "Bearer "+admin)
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("setup: %v %v", resp, err)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/ee/plan?format=html"); code != 200 || !strings.Contains(body, "Acme Setup") {
+		t.Fatalf("board without organization: %d", code)
 	}
 	if code, body := put(`{"systems":[{"id":"x","name":"X","patterns":["/data/"],"classification":"top-secret"}]}`); code != 400 || !strings.Contains(body, "classification") {
 		t.Fatalf("invalid config: %d %s", code, body)
@@ -236,7 +251,7 @@ func TestPlanningRoutes(t *testing.T) {
 	if code, body := put(`{"systems":[],"vendors":[{"id":"acme","name":"Acme","status":"unknown"}]}`); code != 200 {
 		t.Fatalf("vendors: %d %s", code, body)
 	}
-	req, _ := http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/cbom?vendor=acme", strings.NewReader(`{"bomFormat":"CycloneDX","specVersion":"1.6",
+	req, _ = http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/cbom?vendor=acme", strings.NewReader(`{"bomFormat":"CycloneDX","specVersion":"1.6",
 		"components":[{"type":"application","bom-ref":"app","name":"Gateway"},{"type":"cryptographic-asset","bom-ref":"a","name":"RSA-2048",
 		"cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"pke","nistQuantumSecurityLevel":0}}}],
 		"dependencies":[{"ref":"app","dependsOn":["a"]}]}`))

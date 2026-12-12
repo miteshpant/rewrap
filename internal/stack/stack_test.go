@@ -55,6 +55,19 @@ func TestPrepareKeepsSecrets(t *testing.T) {
 		t.Fatalf(".env: %v", env)
 	}
 	key1, _ := os.ReadFile(filepath.Join(dir, "config/audit-key"))
+	// The team settings file is the administrator's after the first run.
+	serverCfg := filepath.Join(dir, "config/server.json")
+	if b, err := os.ReadFile(serverCfg); err != nil || strings.TrimSpace(string(b)) != "{}" {
+		t.Fatalf("server.json = %q, %v", b, err)
+	}
+	edited := `{"tickets": {"jira": {"url": "https://acme.atlassian.net", "project": "SEC"}}}`
+	if err := os.WriteFile(serverCfg, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Tracker credentials added to .env by hand survive a re-run.
+	f, _ := os.OpenFile(filepath.Join(dir, ".env"), os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString("REWRAP_JIRA_TOKEN=\"tok\"\n")
+	f.Close()
 
 	other := t.TempDir()
 	s2, err := Prepare(Options{Dir: dir, Port: 9090, ScanDir: other})
@@ -66,11 +79,17 @@ func TestPrepareKeepsSecrets(t *testing.T) {
 	if s2.AdminToken != s1.AdminToken || env2["REWRAP_DB_PASSWORD"] != env["REWRAP_DB_PASSWORD"] || string(key1) != string(key2) {
 		t.Fatal("a second run replaced a secret")
 	}
+	if b, _ := os.ReadFile(serverCfg); string(b) != edited {
+		t.Fatalf("a second run replaced server.json: %s", b)
+	}
+	if env2["REWRAP_JIRA_TOKEN"] != "tok" {
+		t.Fatal("a second run dropped a tracker credential")
+	}
 	if s2.Image != "img:1" || Image(dir) != "img:1" || s2.Port != 9090 || s2.Demo || s2.ScanDir != other {
 		t.Fatalf("second run: %+v", s2)
 	}
 	if runtime.GOOS != "windows" {
-		for _, f := range []string{".env", "config/audit-key", "config/agent.json"} {
+		for _, f := range []string{".env", "config/audit-key", "config/agent.json", "config/server.json"} {
 			fi, _ := os.Stat(filepath.Join(dir, f))
 			if fi.Mode().Perm()&0o077 != 0 {
 				t.Errorf("%s is readable by others: %v", f, fi.Mode())
@@ -102,6 +121,8 @@ func TestComposeFile(t *testing.T) {
 		"/data:ro",                              // scanned folder read-only
 		"--audit-key",                           // required with PostgreSQL
 		"service_healthy",
+		"REWRAP_EE_CONFIG: /config/server.json", // team settings
+		"REWRAP_JIRA_TOKEN: ${REWRAP_JIRA_TOKEN:-}",
 	} {
 		if !strings.Contains(c, want) {
 			t.Errorf("compose.yml lacks %s", want)
