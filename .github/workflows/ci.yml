@@ -126,7 +126,8 @@ jobs:
   ui-e2e:
     # The web UI in a real browser, against a real server and agent: the
     # setup guide (sign in, name, sources, agent token, enroll, first scan)
-    # owner import and ticket sync on the Plan page. No console errors allowed.
+    # owner import and ticket sync on the Plan page, and the Trends page. No
+    # console errors allowed.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -149,6 +150,8 @@ jobs:
         run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/owners.mjs "$RUNNER_TEMP/bin"
       - name: Ticket sync (fake ServiceNow), end to end
         run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/tickets.mjs "$RUNNER_TEMP/bin"
+      - name: Trends (13 weeks of history), end to end
+        run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/trends.mjs "$RUNNER_TEMP/bin"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

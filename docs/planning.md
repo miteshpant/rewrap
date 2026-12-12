@@ -175,6 +175,28 @@ For Jira: `"jira": {"url": "https://acme.atlassian.net", "project": "SEC",
 Jira needs account IDs to assign issues; without a mapping, the owner and team
 are written in the description. Jira Cloud is supported (REST API v3).
 
+## Trends
+
+The **Trends** page shows how exposure changes as findings are fixed, over
+the last 30, 90 or 365 days:
+
+- **Findings at risk** per day, with critical findings highlighted.
+- **Progress**: the share of findings that are already post-quantum or fixed.
+  This line moves with every fix. The exposure score is shown too, but it is
+  built to stay low while critical findings remain, so in a large estate it
+  only rises near the end.
+- **By application**: each application's findings at risk then and now, a
+  small trend line, and the change. Applications that are not moving stand
+  out at the top.
+- **CSV**: one row per day for the organization and for each application,
+  for a spreadsheet or a board slide.
+
+Each day is rebuilt from the latest scan of every source as of that day,
+using today's applications, owners and exceptions, so lines stay comparable.
+Days with no rescans carry the last values forward; an application appears
+from the first day one of its places was scanned. The same data is at
+`GET /api/v1/ee/trends?days=90` (`&format=csv`).
+
 ## How priorities are scored
 
 Every finding gets a score from 0 to 100, and the report shows the reasons

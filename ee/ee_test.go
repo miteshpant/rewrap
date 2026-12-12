@@ -390,3 +390,87 @@ func TestTicketsNotConfigured(t *testing.T) {
 	}
 	resp.Body.Close()
 }
+
+// A6: the trend dashboard replays history day by day, per organization and
+// per application, and exports CSV.
+func TestTrends(t *testing.T) {
+	s, hs := setup(t, Config{})
+	do := func(method, path, ctype, body string) (int, []byte) {
+		r, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+admin)
+		r.Header.Set("Content-Type", ctype)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, b
+	}
+	if code, b := do("POST", "/api/v1/ee/plan/owners", "text/plain", "Application,Owner,Host name\nPayments,Priya,pay-01\nHR,Tom,hr-01\n"); code != 200 {
+		t.Fatalf("owners: %s", b)
+	}
+	rsa := []algo.Info{algo.Classify("RSA-2048")}
+	f := func(loc string, r algo.Risk) scan.Finding {
+		return scan.Finding{Location: loc, Risk: r, QuantumVulnerable: r != algo.RiskNone, Algorithms: rsa}
+	}
+	importAt := func(daysAgo int, source string, fs ...scan.Finding) {
+		b, _ := json.Marshal(scan.Result{Source: source, Findings: fs})
+		code, out := do("POST", "/api/v1/scans/import", "application/json", string(b))
+		var res struct{ ID string }
+		if json.Unmarshal(out, &res); code != 201 {
+			t.Fatalf("import: %d %s", code, out)
+		}
+		when := time.Now().UTC().AddDate(0, 0, -daysAgo).Format(time.RFC3339Nano)
+		if _, err := s.DB().Exec(`UPDATE scans SET finished = ? WHERE id = ?`, when, res.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	importAt(20, "tls://pay-01", f("tls://pay-01:443", algo.RiskCritical), f("tls://pay-01:8443", algo.RiskCritical), f("tls://pay-01:9443", algo.RiskCritical), f("tls://pay-01:10443", algo.RiskCritical))
+	importAt(20, "ssh://hr-01", f("ssh://hr-01:22", algo.RiskHigh), f("ssh://hr-01:2222", algo.RiskHigh))
+	importAt(10, "tls://pay-01", f("tls://pay-01:443", algo.RiskCritical), f("tls://pay-01:8443", algo.RiskCritical), f("tls://pay-01:9443", algo.RiskNone), f("tls://pay-01:10443", algo.RiskNone))
+	importAt(2, "ssh://hr-01", f("ssh://hr-01:22", algo.RiskNone), f("ssh://hr-01:2222", algo.RiskNone))
+
+	code, b := do("GET", "/api/v1/ee/trends?days=30", "", "")
+	var tr planning.Trends
+	if code != 200 || json.Unmarshal(b, &tr) != nil {
+		t.Fatalf("trends: %d %s", code, b)
+	}
+	if len(tr.Points) != 21 { // day -20 to today; nothing before the first scan
+		t.Fatalf("%d points: %+v", len(tr.Points), tr.Points)
+	}
+	at := func(i int) planning.TrendPoint { return tr.Points[i] }
+	if at(0).AtRisk != 6 || at(0).Critical != 4 || at(0).Owned != 6 || at(0).Sources != 2 {
+		t.Fatalf("day -20: %+v", at(0))
+	}
+	if at(10).AtRisk != 4 || at(10).Critical != 2 || at(9).AtRisk != 6 {
+		t.Fatalf("day -10: %+v (day before %+v)", at(10), at(9))
+	}
+	last := at(len(tr.Points) - 1)
+	if last.AtRisk != 2 || last.Score <= at(0).Score || last.Progress != 66 || at(0).Progress != 0 {
+		t.Fatalf("today: %+v, first %+v", last, at(0))
+	}
+	bySys := map[string]planning.SystemTrend{}
+	for _, s := range tr.Systems {
+		bySys[s.Name] = s
+	}
+	if p := bySys["Payments"]; p.Start != 4 || p.Now != 2 || p.Change != -2 || p.Owner != "Priya" || len(p.Points) != 21 {
+		t.Fatalf("payments: %+v", p)
+	}
+	if h := bySys["HR"]; h.Start != 2 || h.Now != 0 || h.Change != -2 {
+		t.Fatalf("hr: %+v", h)
+	}
+	if tr.Systems[0].Name != "Payments" {
+		t.Fatalf("most at risk first: %v", tr.Systems[0].Name)
+	}
+	code, b = do("GET", "/api/v1/ee/trends?days=30&format=csv", "", "")
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if code != 200 || lines[0] != "date,scope,owner,score,progress,at_risk,critical,quantum_vulnerable,owned" || len(lines) != 1+21*3 {
+		t.Fatalf("csv: %d, %d lines: %s", code, len(lines), lines[0])
+	}
+	for _, bad := range []string{"0", "731", "x"} {
+		if code, _ := do("GET", "/api/v1/ee/trends?days="+bad, "", ""); code != 400 {
+			t.Errorf("days=%s: %d", bad, code)
+		}
+	}
+}

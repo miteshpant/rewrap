@@ -44,6 +44,7 @@ func (x *Extension) Register(s *server.Server) error {
 	s.Route("PUT /api/v1/ee/plan/config", api.RoleAdmin, x.putConfig)
 	s.Route("POST /api/v1/ee/plan/cbom", api.RoleOperator, x.importCBOM)
 	s.Route("POST /api/v1/ee/plan/owners", api.RoleAdmin, x.importOwners)
+	s.Route("GET /api/v1/ee/trends", api.RoleViewer, x.trends)
 	s.Route("GET /api/v1/ee/tickets", api.RoleViewer, x.ticketsStatus)
 	s.Route("POST /api/v1/ee/tickets/sync", api.RoleOperator, x.ticketsSync)
 	return x.autoSync()

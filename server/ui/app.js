@@ -526,6 +526,92 @@ const views = {
   },
 };
 
+// ---------------------------------------------------------------- trends
+
+// A small SVG chart: one or two series over dates. Bars for counts, a line
+// for the score; values are labelled at the start and end so the change is
+// readable without hovering.
+function seriesChart(points, series, opts) {
+  const W = 560, H = 220, L = 36, R = 12, T = 14, B = 26;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'chart');
+  svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', opts.label);
+  const add = (tag, a, text) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); if (text !== undefined) e.textContent = text; svg.append(e); return e; };
+  const max = opts.max || Math.max(1, ...points.flatMap(p => series.map(s => p[s.key])));
+  const n = points.length, step = (W - L - R) / Math.max(n, 1);
+  const x = i => L + step * i + step / 2, y = v => H - B - (v / max) * (H - T - B);
+  for (const g of [0, 0.5, 1]) {
+    const v = Math.round(max * g);
+    add('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: 'grid' });
+    add('text', { x: L - 6, y: y(v) + 3, 'text-anchor': 'end' }, v);
+  }
+  for (const s of series) {
+    if (s.kind === 'bar') {
+      points.forEach((p, i) => { const r = add('rect', { x: x(i) - Math.max(step * 0.35, 0.5), width: Math.max(step * 0.7, 1), y: y(p[s.key]), height: H - B - y(p[s.key]), class: s.cls });
+        r.append(Object.assign(document.createElementNS(ns, 'title'), { textContent: `${p.date}: ${p[s.key]} ${s.name}` })); });
+    } else {
+      add('polyline', { points: points.map((p, i) => `${x(i)},${y(p[s.key])}`).join(' '), class: s.cls });
+    }
+  }
+  if (n) {
+    add('text', { x: L, y: H - 6 }, points[0].date);
+    add('text', { x: W - R, y: H - 6, 'text-anchor': 'end' }, points[n - 1].date);
+  }
+  return svg;
+}
+
+function sparkline(values) {
+  const W = 120, H = 28, ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'spark'); svg.setAttribute('aria-hidden', 'true');
+  if (values.length > 1) {
+    const max = Math.max(1, ...values), step = W / (values.length - 1);
+    const pl = document.createElementNS(ns, 'polyline');
+    pl.setAttribute('points', values.map((v, i) => `${i * step},${H - 3 - (v / max) * (H - 6)}`).join(' '));
+    svg.append(pl);
+  }
+  return svg;
+}
+
+views.trends = async function trends(v) {
+  const days = +(new URLSearchParams(location.hash.split('?')[1] || '').get('days') || 90);
+  const t = await api('GET', '/api/v1/ee/trends?days=' + days);
+  const period = h('select', { id: 'days', 'aria-label': 'Period', onchange: e => { location.hash = '#/trends?days=' + e.target.value; } },
+    [[30, 'Last 30 days'], [90, 'Last 90 days'], [365, 'Last year']].map(([d, l]) => h('option', { value: d, selected: d === days }, l)));
+  v.append(h('div', { class: 'head' },
+    h('div', {}, h('h1', {}, 'Trends'), h('div', { class: 'muted' }, 'How exposure changes as findings are fixed, for the whole organization and for each application.')),
+    h('div', { class: 'actions' }, period, h('button', { class: 'btn', onclick: () => download(`/api/v1/ee/trends?days=${days}&format=csv`, `rewrap-trends-${t.to}.csv`) }, 'CSV'))));
+  if (!t.points.length) {
+    v.append(h('div', { class: 'card empty' }, 'No scans in this period yet. Trends appear after the first scan, and fill in as you rescan.'));
+    return;
+  }
+  const first = t.points[0], last = t.points[t.points.length - 1];
+  const delta = (a, b, lowerIsBetter) => {
+    const d = b - a; if (!d) return h('span', { class: 'muted' }, 'no change');
+    const good = lowerIsBetter ? d < 0 : d > 0;
+    return h('span', { class: good ? 'c-none' : 'c-critical' }, `${d > 0 ? '+' : ''}${d} since ${first.date}`);
+  };
+  v.append(h('div', { class: 'tiles' },
+    h('div', { class: 'card tile' }, h('strong', {}, last.progress + '%'), h('div', { class: 'muted' }, 'of findings already safe'), h('div', {}, delta(first.progress, last.progress, false))),
+    h('div', { class: 'card tile' }, h('strong', { class: 'c-' + scoreClass(last.score) }, String(last.score)), h('div', { class: 'muted' }, 'exposure score'), h('div', {}, delta(first.score, last.score, false))),
+    h('div', { class: 'card tile' }, h('strong', {}, String(last.at_risk)), h('div', { class: 'muted' }, 'findings at risk'), h('div', {}, delta(first.at_risk, last.at_risk, true))),
+    h('div', { class: 'card tile' }, h('strong', { class: 'c-critical' }, String(last.critical)), h('div', { class: 'muted' }, 'critical'), h('div', {}, delta(first.critical, last.critical, true))),
+    ));
+  v.append(h('div', { class: 'charts' },
+    h('div', { class: 'card' }, h('strong', {}, 'Findings at risk'), h('div', { class: 'legend' }, h('span', {}, h('i', { class: 'b-high' }), 'at risk'), h('span', {}, h('i', { class: 'b-critical' }), 'critical')),
+      seriesChart(t.points, [{ key: 'at_risk', kind: 'bar', cls: 'bar-risk', name: 'at risk' }, { key: 'critical', kind: 'bar', cls: 'bar-crit', name: 'critical' }], { label: 'Findings at risk and critical findings per day' })),
+    h('div', { class: 'card' }, h('strong', {}, 'Progress'), h('div', { class: 'legend' }, h('span', {}, 'share of findings already post-quantum or fixed, %')),
+      seriesChart(t.points, [{ key: 'progress', kind: 'line', cls: 'line' }], { label: 'Share of findings already safe per day', max: 100 }))));
+  v.append(h('h2', {}, 'By application'), table([
+    { label: 'Application', render: s => [h('strong', {}, s.name), s.owner ? h('div', { class: 'muted' }, s.owner) : null] },
+    { label: 'Trend', render: s => s.points.length ? sparkline(s.points.map(p => p.at_risk)) : h('span', { class: 'muted' }, 'not scanned yet') },
+    { label: 'At risk then', num: true, render: s => s.points.length ? s.start : '' },
+    { label: 'Now', num: true, render: s => s.points.length ? s.now : '' },
+    { label: 'Change', num: true, render: s => !s.points.length ? '' : s.change < 0 ? h('strong', { class: 'c-none' }, String(s.change)) : s.change > 0 ? h('strong', { class: 'c-critical' }, '+' + s.change) : h('span', { class: 'muted' }, '0') },
+  ], t.systems, 'No applications yet. Import owners on the Plan page to see each application\'s trend.'));
+};
+
 // ---------------------------------------------------------------- setup wizard
 
 // The first-run guide: name the organization, choose what to scan, connect an
@@ -780,7 +866,7 @@ function poll() {
 
 async function route(quiet) {
   const name = (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'overview';
-  const needs = { compliance: 'compliance', plan: 'planning', users: 'users', tokens: 'users' }[name];
+  const needs = { compliance: 'compliance', plan: 'planning', trends: 'planning', users: 'users', tokens: 'users' }[name];
   if (needs && !hasExt(needs)) { location.hash = '#/'; return; }
   const fn = views[name] || views.overview;
   document.querySelectorAll('.side a').forEach(a => a.classList.toggle('active', a.dataset.route === name));

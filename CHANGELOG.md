@@ -36,6 +36,10 @@ All notable changes to Rewrap. Dates are release dates.
   again by a stable key (a Jira label, ServiceNow's correlation_id), so there
   are no duplicates. The CLI previews until `--apply`; the server can sync on
   a schedule (`tickets` in the server configuration).
+- **Trends.** A Trends page shows findings at risk, critical findings and
+  progress (the share already post-quantum or fixed) over 30, 90 or 365 days,
+  for the organization and for each application with its change, and exports
+  CSV. History is rebuilt day by day from stored scans.
 
 ### Security
 
