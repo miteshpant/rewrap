@@ -3,6 +3,7 @@
 package plan
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -212,4 +213,152 @@ func TestHostPatterns(t *testing.T) {
 	if err := (&Config{Systems: []System{{ID: "x", Name: "X", Patterns: []string{"host:"}}}}).Validate(); err == nil {
 		t.Error("empty host: pattern accepted")
 	}
+}
+
+func TestImportLeavesOutRetiredAndPicksOwnerSpelling(t *testing.T) {
+	csv := "Application,Owner,Host name,Install status\n" +
+		"Pay,priya shah,pay-01,Installed\n" +
+		"Pay,Priya Shah,pay-02,Installed\n" +
+		"Pay,Priya Shah,pay-03,In maintenance\n" +
+		"Pay,Priya Shah,pay-old,Retired\n" +
+		"Gone,Ann,gone-01,Decommissioned\n"
+	im, err := Import([]byte(csv), ImportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if im.Retired != 2 || len(im.Systems) != 1 {
+		t.Fatalf("retired %d, systems %+v", im.Retired, im.Systems)
+	}
+	s := im.Systems[0]
+	if s.Owner != "Priya Shah" || strings.Join(s.Patterns, " ") != "host:pay-01 host:pay-02 host:pay-03" {
+		t.Fatalf("system: %+v", s)
+	}
+}
+
+// TestAcmeCMDB runs a realistic dummy CMDB end to end: 156 servers of 25
+// applications exported from ServiceNow (testdata/acme, made by make_cmdb.py)
+// with the mess real ones have: retired servers, missing owners and
+// applications, owner names in mixed case, machines listed by short, full or
+// upper-case name; and an estate of the machines that exist, including three
+// the CMDB does not know. Every finding must get exactly the owner the CMDB
+// gives its machine, and nothing else.
+func TestAcmeCMDB(t *testing.T) {
+	b, err := os.ReadFile("testdata/acme/cmdb_ci_server.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cmdb struct {
+		Result []struct {
+			App struct {
+				DisplayValue string `json:"display_value"`
+			} `json:"u_application"`
+			Owner struct {
+				DisplayValue string `json:"display_value"`
+			} `json:"owned_by"`
+			Status string `json:"install_status"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(b, &cmdb); err != nil {
+		t.Fatal(err)
+	}
+	// The answer key: each application's owner, as most live rows spell it.
+	spellings := map[string]map[string]int{}
+	retiredRows := 0
+	for _, r := range cmdb.Result {
+		if r.Status == "Retired" {
+			retiredRows++
+			continue
+		}
+		if r.App.DisplayValue != "" && r.Owner.DisplayValue != "" {
+			if spellings[r.App.DisplayValue] == nil {
+				spellings[r.App.DisplayValue] = map[string]int{}
+			}
+			spellings[r.App.DisplayValue][r.Owner.DisplayValue]++
+		}
+	}
+	ownerOf := func(app string) string {
+		best, n := "", 0
+		for s, c := range spellings[app] {
+			if c > n || (c == n && s < best) {
+				best, n = s, c
+			}
+		}
+		return best
+	}
+	var estate []struct {
+		Host   string `json:"host"`
+		App    string `json:"app"`
+		HasApp bool   `json:"has_app"`
+	}
+	eb, _ := os.ReadFile("testdata/acme/estate.json")
+	if err := json.Unmarshal(eb, &estate); err != nil {
+		t.Fatal(err)
+	}
+
+	im, err := Import(b, ImportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if im.Retired != retiredRows || len(im.Systems) != 25 {
+		t.Fatalf("retired %d (want %d), systems %d", im.Retired, retiredRows, len(im.Systems))
+	}
+	cfg, _, _, _ := Merge(&Config{}, im.Systems, "import: servicenow")
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	rsa := []algo.Info{algo.Classify("RSA-2048")}
+	want := map[string]string{}
+	var results []*scan.Result
+	for i, m := range estate {
+		truth := ""
+		if m.HasApp {
+			truth = ownerOf(m.App)
+		}
+		// Files an agent on the machine found, and for some machines a TLS
+		// service reached by the other form of its name.
+		local := "/srv/" + m.Host + "/backup.gpg"
+		r := &scan.Result{Source: "/srv", Host: m.Host, Findings: []scan.Finding{{Location: local, Risk: algo.RiskCritical, QuantumVulnerable: true, Algorithms: rsa}}}
+		want[local] = truth
+		if i%5 == 0 {
+			name := m.Host
+			if short, _, ok := strings.Cut(name, "."); ok {
+				name = short
+			} else {
+				name += ".corp.acme.example"
+			}
+			loc := "tls://" + strings.ToUpper(name[:1]) + name[1:] + ":443"
+			r.Findings = append(r.Findings, scan.Finding{Location: loc, Risk: algo.RiskCritical, QuantumVulnerable: true, Algorithms: rsa})
+			want[loc] = truth
+		}
+		results = append(results, r)
+	}
+	p := Build(results, cfg.Systems, nil, time.Now())
+	owned := 0
+	for _, it := range p.Items {
+		w, ok := want[it.Finding.Location]
+		if !ok {
+			t.Fatalf("unexpected finding %s", it.Finding.Location)
+		}
+		if it.Owner != w {
+			t.Errorf("%s: owner %q, want %q", it.Finding.Location, it.Owner, w)
+		}
+		if w != "" {
+			owned++
+		}
+	}
+	if p.Totals.Owned != owned || p.Totals.AtRisk != len(want) {
+		t.Fatalf("totals %+v, want owned %d of %d", p.Totals, owned, len(want))
+	}
+	// Shadow IT is reported as gaps, by name.
+	gaps := map[string]bool{}
+	for _, g := range p.Unowned {
+		gaps[g.Where] = true
+	}
+	for _, h := range []string{"host:jenkins-old.corp.acme.example", "host:test-vm-42", "host:marketing-share.corp.acme.example"} {
+		if !gaps[h] {
+			t.Errorf("gap %s not reported: %v", h, gaps)
+		}
+	}
+	t.Logf("%d of %d findings at risk owned (%d%%); %d gaps", p.Totals.Owned, p.Totals.AtRisk, p.Totals.OwnerCoverage, len(p.Unowned))
 }

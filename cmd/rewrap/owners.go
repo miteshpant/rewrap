@@ -75,12 +75,13 @@ func ownersImport(e *env, args []string) error {
 		return err
 	}
 	cols := []string{}
-	for _, k := range []string{"app", "owner", "team", "assets", "classification", "exposure"} {
+	for _, k := range []string{"app", "owner", "team", "assets", "classification", "exposure", "status"} {
 		if v := im.Columns[k]; v != "" {
 			cols = append(cols, fmt.Sprintf("%s=%q", k, v))
 		}
 	}
-	fmt.Fprintf(e.stdout, "Read %d rows (%d skipped): %d applications, %d assets.\nColumns: %s\n", im.Rows, im.Skipped, len(im.Systems), im.Assets, strings.Join(cols, ", "))
+	fmt.Fprintf(e.stdout, "Read %d rows (%d retired or decommissioned left out, %d without an application or asset skipped): %d applications, %d assets.\nColumns: %s\n",
+		im.Rows, im.Retired, im.Skipped, len(im.Systems), im.Assets, strings.Join(cols, ", "))
 	for _, w := range im.Warnings {
 		fmt.Fprintf(e.stdout, "  warning: %s\n", w)
 	}

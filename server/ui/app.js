@@ -354,7 +354,7 @@ const views = {
       if (last) {
         sessionStorage.removeItem('rewrap-owner-import');
         out.replaceChildren(h('p', {}, h('strong', {}, `Imported ${plural(last.systems, 'application')} with ${plural(last.assets, 'asset')}`),
-          ` from ${plural(last.rows, 'row')} (${last.skipped} skipped): ${last.added} added, ${last.updated} updated, ${last.removed} removed. `,
+          ` from ${plural(last.rows, 'row')} (${last.retired || 0} retired left out, ${last.skipped} skipped): ${last.added} added, ${last.updated} updated, ${last.removed} removed. `,
           `Columns used: ${Object.entries(last.columns).map(([k, c]) => `${k} = "${c}"`).join(', ')}.`),
           ...((last.warnings || []).length ? [h('ul', { class: 'muted' }, last.warnings.map(w => h('li', {}, w)))] : []));
       }
@@ -368,7 +368,7 @@ const views = {
         ], p.unowned));
     }
     v.append(h('h2', {}, 'Systems'), table([
-      { label: 'System', render: s => [h('strong', {}, s.system.name), h('div', { class: 'muted' }, (s.system.patterns || []).join(', '))] },
+      { label: 'System', render: s => { const ps = s.system.patterns || []; return [h('strong', {}, s.system.name), h('div', { class: 'muted', title: ps.join(', ') }, ps.slice(0, 4).join(', ') + (ps.length > 4 ? ` and ${ps.length - 4} more` : ''))]; } },
       { label: 'Owner', render: s => [s.system.owner || h('span', { class: 'c-high' }, 'no owner'), s.system.team ? h('div', { class: 'muted' }, s.system.team) : null] },
       { label: 'Target', cls: 'nowrap', render: s => s.system.target_date || 'not set' },
       { label: 'Progress', num: true, render: s => s.progress + '%' },

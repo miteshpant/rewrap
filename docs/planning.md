@@ -101,6 +101,9 @@ In the control plane, use **Import owners** on the Plan page (administrators).
   applications removed from the CMDB leave the plan. Systems written by hand
   stay, and a system's target date and notes are kept when the import has
   none.
+- **Retired assets are left out**: rows whose status (`install_status`,
+  `operational_status`, `Status`, …) says retired or decommissioned are not
+  imported, so a reused host name does not inherit the old owner.
 - **Problems are reported, not guessed**: rows without an application or an
   asset are skipped, conflicting owners and unknown classifications are
   listed, and a value that would match everything (such as `*`) is refused.

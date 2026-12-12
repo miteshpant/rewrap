@@ -28,6 +28,7 @@ All notable changes to Rewrap. Dates are release dates.
   application claims. `rewrap owners check --min-coverage` gates CI. Planning
   patterns gain `host:NAME` and `bucket:NAME`; agents record the host they
   scanned on, and `rewrap scan --host` does the same for CLI scans.
+  Retired or decommissioned assets are left out of an import.
 
 ### Security
 

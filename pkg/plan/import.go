@@ -36,6 +36,7 @@ type Imported struct {
 	Rows     int               `json:"rows"`
 	Assets   int               `json:"assets"`
 	Skipped  int               `json:"skipped"` // rows without an application or any asset
+	Retired  int               `json:"retired"` // rows of retired or decommissioned assets, left out
 	Warnings []string          `json:"warnings,omitempty"`
 	Columns  map[string]string `json:"columns"` // role → column used
 }
@@ -50,6 +51,7 @@ var columnAliases = map[string][]string{
 	"exposure":       {"exposure", "u_exposure", "environment_exposure", "network_exposure", "internet_facing"},
 	"target_date":    {"target_date", "migration_date", "due_date"},
 	"notes":          {"notes", "comments", "short_description", "description"},
+	"status":         {"install_status", "operational_status", "lifecycle_status", "status", "state", "hardware_status"},
 }
 
 // Asset columns and how their values become patterns.
@@ -100,7 +102,7 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 	}
 	res := &Imported{Columns: map[string]string{}}
 	idx := map[string]int{}
-	for _, role := range []string{"app", "owner", "team", "classification", "exposure", "target_date", "notes"} {
+	for _, role := range []string{"app", "owner", "team", "classification", "exposure", "target_date", "notes", "status"} {
 		explicit := map[string]string{"app": o.AppColumn, "owner": o.OwnerColumn, "team": o.TeamColumn}[role]
 		i, name, err := pick(explicit, role)
 		if err != nil {
@@ -172,8 +174,14 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 			res.Warnings = append(res.Warnings, msg)
 		}
 	}
+	owners := map[string]map[string]int{} // system → spelling → rows
 	for n, row := range rows {
 		res.Rows++
+		if retired(get(row, idx["status"])) {
+			// A decommissioned machine's name may be reused by a new one.
+			res.Retired++
+			continue
+		}
 		app := get(row, idx["app"])
 		var pats []string
 		for _, a := range assets {
@@ -199,8 +207,12 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 		if owner := get(row, idx["owner"]); owner != "" {
 			if s.Owner == "" {
 				s.Owner = owner
+				owners[id] = map[string]int{}
 			} else if !strings.EqualFold(s.Owner, owner) {
 				warn("owner:"+id, fmt.Sprintf("%s: rows name different owners (%s, %s); using %s", app, s.Owner, owner, s.Owner))
+			}
+			if strings.EqualFold(s.Owner, owner) {
+				owners[id][owner]++
 			}
 		}
 		if team := get(row, idx["team"]); team != "" && s.Team == "" {
@@ -240,6 +252,13 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 	}
 	for _, id := range order {
 		s := byID[id]
+		// The spelling most rows use ("Priya Shah" over "priya shah").
+		best := 0
+		for spelling, n := range owners[id] {
+			if n > best || (n == best && spelling < s.Owner) {
+				s.Owner, best = spelling, n
+			}
+		}
 		sort.Strings(s.Patterns)
 		if s.Owner == "" {
 			warn("noowner:"+id, fmt.Sprintf("%s: no owner in the import", s.Name))
@@ -250,6 +269,17 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 		return nil, fmt.Errorf("import: none of %d rows had both an application and an asset", res.Rows)
 	}
 	return res, nil
+}
+
+// retired reports whether a status value marks an asset as gone.
+func retired(v string) bool {
+	v = strings.ToLower(v)
+	for _, w := range []string{"retired", "decommission", "disposed", "absent", "stolen", "end of life"} {
+		if strings.Contains(v, w) {
+			return true
+		}
+	}
+	return false
 }
 
 func assetKind(col string) string {

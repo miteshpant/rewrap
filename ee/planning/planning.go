@@ -155,7 +155,7 @@ func (x *Extension) importOwners(w http.ResponseWriter, r *http.Request, p *api.
 	}
 	pl := plan.Build(results, merged.Systems, merged.Exceptions, x.Now(), merged.Vendors...)
 	server.WriteJSON(w, 200, map[string]any{
-		"source": o.Source, "rows": im.Rows, "skipped": im.Skipped, "assets": im.Assets, "columns": im.Columns,
+		"source": o.Source, "rows": im.Rows, "skipped": im.Skipped, "retired": im.Retired, "assets": im.Assets, "columns": im.Columns,
 		"warnings": im.Warnings, "added": added, "updated": updated, "removed": removed,
 		"systems": len(im.Systems), "totals": pl.Totals, "unowned": pl.Unowned,
 	})
