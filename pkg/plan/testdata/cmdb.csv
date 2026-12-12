@@ -1,0 +1,9 @@
+Application,Owner,Support group,Host name,IP address,S3 bucket,Data classification,Environment exposure
+Payments API,Priya Shah,Payments Platform,pay-api-01.corp.example.com,10.0.1.11,,Highly Confidential,Internet facing
+Payments API,Priya Shah,Payments Platform,pay-api-02.corp.example.com,10.0.1.12,,Highly Confidential,Internet facing
+Payments API,Priya Shah,Payments Platform,,,payments-archive,Highly Confidential,Backup
+HR System,Tom Becker,People Systems,hr-db01,10.0.2.5,,Confidential,Internal
+HR System,tom becker,People Systems,hr-web01.corp.example.com,,hr-exports,Confidential,Internal
+Data Lake,Ana Ruiz,Data Platform,,,datalake-raw;datalake-curated,Internal,Internal
+Legacy VPN,,Network,vpn.example.com,,,Internal,Internet
+,Someone,Nowhere,orphan.example.com,,,,

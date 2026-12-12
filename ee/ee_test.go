@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/miteshpant/rewrap/ee/auditx"
+	"github.com/miteshpant/rewrap/ee/planning"
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/pkg/tickets/trackertest"
 	"github.com/miteshpant/rewrap/server"
 	"github.com/miteshpant/rewrap/server/api"
 )
@@ -56,7 +58,7 @@ func get(t *testing.T, url string) (int, string) {
 }
 
 // seedScan stores a scan through the public agent API.
-func seedScan(t *testing.T, hs *httptest.Server) {
+func seedScan(t *testing.T, hs *httptest.Server, host ...string) {
 	t.Helper()
 	call := func(method, path, tok string, body any, out any) {
 		b, _ := json.Marshal(body)
@@ -77,7 +79,7 @@ func seedScan(t *testing.T, hs *httptest.Server) {
 	var j api.Job
 	call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: a.ID, Location: "/data"}, &j)
 	call("POST", "/api/v1/agent/jobs/claim", a.Token, nil, nil)
-	res := &scan.Result{Source: "/data", Finished: time.Now().UTC(), Score: 20, Summary: scan.Summary{Findings: 1, QuantumVulnerable: 1, ByRisk: map[string]int{"high": 1}},
+	res := &scan.Result{Source: "/data", Host: strings.Join(host, ""), Finished: time.Now().UTC(), Score: 20, Summary: scan.Summary{Findings: 1, QuantumVulnerable: 1, ByRisk: map[string]int{"high": 1}},
 		Findings: []scan.Finding{{Location: "/data/a.gpg", Format: scan.FormatOpenPGP, Risk: algo.RiskHigh, QuantumVulnerable: true, Algorithms: []algo.Info{algo.Classify("RSA")}}}}
 	call("POST", "/api/v1/agent/jobs/"+j.ID+"/complete", a.Token, api.Completion{Status: api.StatusDone, Scan: res}, nil)
 }
@@ -175,6 +177,11 @@ func TestLoadConfig(t *testing.T) {
 	if _, err := Load(p); err == nil {
 		t.Fatal("unknown field accepted")
 	}
+	// A syntax error names the line, as the team guide promises.
+	os.WriteFile(p, []byte("{\n  \"tickets\": {\n    \"unassigned\": true,\n  }\n}\n"), 0o600)
+	if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "line 4, column 3") {
+		t.Fatalf("trailing comma: %v", err)
+	}
 	if _, err := Extensions(Config{SessionTTL: "soon"}); err == nil {
 		t.Fatal("bad duration accepted")
 	}
@@ -193,6 +200,16 @@ func TestPlanningRoutes(t *testing.T) {
 		defer resp.Body.Close()
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(b)
+	}
+	// Without a name in the planning file, the board report uses the one
+	// given in the setup guide.
+	req, _ := http.NewRequest("PUT", hs.URL+"/api/v1/setup", strings.NewReader(`{"org_name":"Acme Setup"}`))
+	req.Header.Set("Authorization", "Bearer "+admin)
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("setup: %v %v", resp, err)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/ee/plan?format=html"); code != 200 || !strings.Contains(body, "Acme Setup") {
+		t.Fatalf("board without organization: %d", code)
 	}
 	if code, body := put(`{"systems":[{"id":"x","name":"X","patterns":["/data/"],"classification":"top-secret"}]}`); code != 400 || !strings.Contains(body, "classification") {
 		t.Fatalf("invalid config: %d %s", code, body)
@@ -234,7 +251,7 @@ func TestPlanningRoutes(t *testing.T) {
 	if code, body := put(`{"systems":[],"vendors":[{"id":"acme","name":"Acme","status":"unknown"}]}`); code != 200 {
 		t.Fatalf("vendors: %d %s", code, body)
 	}
-	req, _ := http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/cbom?vendor=acme", strings.NewReader(`{"bomFormat":"CycloneDX","specVersion":"1.6",
+	req, _ = http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/cbom?vendor=acme", strings.NewReader(`{"bomFormat":"CycloneDX","specVersion":"1.6",
 		"components":[{"type":"application","bom-ref":"app","name":"Gateway"},{"type":"cryptographic-asset","bom-ref":"a","name":"RSA-2048",
 		"cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"pke","nistQuantumSecurityLevel":0}}}],
 		"dependencies":[{"ref":"app","dependsOn":["a"]}]}`))
@@ -265,5 +282,234 @@ func TestLoadConfigAcceptsRetiredLicenseFile(t *testing.T) {
 	}
 	if _, err := Extensions(cfg); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A4: importing a CMDB export assigns findings to owners, including local
+// files through the host of the agent that scanned them.
+func TestOwnerImport(t *testing.T) {
+	_, hs := setup(t, Config{})
+	seedScan(t, hs, "files-01.corp.example.com")
+	post := func(query, body string) (int, map[string]any) {
+		req, _ := http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/owners"+query, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+admin)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	// Before: the finding has no owner.
+	code, out := post("?source=cmdb", "Application,Owner,Host name\nPayroll,Ana,pay-01\n")
+	if code != 200 || out["totals"].(map[string]any)["owner_coverage"].(float64) != 0 {
+		t.Fatalf("unrelated import: %d %v", code, out)
+	}
+	if gaps := out["unowned"].([]any); len(gaps) != 1 || gaps[0].(map[string]any)["where"] != "host:files-01.corp.example.com" {
+		t.Fatalf("gap not reported: %v", out["unowned"])
+	}
+	// The newer export of the same source names the file server too.
+	code, out = post("?source=cmdb", "Application,Owner,Support group,Host name\nFile Server,Dana,Storage,files-01\n")
+	if code != 200 || out["added"].(float64) != 1 || out["removed"].(float64) != 1 {
+		t.Fatalf("re-import: %d %v", code, out)
+	}
+	tot := out["totals"].(map[string]any)
+	if tot["owner_coverage"].(float64) != 100 || tot["owned"].(float64) != 1 {
+		t.Fatalf("coverage after import: %v", tot)
+	}
+	code, body := get(t, hs.URL+"/api/v1/ee/plan")
+	if code != 200 || !strings.Contains(body, `"owner":"Dana"`) || strings.Contains(body, "Payroll") {
+		t.Fatalf("plan after import: %s", body)
+	}
+	for name, c := range map[string]struct{ q, body string }{
+		"no application": {"", "Host,Owner\nh,o\n"},
+		"unknown column": {"?app=Nope", "Application,Host\nA,h\n"},
+		"long source":    {"?source=" + strings.Repeat("x", 101), "Application,Host\nA,h\n"},
+	} {
+		if code, out := post(c.q, c.body); code != 400 {
+			t.Errorf("%s: %d %v", name, code, out)
+		}
+	}
+	if code, body := get(t, hs.URL+"/api/v1/audit"); code != 200 || !strings.Contains(body, "plan.owners.import") {
+		t.Fatalf("import not audited")
+	}
+}
+
+// A5: the plan's applications become ServiceNow tickets through the server:
+// preview, apply, nothing on a second run, and the sync is audited.
+func TestTicketSync(t *testing.T) {
+	sn := &trackertest.ServiceNow{Token: "sn", Groups: map[string]string{"Storage": "g1"}}
+	fake := httptest.NewServer(sn)
+	defer fake.Close()
+	t.Setenv("REWRAP_SERVICENOW_TOKEN", "sn")
+	_, hs := setup(t, Config{Tickets: &planning.TicketsConfig{ServiceNow: &planning.ServiceNowConfig{URL: fake.URL}}})
+	seedScan(t, hs, "files-01")
+	req := func(method, path, body string) (int, map[string]any) {
+		r, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+admin)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	if code, _ := req("POST", "/api/v1/ee/plan/owners", "Application,Owner,Support group,Host name\nFile Server,Dana,Storage,files-01\n"); code != 200 {
+		t.Fatalf("owners: %d", code)
+	}
+	code, st := req("GET", "/api/v1/ee/tickets", "")
+	if code != 200 || st["configured"] != true || st["tracker"] != "servicenow" {
+		t.Fatalf("status: %d %v", code, st)
+	}
+	code, run := req("POST", "/api/v1/ee/tickets/sync", "")
+	if code != 200 || run["dry_run"] != true || len(run["actions"].([]any)) != 1 || sn.Writes != 0 {
+		t.Fatalf("preview: %d %v (writes %d)", code, run, sn.Writes)
+	}
+	code, run = req("POST", "/api/v1/ee/tickets/sync?apply=true", "")
+	acts := run["actions"].([]any)
+	if code != 200 || len(acts) != 1 || acts[0].(map[string]any)["kind"] != "create" || acts[0].(map[string]any)["ticket"] != "INC0000001" {
+		t.Fatalf("apply: %d %v", code, run)
+	}
+	sn.Lock()
+	rec := sn.Records[0]
+	sn.Unlock()
+	if rec["assignment_group"] != "g1" || rec["assigned_to"] != "Dana" || rec["correlation_id"] != "rewrap:file-server" {
+		t.Fatalf("record: %v", rec)
+	}
+	if _, run = req("POST", "/api/v1/ee/tickets/sync?apply=true", ""); len(run["actions"].([]any)) != 0 {
+		t.Fatalf("second run: %v", run)
+	}
+	if _, st = req("GET", "/api/v1/ee/tickets", ""); st["last"].(map[string]any)["by"] == "" {
+		t.Fatalf("last run not kept: %v", st)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/audit"); code != 200 || !strings.Contains(body, "tickets.sync") {
+		t.Fatal("sync not audited")
+	}
+}
+
+func TestTicketsNotConfigured(t *testing.T) {
+	_, hs := setup(t, Config{})
+	code, body := get(t, hs.URL+"/api/v1/ee/tickets")
+	if code != 200 || !strings.Contains(body, `"configured":false`) {
+		t.Fatalf("status: %d %s", code, body)
+	}
+	r, _ := http.NewRequest("POST", hs.URL+"/api/v1/ee/tickets/sync", nil)
+	r.Header.Set("Authorization", "Bearer "+admin)
+	resp, _ := http.DefaultClient.Do(r)
+	if resp.StatusCode != 400 {
+		t.Fatalf("sync without a tracker: %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+}
+
+// A6: the trend dashboard replays history day by day, per organization and
+// per application, and exports CSV.
+func TestTrends(t *testing.T) {
+	s, hs := setup(t, Config{})
+	do := func(method, path, ctype, body string) (int, []byte) {
+		r, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+admin)
+		r.Header.Set("Content-Type", ctype)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, b
+	}
+	if code, b := do("POST", "/api/v1/ee/plan/owners", "text/plain", "Application,Owner,Host name\nPayments,Priya,pay-01\nHR,Tom,hr-01\n"); code != 200 {
+		t.Fatalf("owners: %s", b)
+	}
+	rsa := []algo.Info{algo.Classify("RSA-2048")}
+	f := func(loc string, r algo.Risk) scan.Finding {
+		return scan.Finding{Location: loc, Risk: r, QuantumVulnerable: r != algo.RiskNone, Algorithms: rsa}
+	}
+	importAt := func(daysAgo int, source string, fs ...scan.Finding) {
+		b, _ := json.Marshal(scan.Result{Source: source, Findings: fs})
+		code, out := do("POST", "/api/v1/scans/import", "application/json", string(b))
+		var res struct{ ID string }
+		if json.Unmarshal(out, &res); code != 201 {
+			t.Fatalf("import: %d %s", code, out)
+		}
+		when := time.Now().UTC().AddDate(0, 0, -daysAgo).Format(time.RFC3339Nano)
+		if _, err := s.DB().Exec(`UPDATE scans SET finished = ? WHERE id = ?`, when, res.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	importAt(20, "tls://pay-01", f("tls://pay-01:443", algo.RiskCritical), f("tls://pay-01:8443", algo.RiskCritical), f("tls://pay-01:9443", algo.RiskCritical), f("tls://pay-01:10443", algo.RiskCritical))
+	importAt(20, "ssh://hr-01", f("ssh://hr-01:22", algo.RiskHigh), f("ssh://hr-01:2222", algo.RiskHigh))
+	importAt(10, "tls://pay-01", f("tls://pay-01:443", algo.RiskCritical), f("tls://pay-01:8443", algo.RiskCritical), f("tls://pay-01:9443", algo.RiskNone), f("tls://pay-01:10443", algo.RiskNone))
+	importAt(2, "ssh://hr-01", f("ssh://hr-01:22", algo.RiskNone), f("ssh://hr-01:2222", algo.RiskNone))
+
+	code, b := do("GET", "/api/v1/ee/trends?days=30", "", "")
+	var tr planning.Trends
+	if code != 200 || json.Unmarshal(b, &tr) != nil {
+		t.Fatalf("trends: %d %s", code, b)
+	}
+	if len(tr.Points) != 21 { // day -20 to today; nothing before the first scan
+		t.Fatalf("%d points: %+v", len(tr.Points), tr.Points)
+	}
+	at := func(i int) planning.TrendPoint { return tr.Points[i] }
+	if at(0).AtRisk != 6 || at(0).Critical != 4 || at(0).Owned != 6 || at(0).Sources != 2 {
+		t.Fatalf("day -20: %+v", at(0))
+	}
+	if at(10).AtRisk != 4 || at(10).Critical != 2 || at(9).AtRisk != 6 {
+		t.Fatalf("day -10: %+v (day before %+v)", at(10), at(9))
+	}
+	last := at(len(tr.Points) - 1)
+	if last.AtRisk != 2 || last.Score <= at(0).Score || last.Progress != 66 || at(0).Progress != 0 {
+		t.Fatalf("today: %+v, first %+v", last, at(0))
+	}
+	bySys := map[string]planning.SystemTrend{}
+	for _, s := range tr.Systems {
+		bySys[s.Name] = s
+	}
+	if p := bySys["Payments"]; p.Start != 4 || p.Now != 2 || p.Change != -2 || p.Owner != "Priya" || len(p.Points) != 21 {
+		t.Fatalf("payments: %+v", p)
+	}
+	if h := bySys["HR"]; h.Start != 2 || h.Now != 0 || h.Change != -2 {
+		t.Fatalf("hr: %+v", h)
+	}
+	if tr.Systems[0].Name != "Payments" {
+		t.Fatalf("most at risk first: %v", tr.Systems[0].Name)
+	}
+	code, b = do("GET", "/api/v1/ee/trends?days=30&format=csv", "", "")
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if code != 200 || lines[0] != "date,scope,owner,score,progress,at_risk,critical,quantum_vulnerable,owned" || len(lines) != 1+21*3 {
+		t.Fatalf("csv: %d, %d lines: %s", code, len(lines), lines[0])
+	}
+	for _, bad := range []string{"0", "731", "x"} {
+		if code, _ := do("GET", "/api/v1/ee/trends?days="+bad, "", ""); code != 400 {
+			t.Errorf("days=%s: %d", bad, code)
+		}
+	}
+}
+
+// A7: the federal inventory (OMB M-23-02 fields) from the server.
+func TestFederalInventoryRoute(t *testing.T) {
+	_, hs := setup(t, Config{})
+	seedScan(t, hs, "files-01")
+	r, _ := http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/owners", strings.NewReader("Application,Owner,Host name,FISMA ID,FIPS 199,HVA\nFile Server,Dana,files-01,AG-7,High,Yes\n"))
+	r.Header.Set("Authorization", "Bearer "+admin)
+	if resp, err := http.DefaultClient.Do(r); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("owners: %v %v", resp, err)
+	}
+	code, body := get(t, hs.URL+"/api/v1/ee/plan?format=federal")
+	lines := strings.Split(strings.TrimSpace(body), "\n")
+	if code != 200 || !strings.HasPrefix(lines[0], "Priority,Agency system ID (FISMA),System name,FIPS 199 impact,High Value Asset") ||
+		len(lines) != 2 || !strings.HasPrefix(lines[1], "1,AG-7,File Server,high,yes,RSA,") {
+		t.Fatalf("federal csv: %d\n%s", code, body)
+	}
+	code, body = get(t, hs.URL+"/api/v1/ee/plan?format=federal-summary")
+	if code != 200 || !strings.Contains(body, `"systems":1`) || !strings.Contains(body, "1 rows: 1 instances") {
+		t.Fatalf("summary: %d %s", code, body)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/audit"); code != 200 || !strings.Contains(body, "plan.export") {
+		t.Fatal("export not audited")
 	}
 }

@@ -59,7 +59,8 @@ The board report:
 
 | Field | Meaning |
 | --- | --- |
-| `patterns` | Location prefixes, or globs with `*` and `?`. The most specific pattern wins when systems overlap. |
+| `patterns` | Location prefixes, globs with `*` and `?`, `host:NAME` or `bucket:NAME`. The most specific pattern wins when systems overlap. `host:db01` claims network findings on that machine (`tls://db01.corp:443`, `ssh://db01`, `postgres://…@db01/…`; a short name also matches the full one) and files an agent scanned on it. `bucket:logs` claims `s3://logs/…`. |
+| `owner`, `team` | Who is accountable, and the support group that does the work. |
 | `classification` | `public`, `internal`, `confidential` or `restricted`. Sets the default secrecy horizon (0, 5, 10, 25 years). |
 | `secrecy_years` | How long the data must stay confidential; overrides the classification default. |
 | `exposure` | `internet`, `third-party`, `backup` or `internal`. |
@@ -71,6 +72,130 @@ Suppliers go in a `vendors` list; see
 
 The file is validated strictly: unknown fields, invalid dates and exceptions
 without an approver or expiry are rejected with every problem listed.
+
+## Import owners from your CMDB
+
+Most organizations already record which application each server, bucket or
+share belongs to, and who owns it, in a CMDB (such as ServiceNow) or a
+spreadsheet. Import that export instead of writing systems by hand, and
+every finding gets its application and owner automatically:
+
+```bash
+rewrap owners import cmdb.csv --plan plan.json        # CSV, or a ServiceNow JSON export
+rewrap owners check --plan plan.json scan*.json       # what share of findings has an owner, and the gaps
+```
+
+In the control plane, use **Import owners** on the Plan page (administrators).
+
+- **One row per asset**, as most exports are. Rows with the same application
+  become one system; its assets become `host:`, `bucket:` or path patterns.
+- **Columns are found by name**: application (`Application`, `Business
+  service`, `u_application`, …), owner (`Owner`, `owned_by`, `managed_by`,
+  …), team (`Support group`, …), assets (`Host name`, `FQDN`, `IP address`,
+  `S3 bucket`, `Path`, `URL`, …), plus classification and exposure. A
+  ServiceNow configuration-item export works as it comes, including reference
+  fields exported with display values. Name columns with `--app`, `--owner`,
+  `--team` and `--assets` when yours differ.
+- **Re-importing is safe.** Each import has a name (`--source`, or the file
+  name). Importing the same name again replaces what it added before, so
+  applications removed from the CMDB leave the plan. Systems written by hand
+  stay, and a system's target date and notes are kept when the import has
+  none.
+- **Retired assets are left out**: rows whose status (`install_status`,
+  `operational_status`, `Status`, …) says retired or decommissioned are not
+  imported, so a reused host name does not inherit the old owner.
+- **Problems are reported, not guessed**: rows without an application or an
+  asset are skipped, conflicting owners and unknown classifications are
+  listed, and a value that would match everything (such as `*`) is refused.
+- Local paths are matched through the machine that scanned them: agents
+  record their host name; for CLI scans add `--host $(hostname)` to
+  `rewrap scan`.
+
+`rewrap owners check --min-coverage 90` exits with code 3 below 90%, for CI.
+
+## Tickets in Jira or ServiceNow
+
+Rewrap can turn the plan into tickets in the tracker your teams already use:
+**one ticket per application** with findings at risk, assigned through its
+owner and team, listing what to fix with advice, highest priority first.
+
+- **No duplicates.** Each ticket carries a stable key (`rewrap:<application
+  id>`): a Jira label, or ServiceNow's `correlation_id`. Every sync finds the
+  existing ticket by that key, even if Rewrap's own memory is lost.
+- **Updated only when something changed.** If an application's findings are
+  the same as last time, its ticket is not touched. When they change, the
+  ticket is rewritten and a comment (Jira) or work note (ServiceNow) says so.
+- **Closed when fixed.** When a rescan shows an application has nothing left
+  at risk, its ticket is resolved with a note saying when that was verified.
+  A ticket stays open if the application's places have not been scanned.
+- **Closed too early?** If someone closes a ticket while findings remain, the
+  next sync opens a new one that refers to it.
+- **Safe to try.** The CLI only shows what it would do until you add
+  `--apply`; the server has a **Preview** button. No more than 25 tickets (set
+  with `max_new`) are opened in one sync, so a mistake cannot flood a queue.
+- `--unassigned` / `"unassigned": true` also opens one ticket per place no
+  application claims (a host or bucket missing from the CMDB), so those reach
+  someone too.
+
+From the command line, with the planning file from `rewrap owners import`:
+
+```bash
+export REWRAP_JIRA_EMAIL=bot@example.com REWRAP_JIRA_TOKEN=...   # an Atlassian API token
+rewrap tickets sync --plan plan.json --jira https://acme.atlassian.net --project SEC scan*.json            # preview
+rewrap tickets sync --plan plan.json --jira https://acme.atlassian.net --project SEC scan*.json --apply    # make the changes
+```
+
+For ServiceNow use `--servicenow https://acme.service-now.com` with
+`REWRAP_SERVICENOW_TOKEN` (OAuth) or `REWRAP_SERVICENOW_USER` and
+`REWRAP_SERVICENOW_PASSWORD`. Tickets go to the `incident` table by default
+(`--table` to change it), with `assignment_group` set to the application's
+team and `assigned_to` to its owner, both by name, so ServiceNow resolves
+them. `--default-group` catches tickets whose application names no team.
+
+In the control plane, add a `tickets` section to the server's configuration
+file (`REWRAP_EE_CONFIG`) and set the credentials in the server's
+environment. The Plan page then has a **Tickets** panel with Preview and
+Sync now; `auto_sync` syncs on a schedule. Syncs are recorded in the audit
+log.
+
+```json
+{
+  "tickets": {
+    "servicenow": { "url": "https://acme.service-now.com", "default_group": "Security Operations",
+                    "fields": { "category": "security" } },
+    "unassigned": true,
+    "auto_sync": "1h",
+    "report_url": "https://rewrap.example.com/#/plan"
+  }
+}
+```
+
+For Jira: `"jira": {"url": "https://acme.atlassian.net", "project": "SEC",
+"labels": ["quantum-readiness"], "assignees": {"Priya Shah": "<accountId>"}}`.
+Jira needs account IDs to assign issues; without a mapping, the owner and team
+are written in the description. Jira Cloud is supported (REST API v3).
+
+## Trends
+
+The **Trends** page shows how exposure changes as findings are fixed, over
+the last 30, 90 or 365 days:
+
+- **Findings at risk** per day, with critical findings highlighted.
+- **Progress**: the share of findings that are already post-quantum or fixed.
+  This line moves with every fix. The exposure score is shown too, but it is
+  built to stay low while critical findings remain, so in a large estate it
+  only rises near the end.
+- **By application**: each application's findings at risk then and now, a
+  small trend line, and the change. Applications that are not moving stand
+  out at the top.
+- **CSV**: one row per day for the organization and for each application,
+  for a spreadsheet or a board slide.
+
+Each day is rebuilt from the latest scan of every source as of that day,
+using today's applications, owners and exceptions, so lines stay comparable.
+Days with no rescans carry the last values forward; an application appears
+from the first day one of its places was scanned. The same data is at
+`GET /api/v1/ee/trends?days=90` (`&format=csv`).
 
 ## How priorities are scored
 

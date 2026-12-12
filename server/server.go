@@ -190,6 +190,9 @@ func (s *Server) Close() error { return s.db.Close() }
 // DB exposes the database to extensions.
 func (s *Server) DB() *DB { return s.db }
 
+// ScanResult loads one stored scan result by id.
+func (s *Server) ScanResult(id string) (*scan.Result, error) { return s.loadScan(id) }
+
 // GeneratedAdminToken is set only on the first start without a configured
 // admin token: show it once, it is stored hashed.
 func (s *Server) GeneratedAdminToken() string { return s.generated }

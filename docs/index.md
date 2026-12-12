@@ -18,6 +18,7 @@ rewrap scan tls://example.com
 
 [See a live sample report](demo-report.html){ .md-button .md-button--primary }
 [Get started](getting-started.md){ .md-button }
+[Run it for your team](team-guide.md){ .md-button }
 [Everything Rewrap does](features.md){ .md-button }
 
 !!! warning "Early and unaudited"

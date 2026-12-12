@@ -59,6 +59,10 @@ Inventory
   scan tls://host[:port] ssh://host   Check endpoints for post-quantum key exchange (or --targets file)
   report <scan.json> -o <file>     Convert a saved scan to html, json, sarif or csv
   import-cbom --vendor V <cbom.json> -o scan.json   Import a supplier's CycloneDX CBOM as a scan
+  owners import <cmdb.csv|json> --plan plan.json   Import applications and owners (CSV, ServiceNow JSON)
+  owners check --plan plan.json <scan.json>...      Share of findings with an owner, and the gaps
+  tickets sync --plan plan.json --jira URL --project KEY | --servicenow URL [--apply] <scan.json>...
+                                   One ticket per application at risk; updated on change, closed when fixed
   board --config plan.json <scan.json>...   Prioritized migration plan and board report
                                    (html, json or csv): systems, owners, target dates, exceptions
   inspect <file>                   Show the header of an RWP file (no key needed)
@@ -101,6 +105,9 @@ Keys and policies
   keygen [--scheme S] [--label L] [--rotate]   Create a key (X25519MLKEM768, X25519, Ed25519MLDSA65)
   keys                             List keys
   policies                         List policies
+
+Control plane
+  up [--scan <folder>]             Start the server, PostgreSQL and an agent with Docker, and run a first scan
 
 Other
   index --list sites.txt --out dir   Build the Quantum Readiness Index dashboard for a list of sites
@@ -160,6 +167,9 @@ var commands = map[string]command{
 	"pgp":         cmdPGP,
 	"age":         cmdAge,
 	"verify":      cmdVerify,
+	"up":          cmdUp,
+	"owners":      cmdOwners,
+	"tickets":     cmdTickets,
 }
 
 type exitError struct {
@@ -542,6 +552,7 @@ func cmdScan(e *env, args []string) error {
 	workers := fs.Int("workers", 8, "concurrent readers")
 	noCode := fs.Bool("no-code", false, "do not scan source code for cryptographic API calls")
 	targets := fs.String("targets", "", "file listing network endpoints (tls://host:port, ssh://host), one per line")
+	host := fs.String("host", "", "record this machine name in the result, so host: owner patterns match its local paths (rewrap owners)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -588,6 +599,9 @@ func cmdScan(e *env, args []string) error {
 		if err != nil {
 			return err
 		}
+	}
+	if res != nil && *host != "" {
+		res.Host = *host
 	}
 	if err := emit(e, res, *format, *out); err != nil {
 		return err
@@ -1037,7 +1051,7 @@ func cmdLibs(e *env, args []string) error {
 func cmdBoard(e *env, args []string) error {
 	fs := newFlags(e, "board")
 	cfgPath := fs.String("config", "", "planning file: systems, owners, target dates and exceptions (JSON)")
-	format := fs.String("format", "", "html, json or csv (default: from -o extension, else html)")
+	format := fs.String("format", "", "html, json, csv, or federal (the OMB M-23-02 inventory of quantum-vulnerable cryptography, CSV) (default: from -o extension, else html)")
 	out := fs.String("o", "", "output file (default stdout)")
 	org := fs.String("org", "", "organization name shown in the report")
 	pos, err := parse(fs, args)
@@ -1103,8 +1117,16 @@ func cmdBoard(e *env, args []string) error {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		err = enc.Encode(p)
+	case "federal":
+		// The OMB M-23-02 / M-26-15 inventory of quantum-vulnerable
+		// cryptography, as CSV; what is missing goes to standard error.
+		rows, sum := plan.FederalInventory(results, cfg.Systems, cfg.Exceptions, cfg.Vendors)
+		if err = plan.WriteFederalCSV(w, rows); err == nil {
+			fmt.Fprint(e.stderr, sum.String())
+		}
+		return err
 	default:
-		return exitError{exitUsage, "unknown format " + f + " (html, json or csv)"}
+		return exitError{exitUsage, "unknown format " + f + " (html, json, csv or federal)"}
 	}
 	if err == nil && *out != "" {
 		fmt.Fprintf(e.stderr, "%d at risk, %d ready, %d accepted, %d overdue systems → %s\n",

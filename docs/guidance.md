@@ -48,3 +48,6 @@ FIPS 204 ML-DSA, FIPS 205 SLH-DSA).
 | **Keep it from regressing** | GitHub Action with a `fail-on` gate and code scanning results |
 | **Show progress** | Control plane trend, compliance evidence (NIST PQC transition, CNSA 2.0, PCI DSS, DORA), audit log |
 | **Network traffic** | `rewrap scan tls://…` / `ssh://…` checks for post-quantum key exchange; the [Quantum Readiness Index](readiness/index.html) tracks it across the sectors the statement names |
+
+The annual inventory of quantum-vulnerable cryptography that OMB M-23-02 asks
+of federal agencies can be exported directly: see [Federal inventory](federal-inventory.md).

@@ -1,0 +1,9 @@
+{
+  "name": "rewrap-ui-e2e",
+  "private": true,
+  "description": "Browser tests for the Rewrap web UI (run by CI).",
+  "license": "FSL-1.1-ALv2",
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

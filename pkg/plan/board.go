@@ -110,6 +110,10 @@ func sparkline(points []TrendPoint) template.HTML {
 		fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="4" fill="#cf222e"><title>%s: %d</title></circle>`, x, y, template.HTMLEscapeString(p.Date), p.AtRisk)
 	}
 	first, last := points[0], points[len(points)-1]
+	if len(points) == 1 {
+		fmt.Fprintf(&b, `<text x="10" y="%.0f" font-size="9">%s: %d</text></svg>`, h+22, template.HTMLEscapeString(first.Date), first.AtRisk)
+		return template.HTML(b.String())
+	}
 	fmt.Fprintf(&b, `<text x="10" y="%.0f" font-size="9">%s: %d</text><text x="%.0f" y="%.0f" font-size="9" text-anchor="end">%s: %d</text></svg>`,
 		h+22, template.HTMLEscapeString(first.Date), first.AtRisk, w-10, h+22, template.HTMLEscapeString(last.Date), last.AtRisk)
 	return template.HTML(b.String())

@@ -1,0 +1,26 @@
+{
+  "result": [
+    {
+      "sys_id": "4a1c2b",
+      "name": "backup-01",
+      "fqdn": "backup-01.corp.example.com",
+      "ip_address": "10.0.9.20",
+      "u_application": {"display_value": "Backup Service", "link": "https://example.service-now.com/api/now/table/cmdb_ci_appl/1"},
+      "owned_by": {"display_value": "Lee Chen", "link": "https://example.service-now.com/api/now/table/sys_user/2"},
+      "support_group": {"display_value": "Storage Ops", "link": "https://example.service-now.com/api/now/table/sys_user_group/3"},
+      "u_data_classification": "Confidential",
+      "sys_class_name": "cmdb_ci_linux_server"
+    },
+    {
+      "sys_id": "4a1c2c",
+      "name": "mail-gw",
+      "fqdn": "mail.example.com",
+      "ip_address": "",
+      "u_application": {"display_value": "Corporate Email", "link": "https://example.service-now.com/api/now/table/cmdb_ci_appl/4"},
+      "owned_by": {"display_value": "Sam Okafor", "link": "https://example.service-now.com/api/now/table/sys_user/5"},
+      "support_group": {"display_value": "Messaging", "link": "https://example.service-now.com/api/now/table/sys_user_group/6"},
+      "u_data_classification": "Internal",
+      "sys_class_name": "cmdb_ci_server"
+    }
+  ]
+}

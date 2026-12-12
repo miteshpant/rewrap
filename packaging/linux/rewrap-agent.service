@@ -1,0 +1,41 @@
+[Unit]
+Description=Rewrap agent: scans and migrates cryptography for a Rewrap server
+Documentation=https://miteshpant.github.io/rewrap/control-plane/
+After=network-online.target
+Wants=network-online.target
+# Not started until the agent is configured (see /etc/rewrap/agent.json).
+ConditionPathExists=/etc/rewrap/agent-token
+
+[Service]
+Type=simple
+User=rewrap
+Group=rewrap
+ExecStart=/usr/bin/rewrap-agent --config /etc/rewrap/agent.json
+Restart=on-failure
+RestartSec=10s
+Environment=HOME=/var/lib/rewrap
+StateDirectory=rewrap
+StateDirectoryMode=0750
+# The agent reads (and, with allow_migrate, rewrites) only the sources in
+# its config; the rest of the system is read-only to it.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

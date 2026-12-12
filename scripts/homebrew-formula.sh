@@ -53,6 +53,28 @@ class Rewrap < Formula
     bin.install "rewrap", "rewrap-server", "rewrap-agent"
   end
 
+  def post_install
+    (etc/"rewrap").mkpath
+  end
+
+  # brew services start rewrap: runs the agent once it is enrolled.
+  service do
+    run [opt_bin/"rewrap-agent", "--config", etc/"rewrap/agent.json"]
+    keep_alive true
+    working_dir var
+    log_path var/"log/rewrap-agent.log"
+    error_log_path var/"log/rewrap-agent.log"
+  end
+
+  def caveats
+    <<~EOS
+      To run the agent in the background, register it on your Rewrap server
+      (Agents page), then:
+        rewrap-agent enroll --config #{etc}/rewrap/agent.json --server https://rewrap.example.com --source ~/Documents
+        brew services start rewrap
+    EOS
+  end
+
   test do
     assert_match "rewrap v#{version}", shell_output("#{bin}/rewrap version")
   end

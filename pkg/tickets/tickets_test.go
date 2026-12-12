@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: FSL-1.1-ALv2
+
+package tickets
+
+import (
+	"context"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/plan"
+	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/pkg/tickets/trackertest"
+)
+
+// ---------------------------------------------------------------- plans
+
+var rsa = []algo.Info{algo.Classify("RSA-2048")}
+
+func finding(loc string, risk algo.Risk) scan.Finding {
+	return scan.Finding{Location: loc, Risk: risk, QuantumVulnerable: true, Algorithms: rsa, Advice: "re-encrypt with a post-quantum policy"}
+}
+
+var systems = []plan.System{
+	{ID: "payments", Name: "Payments API", Owner: "Priya Shah", Team: "Payments Platform", Patterns: []string{"host:pay-01"}},
+	{ID: "hr", Name: "HR System", Owner: "Tom Becker", Team: "People Systems", Patterns: []string{"host:hr-01"}},
+	{ID: "never", Name: "Never Scanned", Owner: "Ann", Team: "People Systems", Patterns: []string{"host:ghost"}},
+}
+
+func build(findings ...scan.Finding) *plan.Plan {
+	return plan.Build([]*scan.Result{{Source: "x", Findings: findings}}, systems, nil, time.Now())
+}
+
+func kinds(as []Action) string {
+	var s []string
+	for _, a := range as {
+		s = append(s, a.Kind+":"+a.System)
+		if a.Error != "" {
+			s = append(s, "error:"+a.Error)
+		}
+	}
+	return strings.Join(s, " ")
+}
+
+// lifecycle runs a ticket's whole life against a tracker and checks each
+// step. writes reports how many writes the tracker has seen; closeByHand
+// closes a ticket as a person would.
+func lifecycle(t *testing.T, tr Tracker, writes func() int, closeByHand func(ref string)) {
+	ctx := context.Background()
+	st := State{}
+	o := Options{Unassigned: true, ReportURL: "https://rewrap.example.com/#/plan"}
+
+	// 1. First sync: a ticket per application at risk and per unowned place.
+	p := build(finding("tls://pay-01.corp:443", algo.RiskCritical), finding("tls://pay-01.corp:8443", algo.RiskHigh),
+		finding("ssh://hr-01:22", algo.RiskHigh), finding("tls://shadow.corp:443", algo.RiskCritical))
+	as, err := Sync(ctx, tr, p, st, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(as); got != "create:Payments API create:HR System create:Unowned: host:shadow.corp" {
+		t.Fatalf("first sync: %s", got)
+	}
+	if !strings.Contains(as[0].Summary, "2 finding(s), 1 critical") || as[0].Ticket == "" || as[0].URL == "" {
+		t.Fatalf("first ticket: %+v", as[0])
+	}
+
+	// 2. Same findings: nothing is written.
+	w := writes()
+	if as, _ = Sync(ctx, tr, p, st, o); kinds(as) != "" || writes() != w {
+		t.Fatalf("unchanged sync wrote: %s (%d writes)", kinds(as), writes()-w)
+	}
+	// 3. Even without local state: the tracker remembers, no duplicates.
+	if as, _ = Sync(ctx, tr, p, State{}, o); kinds(as) != "" || writes() != w {
+		t.Fatalf("sync without state: %s (%d writes)", kinds(as), writes()-w)
+	}
+
+	// 4. One payments finding fixed: the ticket is updated, not duplicated.
+	p = build(finding("tls://pay-01.corp:443", algo.RiskCritical), finding("ssh://hr-01:22", algo.RiskHigh), finding("tls://shadow.corp:443", algo.RiskCritical))
+	if as, _ = Sync(ctx, tr, p, st, o); kinds(as) != "update:Payments API" {
+		t.Fatalf("after a fix: %s", kinds(as))
+	}
+
+	// 5. HR fixed and rescanned: its ticket is resolved.
+	p = build(finding("tls://pay-01.corp:443", algo.RiskCritical), finding("tls://shadow.corp:443", algo.RiskCritical),
+		scan.Finding{Location: "ssh://hr-01:22", Risk: algo.RiskNone})
+	as, _ = Sync(ctx, tr, p, st, o)
+	if kinds(as) != "close:HR System" {
+		t.Fatalf("after HR fixed: %s", kinds(as))
+	}
+	hrRef := as[0].Ticket
+	if found, _ := tr.Find(ctx, "rewrap:hr"); found == nil || found.Open {
+		t.Fatalf("HR ticket still open: %+v", found)
+	}
+
+	// 6. A person closes the payments ticket while its finding remains: a new
+	// ticket follows it, and says so.
+	pay, _ := tr.Find(ctx, "rewrap:payments")
+	closeByHand(pay.Ref)
+	as, _ = Sync(ctx, tr, p, st, o)
+	if kinds(as) != "reopen:Payments API" || as[0].Ticket == pay.Ref {
+		t.Fatalf("after a hand close: %s %+v", kinds(as), as)
+	}
+	if again, _ := Sync(ctx, tr, p, st, o); kinds(again) != "" {
+		t.Fatalf("reopened ticket recreated: %s", kinds(again))
+	}
+
+	_ = hrRef
+	// 8. Dry run: actions are reported, nothing is written.
+	w = writes()
+	p = build(finding("tls://pay-01.corp:443", algo.RiskCritical), finding("ssh://hr-01:22", algo.RiskCritical), finding("tls://new.corp:443", algo.RiskHigh))
+	as, _ = Sync(ctx, tr, p, st, Options{DryRun: true, Unassigned: true})
+	if kinds(as) != "reopen:HR System create:Unowned: host:new.corp close:Unowned: host:shadow.corp" {
+		t.Fatalf("dry run: %s", kinds(as))
+	}
+	if writes() != w {
+		t.Fatalf("dry run wrote %d times", writes()-w)
+	}
+	// 9. The shadow server fixed: its ticket closes even though the place
+	// no longer appears in the plan at all.
+	p = build(finding("tls://pay-01.corp:443", algo.RiskCritical))
+	if as, _ = Sync(ctx, tr, p, st, o); kinds(as) != "close:Unowned: host:shadow.corp" {
+		t.Fatalf("unowned place fixed: %s", kinds(as))
+	}
+	if sh, _ := tr.Find(ctx, "rewrap:unowned:host:shadow.corp"); sh == nil || sh.Open {
+		t.Fatalf("shadow ticket: %+v", sh)
+	}
+	// 10. The flood guard.
+	p = build(finding("tls://pay-01.corp:443", algo.RiskCritical), finding("ssh://hr-01:22", algo.RiskCritical), finding("tls://new.corp:443", algo.RiskHigh))
+	as, _ = Sync(ctx, tr, p, st, Options{MaxNew: 1, Unassigned: true})
+	if !strings.Contains(kinds(as), "skip:") {
+		t.Fatalf("max new not applied: %s", kinds(as))
+	}
+}
+
+func TestJiraLifecycle(t *testing.T) {
+	f := &trackertest.Jira{Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	j := &Jira{BaseURL: srv.URL, Email: "bot@example.com", Token: "tok", Project: "SEC", Labels: []string{"quantum-readiness"},
+		Assignees: map[string]string{"Priya Shah": "acct-priya"}}
+	lifecycle(t, j, func() int { f.Lock(); defer f.Unlock(); return f.Writes }, func(ref string) {
+		f.Lock()
+		defer f.Unlock()
+		for _, i := range f.Issues {
+			if i.Key == ref {
+				i.Done = true
+			}
+		}
+	})
+	f.Lock()
+	defer f.Unlock()
+	pay := f.Issues[0]
+	if pay.Assignee != "acct-priya" || pay.Priority != "Highest" || !contains(pay.Labels, "quantum-readiness") || !contains(pay.Labels, "rewrap-payments") {
+		t.Fatalf("payments issue: %+v", pay)
+	}
+	if len(pay.Comments) == 0 || !strings.Contains(pay.Comments[0], "findings changed") {
+		t.Fatalf("update left no comment: %v", pay.Comments)
+	}
+	hr := f.Issues[1]
+	if !hr.Done || !strings.Contains(strings.Join(hr.Comments, " "), "resolved automatically") {
+		t.Fatalf("hr issue: %+v", hr)
+	}
+}
+
+func TestServiceNowLifecycle(t *testing.T) {
+	f := &trackertest.ServiceNow{Token: "sn-token", Groups: map[string]string{"Payments Platform": "g1", "People Systems": "g2", "Security Operations": "g3"}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	s := &ServiceNow{BaseURL: srv.URL, Token: "sn-token", Fields: map[string]string{"category": "security", "assignment_group": "Security Operations"}}
+	lifecycle(t, s, func() int { f.Lock(); defer f.Unlock(); return f.Writes }, func(ref string) {
+		f.Lock()
+		defer f.Unlock()
+		for _, r := range f.Records {
+			if r["number"] == ref {
+				r["active"], r["state"] = "false", "7"
+			}
+		}
+	})
+	f.Lock()
+	defer f.Unlock()
+	pay := f.Records[0]
+	if pay["correlation_id"] != "rewrap:payments" || pay["category"] != "security" || pay["urgency"] != "1" || pay["assigned_to"] != "Priya Shah" {
+		t.Fatalf("payments record: %v", pay)
+	}
+	if !strings.Contains(pay["work_notes"], "findings changed") {
+		t.Fatalf("update note: %q", pay["work_notes"])
+	}
+	hr := f.Records[1]
+	if hr["active"] != "false" || hr["state"] != "6" || hr["close_code"] == "" || !strings.Contains(hr["close_notes"], "resolved automatically") {
+		t.Fatalf("hr record: %v", hr)
+	}
+	// Unowned places go to the configured default group.
+	if f.Records[2]["assignment_group"] != "g3" {
+		t.Fatalf("unowned record group: %v", f.Records[2])
+	}
+}
+
+func TestTrackerErrorsAreReported(t *testing.T) {
+	f := &trackertest.ServiceNow{Token: "sn-token", Groups: map[string]string{}} // no groups: assignment fails
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	s := &ServiceNow{BaseURL: srv.URL, Token: "sn-token"}
+	as, err := Sync(context.Background(), s, build(finding("tls://pay-01:443", algo.RiskHigh)), State{}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(as) != 1 || !strings.Contains(as[0].Error, "Invalid group: Payments Platform") {
+		t.Fatalf("error not reported: %+v", as)
+	}
+	bad := &ServiceNow{BaseURL: srv.URL, Token: "wrong"}
+	if _, err := Sync(context.Background(), bad, build(finding("tls://pay-01:443", algo.RiskHigh)), State{}, Options{}); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("bad credentials: %v", err)
+	}
+}
+
+func TestRender(t *testing.T) {
+	p := build(finding("tls://pay-01:443", algo.RiskCritical), finding("tls://pay-01:8443", algo.RiskMedium))
+	g := Groups(p, false)[0]
+	c := Render(g, Options{MaxListed: 1, ReportURL: "https://r.example/#/plan"})
+	for _, want := range []string{"Owner: Priya Shah", "Team: Payments Platform", "[critical] tls://pay-01:443 (RSA-2048)", "… and 1 more", "https://r.example/#/plan", "rewrap:payments"} {
+		if !strings.Contains(c.Body, want) {
+			t.Errorf("body lacks %q:\n%s", want, c.Body)
+		}
+	}
+	if c.Priority != 1 || c.Digest != Digest(g.Items) {
+		t.Fatalf("content: %+v", c)
+	}
+	if j := (&Jira{}).keyLabel("rewrap:unowned:host:shadow.corp"); strings.ContainsAny(j, " :") {
+		t.Fatalf("label %q", j)
+	}
+}
+
+func contains(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}

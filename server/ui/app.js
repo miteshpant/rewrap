@@ -131,23 +131,36 @@ const views = {
     v.append(h('div', { class: 'head' },
       h('div', {}, h('h1', {}, 'Overview'), h('div', { class: 'muted' }, `${plural(ov.sources, 'source')} · ${ov.agents_online}/${plural(ov.agents_total, 'agent')} online · ${plural(ov.jobs_active, 'active job')}`)),
       can('operator') ? h('a', { class: 'btn primary', href: '#/jobs' }, 'New scan') : null));
+    // Progress leads: it moves with every fix. The score is a strict verdict
+    // that stays low while any critical finding remains, so it sits beside it.
+    const tr = hasExt('planning') && ov.assessment !== 'none' ? await api('GET', '/api/v1/ee/trends?days=90').catch(() => null) : null;
+    const tp = tr && tr.points.length > 1 ? tr.points : null;
+    const since = tp ? tp[tp.length - 1].progress - tp[0].progress : 0;
     v.append(h('div', { class: 'grid' },
       ov.assessment === 'none'
-        ? h('div', { class: 'card kpi score' }, h('div', { class: 'v c-critical' }, '?'), h('div', { class: 'l' }, 'Not assessed: nothing could be read yet. This is not a clean result.'))
-        : h('div', { class: 'card kpi score' }, h('div', { class: 'v c-' + scoreClass(ov.score) }, ov.score),
-            h('div', { class: 'l' }, 'Exposure score (100 = nothing at risk)' + (ov.assessment === 'partial' ? ` · incomplete evidence (${ov.errors} unreadable)` : '')),
-            ov.score_reason ? h('div', { class: 'l' }, ov.score_reason) : null),
+        ? h('div', { class: 'card kpi score', style: 'grid-column:span 2' }, h('div', { class: 'v c-critical' }, '?'), h('div', { class: 'l' }, 'Not assessed: nothing could be read yet. This is not a clean result.'))
+        : h('div', { class: 'card kpi score headline', style: 'grid-column:span 2' },
+            h('div', { class: 'v' }, ov.progress + '%'),
+            h('div', { class: 'l' }, 'of findings already safe (post-quantum or fixed)' + (ov.assessment === 'partial' ? ` · incomplete evidence (${ov.errors} unreadable)` : '')),
+            tp ? h('div', { class: 'l' }, since > 0 ? h('span', { class: 'c-none' }, `+${since} points since ${tp[0].date}`) : since < 0 ? h('span', { class: 'c-critical' }, `${since} points since ${tp[0].date}`) : `no change since ${tp[0].date}`) : null),
+      ov.assessment === 'none' ? null : h('div', { class: 'card kpi' }, h('div', { class: 'v c-' + scoreClass(ov.score) }, ov.score),
+        h('div', { class: 'l' }, 'exposure score (100 = nothing at risk)'),
+        ov.score_reason ? h('div', { class: 'l' }, ov.score_reason) : null),
       h('div', { class: 'card kpi' }, h('div', { class: 'v' }, ov.objects.toLocaleString()), h('div', { class: 'l' }, 'objects scanned')),
       h('div', { class: 'card kpi' }, h('div', { class: 'v' }, ov.findings.toLocaleString()), h('div', { class: 'l' }, 'objects with cryptography')),
       h('div', { class: 'card kpi' }, h('div', { class: 'v c-high' }, ov.quantum_vulnerable.toLocaleString()), h('div', { class: 'l' }, 'quantum-vulnerable')),
       h('div', { class: 'card kpi' }, h('div', { class: 'v c-critical' }, (ov.by_risk.critical || 0).toLocaleString()), h('div', { class: 'l' }, 'critical'))));
     if (!ov.sources) {
       v.append(h('div', { class: 'card empty', style: 'margin-top:16px' },
-        h('p', {}, 'No scans yet.'), h('p', {}, 'Register an agent on the ', h('a', { href: '#/agents' }, 'Agents'), ' page, then start a scan from ', h('a', { href: '#/jobs' }, 'Jobs'), '.')));
+        h('p', {}, 'No scans yet.'),
+        can('admin') ? h('p', {}, h('a', { class: 'btn primary', href: '#/setup' }, 'Start the setup guide')) : null,
+        h('p', {}, 'Or register an agent on the ', h('a', { href: '#/agents' }, 'Agents'), ' page, then start a scan from ', h('a', { href: '#/jobs' }, 'Jobs'), '.')));
       return;
     }
     v.append(h('div', { class: 'two', style: 'margin-top:12px' },
-      h('div', { class: 'card' }, h('strong', {}, 'Score history'), trendChart(ov.trend)),
+      tp ? h('div', { class: 'card' }, h('strong', {}, 'Progress, last 90 days'), h('div', { class: 'legend' }, h('span', {}, 'share of findings already safe, %'), h('a', { href: '#/trends' }, 'Trends')),
+             seriesChart(tp, [{ key: 'progress', kind: 'line', cls: 'line' }], { label: 'Share of findings already safe per day', max: 100 }))
+         : h('div', { class: 'card' }, h('strong', {}, 'Score history'), trendChart(ov.trend)),
       h('div', { class: 'card' }, h('strong', {}, 'Risk distribution'), riskBar(ov.by_risk),
         h('div', { style: 'margin-top:12px' }, h('strong', {}, 'How to fix'),
           ...Object.entries(ov.by_migrate).map(([k, n]) => h('div', { class: 'legend', style: 'justify-content:space-between;margin-top:4px' },
@@ -197,7 +210,9 @@ const views = {
       if (!agents.length) v.append(h('div', { class: 'card empty' }, 'Register an agent first on the ', h('a', { href: '#/agents' }, 'Agents'), ' page.'));
       else {
         const loc = h('select', { id: 'loc', required: true });
-        const agentSel = h('select', { id: 'agent', onchange: () => fillLoc() }, agents.map(a => h('option', { value: a.id }, a.name + (a.online ? '' : ' (offline)'))));
+        const firstOnline = (agents.find(a => a.online) || agents[0]).id;
+        const agentSel = h('select', { id: 'agent', onchange: () => fillLoc() }, agents.map(a => h('option', { value: a.id, selected: a.id === firstOnline }, a.name + (a.online ? '' : ' (offline)'))));
+        agentSel.value = firstOnline;
         const fillLoc = () => {
           const a = agents.find(x => x.id === agentSel.value);
           loc.replaceChildren(...(a.sources.length ? a.sources.map(s => h('option', { value: s }, s)) : [h('option', { value: '' }, 'agent has not reported sources yet')]));
@@ -248,11 +263,16 @@ const views = {
         try {
           const a = await api('POST', '/api/v1/agents', { name: name.value });
           const cfg = JSON.stringify({ server: location.origin, sources: ['/data/backups', 's3://bucket/prefix'], allow_migrate: false, keyring: '/etc/rewrap/keyring.json' }, null, 2);
+          const server = /^https:/.test(location.origin) ? location.origin : 'https://rewrap.example.com';
           out.replaceChildren(h('div', { class: 'card', style: 'margin-top:12px' },
             h('strong', {}, `Agent "${a.name}" registered. Copy the token now: it is not shown again.`),
             h('label', {}, 'Token'), h('div', { class: 'secret mono' }, a.token),
-            h('label', {}, 'agent.json'), h('pre', { class: 'secret mono' }, cfg),
-            h('label', {}, 'Run'), h('pre', { class: 'secret mono' }, 'REWRAP_AGENT_TOKEN=<token> rewrap-agent --config agent.json')));
+            h('label', {}, 'On the machine, after installing the agent package (Linux shown)'),
+            h('pre', { class: 'secret mono' }, `sudo rewrap-agent enroll --server ${server} --source /srv/data\nsudo systemctl enable --now rewrap-agent`),
+            h('p', { class: 'muted' }, 'enroll asks for the token, so it stays out of shell history. ', h('a', { href: '#/setup' }, 'Get started'), ' shows the commands for macOS and Windows too.'),
+            h('details', {}, h('summary', {}, 'Run it by hand instead'),
+              h('label', {}, 'agent.json'), h('pre', { class: 'secret mono' }, cfg),
+              h('label', {}, 'Run'), h('pre', { class: 'secret mono' }, 'REWRAP_AGENT_TOKEN=<token> rewrap-agent --config agent.json'))));
           name.value = '';
         } catch (err) { toast(err.message); }
       } }, h('div', { style: 'flex:1' }, h('label', { for: 'agent-name' }, 'New agent name'), name), h('button', { class: 'btn primary', type: 'submit' }, 'Register agent')), out);
@@ -321,14 +341,91 @@ const views = {
       h('div', { class: 'actions' },
         h('button', { class: 'btn primary', onclick: () => openBlob('/api/v1/ee/plan?format=html') }, 'Board report'),
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/plan?format=csv', 'rewrap-plan.csv') }, 'CSV'),
+        h('button', { class: 'btn', title: 'Inventory of quantum-vulnerable cryptography in the fields OMB M-23-02 asks of federal agencies', onclick: async () => {
+          try {
+            const r = await api('GET', '/api/v1/ee/plan?format=federal-summary');
+            if (!confirm('Federal inventory (OMB M-23-02)\n\n' + r.text + '\nDownload the CSV?')) return;
+            download('/api/v1/ee/plan?format=federal', 'quantum-vulnerable-inventory.csv');
+          } catch (e) { toast(e.message); }
+        } }, 'Federal inventory'),
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/plan', 'rewrap-plan.json') }, 'JSON'))));
     v.append(h('div', { class: 'tiles' },
-      [[t.progress + '%', 'ready'], [t.at_risk, 'at risk'], [t.overdue_systems, 'systems overdue'], [t.excepted, 'accepted risks'], [t.unassigned, 'at risk without an owner']]
+      [[t.progress + '%', 'ready'], [t.at_risk, 'at risk'], [t.at_risk ? t.owner_coverage + '%' : '–', 'of findings at risk have an owner'], [t.overdue_systems, 'systems overdue'], [t.excepted, 'accepted risks']]
         .concat((p.vendors || []).length ? [[t.vendors_without_plan, 'vendors without a plan']] : [])
         .map(([n, l]) => h('div', { class: 'card tile' }, h('strong', {}, String(n)), h('div', { class: 'muted' }, l)))));
+    if (can('admin')) {
+      // A4: owners from a CMDB or spreadsheet export.
+      const file = h('input', { type: 'file', id: 'owners-file', accept: '.csv,.json,.txt', 'aria-label': 'Owner list: CSV or ServiceNow JSON export' });
+      const source = h('input', { id: 'owners-source', value: 'cmdb', 'aria-label': 'Import name', style: 'width:140px' });
+      const out = h('div', { role: 'status', 'aria-live': 'polite' });
+      v.append(h('form', { class: 'card', style: 'margin-top:12px', onsubmit: async e => {
+        e.preventDefault();
+        if (!file.files[0]) { toast('Choose a CSV or JSON file'); return; }
+        try {
+          const r = await fetch('/api/v1/ee/plan/owners?source=' + encodeURIComponent(source.value), { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'text/plain', 'X-Rewrap-CSRF': '1' }, body: await file.files[0].text(), credentials: 'same-origin' });
+          const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText);
+          sessionStorage.setItem('rewrap-owner-import', JSON.stringify(j));
+          route();
+        } catch (err) { out.replaceChildren(h('p', { class: 'error' }, err.message)); }
+      } },
+        h('strong', {}, 'Import owners'),
+        h('p', { class: 'muted' }, 'Upload a CMDB or spreadsheet export (CSV, or ServiceNow JSON) with one row per server, bucket or path and columns for the application and its owner. Rewrap finds the columns by name, groups rows into applications, and assigns every finding automatically. Importing the same name again replaces the earlier import.'),
+        h('div', { class: 'actions', style: 'align-items:flex-end' },
+          h('div', {}, h('label', { for: 'owners-file' }, 'File'), file),
+          h('div', {}, h('label', { for: 'owners-source' }, 'Import name'), source),
+          h('button', { class: 'btn primary', type: 'submit' }, 'Import')),
+        out));
+      const last = JSON.parse(sessionStorage.getItem('rewrap-owner-import') || 'null');
+      if (last) {
+        sessionStorage.removeItem('rewrap-owner-import');
+        out.replaceChildren(h('p', {}, h('strong', {}, `Imported ${plural(last.systems, 'application')} with ${plural(last.assets, 'asset')}`),
+          ` from ${plural(last.rows, 'row')} (${last.retired || 0} retired left out, ${last.skipped} skipped): ${last.added} added, ${last.updated} updated, ${last.removed} removed. `,
+          `Columns used: ${Object.entries(last.columns).map(([k, c]) => `${k} = "${c}"`).join(', ')}.`),
+          ...((last.warnings || []).length ? [h('ul', { class: 'muted' }, last.warnings.map(w => h('li', {}, w)))] : []));
+      }
+    }
+    // A5: tickets in Jira or ServiceNow.
+    const tk = await api('GET', '/api/v1/ee/tickets').catch(() => null);
+    if (tk) {
+      const runOut = h('div', { role: 'status', 'aria-live': 'polite' });
+      const showRun = run => {
+        if (!run) { runOut.replaceChildren(); return; }
+        const head = h('p', { class: 'muted' }, `${run.dry_run ? 'Preview' : 'Sync'} by ${(run.by || '').split(' <')[0]}, ${ago(run.time)}: `,
+          run.actions.length ? plural(run.actions.length, 'change') : run.error ? 'it could not finish' : 'nothing to change, every ticket matches the latest scans',
+          run.dry_run && run.actions.length ? '. Nothing was changed yet.' : '.');
+        runOut.replaceChildren(head, ...(run.error ? [h('p', { class: 'error' }, run.error)] : []),
+          ...(run.actions.length ? [table([
+            { label: 'Action', render: a => pill(a.kind, { create: 'c-low', reopen: 'c-high', update: 'c-medium', close: 'c-none', skip: 'c-high' }[a.kind] || '') },
+            { label: 'Application', render: a => a.system },
+            { label: 'Ticket', render: a => a.url ? h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.ticket) : (a.ticket || '') },
+            { label: 'Why', cls: 'wrap', render: a => a.error ? h('span', { class: 'error' }, a.error) : a.reason },
+          ], run.actions)] : []));
+      };
+      const go = async apply => {
+        try { showRun(await api('POST', '/api/v1/ee/tickets/sync' + (apply ? '?apply=true' : ''))); } catch (e) { runOut.replaceChildren(h('p', { class: 'error' }, e.message)); }
+      };
+      v.append(h('div', { class: 'card', style: 'margin-top:12px' },
+        h('strong', {}, 'Tickets'),
+        tk.configured
+          ? h('p', { class: 'muted' }, `One ${tk.tracker === 'jira' ? 'Jira issue' : 'ServiceNow ticket'} per application with findings at risk, assigned to its owner and team, updated when its findings change and resolved when a rescan shows them fixed.` + (tk.auto_sync ? ` Syncs every ${tk.auto_sync}.` : ''))
+          : h('p', { class: 'muted' }, tk.error && tk.error !== 'no ticket system configured' ? h('span', { class: 'error' }, tk.error) : 'Connect Jira or ServiceNow in the server configuration (tickets section) to turn this plan into tickets. See the planning docs.'),
+        tk.configured ? h('div', { class: 'actions' },
+          can('operator') ? h('button', { class: 'btn', type: 'button', onclick: () => go(false) }, 'Preview') : null,
+          can('admin') ? h('button', { class: 'btn primary', type: 'button', onclick: () => { if (confirm(`Open, update and close tickets in ${tk.tracker === 'jira' ? 'Jira' : 'ServiceNow'} now?`)) go(true); } }, 'Sync now') : null) : null,
+        runOut));
+      showRun(tk.last);
+    }
+    if ((p.unowned || []).length) {
+      v.append(h('h2', {}, 'Findings without an owner'), h('p', { class: 'muted' }, 'No application claims these places. Add them to the CMDB and import it again, or add a pattern to a system below.'),
+        table([
+          { label: 'Where', render: g => h('code', {}, g.where) },
+          { label: 'At risk', num: true, render: g => g.findings },
+          { label: 'Example', cls: 'wrap', render: g => h('code', {}, g.example) },
+        ], p.unowned));
+    }
     v.append(h('h2', {}, 'Systems'), table([
-      { label: 'System', render: s => [h('strong', {}, s.system.name), h('div', { class: 'muted' }, (s.system.patterns || []).join(', '))] },
-      { label: 'Owner', render: s => s.system.owner || '' },
+      { label: 'System', render: s => { const ps = s.system.patterns || []; return [h('strong', {}, s.system.name), h('div', { class: 'muted', title: ps.join(', ') }, ps.slice(0, 4).join(', ') + (ps.length > 4 ? ` and ${ps.length - 4} more` : ''))]; } },
+      { label: 'Owner', render: s => [s.system.owner || h('span', { class: 'c-high' }, 'no owner'), s.system.team ? h('div', { class: 'muted' }, s.system.team) : null] },
       { label: 'Target', cls: 'nowrap', render: s => s.system.target_date || 'not set' },
       { label: 'Progress', num: true, render: s => s.progress + '%' },
       { label: 'At risk', num: true, render: s => s.at_risk },
@@ -338,7 +435,7 @@ const views = {
     v.append(h('h2', {}, 'Top risks'), table([
       { label: 'Score', num: true, render: i => h('strong', {}, String(i.priority.score)) },
       { label: 'Location', cls: 'wrap', render: i => h('code', {}, i.finding.location) },
-      { label: 'System', render: i => i.system || h('span', { class: 'muted' }, 'unassigned') },
+      { label: 'Owner', render: i => i.owner ? [i.owner, h('div', { class: 'muted' }, i.system)] : i.system || h('span', { class: 'muted' }, 'unassigned') },
       { label: 'Why', cls: 'wrap', render: i => i.priority.factors.map(f => `${f.why} (+${f.points})`).join('; ') },
     ], p.top_risks, 'Nothing at risk.'));
     if ((p.vendors || []).length) {
@@ -373,7 +470,7 @@ const views = {
         e.preventDefault();
         let body; try { body = JSON.parse(ta.value); } catch (err) { toast('Invalid JSON: ' + err.message); return; }
         try { await api('PUT', '/api/v1/ee/plan/config', body); toast('Plan saved'); route(); } catch (err) { toast(err.message); }
-      } }, h('label', { for: 'plancfg' }, 'Systems: id, name, owner, classification (public, internal, confidential, restricted), secrecy_years, exposure (internet, third-party, backup, internal), patterns (location prefixes or globs), target_date (YYYY-MM-DD). Exceptions: id, pattern, reason, approver, expires (required; exceptions cannot be permanent). Vendors: id, name, contact, status (unknown, no-plan, planned, available, deployed), patterns, roadmap, evidence, due_date, last_reviewed.'), ta,
+      } }, h('label', { for: 'plancfg' }, 'Systems: id, name, owner, classification (public, internal, confidential, restricted), secrecy_years, exposure (internet, third-party, backup, internal), patterns (location prefixes, globs, host:NAME or bucket:NAME), team, target_date (YYYY-MM-DD). Exceptions: id, pattern, reason, approver, expires (required; exceptions cannot be permanent). Vendors: id, name, contact, status (unknown, no-plan, planned, available, deployed), patterns, roadmap, evidence, due_date, last_reviewed.'), ta,
         h('button', { class: 'btn primary', type: 'submit', style: 'margin-top:10px' }, 'Save plan')));
     }
   },
@@ -454,6 +551,337 @@ const views = {
   },
 };
 
+// ---------------------------------------------------------------- trends
+
+// A small SVG chart: one or two series over dates. Bars for counts, a line
+// for the score; values are labelled at the start and end so the change is
+// readable without hovering.
+function seriesChart(points, series, opts) {
+  const W = 560, H = 220, L = 36, R = 12, T = 14, B = 26;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'chart');
+  svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', opts.label);
+  const add = (tag, a, text) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); if (text !== undefined) e.textContent = text; svg.append(e); return e; };
+  const max = opts.max || Math.max(1, ...points.flatMap(p => series.map(s => p[s.key])));
+  const n = points.length, step = (W - L - R) / Math.max(n, 1);
+  const x = i => L + step * i + step / 2, y = v => H - B - (v / max) * (H - T - B);
+  for (const g of [0, 0.5, 1]) {
+    const v = Math.round(max * g);
+    add('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: 'grid' });
+    add('text', { x: L - 6, y: y(v) + 3, 'text-anchor': 'end' }, v);
+  }
+  for (const s of series) {
+    if (s.kind === 'bar') {
+      points.forEach((p, i) => { const r = add('rect', { x: x(i) - Math.max(step * 0.35, 0.5), width: Math.max(step * 0.7, 1), y: y(p[s.key]), height: H - B - y(p[s.key]), class: s.cls });
+        r.append(Object.assign(document.createElementNS(ns, 'title'), { textContent: `${p.date}: ${p[s.key]} ${s.name}` })); });
+    } else {
+      add('polyline', { points: points.map((p, i) => `${x(i)},${y(p[s.key])}`).join(' '), class: s.cls });
+    }
+  }
+  if (n) {
+    add('text', { x: L, y: H - 6 }, points[0].date);
+    add('text', { x: W - R, y: H - 6, 'text-anchor': 'end' }, points[n - 1].date);
+  }
+  return svg;
+}
+
+function sparkline(values) {
+  const W = 120, H = 28, ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'spark'); svg.setAttribute('aria-hidden', 'true');
+  if (values.length > 1) {
+    const max = Math.max(1, ...values), step = W / (values.length - 1);
+    const pl = document.createElementNS(ns, 'polyline');
+    pl.setAttribute('points', values.map((v, i) => `${i * step},${H - 3 - (v / max) * (H - 6)}`).join(' '));
+    svg.append(pl);
+  }
+  return svg;
+}
+
+views.trends = async function trends(v) {
+  const days = +(new URLSearchParams(location.hash.split('?')[1] || '').get('days') || 90);
+  const t = await api('GET', '/api/v1/ee/trends?days=' + days);
+  const period = h('select', { id: 'days', 'aria-label': 'Period', onchange: e => { location.hash = '#/trends?days=' + e.target.value; } },
+    [[30, 'Last 30 days'], [90, 'Last 90 days'], [365, 'Last year']].map(([d, l]) => h('option', { value: d, selected: d === days }, l)));
+  v.append(h('div', { class: 'head' },
+    h('div', {}, h('h1', {}, 'Trends'), h('div', { class: 'muted' }, 'How exposure changes as findings are fixed, for the whole organization and for each application.')),
+    h('div', { class: 'actions' }, period, h('button', { class: 'btn', onclick: () => download(`/api/v1/ee/trends?days=${days}&format=csv`, `rewrap-trends-${t.to}.csv`) }, 'CSV'))));
+  if (!t.points.length) {
+    v.append(h('div', { class: 'card empty' }, 'No scans in this period yet. Trends appear after the first scan, and fill in as you rescan.'));
+    return;
+  }
+  const first = t.points[0], last = t.points[t.points.length - 1];
+  const delta = (a, b, lowerIsBetter) => {
+    const d = b - a; if (!d) return h('span', { class: 'muted' }, 'no change');
+    const good = lowerIsBetter ? d < 0 : d > 0;
+    return h('span', { class: good ? 'c-none' : 'c-critical' }, `${d > 0 ? '+' : ''}${d} since ${first.date}`);
+  };
+  v.append(h('div', { class: 'tiles' },
+    h('div', { class: 'card tile' }, h('strong', {}, last.progress + '%'), h('div', { class: 'muted' }, 'of findings already safe'), h('div', {}, delta(first.progress, last.progress, false))),
+    h('div', { class: 'card tile' }, h('strong', { class: 'c-' + scoreClass(last.score) }, String(last.score)), h('div', { class: 'muted' }, 'exposure score'), h('div', {}, delta(first.score, last.score, false))),
+    h('div', { class: 'card tile' }, h('strong', {}, String(last.at_risk)), h('div', { class: 'muted' }, 'findings at risk'), h('div', {}, delta(first.at_risk, last.at_risk, true))),
+    h('div', { class: 'card tile' }, h('strong', { class: 'c-critical' }, String(last.critical)), h('div', { class: 'muted' }, 'critical'), h('div', {}, delta(first.critical, last.critical, true))),
+    ));
+  v.append(h('div', { class: 'charts' },
+    h('div', { class: 'card' }, h('strong', {}, 'Findings at risk'), h('div', { class: 'legend' }, h('span', {}, h('i', { class: 'b-high' }), 'at risk'), h('span', {}, h('i', { class: 'b-critical' }), 'critical')),
+      seriesChart(t.points, [{ key: 'at_risk', kind: 'bar', cls: 'bar-risk', name: 'at risk' }, { key: 'critical', kind: 'bar', cls: 'bar-crit', name: 'critical' }], { label: 'Findings at risk and critical findings per day' })),
+    h('div', { class: 'card' }, h('strong', {}, 'Progress'), h('div', { class: 'legend' }, h('span', {}, 'share of findings already post-quantum or fixed, %')),
+      seriesChart(t.points, [{ key: 'progress', kind: 'line', cls: 'line' }], { label: 'Share of findings already safe per day', max: 100 }))));
+  v.append(h('h2', {}, 'By application'), table([
+    { label: 'Application', render: s => [h('strong', {}, s.name), s.owner ? h('div', { class: 'muted' }, s.owner) : null] },
+    { label: 'Trend', render: s => s.points.length ? sparkline(s.points.map(p => p.at_risk)) : h('span', { class: 'muted' }, 'not scanned yet') },
+    { label: 'At risk then', num: true, render: s => s.points.length ? s.start : '' },
+    { label: 'Now', num: true, render: s => s.points.length ? s.now : '' },
+    { label: 'Change', num: true, render: s => !s.points.length ? '' : s.change < 0 ? h('strong', { class: 'c-none' }, String(s.change)) : s.change > 0 ? h('strong', { class: 'c-critical' }, '+' + s.change) : h('span', { class: 'muted' }, '0') },
+  ], t.systems, 'No applications yet. Import owners on the Plan page to see each application\'s trend.'));
+};
+
+// ---------------------------------------------------------------- setup wizard
+
+// The first-run guide: name the organization, choose what to scan, connect an
+// agent, run the first scan. Each step uses the same API as the rest of the UI.
+const SOURCE_KINDS = [
+  { id: 'folder', label: 'Folder', ph: '/srv/data  or  D:\\Shares\\Finance', make: v => v,
+    ok: v => /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(v), hint: 'an absolute path on the agent\'s machine' },
+  { id: 's3', label: 'S3 bucket', ph: 'my-bucket/backups', make: v => 's3://' + v.replace(/^s3:\/\//, ''),
+    ok: v => /^(s3:\/\/)?[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](\/.*)?$/.test(v), hint: 'a bucket name, optionally with a prefix' },
+  { id: 'tls', label: 'Website or TLS service', ph: 'www.example.com  or  mail.example.com:465', make: v => 'tls://' + v.replace(/^(tls|https?):\/\//, '').replace(/\/.*$/, ''),
+    ok: v => /^((tls|https?):\/\/)?[A-Za-z0-9.-]+(:\d+)?\/?$/.test(v), hint: 'a host name, optionally with a port' },
+  { id: 'db', label: 'Database', ph: 'postgres://scanner@db.internal:5432/app', make: v => v,
+    ok: v => /^(postgres|postgresql|mysql|sqlite):\/\//.test(v) && !/:[^@/]*@/.test(v.replace(/^[a-z]+:\/\//, '')), hint: 'a postgres://, mysql:// or sqlite:// address, without a password' },
+];
+
+function shellQuote(s) { return /^[A-Za-z0-9_\/.:@%+=,-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'"; }
+function psQuote(s) { return "'" + s.replace(/'/g, "''") + "'"; }
+
+function copyBlock(text, label) {
+  const pre = h('pre', { class: 'secret mono' }, text);
+  return h('div', { class: 'copy' }, pre, h('button', { class: 'btn small', type: 'button', 'aria-label': 'Copy ' + (label || 'command'), onclick: async e => {
+    try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; setTimeout(() => { e.target.textContent = 'Copy'; }, 1500); }
+    catch (_) { toast('Select the text and copy it'); }
+  } }, 'Copy'));
+}
+
+function installSteps(platform, server, sources) {
+  const src = sources.map(x => '--source ' + shellQuote(x)).join(' ');
+  const rel = 'https://github.com/miteshpant/rewrap/releases/latest';
+  switch (platform) {
+    case 'deb': return [
+      ['Download the .deb for your machine from the releases page, then install it:', `sudo apt install ./rewrap_*_amd64.deb`],
+      ['Enroll the agent (it asks for the token below):', `sudo rewrap-agent enroll --server ${shellQuote(server)} ${src}`],
+      ['Start it:', 'sudo systemctl enable --now rewrap-agent'], rel];
+    case 'rpm': return [
+      ['Download the .rpm for your machine from the releases page, then install it:', `sudo dnf install ./rewrap-*.x86_64.rpm`],
+      ['Enroll the agent (it asks for the token below):', `sudo rewrap-agent enroll --server ${shellQuote(server)} ${src}`],
+      ['Start it:', 'sudo systemctl enable --now rewrap-agent'], rel];
+    case 'mac': return [
+      ['Install with Homebrew:', 'brew install miteshpant/tap/rewrap'],
+      ['Enroll the agent (it asks for the token below):', `rewrap-agent enroll --config "$(brew --prefix)/etc/rewrap/agent.json" --server ${shellQuote(server)} ${src}`],
+      ['Start it:', 'brew services start rewrap'], null];
+    case 'win': return [
+      ['Download and run the .msi from the releases page. Then, in PowerShell as administrator, enroll the agent (it asks for the token below):',
+        `& 'C:\\Program Files\\Rewrap\\rewrap-agent.exe' enroll --server ${psQuote(server)} ` + sources.map(x => '--source ' + psQuote(x)).join(' ')],
+      ['Start it:', 'Set-Service RewrapAgent -StartupType Automatic; Start-Service RewrapAgent'], rel];
+  }
+  return [];
+}
+
+views.setup = async function setup(v) {
+  if (!can('admin')) { v.append(h('div', { class: 'card empty' }, 'Setup needs an administrator.')); return; }
+  const st = await api('GET', '/api/v1/setup');
+  const saved = JSON.parse(sessionStorage.getItem('rewrap-setup') || '{}');
+  const w = Object.assign({ step: 1, org: st.org_name || '', sources: [], agentId: '', agentName: '', token: '', platform: 'deb', server: location.origin }, saved);
+  const save = () => { const { token, ...keep } = w; sessionStorage.setItem('rewrap-setup', JSON.stringify(keep)); };
+  const body = h('div');
+  const steps = ['Name', 'What to scan', 'Connect an agent', 'First scan'];
+  const stepper = () => h('ol', { class: 'stepper', 'aria-label': 'Setup steps' }, steps.map((t, i) =>
+    h('li', { class: i + 1 === w.step ? 'now' : i + 1 < w.step ? 'done' : '', 'aria-current': i + 1 === w.step ? 'step' : null }, h('span', {}, i + 1), t)));
+  const go = n => { w.step = n; save(); render(); };
+  const skip = async () => {
+    if (!confirm('Skip the setup guide? You can open it again from the Overview page.')) return;
+    try { await api('PUT', '/api/v1/setup', { completed: true }); sessionStorage.removeItem('rewrap-setup'); document.querySelector('.side a[data-route="setup"]').hidden = true; location.hash = '#/'; } catch (e) { toast(e.message); }
+  };
+  v.append(h('div', { class: 'head' },
+    h('div', {}, h('h1', {}, 'Get started'), h('div', { class: 'muted' }, 'Four steps to your first quantum-exposure report. About 15 minutes.')),
+    h('button', { class: 'link', type: 'button', onclick: skip }, 'Skip setup')), body);
+
+  const render = () => {
+    clearTimeout(timer);
+    body.replaceChildren(stepper(), ({ 1: stepName, 2: stepSources, 3: stepAgent, 4: stepScan })[w.step]());
+    const f = body.querySelector('input,select,button.primary'); if (f) f.focus();
+  };
+
+  function stepName() {
+    const name = h('input', { id: 'org', required: true, maxlength: 100, value: w.org, placeholder: 'Acme Security', autocomplete: 'organization' });
+    return h('form', { class: 'card wizard', onsubmit: async e => {
+      e.preventDefault();
+      try { await api('PUT', '/api/v1/setup', { org_name: name.value }); w.org = name.value.trim(); go(2); } catch (err) { toast(err.message); }
+    } },
+      h('h2', {}, 'What is your organization called?'),
+      h('p', { class: 'muted' }, 'It appears on reports and the dashboard.'),
+      h('label', { for: 'org' }, 'Organization name'), name,
+      h('div', { class: 'actions next' }, h('button', { class: 'btn primary', type: 'submit' }, 'Continue')));
+  }
+
+  function stepSources() {
+    const list = h('div', { class: 'sources' });
+    const err = h('p', { class: 'error', role: 'alert' });
+    const rows = (w.sources.length ? w.sources : [{ kind: 'folder', value: '' }]).map(x => ({ ...x }));
+    const draw = () => list.replaceChildren(...rows.map((r, i) => {
+      const kind = SOURCE_KINDS.find(k => k.id === r.kind) || SOURCE_KINDS[0];
+      return h('div', { class: 'source-row' },
+        h('select', { 'aria-label': 'Kind of source ' + (i + 1), onchange: e => { r.kind = e.target.value; draw(); } },
+          SOURCE_KINDS.map(k => h('option', { value: k.id, selected: k.id === r.kind }, k.label))),
+        h('input', { 'aria-label': kind.label + ' ' + (i + 1), value: r.value, placeholder: kind.ph, oninput: e => { r.value = e.target.value; } }),
+        rows.length > 1 ? h('button', { class: 'btn small', type: 'button', 'aria-label': 'Remove source ' + (i + 1), onclick: () => { rows.splice(i, 1); draw(); } }, 'Remove') : null);
+    }));
+    draw();
+    return h('form', { class: 'card wizard', onsubmit: e => {
+      e.preventDefault();
+      const out = [];
+      for (const r of rows) {
+        const val = r.value.trim(); if (!val) continue;
+        const k = SOURCE_KINDS.find(x => x.id === r.kind);
+        if (!k.ok(val)) { err.textContent = `"${val}" doesn't look like ${k.hint}.`; return; }
+        out.push({ kind: r.kind, value: val, location: k.make(val) });
+      }
+      if (!out.length) { err.textContent = 'Add at least one place to scan.'; return; }
+      w.sources = out; go(3);
+    } },
+      h('h2', {}, 'What should Rewrap look at first?'),
+      h('p', { class: 'muted' }, 'Pick a few places that hold sensitive data: file shares, backups, buckets, public websites, databases. Scans only read; nothing is changed or uploaded. You can add more later.'),
+      list,
+      h('button', { class: 'btn small', type: 'button', onclick: () => { rows.push({ kind: 'folder', value: '' }); draw(); list.lastChild.querySelector('input').focus(); } }, 'Add another'),
+      err,
+      h('div', { class: 'actions next' }, h('button', { class: 'btn', type: 'button', onclick: () => go(1) }, 'Back'), h('button', { class: 'btn primary', type: 'submit' }, 'Continue')));
+  }
+
+  function stepAgent() {
+    const box = h('div', { class: 'card wizard' });
+    const locations = w.sources.map(x => x.location);
+    const drawWaiting = async () => {
+      const agents = await api('GET', '/api/v1/agents').catch(() => []);
+      const a = agents.find(x => x.id === w.agentId);
+      const status = box.querySelector('#agent-status');
+      if (!status || !document.body.contains(box)) return; // left the page
+      if (a && a.online) {
+        status.replaceChildren(pill('connected', 'st-done'), ` ${a.name}${a.hostname ? ' on ' + a.hostname : ''} is connected and reports ${plural(a.sources.length, 'source')}.`);
+        box.querySelector('#to-scan').disabled = false;
+        return;
+      }
+      timer = setTimeout(drawWaiting, 2000);
+    };
+    const drawCreated = () => {
+      const steps = installSteps(w.platform, w.server, locations);
+      const rel = steps.pop();
+      box.replaceChildren(
+        h('h2', {}, 'Install the agent next to your data'),
+        h('p', { class: 'muted' }, 'The agent runs on a machine that can reach the places you chose. It reads them, keeps any keys on that machine, and sends back only what it found.'),
+        h('div', { class: 'tabs', role: 'tablist' }, [['deb', 'Debian / Ubuntu'], ['rpm', 'RHEL / Rocky / Fedora'], ['mac', 'macOS'], ['win', 'Windows']].map(([id, label]) =>
+          h('button', { type: 'button', role: 'tab', 'aria-selected': String(w.platform === id), class: 'tab' + (w.platform === id ? ' on' : ''), onclick: () => { w.platform = id; save(); drawCreated(); } }, label))),
+        rel ? h('p', {}, h('a', { href: rel, target: '_blank', rel: 'noopener' }, 'Releases page'), ' (download the newest version).') : null,
+        ...steps.map(([what, cmd]) => [h('p', {}, what), copyBlock(cmd)]).flat(),
+        h('p', {}, h('strong', {}, `Token for ${w.agentName}`), ' (paste it when enroll asks; it is shown only now):'),
+        w.token ? copyBlock(w.token, 'token') : h('p', { class: 'error' }, 'The token is no longer shown. ', h('button', { class: 'link', type: 'button', onclick: newToken }, 'Create a new one')),
+        h('p', { id: 'agent-status', role: 'status', 'aria-live': 'polite' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` Waiting for ${w.agentName} to connect…`),
+        h('div', { class: 'actions next' },
+          h('button', { class: 'btn', type: 'button', onclick: () => go(2) }, 'Back'),
+          h('button', { class: 'btn primary', type: 'button', id: 'to-scan', disabled: true, onclick: () => go(4) }, 'Continue')));
+      drawWaiting();
+    };
+    async function newToken() {
+      try {
+        if (w.agentId) await api('DELETE', `/api/v1/agents/${w.agentId}`).catch(() => {});
+        const a = await api('POST', '/api/v1/agents', { name: w.agentName });
+        Object.assign(w, { agentId: a.id, token: a.token }); save(); drawCreated();
+      } catch (e) { toast(e.message); }
+    }
+    (async () => {
+      const agents = await api('GET', '/api/v1/agents');
+      if (w.agentId && agents.some(a => a.id === w.agentId)) { drawCreated(); return; }
+      const existing = agents.filter(a => a.online);
+      const name = h('input', { id: 'agent-name', required: true, value: w.agentName || 'agent-1', pattern: '[A-Za-z0-9._\\-]{1,64}', title: 'Letters, digits, dots, dashes and underscores' });
+      const server = h('input', { id: 'server-url', required: true, type: 'url', value: w.server });
+      box.replaceChildren(
+        h('h2', {}, 'Connect an agent'),
+        existing.length ? h('div', { class: 'card', style: 'margin:8px 0 12px' },
+          h('p', {}, `${plural(existing.length, 'agent')} already connected: `, existing.map(a => h('strong', {}, a.name + ' ')),
+            h('span', { class: 'muted' }, '(for example the one rewrap up starts). It scans the places it was set up with, not the ones above; the one rewrap up starts scans the folder given to rewrap up --scan, sample files by default.')),
+          h('div', { class: 'actions' }, existing.map(a => h('button', { class: 'btn', type: 'button', onclick: () => { Object.assign(w, { agentId: a.id, agentName: a.name, token: '' }); go(4); } }, `Scan with ${a.name}`)))) : null,
+        h('form', { onsubmit: async e => {
+          e.preventDefault();
+          w.agentName = name.value.trim(); w.server = server.value.trim().replace(/\/+$/, ''); await newToken();
+        } },
+          h('label', { for: 'agent-name' }, 'Name for the new agent'), name,
+          h('label', { for: 'server-url' }, 'Address the agent uses to reach this server'), server,
+          h('p', { class: 'muted' }, 'Agents on other machines need an address they can reach, over HTTPS. 127.0.0.1 works only on this machine.'),
+          h('div', { class: 'actions next' }, h('button', { class: 'btn', type: 'button', onclick: () => go(2) }, 'Back'), h('button', { class: 'btn primary', type: 'submit' }, 'Create agent token'))));
+      const f = box.querySelector('button.primary'); if (f) f.focus();
+    })().catch(e => toast(e.message));
+    return box;
+  }
+
+  function stepScan() {
+    const box = h('div', { class: 'card wizard' });
+    const progress = h('div', { role: 'status', 'aria-live': 'polite' });
+    const results = h('div');
+    const run = async btn => {
+      btn.disabled = true;
+      try {
+        const agents = await api('GET', '/api/v1/agents');
+        const a = agents.find(x => x.id === w.agentId);
+        if (!a) throw new Error('The agent is no longer registered. Go back and create it again.');
+        const ids = [];
+        for (const loc of a.sources) ids.push((await api('POST', '/api/v1/jobs', { kind: 'scan', agent_id: a.id, location: loc })).id);
+        const wait = async () => {
+          if (!document.body.contains(box)) return; // left the page
+          const jobs = (await api('GET', '/api/v1/jobs')).filter(j => ids.includes(j.id));
+          progress.replaceChildren(table([
+            { label: 'Status', render: j => pill(j.status, 'st-' + j.status) },
+            { label: 'Location', cls: 'wrap', render: j => [h('code', {}, j.location), j.error ? h('div', { class: 'error', style: 'font-size:12px' }, j.error) : null] },
+          ], jobs));
+          if (jobs.every(j => ['done', 'failed', 'cancelled'].includes(j.status))) { showResults(); return; }
+          timer = setTimeout(wait, 1500);
+        };
+        await wait();
+      } catch (e) { toast(e.message); btn.disabled = false; }
+    };
+    const showResults = async () => {
+      const [ov, worst] = await Promise.all([api('GET', '/api/v1/overview'), api('GET', '/api/v1/inventory?risk=high')]);
+      results.replaceChildren(
+        h('h2', {}, 'Your first results'),
+        h('div', { class: 'grid' },
+          ov.assessment === 'none'
+            ? h('div', { class: 'card kpi score' }, h('div', { class: 'v c-critical' }, '?'), h('div', { class: 'l' }, 'Nothing could be read. Check the agent can read the sources.'))
+            : h('div', { class: 'card kpi score', id: 'first-score' }, h('div', { class: 'v c-' + scoreClass(ov.score) }, ov.score), h('div', { class: 'l' }, 'Exposure score (100 = nothing at risk)')),
+          h('div', { class: 'card kpi' }, h('div', { class: 'v' }, ov.objects.toLocaleString()), h('div', { class: 'l' }, 'objects scanned')),
+          h('div', { class: 'card kpi' }, h('div', { class: 'v c-high' }, ov.quantum_vulnerable.toLocaleString()), h('div', { class: 'l' }, 'quantum-vulnerable'))),
+        h('h2', {}, worst.length ? 'Fix these first' : 'No high or critical findings'),
+        worst.length ? table([
+          { label: 'Risk', render: f => pill(f.risk, 'c-' + f.risk) },
+          { label: 'Location', cls: 'wrap', render: f => h('code', {}, f.location) },
+          { label: 'What to do', render: f => f.advice || f.migrate },
+        ], worst.slice(0, 5)) : null,
+        h('div', { class: 'actions next' },
+          ov.latest.length ? h('button', { class: 'btn', type: 'button', onclick: () => openReport(ov.latest[0].id) }, 'Open the full report') : null,
+          h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+            try { await api('PUT', '/api/v1/setup', { completed: true }); sessionStorage.removeItem('rewrap-setup'); document.querySelector('.side a[data-route="setup"]').hidden = true; toast('Setup complete'); location.hash = '#/'; } catch (e) { toast(e.message); }
+          } }, 'Finish: go to the dashboard')));
+    };
+    box.append(
+      h('h2', {}, 'Run the first scan'),
+      h('p', { class: 'muted' }, `${w.agentName} scans every source it reported. Large folders take a few minutes; you can leave this page and come back.`),
+      h('div', { class: 'actions next' },
+        h('button', { class: 'btn', type: 'button', onclick: () => go(3) }, 'Back'),
+        h('button', { class: 'btn primary', type: 'button', id: 'run-scan', onclick: e => run(e.target) }, 'Run the first scan')),
+      progress, results);
+    return box;
+  }
+
+  render();
+};
+
 // ---------------------------------------------------------------- shell
 
 function poll() {
@@ -463,7 +891,7 @@ function poll() {
 
 async function route(quiet) {
   const name = (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'overview';
-  const needs = { compliance: 'compliance', plan: 'planning', users: 'users', tokens: 'users' }[name];
+  const needs = { compliance: 'compliance', plan: 'planning', trends: 'planning', users: 'users', tokens: 'users' }[name];
   if (needs && !hasExt(needs)) { location.hash = '#/'; return; }
   const fn = views[name] || views.overview;
   document.querySelectorAll('.side a').forEach(a => a.classList.toggle('active', a.dataset.route === name));
@@ -486,6 +914,21 @@ function showLogin() {
   document.getElementById('sso').hidden = !hasExt('sso');
 }
 
+async function maybeSetup() {
+  // A new installation opens the setup guide for administrators.
+  if (!can('admin')) return;
+  try {
+    const st = await api('GET', '/api/v1/setup');
+    document.querySelector('.side a[data-route="setup"]').hidden = st.completed;
+    // Until it is finished or skipped, open it on the first visit of each
+    // browser session (rewrap up has already run a scan by then).
+    if (!st.completed && !sessionStorage.getItem('rewrap-setup-shown') && (location.hash === '' || location.hash === '#/')) {
+      sessionStorage.setItem('rewrap-setup-shown', '1');
+      location.hash = '#/setup';
+    }
+  } catch (_) {}
+}
+
 async function start() {
   try { info = await (await fetch('/api/v1/info')).json(); } catch (_) {}
   try {
@@ -497,12 +940,14 @@ async function start() {
   document.querySelectorAll('.side a').forEach(el => {
     el.hidden = (el.dataset.role && !can(el.dataset.role)) || (el.dataset.ext && !hasExt(el.dataset.ext));
   });
+  await maybeSetup();
   route();
 }
 
 document.getElementById('login-form').addEventListener('submit', async e => {
   e.preventDefault();
-  sessionStorage.setItem('rewrap-token', document.getElementById('token').value.trim());
+  // Accept the value as copied from .env: with or without the name and quotes.
+  sessionStorage.setItem('rewrap-token', document.getElementById('token').value.trim().replace(/^REWRAP_ADMIN_TOKEN=/, '').replace(/^["']|["']$/g, ''));
   document.getElementById('login-error').textContent = '';
   try { await api('GET', '/api/v1/me'); start(); } catch (err) {
     sessionStorage.removeItem('rewrap-token');

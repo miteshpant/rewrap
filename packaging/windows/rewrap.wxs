@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Windows installer for Rewrap, built with wixl (msitools) on Linux by
+  scripts/package-windows.sh. Installs rewrap, rewrap-server and
+  rewrap-agent to Program Files\Rewrap and registers the RewrapAgent service (manual start until the agent is
+  enrolled; see docs/control-plane.md). The UpgradeCode never changes, so a
+  newer MSI replaces an older one.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Rewrap" Language="1033" Version="$(var.Version)"
+           Manufacturer="Rewrap" UpgradeCode="7fbc8673-ac2f-4acf-9f9f-7f0af7cfb8cb">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Description="Find quantum-vulnerable cryptography and migrate it to post-quantum"
+             Comments="https://github.com/miteshpant/rewrap" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Rewrap is already installed." />
+    <Media Id="1" Cabinet="rewrap.cab" EmbedCab="yes" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/miteshpant/rewrap" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Rewrap">
+          <Component Id="Agent" Guid="0159e653-07ab-44be-b8ab-11bf3bc4cfea" Win64="yes">
+            <File Id="RewrapAgentExe" Name="rewrap-agent.exe" Source="$(var.Bin)/rewrap-agent.exe" KeyPath="yes" />
+            <ServiceInstall Id="AgentService" Name="RewrapAgent" DisplayName="Rewrap agent"
+                            Description="Scans and migrates cryptography for a Rewrap server."
+                            Type="ownProcess" Start="demand" ErrorControl="normal" Account="LocalSystem"
+                            Arguments='--config "[CommonAppDataFolder]Rewrap\agent.json" --log-file "[CommonAppDataFolder]Rewrap\agent.log"' />
+            <ServiceControl Id="AgentServiceControl" Name="RewrapAgent" Stop="both" Remove="uninstall" Wait="yes" />
+          </Component>
+          <Component Id="Cli" Guid="ba691eae-28b6-4804-a5e1-ea0a3248bd97" Win64="yes">
+            <File Id="RewrapExe" Name="rewrap.exe" Source="$(var.Bin)/rewrap.exe" KeyPath="yes" />
+          </Component>
+          <Component Id="Server" Guid="a4b75463-c5a9-4cc0-bf48-120588ca74e9" Win64="yes">
+            <File Id="RewrapServerExe" Name="rewrap-server.exe" Source="$(var.Bin)/rewrap-server.exe" KeyPath="yes" />
+          </Component>
+          <Component Id="Docs" Guid="bac105bd-d663-4594-b1c6-c82c3964cac6" Win64="yes">
+            <File Id="License" Name="LICENSE.txt" Source="$(var.Bin)/LICENSE" KeyPath="yes" />
+            <File Id="Licensing" Name="LICENSING.md" Source="$(var.Bin)/LICENSING.md" />
+            <File Id="Notices" Name="THIRD_PARTY_NOTICES.md" Source="$(var.Bin)/THIRD_PARTY_NOTICES.md" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="CommonAppDataFolder">
+        <Directory Id="DATADIR" Name="Rewrap">
+          <Component Id="DataDir" Guid="f3aad33f-85bc-4c76-895e-ea33e35fa65f" Win64="yes">
+            <CreateFolder />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Main" Title="Rewrap" Level="1">
+      <ComponentRef Id="Agent" />
+      <ComponentRef Id="Cli" />
+      <ComponentRef Id="Server" />
+      <ComponentRef Id="Docs" />
+      <ComponentRef Id="DataDir" />
+    </Feature>
+  </Product>
+</Wix>

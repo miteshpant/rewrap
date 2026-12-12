@@ -45,6 +45,8 @@ func (s *Server) routes() {
 	// Users.
 	s.Route("GET /api/v1/me", api.RoleViewer, func(w http.ResponseWriter, _ *http.Request, p *api.Principal) { writeJSON(w, 200, p) })
 	s.Route("GET /api/v1/overview", api.RoleViewer, s.overview)
+	s.Route("GET /api/v1/setup", api.RoleViewer, s.getSetup)
+	s.Route("PUT /api/v1/setup", api.RoleAdmin, s.putSetup)
 	s.Route("GET /api/v1/agents", api.RoleViewer, s.listAgents)
 	s.Route("POST /api/v1/agents", api.RoleAdmin, s.createAgent)
 	s.Route("DELETE /api/v1/agents/{id}", api.RoleAdmin, s.deleteAgent)
@@ -855,6 +857,9 @@ func (s *Server) overview(w http.ResponseWriter, _ *http.Request, _ *api.Princip
 	}
 	if ov.Assessment != scan.AssessmentNone {
 		ov.ScoreReason = scan.ScoreReason(total)
+		if ov.Findings > 0 {
+			ov.Progress = total.ByRisk["none"] * 100 / ov.Findings
+		}
 	}
 	// The newest 1000 scans, oldest first.
 	rows, err := s.db.Query(`SELECT finished, score, location FROM (SELECT finished, score, location FROM scans ORDER BY finished DESC LIMIT 1000) ORDER BY finished`)

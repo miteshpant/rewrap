@@ -39,9 +39,12 @@ type Summary struct {
 
 // Result is the output of a scan.
 type Result struct {
-	Tool     string    `json:"tool"`
-	Version  string    `json:"version"`
-	Source   string    `json:"source"`
+	Tool    string `json:"tool"`
+	Version string `json:"version"`
+	Source  string `json:"source"`
+	// Host is the machine that ran the scan (set by agents), so local paths
+	// can be matched to the host's owner. Empty for CLI scans.
+	Host     string    `json:"host,omitempty"`
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished"`
 	Options  Options   `json:"-"`
