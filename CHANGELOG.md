@@ -2,6 +2,17 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+### Fixed
+
+- **The installer no longer fails while a release is being published.** A
+  release is public a few minutes before its build has uploaded the files.
+  Asked for the latest release in that window, `install.sh` now installs the
+  newest release whose archive and signature are already there, says so,
+  and suggests running it again. A version asked for with `REWRAP_VERSION`
+  is never swapped. The CI install test expects the same.
+
 ## v0.5.0
 
 A team can now run Rewrap themselves in an afternoon: one command starts a
