@@ -7,9 +7,11 @@ package planning
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/cbom"
@@ -39,6 +41,7 @@ func (x *Extension) Register(s *server.Server) error {
 	s.Route("GET /api/v1/ee/plan/config", api.RoleViewer, x.getConfig)
 	s.Route("PUT /api/v1/ee/plan/config", api.RoleAdmin, x.putConfig)
 	s.Route("POST /api/v1/ee/plan/cbom", api.RoleOperator, x.importCBOM)
+	s.Route("POST /api/v1/ee/plan/owners", api.RoleAdmin, x.importOwners)
 	return nil
 }
 
@@ -98,6 +101,64 @@ func (x *Extension) importCBOM(w http.ResponseWriter, r *http.Request, p *api.Pr
 		return
 	}
 	server.WriteJSON(w, 201, map[string]any{"id": id, "findings": len(res.Findings), "quantum_vulnerable": res.Summary.QuantumVulnerable})
+}
+
+// importOwners reads a CMDB or spreadsheet export (CSV or ServiceNow JSON)
+// and merges its applications, owners and assets into the plan's systems,
+// so findings are assigned automatically. ?source= names the import (a
+// later import of the same source replaces it); ?app=, ?owner=, ?team= and
+// ?assets= (comma-separated) name columns when the defaults don't fit.
+func (x *Extension) importOwners(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
+	if err != nil {
+		server.WriteError(w, 400, "the file is too large (32 MiB at most)")
+		return
+	}
+	q := r.URL.Query()
+	source := strings.TrimSpace(q.Get("source"))
+	if source == "" {
+		source = "cmdb"
+	}
+	if len(source) > 100 {
+		server.WriteError(w, 400, "source must be at most 100 characters")
+		return
+	}
+	o := plan.ImportOptions{AppColumn: q.Get("app"), OwnerColumn: q.Get("owner"), TeamColumn: q.Get("team"), Source: "import: " + source}
+	if a := strings.TrimSpace(q.Get("assets")); a != "" {
+		o.AssetColumns = strings.Split(a, ",")
+	}
+	im, err := plan.Import(b, o)
+	if err != nil {
+		server.WriteError(w, 400, err.Error())
+		return
+	}
+	c, err := x.config()
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	merged, added, updated, removed := plan.Merge(c, im.Systems, o.Source)
+	if err := merged.Validate(); err != nil {
+		server.WriteError(w, 400, err.Error())
+		return
+	}
+	norm, _ := json.Marshal(merged)
+	if err := x.s.SetSetting(settingKey, string(norm)); err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	x.s.Audit(api.Actor(p), "plan.owners.import", o.Source, fmt.Sprintf(`{"rows":%d,"added":%d,"updated":%d,"removed":%d}`, im.Rows, added, updated, removed))
+	results, _, err := x.s.LatestResults()
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	pl := plan.Build(results, merged.Systems, merged.Exceptions, x.Now(), merged.Vendors...)
+	server.WriteJSON(w, 200, map[string]any{
+		"source": o.Source, "rows": im.Rows, "skipped": im.Skipped, "assets": im.Assets, "columns": im.Columns,
+		"warnings": im.Warnings, "added": added, "updated": updated, "removed": removed,
+		"systems": len(im.Systems), "totals": pl.Totals, "unowned": pl.Unowned,
+	})
 }
 
 func summary(c *plan.Config) string {

@@ -30,15 +30,20 @@ var exposures = map[string]int{"": 10, "internal": 10, "backup": 15, "third-part
 // System is a group of assets with one owner, such as an application, a
 // backup set or a set of endpoints.
 type System struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	Owner          string   `json:"owner,omitempty"`
-	Classification string   `json:"classification,omitempty"` // public, internal, confidential, restricted
-	SecrecyYears   int      `json:"secrecy_years,omitempty"`  // how long the data must stay secret; default from classification
-	Exposure       string   `json:"exposure,omitempty"`       // internet, third-party, backup, internal
-	Patterns       []string `json:"patterns"`                 // location prefixes, or globs with * and ?
-	TargetDate     string   `json:"target_date,omitempty"`    // YYYY-MM-DD: migration milestone
-	Notes          string   `json:"notes,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Owner          string `json:"owner,omitempty"`
+	Team           string `json:"team,omitempty"`           // support group, for routing tickets
+	Classification string `json:"classification,omitempty"` // public, internal, confidential, restricted
+	SecrecyYears   int    `json:"secrecy_years,omitempty"`  // how long the data must stay secret; default from classification
+	Exposure       string `json:"exposure,omitempty"`       // internet, third-party, backup, internal
+	// Patterns are location prefixes, globs with * and ?, "host:NAME" (a
+	// machine: network locations on it and files an agent on it scanned)
+	// or "bucket:NAME" (an S3 bucket).
+	Patterns   []string `json:"patterns"`
+	Source     string   `json:"source,omitempty"`      // where the system came from, e.g. "import: cmdb.csv"
+	TargetDate string   `json:"target_date,omitempty"` // YYYY-MM-DD: migration milestone
+	Notes      string   `json:"notes,omitempty"`
 }
 
 // secrecy returns the system's secrecy horizon in years.
@@ -108,6 +113,11 @@ func (c *Config) Validate() error {
 		ids[s.ID] = true
 		if len(s.Patterns) == 0 {
 			errs = append(errs, fmt.Errorf("%s: at least one location pattern is required", where))
+		}
+		for _, p := range s.Patterns {
+			if k, name, ok := strings.Cut(p, ":"); ok && (k == "host" || k == "bucket") && strings.Trim(name, "*?.- ") == "" {
+				errs = append(errs, fmt.Errorf("%s: pattern %q needs a name, not only wildcards", where, p))
+			}
 		}
 		if _, ok := classifications[s.Classification]; !ok {
 			errs = append(errs, fmt.Errorf("%s: classification %q must be public, internal, confidential or restricted", where, s.Classification))
@@ -217,17 +227,79 @@ func matches(pattern, loc string) (bool, int) {
 
 // Match returns the system a location belongs to (most specific pattern
 // wins), or nil.
-func Match(loc string, systems []System) *System {
+func Match(loc string, systems []System) *System { return MatchOn(loc, "", systems) }
+
+// MatchOn is Match for a finding from a scan run on host (see scan.Result's
+// Host): host: patterns also match local paths scanned there.
+func MatchOn(loc, host string, systems []System) *System {
 	var best *System
 	bestLen := -1
 	for i := range systems {
 		for _, p := range systems[i].Patterns {
-			if ok, n := matches(p, loc); ok && n > bestLen {
+			if ok, n := matchesOn(p, loc, host); ok && n > bestLen {
 				best, bestLen = &systems[i], n
 			}
 		}
 	}
 	return best
+}
+
+// matchesOn extends matches with host: and bucket: patterns.
+func matchesOn(pattern, loc, host string) (bool, int) {
+	switch {
+	case strings.HasPrefix(pattern, "host:"):
+		name := strings.ToLower(strings.TrimSpace(pattern[len("host:"):]))
+		h := locationHost(loc)
+		if h == "" && !strings.Contains(loc, "://") {
+			h = strings.ToLower(host) // a local path: the scanning machine
+		}
+		return h != "" && hostMatches(name, h), len(pattern)
+	case strings.HasPrefix(pattern, "bucket:"):
+		name := strings.TrimSpace(pattern[len("bucket:"):])
+		b, ok := strings.CutPrefix(loc, "s3://")
+		if !ok {
+			return false, 0
+		}
+		b, _, _ = strings.Cut(b, "/")
+		ok, _ = matches(name, b)
+		if !strings.ContainsAny(name, "*?") {
+			ok = b == name
+		}
+		return ok, len(pattern)
+	}
+	return matches(pattern, loc)
+}
+
+// locationHost is the lower-case host of a network location
+// (tls://h:443, ssh://u@h, postgres://u@h:5432/db), or "".
+func locationHost(loc string) string {
+	scheme, rest, ok := strings.Cut(loc, "://")
+	if !ok || scheme == "s3" || scheme == "sqlite" || scheme == "file" {
+		return ""
+	}
+	rest, _, _ = strings.Cut(rest, "/")
+	if i := strings.LastIndex(rest, "@"); i >= 0 {
+		rest = rest[i+1:]
+	}
+	if strings.HasPrefix(rest, "[") { // [ipv6]:port
+		if j := strings.Index(rest, "]"); j > 0 {
+			return strings.ToLower(rest[1:j])
+		}
+	}
+	if h, _, ok := strings.Cut(rest, ":"); ok {
+		rest = h
+	}
+	return strings.ToLower(rest)
+}
+
+// hostMatches compares a CMDB name with a host: exactly, by glob, or as the
+// short name of a fully qualified one (db01 matches db01.corp.example.com).
+func hostMatches(name, host string) bool {
+	if strings.ContainsAny(name, "*?") {
+		ok, _ := matches(name, host)
+		return ok
+	}
+	return host == name || strings.HasPrefix(host, name+".") || strings.HasPrefix(name, host+".")
 }
 
 // Factor is one part of a priority score.
@@ -367,14 +439,18 @@ type SystemStatus struct {
 
 // Totals summarize the plan.
 type Totals struct {
-	Findings   int  `json:"findings"`
-	AtRisk     int  `json:"at_risk"`
-	Ready      int  `json:"ready"`
-	Excepted   int  `json:"excepted"`
-	Unassigned int  `json:"unassigned"` // at-risk findings outside any system
-	Overdue    int  `json:"overdue_systems"`
-	Progress   int  `json:"progress"`
-	NoEvidence bool `json:"no_evidence"` // nothing was found at all
+	Findings   int `json:"findings"`
+	AtRisk     int `json:"at_risk"`
+	Ready      int `json:"ready"`
+	Excepted   int `json:"excepted"`
+	Unassigned int `json:"unassigned"` // at-risk findings outside any system
+	// Owned counts at-risk findings in a system that has an owner, and
+	// OwnerCoverage is their share of all at-risk findings (percent).
+	Owned         int  `json:"owned"`
+	OwnerCoverage int  `json:"owner_coverage"`
+	Overdue       int  `json:"overdue_systems"`
+	Progress      int  `json:"progress"`
+	NoEvidence    bool `json:"no_evidence"` // nothing was found at all
 	// VendorsWithoutPlan counts suppliers with findings at risk and no
 	// stated post-quantum plan.
 	VendorsWithoutPlan int `json:"vendors_without_plan"`
@@ -399,6 +475,37 @@ type Plan struct {
 	ExpiredExceptions []Exception    `json:"expired_exceptions,omitempty"`
 	Trend             []TrendPoint   `json:"trend,omitempty"`
 	Vendors           []VendorStatus `json:"vendors,omitempty"`
+	// Unowned groups at-risk findings no system claims, by host, bucket or
+	// top folder, largest first: the gaps to fill in the CMDB.
+	Unowned []Gap `json:"unowned,omitempty"`
+}
+
+// Gap is a place with at-risk findings and no owner.
+type Gap struct {
+	Where    string `json:"where"` // host:NAME, bucket:NAME or a folder
+	Findings int    `json:"findings"`
+	Example  string `json:"example"`
+}
+
+// gapKey names where an unowned finding lives, as a pattern that would
+// claim it.
+func gapKey(loc, host string) string {
+	if h := locationHost(loc); h != "" {
+		return "host:" + h
+	}
+	if b, ok := strings.CutPrefix(loc, "s3://"); ok {
+		b, _, _ = strings.Cut(b, "/")
+		return "bucket:" + b
+	}
+	if host != "" && !strings.Contains(loc, "://") {
+		return "host:" + strings.ToLower(host)
+	}
+	// A local path from a CLI scan: its first two folders.
+	parts := strings.SplitN(strings.TrimPrefix(loc, "/"), "/", 3)
+	if len(parts) >= 2 {
+		return "/" + parts[0] + "/" + parts[1]
+	}
+	return loc
 }
 
 // TopN is the number of top risks listed.
@@ -427,9 +534,10 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 	for _, s := range systems {
 		status[s.ID] = &SystemStatus{System: s}
 	}
+	gaps := map[string]*Gap{}
 	for _, r := range results {
 		for _, f := range r.Findings {
-			sys := Match(f.Location, systems)
+			sys := MatchOn(f.Location, r.Host, systems)
 			it := Item{Finding: f, Priority: Score(f, sys)}
 			var st *SystemStatus
 			if sys != nil {
@@ -469,8 +577,16 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 				if st != nil {
 					st.AtRisk++
 					st.TopScore = max(st.TopScore, it.Priority.Score)
+					if sys.Owner != "" {
+						p.Totals.Owned++
+					}
 				} else {
 					p.Totals.Unassigned++
+					k := gapKey(f.Location, r.Host)
+					if gaps[k] == nil {
+						gaps[k] = &Gap{Where: k, Example: f.Location}
+					}
+					gaps[k].Findings++
 				}
 			}
 			p.Items = append(p.Items, it)
@@ -480,6 +596,19 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 	// migrating it.
 	p.Totals.Progress = percent(p.Totals.Ready, p.Totals.Ready+p.Totals.AtRisk+p.Totals.Excepted)
 	p.Totals.NoEvidence = p.Totals.Findings == 0
+	p.Totals.OwnerCoverage = percent(p.Totals.Owned, p.Totals.AtRisk)
+	for _, g := range gaps {
+		p.Unowned = append(p.Unowned, *g)
+	}
+	sort.Slice(p.Unowned, func(i, j int) bool {
+		if p.Unowned[i].Findings != p.Unowned[j].Findings {
+			return p.Unowned[i].Findings > p.Unowned[j].Findings
+		}
+		return p.Unowned[i].Where < p.Unowned[j].Where
+	})
+	if len(p.Unowned) > 20 {
+		p.Unowned = p.Unowned[:20]
+	}
 	for _, s := range systems {
 		st := status[s.ID]
 		st.Progress = percent(st.Ready, st.Ready+st.AtRisk+st.Excepted)

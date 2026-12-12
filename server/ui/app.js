@@ -325,12 +325,51 @@ const views = {
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/plan?format=csv', 'rewrap-plan.csv') }, 'CSV'),
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/plan', 'rewrap-plan.json') }, 'JSON'))));
     v.append(h('div', { class: 'tiles' },
-      [[t.progress + '%', 'ready'], [t.at_risk, 'at risk'], [t.overdue_systems, 'systems overdue'], [t.excepted, 'accepted risks'], [t.unassigned, 'at risk without an owner']]
+      [[t.progress + '%', 'ready'], [t.at_risk, 'at risk'], [t.at_risk ? t.owner_coverage + '%' : '–', 'of findings at risk have an owner'], [t.overdue_systems, 'systems overdue'], [t.excepted, 'accepted risks']]
         .concat((p.vendors || []).length ? [[t.vendors_without_plan, 'vendors without a plan']] : [])
         .map(([n, l]) => h('div', { class: 'card tile' }, h('strong', {}, String(n)), h('div', { class: 'muted' }, l)))));
+    if (can('admin')) {
+      // A4: owners from a CMDB or spreadsheet export.
+      const file = h('input', { type: 'file', id: 'owners-file', accept: '.csv,.json,.txt', 'aria-label': 'Owner list: CSV or ServiceNow JSON export' });
+      const source = h('input', { id: 'owners-source', value: 'cmdb', 'aria-label': 'Import name', style: 'width:140px' });
+      const out = h('div', { role: 'status', 'aria-live': 'polite' });
+      v.append(h('form', { class: 'card', style: 'margin-top:12px', onsubmit: async e => {
+        e.preventDefault();
+        if (!file.files[0]) { toast('Choose a CSV or JSON file'); return; }
+        try {
+          const r = await fetch('/api/v1/ee/plan/owners?source=' + encodeURIComponent(source.value), { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'text/plain', 'X-Rewrap-CSRF': '1' }, body: await file.files[0].text(), credentials: 'same-origin' });
+          const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText);
+          sessionStorage.setItem('rewrap-owner-import', JSON.stringify(j));
+          route();
+        } catch (err) { out.replaceChildren(h('p', { class: 'error' }, err.message)); }
+      } },
+        h('strong', {}, 'Import owners'),
+        h('p', { class: 'muted' }, 'Upload a CMDB or spreadsheet export (CSV, or ServiceNow JSON) with one row per server, bucket or path and columns for the application and its owner. Rewrap finds the columns by name, groups rows into applications, and assigns every finding automatically. Importing the same name again replaces the earlier import.'),
+        h('div', { class: 'actions', style: 'align-items:flex-end' },
+          h('div', {}, h('label', { for: 'owners-file' }, 'File'), file),
+          h('div', {}, h('label', { for: 'owners-source' }, 'Import name'), source),
+          h('button', { class: 'btn primary', type: 'submit' }, 'Import')),
+        out));
+      const last = JSON.parse(sessionStorage.getItem('rewrap-owner-import') || 'null');
+      if (last) {
+        sessionStorage.removeItem('rewrap-owner-import');
+        out.replaceChildren(h('p', {}, h('strong', {}, `Imported ${plural(last.systems, 'application')} with ${plural(last.assets, 'asset')}`),
+          ` from ${plural(last.rows, 'row')} (${last.skipped} skipped): ${last.added} added, ${last.updated} updated, ${last.removed} removed. `,
+          `Columns used: ${Object.entries(last.columns).map(([k, c]) => `${k} = "${c}"`).join(', ')}.`),
+          ...((last.warnings || []).length ? [h('ul', { class: 'muted' }, last.warnings.map(w => h('li', {}, w)))] : []));
+      }
+    }
+    if ((p.unowned || []).length) {
+      v.append(h('h2', {}, 'Findings without an owner'), h('p', { class: 'muted' }, 'No application claims these places. Add them to the CMDB and import it again, or add a pattern to a system below.'),
+        table([
+          { label: 'Where', render: g => h('code', {}, g.where) },
+          { label: 'At risk', num: true, render: g => g.findings },
+          { label: 'Example', cls: 'wrap', render: g => h('code', {}, g.example) },
+        ], p.unowned));
+    }
     v.append(h('h2', {}, 'Systems'), table([
       { label: 'System', render: s => [h('strong', {}, s.system.name), h('div', { class: 'muted' }, (s.system.patterns || []).join(', '))] },
-      { label: 'Owner', render: s => s.system.owner || '' },
+      { label: 'Owner', render: s => [s.system.owner || h('span', { class: 'c-high' }, 'no owner'), s.system.team ? h('div', { class: 'muted' }, s.system.team) : null] },
       { label: 'Target', cls: 'nowrap', render: s => s.system.target_date || 'not set' },
       { label: 'Progress', num: true, render: s => s.progress + '%' },
       { label: 'At risk', num: true, render: s => s.at_risk },
@@ -340,7 +379,7 @@ const views = {
     v.append(h('h2', {}, 'Top risks'), table([
       { label: 'Score', num: true, render: i => h('strong', {}, String(i.priority.score)) },
       { label: 'Location', cls: 'wrap', render: i => h('code', {}, i.finding.location) },
-      { label: 'System', render: i => i.system || h('span', { class: 'muted' }, 'unassigned') },
+      { label: 'Owner', render: i => i.owner ? [i.owner, h('div', { class: 'muted' }, i.system)] : i.system || h('span', { class: 'muted' }, 'unassigned') },
       { label: 'Why', cls: 'wrap', render: i => i.priority.factors.map(f => `${f.why} (+${f.points})`).join('; ') },
     ], p.top_risks, 'Nothing at risk.'));
     if ((p.vendors || []).length) {
@@ -375,7 +414,7 @@ const views = {
         e.preventDefault();
         let body; try { body = JSON.parse(ta.value); } catch (err) { toast('Invalid JSON: ' + err.message); return; }
         try { await api('PUT', '/api/v1/ee/plan/config', body); toast('Plan saved'); route(); } catch (err) { toast(err.message); }
-      } }, h('label', { for: 'plancfg' }, 'Systems: id, name, owner, classification (public, internal, confidential, restricted), secrecy_years, exposure (internet, third-party, backup, internal), patterns (location prefixes or globs), target_date (YYYY-MM-DD). Exceptions: id, pattern, reason, approver, expires (required; exceptions cannot be permanent). Vendors: id, name, contact, status (unknown, no-plan, planned, available, deployed), patterns, roadmap, evidence, due_date, last_reviewed.'), ta,
+      } }, h('label', { for: 'plancfg' }, 'Systems: id, name, owner, classification (public, internal, confidential, restricted), secrecy_years, exposure (internet, third-party, backup, internal), patterns (location prefixes, globs, host:NAME or bucket:NAME), team, target_date (YYYY-MM-DD). Exceptions: id, pattern, reason, approver, expires (required; exceptions cannot be permanent). Vendors: id, name, contact, status (unknown, no-plan, planned, available, deployed), patterns, roadmap, evidence, due_date, last_reviewed.'), ta,
         h('button', { class: 'btn primary', type: 'submit', style: 'margin-top:10px' }, 'Save plan')));
     }
   },

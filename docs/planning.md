@@ -59,7 +59,8 @@ The board report:
 
 | Field | Meaning |
 | --- | --- |
-| `patterns` | Location prefixes, or globs with `*` and `?`. The most specific pattern wins when systems overlap. |
+| `patterns` | Location prefixes, globs with `*` and `?`, `host:NAME` or `bucket:NAME`. The most specific pattern wins when systems overlap. `host:db01` claims network findings on that machine (`tls://db01.corp:443`, `ssh://db01`, `postgres://…@db01/…`; a short name also matches the full one) and files an agent scanned on it. `bucket:logs` claims `s3://logs/…`. |
+| `owner`, `team` | Who is accountable, and the support group that does the work. |
 | `classification` | `public`, `internal`, `confidential` or `restricted`. Sets the default secrecy horizon (0, 5, 10, 25 years). |
 | `secrecy_years` | How long the data must stay confidential; overrides the classification default. |
 | `exposure` | `internet`, `third-party`, `backup` or `internal`. |
@@ -71,6 +72,43 @@ Suppliers go in a `vendors` list; see
 
 The file is validated strictly: unknown fields, invalid dates and exceptions
 without an approver or expiry are rejected with every problem listed.
+
+## Import owners from your CMDB
+
+Most organizations already record which application each server, bucket or
+share belongs to, and who owns it, in a CMDB (such as ServiceNow) or a
+spreadsheet. Import that export instead of writing systems by hand, and
+every finding gets its application and owner automatically:
+
+```bash
+rewrap owners import cmdb.csv --plan plan.json        # CSV, or a ServiceNow JSON export
+rewrap owners check --plan plan.json scan*.json       # what share of findings has an owner, and the gaps
+```
+
+In the control plane, use **Import owners** on the Plan page (administrators).
+
+- **One row per asset**, as most exports are. Rows with the same application
+  become one system; its assets become `host:`, `bucket:` or path patterns.
+- **Columns are found by name**: application (`Application`, `Business
+  service`, `u_application`, …), owner (`Owner`, `owned_by`, `managed_by`,
+  …), team (`Support group`, …), assets (`Host name`, `FQDN`, `IP address`,
+  `S3 bucket`, `Path`, `URL`, …), plus classification and exposure. A
+  ServiceNow configuration-item export works as it comes, including reference
+  fields exported with display values. Name columns with `--app`, `--owner`,
+  `--team` and `--assets` when yours differ.
+- **Re-importing is safe.** Each import has a name (`--source`, or the file
+  name). Importing the same name again replaces what it added before, so
+  applications removed from the CMDB leave the plan. Systems written by hand
+  stay, and a system's target date and notes are kept when the import has
+  none.
+- **Problems are reported, not guessed**: rows without an application or an
+  asset are skipped, conflicting owners and unknown classifications are
+  listed, and a value that would match everything (such as `*`) is refused.
+- Local paths are matched through the machine that scanned them: agents
+  record their host name; for CLI scans add `--host $(hostname)` to
+  `rewrap scan`.
+
+`rewrap owners check --min-coverage 90` exits with code 3 below 90%, for CI.
 
 ## How priorities are scored
 

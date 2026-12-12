@@ -478,7 +478,11 @@ func (a *Agent) scan(ctx context.Context, st store.Store, job api.Job, ps *polic
 	if target == "" {
 		target = ps.Default
 	}
-	return scan.Run(ctx, st, scan.RunOptions{Options: scan.Options{SecrecyYears: years, Policies: ps, Target: target}, Workers: a.cfg.Workers})
+	res, err := scan.Run(ctx, st, scan.RunOptions{Options: scan.Options{SecrecyYears: years, Policies: ps, Target: target}, Workers: a.cfg.Workers})
+	if res != nil {
+		res.Host, _ = os.Hostname()
+	}
+	return res, err
 }
 
 func (a *Agent) policies(ctx context.Context) (*policy.Set, error) {

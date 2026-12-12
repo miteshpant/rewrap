@@ -59,6 +59,8 @@ Inventory
   scan tls://host[:port] ssh://host   Check endpoints for post-quantum key exchange (or --targets file)
   report <scan.json> -o <file>     Convert a saved scan to html, json, sarif or csv
   import-cbom --vendor V <cbom.json> -o scan.json   Import a supplier's CycloneDX CBOM as a scan
+  owners import <cmdb.csv|json> --plan plan.json   Import applications and owners (CSV, ServiceNow JSON)
+  owners check --plan plan.json <scan.json>...      Share of findings with an owner, and the gaps
   board --config plan.json <scan.json>...   Prioritized migration plan and board report
                                    (html, json or csv): systems, owners, target dates, exceptions
   inspect <file>                   Show the header of an RWP file (no key needed)
@@ -164,6 +166,7 @@ var commands = map[string]command{
 	"age":         cmdAge,
 	"verify":      cmdVerify,
 	"up":          cmdUp,
+	"owners":      cmdOwners,
 }
 
 type exitError struct {
@@ -546,6 +549,7 @@ func cmdScan(e *env, args []string) error {
 	workers := fs.Int("workers", 8, "concurrent readers")
 	noCode := fs.Bool("no-code", false, "do not scan source code for cryptographic API calls")
 	targets := fs.String("targets", "", "file listing network endpoints (tls://host:port, ssh://host), one per line")
+	host := fs.String("host", "", "record this machine name in the result, so host: owner patterns match its local paths (rewrap owners)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -592,6 +596,9 @@ func cmdScan(e *env, args []string) error {
 		if err != nil {
 			return err
 		}
+	}
+	if res != nil && *host != "" {
+		res.Host = *host
 	}
 	if err := emit(e, res, *format, *out); err != nil {
 		return err

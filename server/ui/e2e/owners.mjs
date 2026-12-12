@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: FSL-1.1-ALv2
+//
+// End-to-end test of owner import (roadmap A4), in a real browser against a
+// real server and agent: the agent scans demo data, an administrator
+// uploads a CMDB export naming the agent's machine on the Plan page, and
+// every finding at risk gets that application's owner. Fails on console
+// errors.
+//
+//   node server/ui/e2e/owners.mjs <bin-dir>
+import { createRequire } from 'node:module';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir, hostname } from 'node:os';
+import { join } from 'node:path';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const bin = process.argv[2];
+if (!bin) { console.error('usage: owners.mjs <bin-dir>'); process.exit(2); }
+const work = mkdtempSync(join(tmpdir(), 'rewrap-owners-'));
+const port = 19000 + Math.floor(Math.random() * 1000);
+const url = `http://127.0.0.1:${port}`;
+const admin = 'owners-e2e-admin-token';
+const procs = [];
+const run = (cmd, args, opts = {}) => { const p = spawn(join(bin, cmd), args, { stdio: ['pipe', 'ignore', 'inherit'], ...opts }); procs.push(p); return p; };
+const cleanup = () => procs.forEach(p => { try { p.kill(); } catch (_) {} });
+process.on('exit', cleanup);
+const fail = msg => { console.error('FAIL: ' + msg); cleanup(); process.exit(1); };
+const api = async (method, path, body) => {
+  const r = await fetch(url + path, { method, headers: { Authorization: 'Bearer ' + admin, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  if (!r.ok) fail(`${method} ${path}: ${r.status} ${await r.text()}`);
+  return r.json();
+};
+const until = async (what, f, ms = 30000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 300))) { const v = await f(); if (v) return v; }
+  fail('timed out: ' + what);
+};
+
+run('rewrap-server', ['--addr', `127.0.0.1:${port}`, '--db', join(work, 'server.db')], { env: { ...process.env, REWRAP_ADMIN_TOKEN: admin } });
+await until('server', async () => { try { return (await fetch(url + '/healthz')).ok; } catch (_) { return false; } });
+execFileSync(join(bin, 'rewrap'), ['demo', join(work, 'demo')], { stdio: 'ignore' });
+const data = join(work, 'demo', 'data');
+const agent = await api('POST', '/api/v1/agents', { name: 'files' });
+writeFileSync(join(work, 'agent.json'), JSON.stringify({ server: url, sources: [data], token_file: join(work, 'token'), state_dir: join(work, 'state'), keyring: join(work, 'kr.json'), poll_interval: '300ms' }));
+writeFileSync(join(work, 'token'), agent.token);
+run('rewrap-agent', ['--config', join(work, 'agent.json')]);
+await until('agent online', async () => (await api('GET', '/api/v1/agents')).some(a => a.online && a.sources.length));
+const job = await api('POST', '/api/v1/jobs', { kind: 'scan', agent_id: agent.id, location: data });
+await until('scan', async () => (await api('GET', '/api/v1/jobs')).some(j => j.id === job.id && j.status === 'done'));
+await api('PUT', '/api/v1/setup', { completed: true });
+
+// The CMDB export names this machine (the agent's host) by its short name.
+const host = hostname().split('.')[0];
+const csv = `Application,Owner,Support group,Host name\nFile Server,Dana Lee,Storage Ops,${host}\nPayroll,Ana Ruiz,HR Systems,payroll-01\n`;
+const csvPath = join(work, 'cmdb.csv');
+writeFileSync(csvPath, csv);
+
+const browser = await chromium.launch();
+const shots = process.env.SCREENSHOTS;
+const page = await browser.newPage(shots ? { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 } : {});
+const errors = [];
+page.on('console', m => { if (m.type() === 'error' && !/status of 401/.test(m.text())) errors.push(m.text()); });
+page.on('pageerror', e => errors.push(e.message));
+await page.goto(url);
+await page.fill('#token', admin);
+await page.click('text=Sign in with token');
+await page.getByRole('heading', { name: 'Overview' }).waitFor();
+await page.goto(url + '/#/plan');
+await page.getByRole('heading', { name: 'Migration plan' }).waitFor();
+await page.getByRole('heading', { name: 'Findings without an owner' }).waitFor().catch(() => fail('gaps not listed before the import'));
+await page.setInputFiles('#owners-file', csvPath);
+await page.getByRole('button', { name: 'Import', exact: true }).click();
+await page.getByText('Imported 2 applications').waitFor({ timeout: 10000 }).catch(() => fail('no import summary'));
+if (/\bnull\b|undefined/.test(await page.locator('form', { hasText: 'Import owners' }).innerText())) fail('import summary shows null or undefined');
+if (shots) await page.screenshot({ path: join(shots, 'owners.png'), fullPage: true });
+const tile = await page.locator('.tile', { hasText: 'have an owner' }).locator('strong').textContent();
+if (tile.trim() !== '100%') fail('owner coverage after import: ' + tile);
+if (await page.getByRole('heading', { name: 'Findings without an owner' }).count()) fail('gaps still listed after the import');
+const owners = await page.locator('table').filter({ hasText: 'Why' }).locator('tbody tr td:nth-child(3)').allTextContents();
+if (!owners.length || !owners.every(o => o.startsWith('Dana Lee'))) fail('top risks owners: ' + owners.join(' | '));
+const p = await api('GET', '/api/v1/ee/plan');
+if (p.totals.owner_coverage !== 100 || p.totals.owned !== p.totals.at_risk) fail('plan totals: ' + JSON.stringify(p.totals));
+const payroll = p.systems.find(s => s.system.name === 'Payroll');
+if (!payroll || !payroll.no_evidence) fail('Payroll should show no evidence (never scanned)');
+if (errors.length) fail('console errors: ' + errors.join(' | '));
+await browser.close();
+console.log(`owner import OK: ${p.totals.owned} of ${p.totals.at_risk} findings at risk assigned to Dana Lee (File Server)`);
+cleanup();

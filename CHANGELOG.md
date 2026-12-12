@@ -21,6 +21,13 @@ All notable changes to Rewrap. Dates are release dates.
   for administrators: name the organization, choose what to scan, connect an
   agent (install and enroll commands filled in for Linux, macOS or Windows),
   and run the first scan, ending on the score and the findings to fix first.
+- **Owners from your CMDB.** `rewrap owners import` and the Plan page's
+  Import owners read a CSV or ServiceNow export (one row per server, bucket
+  or path) and assign every finding its application, owner and team. The plan
+  shows the share of findings at risk with an owner and lists the places no
+  application claims. `rewrap owners check --min-coverage` gates CI. Planning
+  patterns gain `host:NAME` and `bucket:NAME`; agents record the host they
+  scanned on, and `rewrap scan --host` does the same for CLI scans.
 
 ### Security
 

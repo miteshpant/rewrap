@@ -56,7 +56,7 @@ func get(t *testing.T, url string) (int, string) {
 }
 
 // seedScan stores a scan through the public agent API.
-func seedScan(t *testing.T, hs *httptest.Server) {
+func seedScan(t *testing.T, hs *httptest.Server, host ...string) {
 	t.Helper()
 	call := func(method, path, tok string, body any, out any) {
 		b, _ := json.Marshal(body)
@@ -77,7 +77,7 @@ func seedScan(t *testing.T, hs *httptest.Server) {
 	var j api.Job
 	call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: a.ID, Location: "/data"}, &j)
 	call("POST", "/api/v1/agent/jobs/claim", a.Token, nil, nil)
-	res := &scan.Result{Source: "/data", Finished: time.Now().UTC(), Score: 20, Summary: scan.Summary{Findings: 1, QuantumVulnerable: 1, ByRisk: map[string]int{"high": 1}},
+	res := &scan.Result{Source: "/data", Host: strings.Join(host, ""), Finished: time.Now().UTC(), Score: 20, Summary: scan.Summary{Findings: 1, QuantumVulnerable: 1, ByRisk: map[string]int{"high": 1}},
 		Findings: []scan.Finding{{Location: "/data/a.gpg", Format: scan.FormatOpenPGP, Risk: algo.RiskHigh, QuantumVulnerable: true, Algorithms: []algo.Info{algo.Classify("RSA")}}}}
 	call("POST", "/api/v1/agent/jobs/"+j.ID+"/complete", a.Token, api.Completion{Status: api.StatusDone, Scan: res}, nil)
 }
@@ -265,5 +265,57 @@ func TestLoadConfigAcceptsRetiredLicenseFile(t *testing.T) {
 	}
 	if _, err := Extensions(cfg); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A4: importing a CMDB export assigns findings to owners, including local
+// files through the host of the agent that scanned them.
+func TestOwnerImport(t *testing.T) {
+	_, hs := setup(t, Config{})
+	seedScan(t, hs, "files-01.corp.example.com")
+	post := func(query, body string) (int, map[string]any) {
+		req, _ := http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/owners"+query, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+admin)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	// Before: the finding has no owner.
+	code, out := post("?source=cmdb", "Application,Owner,Host name\nPayroll,Ana,pay-01\n")
+	if code != 200 || out["totals"].(map[string]any)["owner_coverage"].(float64) != 0 {
+		t.Fatalf("unrelated import: %d %v", code, out)
+	}
+	if gaps := out["unowned"].([]any); len(gaps) != 1 || gaps[0].(map[string]any)["where"] != "host:files-01.corp.example.com" {
+		t.Fatalf("gap not reported: %v", out["unowned"])
+	}
+	// The newer export of the same source names the file server too.
+	code, out = post("?source=cmdb", "Application,Owner,Support group,Host name\nFile Server,Dana,Storage,files-01\n")
+	if code != 200 || out["added"].(float64) != 1 || out["removed"].(float64) != 1 {
+		t.Fatalf("re-import: %d %v", code, out)
+	}
+	tot := out["totals"].(map[string]any)
+	if tot["owner_coverage"].(float64) != 100 || tot["owned"].(float64) != 1 {
+		t.Fatalf("coverage after import: %v", tot)
+	}
+	code, body := get(t, hs.URL+"/api/v1/ee/plan")
+	if code != 200 || !strings.Contains(body, `"owner":"Dana"`) || strings.Contains(body, "Payroll") {
+		t.Fatalf("plan after import: %s", body)
+	}
+	for name, c := range map[string]struct{ q, body string }{
+		"no application": {"", "Host,Owner\nh,o\n"},
+		"unknown column": {"?app=Nope", "Application,Host\nA,h\n"},
+		"long source":    {"?source=" + strings.Repeat("x", 101), "Application,Host\nA,h\n"},
+	} {
+		if code, out := post(c.q, c.body); code != 400 {
+			t.Errorf("%s: %d %v", name, code, out)
+		}
+	}
+	if code, body := get(t, hs.URL+"/api/v1/audit"); code != 200 || !strings.Contains(body, "plan.owners.import") {
+		t.Fatalf("import not audited")
 	}
 }

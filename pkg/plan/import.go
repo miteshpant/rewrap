@@ -1,0 +1,555 @@
+// SPDX-License-Identifier: FSL-1.1-ALv2
+
+package plan
+
+import (
+	"bytes"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
+
+// Importing owners: a CSV (one row per asset, as most CMDB and spreadsheet
+// exports are) or a ServiceNow JSON export becomes systems, one per
+// application, each with its owner, team and the hosts, buckets and paths
+// it is made of. Column names are matched loosely, so exports work as they
+// come; ImportOptions can name columns explicitly.
+
+// ImportOptions name the columns to use when the defaults don't fit.
+type ImportOptions struct {
+	AppColumn    string   // application or service name
+	OwnerColumn  string   // person accountable
+	TeamColumn   string   // support group
+	AssetColumns []string // hosts, IPs, buckets, paths or URLs
+	Source       string   // recorded on each system, e.g. "import: cmdb.csv"
+}
+
+// Imported is the result of an import.
+type Imported struct {
+	Systems  []System          `json:"systems"`
+	Rows     int               `json:"rows"`
+	Assets   int               `json:"assets"`
+	Skipped  int               `json:"skipped"` // rows without an application or any asset
+	Warnings []string          `json:"warnings,omitempty"`
+	Columns  map[string]string `json:"columns"` // role → column used
+}
+
+// Column roles and the names exports commonly use for them (lower case,
+// spaces and dots as underscores). The first match wins.
+var columnAliases = map[string][]string{
+	"app":            {"application", "app", "application_name", "app_name", "system", "business_service", "service", "application_service", "u_application", "business_application", "service_offering"},
+	"owner":          {"owner", "owned_by", "application_owner", "business_owner", "technical_owner", "it_owner", "managed_by", "assigned_to", "contact", "owner_email"},
+	"team":           {"team", "support_group", "assignment_group", "group", "managed_by_group"},
+	"classification": {"classification", "data_classification", "u_data_classification", "sensitivity", "data_sensitivity"},
+	"exposure":       {"exposure", "u_exposure", "environment_exposure", "network_exposure", "internet_facing"},
+	"target_date":    {"target_date", "migration_date", "due_date"},
+	"notes":          {"notes", "comments", "short_description", "description"},
+}
+
+// Asset columns and how their values become patterns.
+var assetAliases = []struct {
+	names []string
+	kind  string // host, bucket, location
+}{
+	{[]string{"host", "hostname", "host_name", "server", "fqdn", "dns_name", "ip", "ip_address", "name_server", "ci", "configuration_item", "asset", "asset_name"}, "host"},
+	{[]string{"bucket", "s3_bucket", "bucket_name"}, "bucket"},
+	{[]string{"location", "pattern", "path", "share", "url", "endpoint", "repository", "repo", "database"}, "location"},
+}
+
+func normColumn(s string) string {
+	s = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(s, "\uFEFF")))
+	return strings.NewReplacer(" ", "_", ".", "_", "-", "_").Replace(s)
+}
+
+// Import reads a CSV or a ServiceNow JSON export ({"records": [...]},
+// {"result": [...]} or a plain array of objects).
+func Import(data []byte, o ImportOptions) (*Imported, error) {
+	rows, header, err := readRows(data)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, errors.New("import: no rows")
+	}
+	cols := map[string]int{} // normalized name → index
+	for i, h := range header {
+		if _, dup := cols[normColumn(h)]; !dup {
+			cols[normColumn(h)] = i
+		}
+	}
+	pick := func(explicit string, role string) (int, string, error) {
+		if explicit != "" {
+			i, ok := cols[normColumn(explicit)]
+			if !ok {
+				return -1, "", fmt.Errorf("import: no column %q (columns: %s)", explicit, strings.Join(header, ", "))
+			}
+			return i, header[i], nil
+		}
+		for _, a := range columnAliases[role] {
+			if i, ok := cols[a]; ok {
+				return i, header[i], nil
+			}
+		}
+		return -1, "", nil
+	}
+	res := &Imported{Columns: map[string]string{}}
+	idx := map[string]int{}
+	for _, role := range []string{"app", "owner", "team", "classification", "exposure", "target_date", "notes"} {
+		explicit := map[string]string{"app": o.AppColumn, "owner": o.OwnerColumn, "team": o.TeamColumn}[role]
+		i, name, err := pick(explicit, role)
+		if err != nil {
+			return nil, err
+		}
+		idx[role] = i
+		if i >= 0 {
+			res.Columns[role] = name
+		}
+	}
+	type assetCol struct {
+		i    int
+		kind string
+	}
+	var assets []assetCol
+	if len(o.AssetColumns) > 0 {
+		for _, c := range o.AssetColumns {
+			i, ok := cols[normColumn(c)]
+			if !ok {
+				return nil, fmt.Errorf("import: no column %q (columns: %s)", c, strings.Join(header, ", "))
+			}
+			assets = append(assets, assetCol{i, assetKind(normColumn(c))})
+		}
+	} else {
+		for _, g := range assetAliases {
+			for _, n := range g.names {
+				if i, ok := cols[n]; ok && i != idx["app"] {
+					assets = append(assets, assetCol{i, g.kind})
+				}
+			}
+		}
+		// A configuration-item export names the machine in "name" and the
+		// application in another column: then "name" is a host.
+		if i, ok := cols["name"]; ok && idx["app"] >= 0 && idx["app"] != i {
+			assets = append(assets, assetCol{i, "host"})
+		}
+	}
+	if idx["app"] < 0 {
+		if i, ok := cols["name"]; ok && len(assets) > 0 && assets[0].i != i {
+			idx["app"], res.Columns["app"] = i, header[i] // an application export: name is the application
+		} else if idx["team"] >= 0 {
+			idx["app"], res.Columns["app"] = idx["team"], header[idx["team"]]
+			res.Warnings = append(res.Warnings, fmt.Sprintf("no application column: grouping by %q", header[idx["team"]]))
+		} else {
+			return nil, fmt.Errorf("import: no application column (looked for %s); name one", strings.Join(columnAliases["app"][:5], ", "))
+		}
+	}
+	if len(assets) == 0 {
+		return nil, fmt.Errorf("import: no host, bucket or location column (columns: %s)", strings.Join(header, ", "))
+	}
+	var assetNames []string
+	for _, a := range assets {
+		assetNames = append(assetNames, header[a.i])
+	}
+	res.Columns["assets"] = strings.Join(assetNames, ", ")
+
+	get := func(row []string, i int) string {
+		if i < 0 || i >= len(row) {
+			return ""
+		}
+		return strings.TrimSpace(row[i])
+	}
+	byID := map[string]*System{}
+	var order []string
+	warned := map[string]bool{}
+	warn := func(key, msg string) {
+		if !warned[key] && len(res.Warnings) < 50 {
+			warned[key] = true
+			res.Warnings = append(res.Warnings, msg)
+		}
+	}
+	for n, row := range rows {
+		res.Rows++
+		app := get(row, idx["app"])
+		var pats []string
+		for _, a := range assets {
+			for _, v := range splitList(get(row, a.i)) {
+				if p := toPattern(v, a.kind); p != "" {
+					pats = append(pats, p)
+				} else if strings.ContainsAny(v, "*?") || strings.Trim(v, "/. ") == "" {
+					warn("catchall:"+v, fmt.Sprintf("row %d: %q would match everything; skipped", n+2, v))
+				}
+			}
+		}
+		if app == "" || len(pats) == 0 {
+			res.Skipped++
+			continue
+		}
+		id := slug(app)
+		s := byID[id]
+		if s == nil {
+			s = &System{ID: id, Name: app, Source: o.Source}
+			byID[id] = s
+			order = append(order, id)
+		}
+		if owner := get(row, idx["owner"]); owner != "" {
+			if s.Owner == "" {
+				s.Owner = owner
+			} else if !strings.EqualFold(s.Owner, owner) {
+				warn("owner:"+id, fmt.Sprintf("%s: rows name different owners (%s, %s); using %s", app, s.Owner, owner, s.Owner))
+			}
+		}
+		if team := get(row, idx["team"]); team != "" && s.Team == "" {
+			s.Team = team
+		}
+		if c := get(row, idx["classification"]); c != "" {
+			if cl, ok := normClassification(c); ok {
+				if classifications[cl] > classifications[s.Classification] {
+					s.Classification = cl // the most sensitive row wins
+				}
+			} else {
+				warn("class:"+c, fmt.Sprintf("row %d: classification %q not recognized (use public, internal, confidential or restricted)", n+2, c))
+			}
+		}
+		if e := get(row, idx["exposure"]); e != "" {
+			if ex, ok := normExposure(e); ok {
+				if exposures[ex] > exposures[s.Exposure] {
+					s.Exposure = ex
+				}
+			} else {
+				warn("exp:"+e, fmt.Sprintf("row %d: exposure %q not recognized (use internet, third-party, backup or internal)", n+2, e))
+			}
+		}
+		if d := get(row, idx["target_date"]); d != "" && s.TargetDate == "" {
+			if len(d) >= 10 && validDate(d[:10]) {
+				s.TargetDate = d[:10]
+			} else {
+				warn("date:"+d, fmt.Sprintf("row %d: target date %q is not YYYY-MM-DD", n+2, d))
+			}
+		}
+		for _, p := range pats {
+			if !contains(s.Patterns, p) {
+				s.Patterns = append(s.Patterns, p)
+				res.Assets++
+			}
+		}
+	}
+	for _, id := range order {
+		s := byID[id]
+		sort.Strings(s.Patterns)
+		if s.Owner == "" {
+			warn("noowner:"+id, fmt.Sprintf("%s: no owner in the import", s.Name))
+		}
+		res.Systems = append(res.Systems, *s)
+	}
+	if len(res.Systems) == 0 {
+		return nil, fmt.Errorf("import: none of %d rows had both an application and an asset", res.Rows)
+	}
+	return res, nil
+}
+
+func assetKind(col string) string {
+	for _, g := range assetAliases {
+		if contains(g.names, col) {
+			return g.kind
+		}
+	}
+	return "location"
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func splitList(v string) []string {
+	var out []string
+	for _, p := range strings.FieldsFunc(v, func(r rune) bool { return r == ';' || r == ',' || r == '\n' || r == '|' }) {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+var hostRe = regexp.MustCompile(`^[A-Za-z0-9*?]([A-Za-z0-9*?.-]*[A-Za-z0-9*?])?$|^[0-9a-fA-F:]+$`)
+
+// toPattern turns a cell into a location pattern, or "" for a value that
+// is empty or would match everything (such as "*").
+func toPattern(v, kind string) string {
+	p := rawPattern(v, kind)
+	if catchAll(p) {
+		return ""
+	}
+	return p
+}
+
+// catchAll reports whether a pattern would claim findings it has no name
+// for: a host or bucket made only of wildcards and dots, or a blanket path.
+func catchAll(p string) bool {
+	if k, name, ok := strings.Cut(p, ":"); ok && (k == "host" || k == "bucket") {
+		return strings.Trim(name, "*?.- ") == ""
+	}
+	return p == "" || blanket(p)
+}
+
+func rawPattern(v, kind string) string {
+	v = strings.TrimSpace(v)
+	if v == "" || len(v) > 512 || !utf8.ValidString(v) {
+		return ""
+	}
+	if strings.HasPrefix(v, "host:") || strings.HasPrefix(v, "bucket:") {
+		return v
+	}
+	switch kind {
+	case "bucket":
+		b := strings.TrimPrefix(v, "s3://")
+		b, _, _ = strings.Cut(b, "/")
+		return "bucket:" + b
+	case "host":
+		if hostRe.MatchString(v) {
+			return "host:" + strings.ToLower(v)
+		}
+		if h := locationHost(v); h != "" {
+			return "host:" + h
+		}
+		return ""
+	}
+	// A location: URLs of web services become hosts; others stay as written.
+	if scheme, _, ok := strings.Cut(v, "://"); ok && (scheme == "http" || scheme == "https") {
+		if h := locationHost(v); h != "" {
+			return "host:" + h
+		}
+	}
+	if strings.HasPrefix(v, "s3://") {
+		if rest := strings.TrimPrefix(v, "s3://"); !strings.Contains(strings.Trim(rest, "/"), "/") {
+			return "bucket:" + strings.Trim(rest, "/")
+		}
+	}
+	if !strings.Contains(v, "://") && !strings.HasPrefix(v, "/") && !strings.Contains(v, `\`) && hostRe.MatchString(v) && strings.Contains(v, ".") {
+		return "host:" + strings.ToLower(v) // a bare host name in a location column
+	}
+	return v
+}
+
+func slug(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	out := strings.TrimRight(b.String(), "-")
+	if out == "" {
+		out = "app"
+	}
+	if len(out) > 64 {
+		out = strings.TrimRight(out[:64], "-")
+	}
+	return out
+}
+
+func normClassification(v string) (string, bool) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	switch {
+	case strings.Contains(v, "restricted"), strings.Contains(v, "secret"), strings.Contains(v, "highly"), strings.Contains(v, "critical"):
+		return "restricted", true
+	case strings.Contains(v, "confidential"), strings.Contains(v, "sensitive"), strings.Contains(v, "private"), v == "pii", v == "phi":
+		return "confidential", true
+	case strings.Contains(v, "internal"):
+		return "internal", true
+	case strings.Contains(v, "public"):
+		return "public", true
+	}
+	return "", false
+}
+
+func normExposure(v string) (string, bool) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	switch {
+	case v == "true" || v == "yes" || strings.Contains(v, "internet") || strings.Contains(v, "external") || strings.Contains(v, "public"):
+		return "internet", true
+	case strings.Contains(v, "third") || strings.Contains(v, "partner") || strings.Contains(v, "vendor"):
+		return "third-party", true
+	case strings.Contains(v, "backup") || strings.Contains(v, "archive"):
+		return "backup", true
+	case v == "false" || v == "no" || strings.Contains(v, "internal"):
+		return "internal", true
+	}
+	return "", false
+}
+
+// readRows returns the header and rows of a CSV or JSON export.
+func readRows(data []byte) ([][]string, []string, error) {
+	t := bytes.TrimSpace(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))
+	if len(t) > 0 && (t[0] == '{' || t[0] == '[') {
+		return readJSON(t)
+	}
+	r := csv.NewReader(bytes.NewReader(t))
+	r.FieldsPerRecord = -1
+	r.LazyQuotes = true
+	if first, _, _ := bytes.Cut(t, []byte("\n")); bytes.Count(first, []byte(";")) > bytes.Count(first, []byte(",")) {
+		r.Comma = ';' // spreadsheet exports in many locales
+	} else if bytes.Count(first, []byte("\t")) > bytes.Count(first, []byte(",")) {
+		r.Comma = '\t'
+	}
+	header, err := r.Read()
+	if err != nil {
+		return nil, nil, fmt.Errorf("import: reading the header: %w", err)
+	}
+	var rows [][]string
+	for {
+		rec, err := r.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("import: %w", err)
+		}
+		rows = append(rows, rec)
+	}
+	return rows, header, nil
+}
+
+func readJSON(t []byte) ([][]string, []string, error) {
+	var records []map[string]any
+	if t[0] == '[' {
+		if err := json.Unmarshal(t, &records); err != nil {
+			return nil, nil, fmt.Errorf("import: %w", err)
+		}
+	} else {
+		var wrap map[string]json.RawMessage
+		if err := json.Unmarshal(t, &wrap); err != nil {
+			return nil, nil, fmt.Errorf("import: %w", err)
+		}
+		raw, ok := wrap["records"]
+		if !ok {
+			raw, ok = wrap["result"]
+		}
+		if !ok {
+			return nil, nil, errors.New(`import: JSON must be an array of records, or an object with "records" or "result"`)
+		}
+		if err := json.Unmarshal(raw, &records); err != nil {
+			return nil, nil, fmt.Errorf("import: %w", err)
+		}
+	}
+	keys := map[string]bool{}
+	for _, rec := range records {
+		for k := range rec {
+			keys[k] = true
+		}
+	}
+	var header []string
+	for k := range keys {
+		header = append(header, k)
+	}
+	sort.Strings(header)
+	var rows [][]string
+	for _, rec := range records {
+		row := make([]string, len(header))
+		for i, k := range header {
+			row[i] = jsonCell(rec[k])
+		}
+		rows = append(rows, row)
+	}
+	return rows, header, nil
+}
+
+// jsonCell renders a ServiceNow value: a string, or a reference object with
+// display_value (sysparm_display_value=all) or value.
+func jsonCell(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	case map[string]any:
+		for _, k := range []string{"display_value", "name", "value"} {
+			if s, ok := x[k].(string); ok && s != "" {
+				return s
+			}
+		}
+		return ""
+	case []any:
+		var parts []string
+		for _, e := range x {
+			if s := jsonCell(e); s != "" {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, ";")
+	case bool:
+		if x {
+			return "true"
+		}
+		return "false"
+	default:
+		return fmt.Sprint(x)
+	}
+}
+
+// Merge adds imported systems to a plan configuration. Systems from an
+// earlier import of the same source are replaced (so re-importing a newer
+// export removes what is gone from it); a system with the same id that was
+// written by hand keeps its target date, notes and secrecy where the import
+// has none. Exceptions and vendors are untouched.
+func Merge(c *Config, imported []System, source string) (merged *Config, added, updated, removed int) {
+	out := *c
+	byID := map[string]System{}
+	for _, s := range c.Systems {
+		byID[s.ID] = s
+	}
+	seen := map[string]bool{}
+	var systems []System
+	for _, s := range imported {
+		s.Source = source
+		if old, ok := byID[s.ID]; ok {
+			if s.TargetDate == "" {
+				s.TargetDate = old.TargetDate
+			}
+			if s.Notes == "" {
+				s.Notes = old.Notes
+			}
+			if s.SecrecyYears == 0 {
+				s.SecrecyYears = old.SecrecyYears
+			}
+			if s.Classification == "" {
+				s.Classification = old.Classification
+			}
+			if s.Exposure == "" {
+				s.Exposure = old.Exposure
+			}
+			updated++
+		} else {
+			added++
+		}
+		seen[s.ID] = true
+		systems = append(systems, s)
+	}
+	for _, s := range c.Systems {
+		if seen[s.ID] {
+			continue
+		}
+		if source != "" && s.Source == source {
+			removed++ // gone from the newer export
+			continue
+		}
+		systems = append(systems, s)
+	}
+	sort.SliceStable(systems, func(i, j int) bool { return systems[i].Name < systems[j].Name })
+	out.Systems = systems
+	return &out, added, updated, removed
+}
