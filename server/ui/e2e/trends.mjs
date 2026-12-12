@@ -82,6 +82,10 @@ await page.goto(url);
 await page.fill('#token', admin);
 await page.click('text=Sign in with token');
 await page.getByRole('heading', { name: 'Overview' }).waitFor();
+// The Overview leads with progress, which moves, not the score, which a
+// large estate with critical findings keeps low.
+const head = await page.locator('.headline').innerText();
+if (!head.includes(`${last.progress}%`) || !head.includes(`+${last.progress - first.progress} points since`)) fail('overview headline: ' + head);
 if (shots) await page.screenshot({ path: join(shots, 'overview.png') });
 await page.click('.side a[data-route="trends"]');
 await page.getByRole('heading', { name: 'Trends' }).waitFor();

@@ -857,6 +857,9 @@ func (s *Server) overview(w http.ResponseWriter, _ *http.Request, _ *api.Princip
 	}
 	if ov.Assessment != scan.AssessmentNone {
 		ov.ScoreReason = scan.ScoreReason(total)
+		if ov.Findings > 0 {
+			ov.Progress = total.ByRisk["none"] * 100 / ov.Findings
+		}
 	}
 	// The newest 1000 scans, oldest first.
 	rows, err := s.db.Query(`SELECT finished, score, location FROM (SELECT finished, score, location FROM scans ORDER BY finished DESC LIMIT 1000) ORDER BY finished`)

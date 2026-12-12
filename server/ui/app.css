@@ -84,3 +84,4 @@ svg.chart{width:100%;height:auto;max-height:220px;display:block;margin-top:6px}
 svg.chart .bar-risk{fill:var(--high);opacity:.55}svg.chart .bar-crit{fill:var(--critical)}svg.chart .line{fill:none;stroke:var(--accent);stroke-width:2.5}
 svg.spark{width:120px;height:28px}svg.spark polyline{fill:none;stroke:var(--accent);stroke-width:2}
 .tile strong{font-size:26px}
+.headline .v{font-size:56px}

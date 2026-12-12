@@ -131,12 +131,21 @@ const views = {
     v.append(h('div', { class: 'head' },
       h('div', {}, h('h1', {}, 'Overview'), h('div', { class: 'muted' }, `${plural(ov.sources, 'source')} · ${ov.agents_online}/${plural(ov.agents_total, 'agent')} online · ${plural(ov.jobs_active, 'active job')}`)),
       can('operator') ? h('a', { class: 'btn primary', href: '#/jobs' }, 'New scan') : null));
+    // Progress leads: it moves with every fix. The score is a strict verdict
+    // that stays low while any critical finding remains, so it sits beside it.
+    const tr = hasExt('planning') && ov.assessment !== 'none' ? await api('GET', '/api/v1/ee/trends?days=90').catch(() => null) : null;
+    const tp = tr && tr.points.length > 1 ? tr.points : null;
+    const since = tp ? tp[tp.length - 1].progress - tp[0].progress : 0;
     v.append(h('div', { class: 'grid' },
       ov.assessment === 'none'
-        ? h('div', { class: 'card kpi score' }, h('div', { class: 'v c-critical' }, '?'), h('div', { class: 'l' }, 'Not assessed: nothing could be read yet. This is not a clean result.'))
-        : h('div', { class: 'card kpi score' }, h('div', { class: 'v c-' + scoreClass(ov.score) }, ov.score),
-            h('div', { class: 'l' }, 'Exposure score (100 = nothing at risk)' + (ov.assessment === 'partial' ? ` · incomplete evidence (${ov.errors} unreadable)` : '')),
-            ov.score_reason ? h('div', { class: 'l' }, ov.score_reason) : null),
+        ? h('div', { class: 'card kpi score', style: 'grid-column:span 2' }, h('div', { class: 'v c-critical' }, '?'), h('div', { class: 'l' }, 'Not assessed: nothing could be read yet. This is not a clean result.'))
+        : h('div', { class: 'card kpi score headline', style: 'grid-column:span 2' },
+            h('div', { class: 'v' }, ov.progress + '%'),
+            h('div', { class: 'l' }, 'of findings already safe (post-quantum or fixed)' + (ov.assessment === 'partial' ? ` · incomplete evidence (${ov.errors} unreadable)` : '')),
+            tp ? h('div', { class: 'l' }, since > 0 ? h('span', { class: 'c-none' }, `+${since} points since ${tp[0].date}`) : since < 0 ? h('span', { class: 'c-critical' }, `${since} points since ${tp[0].date}`) : `no change since ${tp[0].date}`) : null),
+      ov.assessment === 'none' ? null : h('div', { class: 'card kpi' }, h('div', { class: 'v c-' + scoreClass(ov.score) }, ov.score),
+        h('div', { class: 'l' }, 'exposure score (100 = nothing at risk)'),
+        ov.score_reason ? h('div', { class: 'l' }, ov.score_reason) : null),
       h('div', { class: 'card kpi' }, h('div', { class: 'v' }, ov.objects.toLocaleString()), h('div', { class: 'l' }, 'objects scanned')),
       h('div', { class: 'card kpi' }, h('div', { class: 'v' }, ov.findings.toLocaleString()), h('div', { class: 'l' }, 'objects with cryptography')),
       h('div', { class: 'card kpi' }, h('div', { class: 'v c-high' }, ov.quantum_vulnerable.toLocaleString()), h('div', { class: 'l' }, 'quantum-vulnerable')),
@@ -149,7 +158,9 @@ const views = {
       return;
     }
     v.append(h('div', { class: 'two', style: 'margin-top:12px' },
-      h('div', { class: 'card' }, h('strong', {}, 'Score history'), trendChart(ov.trend)),
+      tp ? h('div', { class: 'card' }, h('strong', {}, 'Progress, last 90 days'), h('div', { class: 'legend' }, h('span', {}, 'share of findings already safe, %'), h('a', { href: '#/trends' }, 'Trends')),
+             seriesChart(tp, [{ key: 'progress', kind: 'line', cls: 'line' }], { label: 'Share of findings already safe per day', max: 100 }))
+         : h('div', { class: 'card' }, h('strong', {}, 'Score history'), trendChart(ov.trend)),
       h('div', { class: 'card' }, h('strong', {}, 'Risk distribution'), riskBar(ov.by_risk),
         h('div', { style: 'margin-top:12px' }, h('strong', {}, 'How to fix'),
           ...Object.entries(ov.by_migrate).map(([k, n]) => h('div', { class: 'legend', style: 'justify-content:space-between;margin-top:4px' },

@@ -194,6 +194,11 @@ func TestScanJobLifecycle(t *testing.T) {
 	if !strings.HasPrefix(ov.ScoreReason, "Held below 40 by 1 critical finding") {
 		t.Fatalf("overview score reason %q", ov.ScoreReason)
 	}
+	// One of two findings is already safe (RWP with ML-KEM): 50% progress,
+	// even though the critical finding holds the score low.
+	if ov.Progress != 50 {
+		t.Fatalf("overview progress %d, want 50", ov.Progress)
+	}
 	if ov.Sources != 1 || ov.Findings != 2 || ov.QuantumVulnerable != 1 || ov.ByRisk["critical"] != 1 || ov.Score != scan.Score(scan.Summary{ByRisk: map[string]int{"critical": 1}}) || ov.AgentsOnline != 1 || ov.Assessment != "complete" {
 		t.Fatalf("overview %+v", ov)
 	}

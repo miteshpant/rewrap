@@ -40,6 +40,11 @@ All notable changes to Rewrap. Dates are release dates.
   progress (the share already post-quantum or fixed) over 30, 90 or 365 days,
   for the organization and for each application with its change, and exports
   CSV. History is rebuilt day by day from stored scans.
+- **The Overview leads with progress**: the share of findings already safe,
+  with its change over 90 days and a chart. The exposure score stays beside
+  it, with what holds it down; it is a strict verdict that stays low while
+  any critical finding remains, so in a large estate it rises only near the
+  end. The overview API gains `progress`.
 
 ### Security
 
