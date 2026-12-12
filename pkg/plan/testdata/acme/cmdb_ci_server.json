@@ -1,0 +1,3436 @@
+{
+ "result": [
+  {
+   "sys_id": "bd9c66b3ad3c2d6d1a3d1fa7bc8960a9",
+   "name": "PAY-API-01.CORP.ACME.EXAMPLE",
+   "fqdn": "pay-api-01.corp.acme.example",
+   "ip_address": "10.10.0.2",
+   "u_application": {
+    "display_value": "Payments API",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/17fc695a07a0ca6e"
+   },
+   "owned_by": {
+    "display_value": "priya shah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/3b8faa1837f8a88b"
+   },
+   "support_group": {
+    "display_value": "Payments Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/9a1de644815ef6d1"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "01a9e71fde8a774bcf36d58b47378190",
+   "name": "PAY-API-02.CORP.ACME.EXAMPLE",
+   "fqdn": "pay-api-02.corp.acme.example",
+   "ip_address": "10.10.0.3",
+   "u_application": {
+    "display_value": "Payments API",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/27cd813047229389"
+   },
+   "owned_by": {
+    "display_value": "Priya Shah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/f50bea63371ecd7b"
+   },
+   "support_group": {
+    "display_value": "Payments Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/562b0f79c37459ee"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "1ff49b7889463e85759cde66bacfb3d0",
+   "name": "pay-api-03.corp.acme.example",
+   "fqdn": "pay-api-03.corp.acme.example",
+   "ip_address": "10.10.0.4",
+   "u_application": {
+    "display_value": "Payments API",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/a0ee89aed453dd32"
+   },
+   "owned_by": {
+    "display_value": "Priya Shah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/e2acf72f9e574f7a"
+   },
+   "support_group": {
+    "display_value": "Payments Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/5c941cf0dc98d2c1"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "614ff3d719db3ad0ddd1dfb23b982ef8",
+   "name": "pay-api-04",
+   "fqdn": "pay-api-04.corp.acme.example",
+   "ip_address": "10.10.0.5",
+   "u_application": {
+    "display_value": "Payments API",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/29a3b2e95d65a441"
+   },
+   "owned_by": {
+    "display_value": "Priya Shah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/5af305535ec42e08"
+   },
+   "support_group": {
+    "display_value": "Payments Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/ab9099a435a240ae"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Retired",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "29d4beef3eabedcbbaa80dd488bd6407",
+   "name": "pay-api-05",
+   "fqdn": "pay-api-05.corp.acme.example",
+   "ip_address": "10.10.0.6",
+   "u_application": {
+    "display_value": "Payments API",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/a3d70628ece66fa2"
+   },
+   "owned_by": {
+    "display_value": "Priya Shah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/8e944239b02b61c4"
+   },
+   "support_group": {
+    "display_value": "Payments Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/af42e12f3838b326"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "e9c349e03602f8ac10f1bc81448aaa9e",
+   "name": "pay-api-06.corp.acme.example",
+   "fqdn": "pay-api-06.corp.acme.example",
+   "ip_address": "10.10.0.7",
+   "u_application": {
+    "display_value": "Payments API",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/7fcd9eb1a7cad415"
+   },
+   "owned_by": {
+    "display_value": "",
+    "link": ""
+   },
+   "support_group": {
+    "display_value": "Payments Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/e27a984d654821d0"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "663f1c97956269f0e5d7b8756dadd6c7",
+   "name": "vault-01",
+   "fqdn": "",
+   "ip_address": "10.10.0.8",
+   "u_application": {
+    "display_value": "Card Vault",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/827050a82369b584"
+   },
+   "owned_by": {
+    "display_value": "Priya Shah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/1745d6d87e570ddf"
+   },
+   "support_group": {
+    "display_value": "Payments Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/0c0fd195c17af08a"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "877409a977d21e02ff01cf99988c24c9",
+   "name": "vault-02",
+   "fqdn": "vault-02.corp.acme.example",
+   "ip_address": "10.10.0.9",
+   "u_application": {
+    "display_value": "Card Vault",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/02f06b90f143262f"
+   },
+   "owned_by": {
+    "display_value": "Priya Shah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/b88139b9ae270da7"
+   },
+   "support_group": {
+    "display_value": "Payments Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/ae8492171d53434b"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "436d76e2b83cfe0be037e5edb8db0672",
+   "name": "vault-03.corp.acme.example",
+   "fqdn": "vault-03.corp.acme.example",
+   "ip_address": "10.10.0.10",
+   "u_application": {
+    "display_value": "",
+    "link": ""
+   },
+   "owned_by": {
+    "display_value": "Priya Shah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/deda4e161b3dbd5c"
+   },
+   "support_group": {
+    "display_value": "Payments Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/4c66e0a8a013ac6e"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "7d15438552fbe43b99546eb400257ad1",
+   "name": "portal-01",
+   "fqdn": "",
+   "ip_address": "10.10.0.11",
+   "u_application": {
+    "display_value": "Customer Portal",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/fc3e058be0f3eab0"
+   },
+   "owned_by": {
+    "display_value": "Marco Rossi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/ce88cb2dd4e80839"
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/3d4cbf374eb93eff"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "c40db9b4885f6e66c2b6d2c5fa5d3100",
+   "name": "portal-02",
+   "fqdn": "portal-02.corp.acme.example",
+   "ip_address": "10.10.0.12",
+   "u_application": {
+    "display_value": "Customer Portal",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/8cbfedb0f264accc"
+   },
+   "owned_by": {
+    "display_value": "marco rossi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/43dac0432a45c2ab"
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/df57c59a8715a103"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "a65e688eabf3ad39fec21bbe66245bfa",
+   "name": "portal-03",
+   "fqdn": "",
+   "ip_address": "10.10.0.13",
+   "u_application": {
+    "display_value": "Customer Portal",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/1efa21977394988f"
+   },
+   "owned_by": {
+    "display_value": "Marco Rossi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/3985c3cf3f76be1d"
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/568cc69b1064005c"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "080aadfbe7c99b26114125c63a9bedd4",
+   "name": "PORTAL-04.CORP.ACME.EXAMPLE",
+   "fqdn": "portal-04.corp.acme.example",
+   "ip_address": "10.10.0.14",
+   "u_application": {
+    "display_value": "Customer Portal",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/7c441fe7ab4220a7"
+   },
+   "owned_by": {
+    "display_value": "Marco Rossi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/8a0b3c3336d8393a"
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/b92da22b21df306f"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "778eedb3693dffbc6c6fa6115ab33edf",
+   "name": "PORTAL-05.CORP.ACME.EXAMPLE",
+   "fqdn": "portal-05.corp.acme.example",
+   "ip_address": "10.10.0.15",
+   "u_application": {
+    "display_value": "Customer Portal",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/1931e9eea56c0941"
+   },
+   "owned_by": {
+    "display_value": "Marco Rossi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/6712303a0f844fef"
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/56dc8907ba6c34ab"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "134c6c92ec5b227cdfde4fbf3ff350bf",
+   "name": "portal-06",
+   "fqdn": "",
+   "ip_address": "10.10.0.16",
+   "u_application": {
+    "display_value": "Customer Portal",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/19108be58ce21ea3"
+   },
+   "owned_by": {
+    "display_value": "Marco Rossi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/a6f2f7b80cf35b58"
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/8a63f881ffd0f9d5"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "e7067ef466aa9385dd59ba7136b82481",
+   "name": "portal-07",
+   "fqdn": "portal-07.corp.acme.example",
+   "ip_address": "10.10.0.17",
+   "u_application": {
+    "display_value": "Customer Portal",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/63f2ae24fc3d3348"
+   },
+   "owned_by": {
+    "display_value": "Marco Rossi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/ed3049cf43e458fc"
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/c8fe3ccdc8b8d9c6"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "4bf50b52309d258c27a0c3d77c967f79",
+   "name": "portal-08",
+   "fqdn": "portal-08.corp.acme.example",
+   "ip_address": "10.10.0.18",
+   "u_application": {
+    "display_value": "Customer Portal",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/8acd4e10bc594585"
+   },
+   "owned_by": {
+    "display_value": "Marco Rossi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/bf7b539b0f9aea4b"
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/0ea2622b504867ba"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "118a9d292f923996d9f195d014822f53",
+   "name": "mob-01",
+   "fqdn": "mob-01.corp.acme.example",
+   "ip_address": "10.10.0.19",
+   "u_application": {
+    "display_value": "Mobile Backend",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/675dd5af3c365296"
+   },
+   "owned_by": {
+    "display_value": "Marco Rossi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/f10c718b1eb0e38a"
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/91d63f78e3e9de99"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "344a54b842c18a62ef48e8d550fd9d3f",
+   "name": "mob-02",
+   "fqdn": "mob-02.corp.acme.example",
+   "ip_address": "10.10.0.20",
+   "u_application": {
+    "display_value": "Mobile Backend",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/655238a643ff5011"
+   },
+   "owned_by": {
+    "display_value": "marco rossi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/abf3e3fc21813d25"
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/4ccc9bc2a53f8a28"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Retired",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "19985f15ff002d4d902059e4ff9ab5c2",
+   "name": "mob-03",
+   "fqdn": "mob-03.corp.acme.example",
+   "ip_address": "10.10.0.21",
+   "u_application": {
+    "display_value": "Mobile Backend",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/21e8ac6843e42caf"
+   },
+   "owned_by": {
+    "display_value": "Marco Rossi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/5958a499eeea163e"
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/119c4ea3e1805081"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "8768a84fa76afde6ce9e1a11fcbb4e59",
+   "name": "mob-04",
+   "fqdn": "",
+   "ip_address": "10.10.0.22",
+   "u_application": {
+    "display_value": "Mobile Backend",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/ee87905e4ca415ea"
+   },
+   "owned_by": {
+    "display_value": "Marco Rossi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/1a84a51aa9d3d7c7"
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/e0ccedc5f05db76e"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "341ef40b57c700aab7b56ea735ebd32d",
+   "name": "mob-05",
+   "fqdn": "",
+   "ip_address": "10.10.0.23",
+   "u_application": {
+    "display_value": "Mobile Backend",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/7d106c6081627cf1"
+   },
+   "owned_by": {
+    "display_value": "Marco Rossi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/e7c421c740497b71"
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/d89a40c0e87d1c78"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "295d6fbf430f801dfad409e2a319dcb4",
+   "name": "mob-06.corp.acme.example",
+   "fqdn": "mob-06.corp.acme.example",
+   "ip_address": "10.10.0.24",
+   "u_application": {
+    "display_value": "Mobile Backend",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/1ca3c4480279b6a6"
+   },
+   "owned_by": {
+    "display_value": "",
+    "link": ""
+   },
+   "support_group": {
+    "display_value": "Digital Channels",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/f1eedba313432e61"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "eededb07e623a6895d59cd2a4eea04e7",
+   "name": "hr-01.corp.acme.example",
+   "fqdn": "",
+   "ip_address": "10.10.0.25",
+   "u_application": {
+    "display_value": "HR System",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/ae9bec3635c7936c"
+   },
+   "owned_by": {
+    "display_value": "Tom Becker",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/aabc25fa3fe12e47"
+   },
+   "support_group": {
+    "display_value": "People Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/5a8aaeca1a50aec3"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "e1a47e102d534dd0cf8ebc5accc56569",
+   "name": "hr-02",
+   "fqdn": "hr-02.corp.acme.example",
+   "ip_address": "10.10.0.26",
+   "u_application": {
+    "display_value": "HR System",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/550a1b46ecab3301"
+   },
+   "owned_by": {
+    "display_value": "Tom Becker",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/ee49f329c84a7b28"
+   },
+   "support_group": {
+    "display_value": "People Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/cd5f4822696608aa"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "eb1fa9f2d10bd1d03317347038f16a81",
+   "name": "hr-03",
+   "fqdn": "hr-03.corp.acme.example",
+   "ip_address": "10.10.0.27",
+   "u_application": {
+    "display_value": "HR System",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/df0f06cbcb9bc326"
+   },
+   "owned_by": {
+    "display_value": "Tom Becker",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/391184973a43b2ba"
+   },
+   "support_group": {
+    "display_value": "People Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/a8f7ef5a060edf5b"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "fb2ca025adf4e62d6651529e8268690b",
+   "name": "hr-04.corp.acme.example",
+   "fqdn": "hr-04.corp.acme.example",
+   "ip_address": "10.10.0.28",
+   "u_application": {
+    "display_value": "HR System",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/f86c2ca2e08596db"
+   },
+   "owned_by": {
+    "display_value": "tom becker",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/2db69edb42deffcc"
+   },
+   "support_group": {
+    "display_value": "People Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/f668a61794a1875d"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "629c2ae31d9af65982ec9f2dfbf6e16f",
+   "name": "PAYROLL-01.CORP.ACME.EXAMPLE",
+   "fqdn": "payroll-01.corp.acme.example",
+   "ip_address": "10.10.0.29",
+   "u_application": {
+    "display_value": "Payroll",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/006ed6e36fa17735"
+   },
+   "owned_by": {
+    "display_value": "Ana Ruiz",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/ecf27e7685197ff4"
+   },
+   "support_group": {
+    "display_value": "People Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/89d7fd6cce777f00"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "e6697833b841d0a01fe771d6d9178793",
+   "name": "payroll-02",
+   "fqdn": "payroll-02.corp.acme.example",
+   "ip_address": "10.10.0.30",
+   "u_application": {
+    "display_value": "Payroll",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/5380b904688c7015"
+   },
+   "owned_by": {
+    "display_value": "Ana Ruiz",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/b27c40266703b636"
+   },
+   "support_group": {
+    "display_value": "People Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/8dedf9fb4bb00f20"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "8c459ce267f48ad54d0b0d1a91b0e1d9",
+   "name": "payroll-03.corp.acme.example",
+   "fqdn": "payroll-03.corp.acme.example",
+   "ip_address": "10.10.0.31",
+   "u_application": {
+    "display_value": "Payroll",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/9479e1e6c9277d9b"
+   },
+   "owned_by": {
+    "display_value": "Ana Ruiz",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/a79ac9aa9b4e2c24"
+   },
+   "support_group": {
+    "display_value": "People Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/77097749527eecfa"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "48a639d015b52908a8aa71582b70e525",
+   "name": "dl-01",
+   "fqdn": "dl-01.corp.acme.example",
+   "ip_address": "10.10.0.32",
+   "u_application": {
+    "display_value": "Data Lake",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/17e8392a55cee5db"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/f3b63fe1d1843324"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/3c20592fc04a96c4"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "7496276412a4def0c4bbb7a9d98868dd",
+   "name": "dl-02",
+   "fqdn": "dl-02.corp.acme.example",
+   "ip_address": "10.10.0.33",
+   "u_application": {
+    "display_value": "Data Lake",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/b7e5848131c681ec"
+   },
+   "owned_by": {
+    "display_value": "wei zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/624c69b6b24445a7"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/664fa6637e8f8095"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "2d06e8cf3805f9076cd66193c7468f59",
+   "name": "dl-03.corp.acme.example",
+   "fqdn": "dl-03.corp.acme.example",
+   "ip_address": "10.10.0.34",
+   "u_application": {
+    "display_value": "Data Lake",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/3fcb75468eb22579"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/d92c9227eadf5085"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/74daaebf1f115b76"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "d0a444329cd6c852714c7df4e4347d51",
+   "name": "dl-04.corp.acme.example",
+   "fqdn": "",
+   "ip_address": "10.10.0.35",
+   "u_application": {
+    "display_value": "Data Lake",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/722764e68c41561b"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/28be9288e5af6e39"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/dc8aee30be6033f7"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "464c04af3d3f3799a07295e97c0e8cd8",
+   "name": "dl-05",
+   "fqdn": "dl-05.corp.acme.example",
+   "ip_address": "10.10.0.36",
+   "u_application": {
+    "display_value": "Data Lake",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/458f1f193c07c574"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/51d87c6455fa1ab8"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/8a476a87e49d681d"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "7746d0ba8ae8905b54b4a48268586eba",
+   "name": "dl-06",
+   "fqdn": "dl-06.corp.acme.example",
+   "ip_address": "10.10.0.37",
+   "u_application": {
+    "display_value": "Data Lake",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/63b4c08b6b8e869f"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/c51155ffe7a37e81"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/f2311f1795863a76"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "e4429ebbda7b909563d62a39c0e3befd",
+   "name": "dl-07.corp.acme.example",
+   "fqdn": "dl-07.corp.acme.example",
+   "ip_address": "10.10.0.38",
+   "u_application": {
+    "display_value": "Data Lake",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/ccc429038bcf53a1"
+   },
+   "owned_by": {
+    "display_value": "",
+    "link": ""
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/e5d6f6e69a6ec2f5"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "2a405f12b963f37f67814c1fcc530e36",
+   "name": "dl-08.corp.acme.example",
+   "fqdn": "",
+   "ip_address": "10.10.0.39",
+   "u_application": {
+    "display_value": "Data Lake",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/06e745f988bc539c"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/64de82e6e82c7d7b"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/907bfe36978648f8"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "53ac2ab974672cd9362f5e5c53cd6268",
+   "name": "dl-09",
+   "fqdn": "",
+   "ip_address": "10.10.0.40",
+   "u_application": {
+    "display_value": "Data Lake",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/c083b73a473bd358"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/d4f8fd72f3821cfd"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/4094dded6bebac31"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "a6d964a3f510ab53c7fee39f1190f938",
+   "name": "dl-10",
+   "fqdn": "dl-10.corp.acme.example",
+   "ip_address": "10.10.0.41",
+   "u_application": {
+    "display_value": "Data Lake",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/33094d353f4df561"
+   },
+   "owned_by": {
+    "display_value": "wei zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/05379ff6d6d7b3b8"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/2702878b9f0fda8d"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "9b1bc8952af43ab75e6fea07c4536f1d",
+   "name": "dl-11",
+   "fqdn": "dl-11.corp.acme.example",
+   "ip_address": "10.10.0.42",
+   "u_application": {
+    "display_value": "Data Lake",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/c71d5e601d5206ab"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/29ec8e49d1bdb8c0"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/4fa03f26f6f7f0cc"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "1374814632c5bd89b70b3420f1043785",
+   "name": "dl-12",
+   "fqdn": "",
+   "ip_address": "10.10.0.43",
+   "u_application": {
+    "display_value": "Data Lake",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/1a16342c3e2b6091"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/c5c14eb4b27b3d90"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/d9acd1584d3485c5"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "575aed2ca5c5650c8186a57611a72609",
+   "name": "rpt-01",
+   "fqdn": "rpt-01.corp.acme.example",
+   "ip_address": "10.10.0.44",
+   "u_application": {
+    "display_value": "Reporting",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/1b0498637d7ddbed"
+   },
+   "owned_by": {
+    "display_value": "wei zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/f5f62c976efb63b1"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/a2b5b4985cb85aed"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "c64ee6e389c5b31aeb6c1016cee624d0",
+   "name": "rpt-02",
+   "fqdn": "rpt-02.corp.acme.example",
+   "ip_address": "10.10.0.45",
+   "u_application": {
+    "display_value": "Reporting",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/97ac6aa8bb2488a3"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/52828d8044b591f7"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/3ed8c56cda09dfa0"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "d9d80b8d7e8adee70758e201561e16d1",
+   "name": "rpt-03",
+   "fqdn": "rpt-03.corp.acme.example",
+   "ip_address": "10.10.0.46",
+   "u_application": {
+    "display_value": "Reporting",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/cc3ebdde5ad5cf06"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/572072464223623b"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/e15ca6664797b2c9"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "b0cbc61f3d85de89c21714298e200724",
+   "name": "rpt-04",
+   "fqdn": "rpt-04.corp.acme.example",
+   "ip_address": "10.10.0.47",
+   "u_application": {
+    "display_value": "Reporting",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/cafda61372bb912d"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/17d2582e046a0df5"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/38ba8abc4b5305e5"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "8ce6424dbef59fe6ff233d5f6cedd15d",
+   "name": "rpt-05",
+   "fqdn": "rpt-05.corp.acme.example",
+   "ip_address": "10.10.0.48",
+   "u_application": {
+    "display_value": "Reporting",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/4e7ed827455ac762"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/3b048a8b405bfdc9"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/b8a6171f1ee34dc4"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "b97e670346c8adfe7bf47042bd1531c8",
+   "name": "mail-01",
+   "fqdn": "mail-01.corp.acme.example",
+   "ip_address": "10.10.0.49",
+   "u_application": {
+    "display_value": "Corporate Email",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/48729a4d98c7472a"
+   },
+   "owned_by": {
+    "display_value": "Sam Okafor",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/19bc143efb02bebb"
+   },
+   "support_group": {
+    "display_value": "Messaging",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/31b1b099d52721e7"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "4ac9778d8da8eee40df56ac6f96b648a",
+   "name": "mail-02",
+   "fqdn": "mail-02.corp.acme.example",
+   "ip_address": "10.10.0.50",
+   "u_application": {
+    "display_value": "Corporate Email",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/c0b6fce2de53790a"
+   },
+   "owned_by": {
+    "display_value": "sam okafor",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/1a432f0a7daa39f0"
+   },
+   "support_group": {
+    "display_value": "Messaging",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/0323d342df6a8f93"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "10ba58e3d2762bdc1d34d08e7a4c75d4",
+   "name": "mail-03",
+   "fqdn": "mail-03.corp.acme.example",
+   "ip_address": "10.10.1.51",
+   "u_application": {
+    "display_value": "Corporate Email",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/afbb411aa1235a8c"
+   },
+   "owned_by": {
+    "display_value": "Sam Okafor",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/26d794d30db95301"
+   },
+   "support_group": {
+    "display_value": "Messaging",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/cfa701cd2631d00b"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "85c7504bc693da1139c6a1ca9e50aa42",
+   "name": "mail-04",
+   "fqdn": "",
+   "ip_address": "10.10.1.52",
+   "u_application": {
+    "display_value": "Corporate Email",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/dc33e1f94c1f55ab"
+   },
+   "owned_by": {
+    "display_value": "Sam Okafor",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/fd72b05096a9954f"
+   },
+   "support_group": {
+    "display_value": "Messaging",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/4e2d66456dc7cac7"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "3d67cde92834e4c014c8b3b4a911d192",
+   "name": "vpn-01",
+   "fqdn": "vpn-01.corp.acme.example",
+   "ip_address": "10.10.1.53",
+   "u_application": {
+    "display_value": "VPN",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/68949b8d00af5b3a"
+   },
+   "owned_by": {
+    "display_value": "Kofi Mensah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/b07aa066735435ea"
+   },
+   "support_group": {
+    "display_value": "Network",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/784c2f29980402a2"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "c9af18f843b9da13ec856f373bc1a987",
+   "name": "vpn-02.corp.acme.example",
+   "fqdn": "",
+   "ip_address": "10.10.1.54",
+   "u_application": {
+    "display_value": "VPN",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/6cd5e85932a447b2"
+   },
+   "owned_by": {
+    "display_value": "Kofi Mensah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/8b6870b51d61fac3"
+   },
+   "support_group": {
+    "display_value": "Network",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/a5cb63a2398d1ca6"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "ebd3461691b78d8ed3016989bfbbb17f",
+   "name": "vpn-03",
+   "fqdn": "vpn-03.corp.acme.example",
+   "ip_address": "10.10.1.55",
+   "u_application": {
+    "display_value": "VPN",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/4dd8eb85b04d3376"
+   },
+   "owned_by": {
+    "display_value": "kofi mensah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/670acc5cb321bf21"
+   },
+   "support_group": {
+    "display_value": "Network",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/45b1ed25f1533ae8"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "f63fce413a9aca5e176132ed069f14f1",
+   "name": "dc-01",
+   "fqdn": "",
+   "ip_address": "10.10.1.56",
+   "u_application": {
+    "display_value": "Identity (AD)",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/f366bad4964db03f"
+   },
+   "owned_by": {
+    "display_value": "Kofi Mensah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/ffe3fa49054f92ff"
+   },
+   "support_group": {
+    "display_value": "Identity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/ac1aa554c3c75611"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "95d82980ff37d19c2e76128b473544f9",
+   "name": "dc-02",
+   "fqdn": "",
+   "ip_address": "10.10.1.57",
+   "u_application": {
+    "display_value": "Identity (AD)",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/175ba98df8140102"
+   },
+   "owned_by": {
+    "display_value": "Kofi Mensah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/5913f9d3785299f4"
+   },
+   "support_group": {
+    "display_value": "Identity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/5553b2fe6889803e"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "c2b01cfdd045dd1c668409e3f1f8343e",
+   "name": "dc-03",
+   "fqdn": "dc-03.corp.acme.example",
+   "ip_address": "10.10.1.58",
+   "u_application": {
+    "display_value": "Identity (AD)",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/409d360250843242"
+   },
+   "owned_by": {
+    "display_value": "Kofi Mensah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/1dad09b252c21221"
+   },
+   "support_group": {
+    "display_value": "Identity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/c5c5b37af85e06a1"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "5c9d927d84b871bb300568d20de051a6",
+   "name": "dc-04",
+   "fqdn": "dc-04.corp.acme.example",
+   "ip_address": "10.10.1.59",
+   "u_application": {
+    "display_value": "Identity (AD)",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/c28ebd7071299889"
+   },
+   "owned_by": {
+    "display_value": "kofi mensah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/341c64940d366dfc"
+   },
+   "support_group": {
+    "display_value": "Identity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/8c99a894445dcc38"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "b5b453ca3d42993ccc9fd3349bdf0377",
+   "name": "dc-05",
+   "fqdn": "dc-05.corp.acme.example",
+   "ip_address": "10.10.1.60",
+   "u_application": {
+    "display_value": "Identity (AD)",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/687213f98d605936"
+   },
+   "owned_by": {
+    "display_value": "Kofi Mensah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/3985fb6217dc8eff"
+   },
+   "support_group": {
+    "display_value": "Identity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/d7665cdafe049059"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "6a5d932b45ff2c83b495db4e82456fb4",
+   "name": "dc-06.corp.acme.example",
+   "fqdn": "dc-06.corp.acme.example",
+   "ip_address": "10.10.1.61",
+   "u_application": {
+    "display_value": "Identity (AD)",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/250741818d1fb540"
+   },
+   "owned_by": {
+    "display_value": "Kofi Mensah",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/30cbd7556232b17a"
+   },
+   "support_group": {
+    "display_value": "Identity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/9970cf60ebff8d15"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "00a81de9d20f87d044656d6b81fb18b3",
+   "name": "bkp-01",
+   "fqdn": "bkp-01.corp.acme.example",
+   "ip_address": "10.10.1.62",
+   "u_application": {
+    "display_value": "Backup Service",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/9475dbc996418ced"
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/a8f1e091ffb8102d"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/dd81b7f57d5911c6"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "304b8590de9e37575260001eeecf67d2",
+   "name": "bkp-02.corp.acme.example",
+   "fqdn": "bkp-02.corp.acme.example",
+   "ip_address": "10.10.1.63",
+   "u_application": {
+    "display_value": "Backup Service",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/c68a152fdb23aa8c"
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/0b2c782a69288e92"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/bea4ff31517400f8"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "f6febc0e7ecddbaf26f05fcffb16e5db",
+   "name": "bkp-03",
+   "fqdn": "bkp-03.corp.acme.example",
+   "ip_address": "10.10.1.64",
+   "u_application": {
+    "display_value": "Backup Service",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/54fd9ad39716108e"
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/19b17e80dea4ae17"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/d85480f0dfcaf0b7"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "783089301327f1bc2784378ff84f16b3",
+   "name": "bkp-04.corp.acme.example",
+   "fqdn": "bkp-04.corp.acme.example",
+   "ip_address": "10.10.1.65",
+   "u_application": {
+    "display_value": "Backup Service",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/a65bb1f265c17795"
+   },
+   "owned_by": {
+    "display_value": "lee chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/da0d4a5f148f8b74"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/da330aa1541cdfcd"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "a193c4b23c19e71d118405ad9e11d2cd",
+   "name": "bkp-05",
+   "fqdn": "bkp-05.corp.acme.example",
+   "ip_address": "10.10.1.66",
+   "u_application": {
+    "display_value": "Backup Service",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/bf2c14a03a3c8a71"
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/6f18c1081723199d"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/1933918cfa745761"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "6e417d475ff595ea5bc440f14b1a269b",
+   "name": "bkp-06",
+   "fqdn": "bkp-06.corp.acme.example",
+   "ip_address": "10.10.1.67",
+   "u_application": {
+    "display_value": "Backup Service",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/ae8a781390e0a95b"
+   },
+   "owned_by": {
+    "display_value": "",
+    "link": ""
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/2e183554cae28e66"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "760debbb3b70b3a124a35cf29549c931",
+   "name": "bkp-07",
+   "fqdn": "bkp-07.corp.acme.example",
+   "ip_address": "10.10.1.68",
+   "u_application": {
+    "display_value": "Backup Service",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/0267deb3aab612c9"
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/cdfc6ee0e61ede90"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/e6b5a92c771ad655"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "b0b862ef6c9f82b9f6478986a3917c99",
+   "name": "bkp-08",
+   "fqdn": "",
+   "ip_address": "10.10.1.69",
+   "u_application": {
+    "display_value": "Backup Service",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/ffd6f23232ffe294"
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/da743152627b41a1"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/1b4da0fe7bb38605"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "464458b46553867da881bfd3d47d577b",
+   "name": "fs-01",
+   "fqdn": "",
+   "ip_address": "10.10.1.70",
+   "u_application": {
+    "display_value": "",
+    "link": ""
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/bea29dfec73f6e1b"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/0c8e29e3f93e08d5"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "9ef2b93e30ac7d7ba2f963a33810ae66",
+   "name": "fs-02",
+   "fqdn": "fs-02.corp.acme.example",
+   "ip_address": "10.10.1.71",
+   "u_application": {
+    "display_value": "File Shares",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/a8c01f05c478f6f1"
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/d69d42f1ae4c84ff"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/a0d4de3d2303f6c6"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "e8dd5e5a1712fb1621a4344fbb7bee03",
+   "name": "fs-03",
+   "fqdn": "fs-03.corp.acme.example",
+   "ip_address": "10.10.1.72",
+   "u_application": {
+    "display_value": "File Shares",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/336749b52cf6bf75"
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/c958e75e21d53971"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/e05fb8bc8a16a06c"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "4b8e63d4ce7607adf7a67b947b5a611a",
+   "name": "fs-04.corp.acme.example",
+   "fqdn": "fs-04.corp.acme.example",
+   "ip_address": "10.10.1.73",
+   "u_application": {
+    "display_value": "File Shares",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/1346d1a9f6802cdb"
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/c11012662408a6dc"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/39c1e262f76c8ede"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "5e5ba13d746cdb771fa382e8895ccd99",
+   "name": "fs-05",
+   "fqdn": "fs-05.corp.acme.example",
+   "ip_address": "10.10.1.74",
+   "u_application": {
+    "display_value": "",
+    "link": ""
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/618ae30595a5bafa"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/a377f6f1d289f0ab"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "a5cc8bf738ab854c9c2e58deea4e3617",
+   "name": "fs-06",
+   "fqdn": "",
+   "ip_address": "10.10.1.75",
+   "u_application": {
+    "display_value": "File Shares",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/b379cb1ee8cda0cc"
+   },
+   "owned_by": {
+    "display_value": "lee chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/a6348e784d5c55c7"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/1dde7969688613db"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "7421ff46637e4b0122bae10e899ca782",
+   "name": "fs-07",
+   "fqdn": "",
+   "ip_address": "10.10.1.76",
+   "u_application": {
+    "display_value": "File Shares",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/f22b5b98b24cc64f"
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/6b4be4118a4a0e2d"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/be055787965befdf"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Retired",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "08601833479d0cdaf396ea37f065c817",
+   "name": "fs-08",
+   "fqdn": "fs-08.corp.acme.example",
+   "ip_address": "10.10.1.77",
+   "u_application": {
+    "display_value": "File Shares",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/f357956071d79665"
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/dafec8a93c71e0be"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/196f4dfa5cd8fe1a"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "d2fe2fded918b3e5f2f25eef1f45dbfd",
+   "name": "fs-09",
+   "fqdn": "fs-09.corp.acme.example",
+   "ip_address": "10.10.1.78",
+   "u_application": {
+    "display_value": "File Shares",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/a3b5cecea446be72"
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/f899924698de8ebb"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/0cf2b69b0577aea9"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "d0243d723748967f961d33ba350843f0",
+   "name": "fs-10.corp.acme.example",
+   "fqdn": "fs-10.corp.acme.example",
+   "ip_address": "10.10.1.79",
+   "u_application": {
+    "display_value": "File Shares",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/989240ace68933a9"
+   },
+   "owned_by": {
+    "display_value": "Lee Chen",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/46fb7bf300b9d4a3"
+   },
+   "support_group": {
+    "display_value": "Storage Ops",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/fbe94499dbc080fd"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "ca3c6f5f5bb5c40c03cde2e321bddb41",
+   "name": "crm-01.corp.acme.example",
+   "fqdn": "crm-01.corp.acme.example",
+   "ip_address": "10.10.1.80",
+   "u_application": {
+    "display_value": "CRM",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/0d6a05b343ef2016"
+   },
+   "owned_by": {
+    "display_value": "Julia Novak",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/bde13c1b20733f6d"
+   },
+   "support_group": {
+    "display_value": "Sales Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/86ad8a8c6bc4123e"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "9d77a45ef206c26938b77c0780fb9296",
+   "name": "crm-02",
+   "fqdn": "crm-02.corp.acme.example",
+   "ip_address": "10.10.1.81",
+   "u_application": {
+    "display_value": "CRM",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/a8addf36ddf275eb"
+   },
+   "owned_by": {
+    "display_value": "Julia Novak",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/4d37a539857dd3b3"
+   },
+   "support_group": {
+    "display_value": "Sales Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/a4b1f99175424646"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "e63658c912d0498d718d4d05e8e22743",
+   "name": "crm-03",
+   "fqdn": "crm-03.corp.acme.example",
+   "ip_address": "10.10.1.82",
+   "u_application": {
+    "display_value": "CRM",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/204e178c10d08d11"
+   },
+   "owned_by": {
+    "display_value": "Julia Novak",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/9fd34579466772ce"
+   },
+   "support_group": {
+    "display_value": "Sales Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/95da75c1a21150f9"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "da509fed1d4a3d81b3a7d0e0cb08587d",
+   "name": "crm-04",
+   "fqdn": "",
+   "ip_address": "10.10.1.83",
+   "u_application": {
+    "display_value": "CRM",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/b888f6ed8d244e3e"
+   },
+   "owned_by": {
+    "display_value": "Julia Novak",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/370bc063dd90e79e"
+   },
+   "support_group": {
+    "display_value": "Sales Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/73991a476e191042"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "5fd231094140752caa44825950018b7b",
+   "name": "crm-05.corp.acme.example",
+   "fqdn": "crm-05.corp.acme.example",
+   "ip_address": "10.10.1.84",
+   "u_application": {
+    "display_value": "CRM",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/d4ef00aa175a81ec"
+   },
+   "owned_by": {
+    "display_value": "Julia Novak",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/17dded8115da705c"
+   },
+   "support_group": {
+    "display_value": "Sales Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/18b872456e8f75a1"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "dfa4bb9f5a856750692ac1391f4a8ca1",
+   "name": "bill-01",
+   "fqdn": "bill-01.corp.acme.example",
+   "ip_address": "10.10.1.85",
+   "u_application": {
+    "display_value": "Billing",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/ea74bb18de3b496f"
+   },
+   "owned_by": {
+    "display_value": "Julia Novak",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/0d2b91efb8976ec5"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/49a214aef7e8f8e5"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "8e676a01d86a646059a1120e1bb43332",
+   "name": "bill-02",
+   "fqdn": "bill-02.corp.acme.example",
+   "ip_address": "10.10.1.86",
+   "u_application": {
+    "display_value": "Billing",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/39e58ff092f837d4"
+   },
+   "owned_by": {
+    "display_value": "Julia Novak",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/6dda4f8dcea60f4c"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/8f9b72aed85c16bd"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "56febfb9ebe9e2074f199ec0c32d4526",
+   "name": "bill-03",
+   "fqdn": "bill-03.corp.acme.example",
+   "ip_address": "10.10.1.87",
+   "u_application": {
+    "display_value": "Billing",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/90fa6b5724ac2130"
+   },
+   "owned_by": {
+    "display_value": "",
+    "link": ""
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/6699cd99a847bce7"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "284bf9625744f596742221676b7a2460",
+   "name": "bill-04",
+   "fqdn": "bill-04.corp.acme.example",
+   "ip_address": "10.10.1.88",
+   "u_application": {
+    "display_value": "Billing",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/f10013a7c6deb2f0"
+   },
+   "owned_by": {
+    "display_value": "julia novak",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/98a21f1c914dcfae"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/e222b6a615bfbe97"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "7129cec79b69554d7c54535f6c8c3b6a",
+   "name": "bill-05",
+   "fqdn": "bill-05.corp.acme.example",
+   "ip_address": "10.10.1.89",
+   "u_application": {
+    "display_value": "Billing",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/1d2324e6832920b7"
+   },
+   "owned_by": {
+    "display_value": "julia novak",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/6e0ed1e8585d3f86"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/4882d73c1c6345ab"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "36136e15f200c2614d29d1ab345512f7",
+   "name": "bill-06.corp.acme.example",
+   "fqdn": "bill-06.corp.acme.example",
+   "ip_address": "10.10.1.90",
+   "u_application": {
+    "display_value": "Billing",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/01fa964e1eb74b56"
+   },
+   "owned_by": {
+    "display_value": "Julia Novak",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/bf3c51407f54a511"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/2cfa55b06e3f683a"
+   },
+   "u_data_classification": "Highly Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "bdf66ba5dc9c96de65a674c212738a23",
+   "name": "erp-01",
+   "fqdn": "erp-01.corp.acme.example",
+   "ip_address": "10.10.1.91",
+   "u_application": {
+    "display_value": "ERP",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/13eecdc6ebd14d2c"
+   },
+   "owned_by": {
+    "display_value": "Olu Adeyemi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/5024bdc6dcb33df3"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/6de593329364f3d0"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "75c8e90d9e3d750df296d9f0cd2372c2",
+   "name": "erp-02.corp.acme.example",
+   "fqdn": "erp-02.corp.acme.example",
+   "ip_address": "10.10.1.92",
+   "u_application": {
+    "display_value": "ERP",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/1b19d8b8d8302081"
+   },
+   "owned_by": {
+    "display_value": "",
+    "link": ""
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/6f887f283e49fd09"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "a21b030782af085c138d994c2b0abedd",
+   "name": "erp-03",
+   "fqdn": "erp-03.corp.acme.example",
+   "ip_address": "10.10.1.93",
+   "u_application": {
+    "display_value": "ERP",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/c6b6e4ade7ea8d5a"
+   },
+   "owned_by": {
+    "display_value": "Olu Adeyemi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/59e1ac095970a859"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/f54e2019ba35844e"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "f387e1bd2d5972c6134a5a2fa7cf705c",
+   "name": "erp-04.corp.acme.example",
+   "fqdn": "erp-04.corp.acme.example",
+   "ip_address": "10.10.1.94",
+   "u_application": {
+    "display_value": "ERP",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/9458054ec2874f06"
+   },
+   "owned_by": {
+    "display_value": "Olu Adeyemi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/ae5ec36572eb7474"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/e1cde87fec955f87"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "9767490046510367cbdc43184d85a3d2",
+   "name": "erp-05",
+   "fqdn": "erp-05.corp.acme.example",
+   "ip_address": "10.10.1.95",
+   "u_application": {
+    "display_value": "ERP",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/7634c1694f76e388"
+   },
+   "owned_by": {
+    "display_value": "Olu Adeyemi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/09a0a0f673b0a091"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/5e6596540e9058b6"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "f44883858de7ad6c949077c27674456f",
+   "name": "erp-06.corp.acme.example",
+   "fqdn": "erp-06.corp.acme.example",
+   "ip_address": "10.10.1.96",
+   "u_application": {
+    "display_value": "ERP",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/925817b7cf501889"
+   },
+   "owned_by": {
+    "display_value": "Olu Adeyemi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/30307633a6ded1d8"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/9ae1a991524f93ff"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "812a1f9b15969802b6dd6257fb7d9f1c",
+   "name": "erp-07",
+   "fqdn": "erp-07.corp.acme.example",
+   "ip_address": "10.10.1.97",
+   "u_application": {
+    "display_value": "ERP",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/7010ed13b526b22d"
+   },
+   "owned_by": {
+    "display_value": "Olu Adeyemi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/707df251fdb1429e"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/85d2d0a686295b5d"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "a5b5cdc2a181c85eca0ac6ac0d67d38e",
+   "name": "erp-08",
+   "fqdn": "erp-08.corp.acme.example",
+   "ip_address": "10.10.1.98",
+   "u_application": {
+    "display_value": "ERP",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/adaa44ca8ed6ad5e"
+   },
+   "owned_by": {
+    "display_value": "Olu Adeyemi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/48bddb3e62f5df2b"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/b9469bcf4082cbb9"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "2102f9c964575bc4a981b098b2cf952d",
+   "name": "erp-09",
+   "fqdn": "",
+   "ip_address": "10.10.1.99",
+   "u_application": {
+    "display_value": "ERP",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/8f1584494f40c22f"
+   },
+   "owned_by": {
+    "display_value": "Olu Adeyemi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/a4bbf962606e0e1c"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/54170a17caaa5bbe"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "822c4d326c645c15aba301cba561e1e9",
+   "name": "erp-10",
+   "fqdn": "erp-10.corp.acme.example",
+   "ip_address": "10.10.1.100",
+   "u_application": {
+    "display_value": "ERP",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/f37fd50d2e25b5ee"
+   },
+   "owned_by": {
+    "display_value": "Olu Adeyemi",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/577bc55a36d55494"
+   },
+   "support_group": {
+    "display_value": "Finance Systems",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/c422d03ef29a6339"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "d5ca69ab8a2e6a93c5580bb281f7f3fb",
+   "name": "log-01.corp.acme.example",
+   "fqdn": "log-01.corp.acme.example",
+   "ip_address": "10.10.2.101",
+   "u_application": {
+    "display_value": "Logistics",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/c42cbc39e05b46c5"
+   },
+   "owned_by": {
+    "display_value": "Hana Sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/218c6e1c9e374f7a"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/6070b6a198e52499"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "5d42b9e9692e07b60b2f6d5c700b5d5f",
+   "name": "log-02",
+   "fqdn": "log-02.corp.acme.example",
+   "ip_address": "10.10.2.102",
+   "u_application": {
+    "display_value": "Logistics",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/9c4ffb4671b701aa"
+   },
+   "owned_by": {
+    "display_value": "Hana Sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/c09cb50648f1096d"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/c8a723e9bfa016c2"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "f2771f63ada584175e2ad32d31ab0b56",
+   "name": "log-03",
+   "fqdn": "log-03.corp.acme.example",
+   "ip_address": "10.10.2.103",
+   "u_application": {
+    "display_value": "Logistics",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/48223120c4f9eccd"
+   },
+   "owned_by": {
+    "display_value": "Hana Sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/61c2645ac7332304"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/87079ad480be7e35"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "5f07c1a5dfc620ce7b07fd31a4244f23",
+   "name": "log-04",
+   "fqdn": "log-04.corp.acme.example",
+   "ip_address": "10.10.2.104",
+   "u_application": {
+    "display_value": "Logistics",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/8412a335d88c656d"
+   },
+   "owned_by": {
+    "display_value": "Hana Sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/1feae1e0d9e604b3"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/1578d70948f9e3d0"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "e27718c5737d1fb6d11376e038d77b9a",
+   "name": "log-05",
+   "fqdn": "log-05.corp.acme.example",
+   "ip_address": "10.10.2.105",
+   "u_application": {
+    "display_value": "Logistics",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/657e01c90da23e5c"
+   },
+   "owned_by": {
+    "display_value": "Hana Sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/5fbbf0b1808389c8"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/62dbc8503c5bf3a7"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "09ce3cfb2339ba1925637cc3ca97ebf5",
+   "name": "log-06",
+   "fqdn": "",
+   "ip_address": "10.10.2.106",
+   "u_application": {
+    "display_value": "Logistics",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/d4c3a832b231c60b"
+   },
+   "owned_by": {
+    "display_value": "Hana Sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/c24369e72387eaf6"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/781799ffb49e04cc"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Retired",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "ba2c0f19f0b2a5d18c7e6f422646eaf9",
+   "name": "log-07",
+   "fqdn": "log-07.corp.acme.example",
+   "ip_address": "10.10.2.107",
+   "u_application": {
+    "display_value": "Logistics",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/49c10669c6b33fe6"
+   },
+   "owned_by": {
+    "display_value": "",
+    "link": ""
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/4d183eba3cd5fd7f"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "893ad23298c3e3ca7ff4cec6e7b7b4c6",
+   "name": "wh-01",
+   "fqdn": "wh-01.corp.acme.example",
+   "ip_address": "10.10.2.108",
+   "u_application": {
+    "display_value": "Warehouse Scanners",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/b7f285723defa849"
+   },
+   "owned_by": {
+    "display_value": "Hana Sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/4a90cd0c24c173b9"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/0066853d6de299a1"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "8b48f49686abd4e7f412436011536e99",
+   "name": "wh-02",
+   "fqdn": "",
+   "ip_address": "10.10.2.109",
+   "u_application": {
+    "display_value": "Warehouse Scanners",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/0534a1018ddce719"
+   },
+   "owned_by": {
+    "display_value": "Hana Sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/df92a62163f4c69d"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/0b251279785ac5d0"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "1a89b71ea0d572c8a837fe68bba205ca",
+   "name": "wh-03.corp.acme.example",
+   "fqdn": "wh-03.corp.acme.example",
+   "ip_address": "10.10.2.110",
+   "u_application": {
+    "display_value": "Warehouse Scanners",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/5a3045280b599562"
+   },
+   "owned_by": {
+    "display_value": "hana sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/56ab087a8bc78e81"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/a48e40f1d0421dfa"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "c6b469efb74eba9310275b532285b2ef",
+   "name": "WH-04.CORP.ACME.EXAMPLE",
+   "fqdn": "wh-04.corp.acme.example",
+   "ip_address": "10.10.2.111",
+   "u_application": {
+    "display_value": "Warehouse Scanners",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/33107475ca862225"
+   },
+   "owned_by": {
+    "display_value": "Hana Sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/0aba590ee2c328aa"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/eef1669450cae32d"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "dcb51c535b62a8df493e904d30ec2796",
+   "name": "wh-05.corp.acme.example",
+   "fqdn": "wh-05.corp.acme.example",
+   "ip_address": "10.10.2.112",
+   "u_application": {
+    "display_value": "Warehouse Scanners",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/cca1b45c1fdd980a"
+   },
+   "owned_by": {
+    "display_value": "Hana Sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/6fdc0bad5e368127"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/6667d3bbe3b56360"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "4447ceab84ef4324cc1b4157ec9f9c54",
+   "name": "wh-06.corp.acme.example",
+   "fqdn": "wh-06.corp.acme.example",
+   "ip_address": "10.10.2.113",
+   "u_application": {
+    "display_value": "Warehouse Scanners",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/febec0db9a3a6103"
+   },
+   "owned_by": {
+    "display_value": "Hana Sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/2e326567d284f54e"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/4b3446bc8ba435cc"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "59fefbbc71a3fad2b0946d2a2aa93b43",
+   "name": "wh-07",
+   "fqdn": "wh-07.corp.acme.example",
+   "ip_address": "10.10.2.114",
+   "u_application": {
+    "display_value": "Warehouse Scanners",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/5a4153b3e95f176c"
+   },
+   "owned_by": {
+    "display_value": "Hana Sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/ff86cc319d66e815"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/464942966f5842c3"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "d942644c248d31ec07f8d4f0f3ea0184",
+   "name": "wh-08",
+   "fqdn": "wh-08.corp.acme.example",
+   "ip_address": "10.10.2.115",
+   "u_application": {
+    "display_value": "Warehouse Scanners",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/20509c6208e895d7"
+   },
+   "owned_by": {
+    "display_value": "Hana Sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/3c6a3174113634a5"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/a52964ffc74cc890"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "c359810a71a6014c5f3c44dc5ef787b8",
+   "name": "wh-09",
+   "fqdn": "wh-09.corp.acme.example",
+   "ip_address": "10.10.2.116",
+   "u_application": {
+    "display_value": "Warehouse Scanners",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/65e58f345df06e8c"
+   },
+   "owned_by": {
+    "display_value": "hana sato",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/a6499cdc507b9072"
+   },
+   "support_group": {
+    "display_value": "Operations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/3fe68c9c4758367b"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "723ef466b43bd27f42a259a6c6641285",
+   "name": "intra-01",
+   "fqdn": "intra-01.corp.acme.example",
+   "ip_address": "10.10.2.117",
+   "u_application": {
+    "display_value": "Intranet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/ea9e5c8db1a8b71f"
+   },
+   "owned_by": {
+    "display_value": "Grace Kim",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/7dbf4bc1ffa623d0"
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/1f652a87333ee344"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "fc902838d8741408f7b217c7ae92ea71",
+   "name": "intra-02",
+   "fqdn": "intra-02.corp.acme.example",
+   "ip_address": "10.10.2.118",
+   "u_application": {
+    "display_value": "Intranet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/8ccc9cea109fd8ee"
+   },
+   "owned_by": {
+    "display_value": "Grace Kim",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/4a552ea08acbbe09"
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/4cc9f5f2e42e5037"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "cac4d0eb3373730efc31a5971f119c0f",
+   "name": "intra-03",
+   "fqdn": "intra-03.corp.acme.example",
+   "ip_address": "10.10.2.119",
+   "u_application": {
+    "display_value": "Intranet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/5c63b6f306ba8cd3"
+   },
+   "owned_by": {
+    "display_value": "Grace Kim",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/9280c5aa8dd4595b"
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/77a7e8b75e70f65f"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "68d0a2a8c4e7f7dd6929de738693fd9d",
+   "name": "INTRA-04.CORP.ACME.EXAMPLE",
+   "fqdn": "",
+   "ip_address": "10.10.2.120",
+   "u_application": {
+    "display_value": "Intranet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/12fc7a87a4704d48"
+   },
+   "owned_by": {
+    "display_value": "Grace Kim",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/7740d83173318749"
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/8471b4b0ae1b9f69"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "e924706980bbae526ec0126921084dd9",
+   "name": "ci-01.corp.acme.example",
+   "fqdn": "ci-01.corp.acme.example",
+   "ip_address": "10.10.2.121",
+   "u_application": {
+    "display_value": "CI/CD",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/2a26f7704ddb1b36"
+   },
+   "owned_by": {
+    "display_value": "Dev Patel",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/5299e5052976aab2"
+   },
+   "support_group": {
+    "display_value": "Engineering Productivity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/b596ca7cef4afa88"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "46426c458d03f17af4d375c1a29319fa",
+   "name": "ci-02",
+   "fqdn": "ci-02.corp.acme.example",
+   "ip_address": "10.10.2.122",
+   "u_application": {
+    "display_value": "CI/CD",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/17eaec838892042f"
+   },
+   "owned_by": {
+    "display_value": "Dev Patel",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/a417c09380a8a23d"
+   },
+   "support_group": {
+    "display_value": "Engineering Productivity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/9780c2152b2bb8e9"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "07437c3bdd20c3bfd342af080a8bb5b4",
+   "name": "ci-03",
+   "fqdn": "",
+   "ip_address": "10.10.2.123",
+   "u_application": {
+    "display_value": "CI/CD",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/93a74792c561b8dc"
+   },
+   "owned_by": {
+    "display_value": "Dev Patel",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/a6b0745843c07d43"
+   },
+   "support_group": {
+    "display_value": "Engineering Productivity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/c4576cc335f789bc"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "ce000af03eb051817ba245884d560a3d",
+   "name": "ci-04.corp.acme.example",
+   "fqdn": "ci-04.corp.acme.example",
+   "ip_address": "10.10.2.124",
+   "u_application": {
+    "display_value": "CI/CD",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/0f5675f8b048faa1"
+   },
+   "owned_by": {
+    "display_value": "Dev Patel",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/7089fc6d2877f5d9"
+   },
+   "support_group": {
+    "display_value": "Engineering Productivity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/7bf7e1d36a662fce"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Retired",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "586a346adc5be7d1fcef1972bbf483ce",
+   "name": "CI-05.CORP.ACME.EXAMPLE",
+   "fqdn": "ci-05.corp.acme.example",
+   "ip_address": "10.10.2.125",
+   "u_application": {
+    "display_value": "CI/CD",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/1b2ededb8fc85fc0"
+   },
+   "owned_by": {
+    "display_value": "Dev Patel",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/3de2885951b1943c"
+   },
+   "support_group": {
+    "display_value": "Engineering Productivity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/1f5d988f776abf09"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "dd84caccf67294643f8ea40a6b0ae0e3",
+   "name": "ci-06.corp.acme.example",
+   "fqdn": "",
+   "ip_address": "10.10.2.126",
+   "u_application": {
+    "display_value": "CI/CD",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/500e15c0b89bdf7f"
+   },
+   "owned_by": {
+    "display_value": "dev patel",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/c35bec2c3098f7b2"
+   },
+   "support_group": {
+    "display_value": "Engineering Productivity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/7f8e548328caaa1d"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "95560a2d3713b4663da06476f778c676",
+   "name": "ci-07",
+   "fqdn": "ci-07.corp.acme.example",
+   "ip_address": "10.10.2.127",
+   "u_application": {
+    "display_value": "CI/CD",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/98f6fd7f7eb162f1"
+   },
+   "owned_by": {
+    "display_value": "dev patel",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/d7c4fe9ce1e0fffc"
+   },
+   "support_group": {
+    "display_value": "Engineering Productivity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/ac2a4f71a77d95f1"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "5dae1201673ba8bdc38c1dec5da39a73",
+   "name": "ci-08",
+   "fqdn": "ci-08.corp.acme.example",
+   "ip_address": "10.10.2.128",
+   "u_application": {
+    "display_value": "CI/CD",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/31d4ee098fd33afc"
+   },
+   "owned_by": {
+    "display_value": "Dev Patel",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/8da004955cce5ba9"
+   },
+   "support_group": {
+    "display_value": "Engineering Productivity",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/12d2fa0649e1cd13"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Retired",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "20f0156a1e6a66289c6d52d5ae2e9af9",
+   "name": "mon-01.corp.acme.example",
+   "fqdn": "mon-01.corp.acme.example",
+   "ip_address": "10.10.2.129",
+   "u_application": {
+    "display_value": "Monitoring",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/8ece112856ce4b42"
+   },
+   "owned_by": {
+    "display_value": "Dev Patel",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/5d986115f05eeefe"
+   },
+   "support_group": {
+    "display_value": "SRE",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/24eeb4a6c14565c7"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "74fd33d184f2fd0f79474bfacdd0b4d4",
+   "name": "mon-02",
+   "fqdn": "",
+   "ip_address": "10.10.2.130",
+   "u_application": {
+    "display_value": "Monitoring",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/53f591dc23c8afdb"
+   },
+   "owned_by": {
+    "display_value": "",
+    "link": ""
+   },
+   "support_group": {
+    "display_value": "SRE",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/9cf20859ee6e2e72"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "7d66971e88476c56827c9f8cd40ac5e9",
+   "name": "mon-03.corp.acme.example",
+   "fqdn": "",
+   "ip_address": "10.10.2.131",
+   "u_application": {
+    "display_value": "Monitoring",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/54cc1e2a5e4cb287"
+   },
+   "owned_by": {
+    "display_value": "Dev Patel",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/1c0f0bdcac7e937c"
+   },
+   "support_group": {
+    "display_value": "SRE",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/6aa26216fada98f5"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "f8d8b7f1c86c6544a7d4cf50f791f1e5",
+   "name": "mon-04.corp.acme.example",
+   "fqdn": "mon-04.corp.acme.example",
+   "ip_address": "10.10.2.132",
+   "u_application": {
+    "display_value": "Monitoring",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/7afeb1149561c813"
+   },
+   "owned_by": {
+    "display_value": "",
+    "link": ""
+   },
+   "support_group": {
+    "display_value": "SRE",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/863417182ba6adb3"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "6b352f85504e268770e7e75604d9145e",
+   "name": "mon-05",
+   "fqdn": "mon-05.corp.acme.example",
+   "ip_address": "10.10.2.133",
+   "u_application": {
+    "display_value": "Monitoring",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/80773e33690e7e62"
+   },
+   "owned_by": {
+    "display_value": "dev patel",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/9c89d374c66495a7"
+   },
+   "support_group": {
+    "display_value": "SRE",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/78bb22a5eba742d2"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "2c55aef7f4e9573450521700607796a3",
+   "name": "mon-06",
+   "fqdn": "mon-06.corp.acme.example",
+   "ip_address": "10.10.2.134",
+   "u_application": {
+    "display_value": "Monitoring",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/5ab28d4a8bd88fcd"
+   },
+   "owned_by": {
+    "display_value": "Dev Patel",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/c5a11f5cad05b912"
+   },
+   "support_group": {
+    "display_value": "SRE",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/b88e830fde1e994a"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "c56bad4c4c3077c4fb756923f910abb3",
+   "name": "partner-01",
+   "fqdn": "partner-01.corp.acme.example",
+   "ip_address": "10.10.2.135",
+   "u_application": {
+    "display_value": "Partner API",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/7d2f4e58b47a1c5b"
+   },
+   "owned_by": {
+    "display_value": "Ivan Petrov",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/7ad465a15129950d"
+   },
+   "support_group": {
+    "display_value": "Integrations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/8f7c1d59594b2a3a"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "cdfb4db9c5e78b23f4613f09585abefb",
+   "name": "partner-02",
+   "fqdn": "partner-02.corp.acme.example",
+   "ip_address": "10.10.2.136",
+   "u_application": {
+    "display_value": "Partner API",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/b6d1f6bbf48f709c"
+   },
+   "owned_by": {
+    "display_value": "Ivan Petrov",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/58ab4778143b45e3"
+   },
+   "support_group": {
+    "display_value": "Integrations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/713f8f8cec8be537"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "9d9d028e1bf645f6232452114588fc1b",
+   "name": "partner-03.corp.acme.example",
+   "fqdn": "partner-03.corp.acme.example",
+   "ip_address": "10.10.2.137",
+   "u_application": {
+    "display_value": "Partner API",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/87f255d6e7ba26ac"
+   },
+   "owned_by": {
+    "display_value": "Ivan Petrov",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/a35055e439c59df9"
+   },
+   "support_group": {
+    "display_value": "Integrations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/0d700ea43b9b2d45"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "286ed390edd97a1afa585b278ce3e7c3",
+   "name": "partner-04",
+   "fqdn": "",
+   "ip_address": "10.10.2.138",
+   "u_application": {
+    "display_value": "",
+    "link": ""
+   },
+   "owned_by": {
+    "display_value": "Ivan Petrov",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/79c773a0e0decc3d"
+   },
+   "support_group": {
+    "display_value": "Integrations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/a689b4247a3a10e1"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "88ffbd403b72c86d92fa675fa6fd0cb1",
+   "name": "partner-05.corp.acme.example",
+   "fqdn": "partner-05.corp.acme.example",
+   "ip_address": "10.10.2.139",
+   "u_application": {
+    "display_value": "Partner API",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/2cd10b9febe5841f"
+   },
+   "owned_by": {
+    "display_value": "Ivan Petrov",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/e1dace6a6afa828c"
+   },
+   "support_group": {
+    "display_value": "Integrations",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/2d007d05d66d4627"
+   },
+   "u_data_classification": "Confidential",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "df4e713ef64e3dfcbfbeac7aefc59738",
+   "name": "fax-01.corp.acme.example",
+   "fqdn": "fax-01.corp.acme.example",
+   "ip_address": "10.10.2.140",
+   "u_application": {
+    "display_value": "Legacy Fax Gateway",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/9a4ffc0c9165f2ed"
+   },
+   "owned_by": {
+    "display_value": "",
+    "link": ""
+   },
+   "support_group": {
+    "display_value": "Telephony",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/edaf37661b780ede"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "225aed6cf0458043e3a68a707e710b55",
+   "name": "fax-02.corp.acme.example",
+   "fqdn": "fax-02.corp.acme.example",
+   "ip_address": "10.10.2.141",
+   "u_application": {
+    "display_value": "Legacy Fax Gateway",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/54a7b69b1cd66b09"
+   },
+   "owned_by": {
+    "display_value": "",
+    "link": ""
+   },
+   "support_group": {
+    "display_value": "Telephony",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/bb2aa1462999394c"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "2ced3c0d317304b5c1dd484aaca58d95",
+   "name": "sbx-01",
+   "fqdn": "sbx-01.corp.acme.example",
+   "ip_address": "10.10.2.142",
+   "u_application": {
+    "display_value": "Analytics Sandbox",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/d3b59af767ce378f"
+   },
+   "owned_by": {
+    "display_value": "wei zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/83e96ef46d7df5d0"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/1634725b53f30073"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "725d42593c4b1eec6231ee7342c2d2eb",
+   "name": "sbx-02.corp.acme.example",
+   "fqdn": "sbx-02.corp.acme.example",
+   "ip_address": "10.10.2.143",
+   "u_application": {
+    "display_value": "Analytics Sandbox",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/92a81713b90ed44b"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/42f525b902ed73ce"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/5c0b9b10a757cb10"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "c5144d98b41c504fe346f415e5267a2b",
+   "name": "sbx-03",
+   "fqdn": "sbx-03.corp.acme.example",
+   "ip_address": "10.10.2.144",
+   "u_application": {
+    "display_value": "Analytics Sandbox",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/f0cd7f05ea87855e"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/5e175b664b87959f"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/3889936a9d5817e8"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "78883058e9ad0e9b8c9aa1e9b3b26337",
+   "name": "sbx-04.corp.acme.example",
+   "fqdn": "",
+   "ip_address": "10.10.2.145",
+   "u_application": {
+    "display_value": "Analytics Sandbox",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/3f59e4f2c3093b6e"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/c1369c65ae2ae341"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/df85c77798874bfe"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "8167999fe723ada38c32bdb2d42a895e",
+   "name": "sbx-05",
+   "fqdn": "sbx-05.corp.acme.example",
+   "ip_address": "10.10.2.146",
+   "u_application": {
+    "display_value": "Analytics Sandbox",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/53ff84612a1f1b61"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/85351a69dabf984e"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/1dc1e7eb711c7673"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "74f0beae6a5943ce836435e321c71aa3",
+   "name": "sbx-06",
+   "fqdn": "sbx-06.corp.acme.example",
+   "ip_address": "10.10.2.147",
+   "u_application": {
+    "display_value": "Analytics Sandbox",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/ce920136ac3a812f"
+   },
+   "owned_by": {
+    "display_value": "Wei Zhang",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/b928e23f4ee4334e"
+   },
+   "support_group": {
+    "display_value": "Data Platform",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/655ce5080592bfa5"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "0f6ce9bffe7ee3628a89b0f0105291d3",
+   "name": "KIOSK-01.CORP.ACME.EXAMPLE",
+   "fqdn": "",
+   "ip_address": "10.10.2.148",
+   "u_application": {
+    "display_value": "Kiosk Fleet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/497ec6d1081fc6dc"
+   },
+   "owned_by": {
+    "display_value": "",
+    "link": ""
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/2e13418d68ab80ea"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "eac80da1de9f6f5b72d3545861ea2f30",
+   "name": "kiosk-02.corp.acme.example",
+   "fqdn": "kiosk-02.corp.acme.example",
+   "ip_address": "10.10.2.149",
+   "u_application": {
+    "display_value": "Kiosk Fleet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/dfe2c0a0a96b3c42"
+   },
+   "owned_by": {
+    "display_value": "Grace Kim",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/220b9ea98a0f9508"
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/dc3bbdd8a74e02a9"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "05d1fb63c194f97f00e3a026d5b6de85",
+   "name": "kiosk-03.corp.acme.example",
+   "fqdn": "kiosk-03.corp.acme.example",
+   "ip_address": "10.10.2.150",
+   "u_application": {
+    "display_value": "Kiosk Fleet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/882ccd1e6c93a791"
+   },
+   "owned_by": {
+    "display_value": "Grace Kim",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/d2c7bffb6118433b"
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/3f5cf2f33acb43a3"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "9d6b9b626b535a19a902b73fcf39f648",
+   "name": "kiosk-04.corp.acme.example",
+   "fqdn": "kiosk-04.corp.acme.example",
+   "ip_address": "10.10.3.151",
+   "u_application": {
+    "display_value": "Kiosk Fleet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/1139fa1234c1c3ea"
+   },
+   "owned_by": {
+    "display_value": "Grace Kim",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/980cb95c19d45deb"
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/7249f62c08987462"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Linux Red Hat",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "80ff517323dfecd70e731dd7c6ac1b04",
+   "name": "kiosk-05.corp.acme.example",
+   "fqdn": "",
+   "ip_address": "10.10.3.152",
+   "u_application": {
+    "display_value": "Kiosk Fleet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/51a3ac26937bf79b"
+   },
+   "owned_by": {
+    "display_value": "Grace Kim",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/991121e793d563ae"
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/ac2b0cfcc5c51060"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Retired",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "0f9aeb7046707cd64ceda16469df14e9",
+   "name": "kiosk-06",
+   "fqdn": "kiosk-06.corp.acme.example",
+   "ip_address": "10.10.3.153",
+   "u_application": {
+    "display_value": "Kiosk Fleet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/e95d2761bc36dc59"
+   },
+   "owned_by": {
+    "display_value": "Grace Kim",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/a04116122cd58759"
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/6d5d0477adc29178"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2022 Datacenter",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "263320186883ac6e6a944054b2414482",
+   "name": "kiosk-07",
+   "fqdn": "kiosk-07.corp.acme.example",
+   "ip_address": "10.10.3.154",
+   "u_application": {
+    "display_value": "Kiosk Fleet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/7938878a89b5aab0"
+   },
+   "owned_by": {
+    "display_value": "Grace Kim",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/d96e684f3db0174e"
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/4cfd0fc139b02e2a"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "414765063e2bf9c9636f6e5c2253e706",
+   "name": "kiosk-08",
+   "fqdn": "kiosk-08.corp.acme.example",
+   "ip_address": "10.10.3.155",
+   "u_application": {
+    "display_value": "Kiosk Fleet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/73253aa3ec170298"
+   },
+   "owned_by": {
+    "display_value": "Grace Kim",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/5efeef4fd8ddbbc0"
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/891f691217abb863"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Ubuntu",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "b96c1163966be275c2fe8954cdfd9531",
+   "name": "kiosk-09",
+   "fqdn": "kiosk-09.corp.acme.example",
+   "ip_address": "10.10.3.156",
+   "u_application": {
+    "display_value": "Kiosk Fleet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/de95d6953579c143"
+   },
+   "owned_by": {
+    "display_value": "",
+    "link": ""
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/553d2625e8334da5"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Installed",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  },
+  {
+   "sys_id": "ea18d32c7a9a8ef5c11bd1c4ffe3f366",
+   "name": "kiosk-10",
+   "fqdn": "kiosk-10.corp.acme.example",
+   "ip_address": "10.10.3.157",
+   "u_application": {
+    "display_value": "Kiosk Fleet",
+    "link": "https://acme.service-now.com/api/now/table/cmdb_ci_appl/6589ada1345af934"
+   },
+   "owned_by": {
+    "display_value": "Grace Kim",
+    "link": "https://acme.service-now.com/api/now/table/sys_user/3d44cb2cea45ba41"
+   },
+   "support_group": {
+    "display_value": "Workplace",
+    "link": "https://acme.service-now.com/api/now/table/sys_user_group/52555c758d55119e"
+   },
+   "u_data_classification": "Internal",
+   "install_status": "Retired",
+   "os": "Windows 2019 Standard",
+   "sys_class_name": "cmdb_ci_linux_server"
+  }
+ ]
+}

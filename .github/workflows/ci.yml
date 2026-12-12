@@ -30,6 +30,135 @@ jobs:
       - name: End-to-end demo
         run: make demo
 
+  self-hosting:
+    # `rewrap up` from nothing: builds the image, starts PostgreSQL, the
+    # server and an agent, registers the agent and completes a first scan
+    # through the server. Fails if any step does.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Build the image
+        run: docker build -t rewrap:ci --build-arg VERSION=ci .
+      - name: rewrap up
+        run: |
+          go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap
+          start=$(date +%s)
+          "$RUNNER_TEMP/rewrap" up --dir "$RUNNER_TEMP/stack" --image rewrap:ci | tee "$RUNNER_TEMP/up.log"
+          echo "rewrap up took $(( $(date +%s) - start ))s (images already local)"
+          grep -q "First scan:   score" "$RUNNER_TEMP/up.log"
+          curl -fsS http://127.0.0.1:8080/healthz
+          # A second run reuses the installation: same token, agent still online.
+          "$RUNNER_TEMP/rewrap" up --dir "$RUNNER_TEMP/stack" --no-scan | grep -q "Rewrap is running"
+      - name: Logs
+        if: failure()
+        run: docker compose --project-directory "$RUNNER_TEMP/stack" logs
+      - name: Clean up
+        if: always()
+        run: docker compose --project-directory "$RUNNER_TEMP/stack" down -v || true
+
+  packages:
+    # .deb and .rpm: built reproducibly, installed in clean Debian and Rocky
+    # Linux containers, and the .deb run as a real systemd service; each time
+    # the agent completes a scan job against a server.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Build packages (twice, to check they are reproducible)
+        run: |
+          TARGETS="linux/amd64 linux/arm64" scripts/release-build.sh v0.0.0-ci dist
+          scripts/package-linux.sh v0.0.0-ci dist
+          (cd dist && sha256sum *.deb *.rpm) > first.sums
+          scripts/package-linux.sh v0.0.0-ci dist
+          (cd dist && sha256sum --check --strict ../first.sums)
+      - name: Install and run
+        run: TEST_SYSTEMD=1 scripts/test-packages.sh dist
+
+  homebrew:
+    # The release formula installed from a local tap on macOS, and the agent
+    # run with `brew services` until it completes a scan job.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Install with Homebrew and run as a service
+        run: scripts/test-homebrew.sh
+
+  msi:
+    # The Windows installer: built on Linux with wixl, as releases are, then
+    # installed on Windows; the agent runs as the RewrapAgent service until
+    # it completes a scan job, and uninstalling removes it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Build the MSI
+        run: |
+          sudo apt-get install -y -qq wixl >/dev/null
+          TARGETS=windows/amd64 scripts/release-build.sh v0.0.0-ci dist
+          scripts/package-windows.sh v0.0.0-ci dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: msi
+          path: dist/*.msi
+  msi-install:
+    needs: msi
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: msi
+          path: dist
+      - name: Install, enroll, run as a service, uninstall
+        shell: pwsh
+        run: scripts/test-msi.ps1 -Msi (Get-ChildItem dist/*.msi).FullName
+
+  ui-e2e:
+    # The web UI in a real browser, against a real server and agent: the
+    # setup guide (sign in, name, sources, agent token, enroll, first scan)
+    # owner import and ticket sync on the Plan page, and the Trends page. No
+    # console errors allowed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Build
+        run: |
+          for c in rewrap rewrap-server rewrap-agent; do go build -o "$RUNNER_TEMP/bin/$c" "./cmd/$c"; done
+          go build -o "$RUNNER_TEMP/bin/faketracker" ./internal/faketracker
+      - name: Install Playwright and Chromium
+        working-directory: server/ui/e2e
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: Setup guide, end to end
+        run: mkdir -p "$RUNNER_TEMP/shots" && SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/wizard.mjs "$RUNNER_TEMP/bin"
+      - name: Owner import, end to end
+        run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/owners.mjs "$RUNNER_TEMP/bin"
+      - name: Ticket sync (fake ServiceNow), end to end
+        run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/tickets.mjs "$RUNNER_TEMP/bin"
+      - name: Trends (13 weeks of history), end to end
+        run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/trends.mjs "$RUNNER_TEMP/bin"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: setup-guide-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
   install-script:
     # install.sh against the latest real release, with each way it checks a
     # download, on Linux and macOS.

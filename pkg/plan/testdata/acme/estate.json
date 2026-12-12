@@ -1,0 +1,908 @@
+[
+ {
+  "host": "pay-api-01.corp.acme.example",
+  "app": "Payments API",
+  "owner": "Priya Shah",
+  "has_app": true
+ },
+ {
+  "host": "pay-api-02",
+  "app": "Payments API",
+  "owner": "Priya Shah",
+  "has_app": true
+ },
+ {
+  "host": "pay-api-03.corp.acme.example",
+  "app": "Payments API",
+  "owner": "Priya Shah",
+  "has_app": true
+ },
+ {
+  "host": "pay-api-05.corp.acme.example",
+  "app": "Payments API",
+  "owner": "Priya Shah",
+  "has_app": true
+ },
+ {
+  "host": "pay-api-06",
+  "app": "Payments API",
+  "owner": "Priya Shah",
+  "has_app": true
+ },
+ {
+  "host": "vault-01",
+  "app": "Card Vault",
+  "owner": "Priya Shah",
+  "has_app": true
+ },
+ {
+  "host": "vault-02.corp.acme.example",
+  "app": "Card Vault",
+  "owner": "Priya Shah",
+  "has_app": true
+ },
+ {
+  "host": "vault-03",
+  "app": "Card Vault",
+  "owner": "Priya Shah",
+  "has_app": false
+ },
+ {
+  "host": "portal-01",
+  "app": "Customer Portal",
+  "owner": "Marco Rossi",
+  "has_app": true
+ },
+ {
+  "host": "portal-02.corp.acme.example",
+  "app": "Customer Portal",
+  "owner": "Marco Rossi",
+  "has_app": true
+ },
+ {
+  "host": "portal-03.corp.acme.example",
+  "app": "Customer Portal",
+  "owner": "Marco Rossi",
+  "has_app": true
+ },
+ {
+  "host": "portal-04",
+  "app": "Customer Portal",
+  "owner": "Marco Rossi",
+  "has_app": true
+ },
+ {
+  "host": "portal-05",
+  "app": "Customer Portal",
+  "owner": "Marco Rossi",
+  "has_app": true
+ },
+ {
+  "host": "portal-06.corp.acme.example",
+  "app": "Customer Portal",
+  "owner": "Marco Rossi",
+  "has_app": true
+ },
+ {
+  "host": "portal-07",
+  "app": "Customer Portal",
+  "owner": "Marco Rossi",
+  "has_app": true
+ },
+ {
+  "host": "portal-08.corp.acme.example",
+  "app": "Customer Portal",
+  "owner": "Marco Rossi",
+  "has_app": true
+ },
+ {
+  "host": "mob-01.corp.acme.example",
+  "app": "Mobile Backend",
+  "owner": "Marco Rossi",
+  "has_app": true
+ },
+ {
+  "host": "mob-03",
+  "app": "Mobile Backend",
+  "owner": "Marco Rossi",
+  "has_app": true
+ },
+ {
+  "host": "mob-04",
+  "app": "Mobile Backend",
+  "owner": "Marco Rossi",
+  "has_app": true
+ },
+ {
+  "host": "mob-05",
+  "app": "Mobile Backend",
+  "owner": "Marco Rossi",
+  "has_app": true
+ },
+ {
+  "host": "mob-06.corp.acme.example",
+  "app": "Mobile Backend",
+  "owner": "Marco Rossi",
+  "has_app": true
+ },
+ {
+  "host": "hr-01.corp.acme.example",
+  "app": "HR System",
+  "owner": "Tom Becker",
+  "has_app": true
+ },
+ {
+  "host": "hr-02",
+  "app": "HR System",
+  "owner": "Tom Becker",
+  "has_app": true
+ },
+ {
+  "host": "hr-03",
+  "app": "HR System",
+  "owner": "Tom Becker",
+  "has_app": true
+ },
+ {
+  "host": "hr-04",
+  "app": "HR System",
+  "owner": "Tom Becker",
+  "has_app": true
+ },
+ {
+  "host": "payroll-01",
+  "app": "Payroll",
+  "owner": "Ana Ruiz",
+  "has_app": true
+ },
+ {
+  "host": "payroll-02",
+  "app": "Payroll",
+  "owner": "Ana Ruiz",
+  "has_app": true
+ },
+ {
+  "host": "payroll-03",
+  "app": "Payroll",
+  "owner": "Ana Ruiz",
+  "has_app": true
+ },
+ {
+  "host": "dl-01",
+  "app": "Data Lake",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "dl-02",
+  "app": "Data Lake",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "dl-03.corp.acme.example",
+  "app": "Data Lake",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "dl-04",
+  "app": "Data Lake",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "dl-05",
+  "app": "Data Lake",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "dl-06.corp.acme.example",
+  "app": "Data Lake",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "dl-07",
+  "app": "Data Lake",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "dl-08",
+  "app": "Data Lake",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "dl-09",
+  "app": "Data Lake",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "dl-10",
+  "app": "Data Lake",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "dl-11.corp.acme.example",
+  "app": "Data Lake",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "dl-12.corp.acme.example",
+  "app": "Data Lake",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "rpt-01.corp.acme.example",
+  "app": "Reporting",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "rpt-02",
+  "app": "Reporting",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "rpt-03.corp.acme.example",
+  "app": "Reporting",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "rpt-04.corp.acme.example",
+  "app": "Reporting",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "rpt-05",
+  "app": "Reporting",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "mail-01",
+  "app": "Corporate Email",
+  "owner": "Sam Okafor",
+  "has_app": true
+ },
+ {
+  "host": "mail-02",
+  "app": "Corporate Email",
+  "owner": "Sam Okafor",
+  "has_app": true
+ },
+ {
+  "host": "mail-03",
+  "app": "Corporate Email",
+  "owner": "Sam Okafor",
+  "has_app": true
+ },
+ {
+  "host": "mail-04.corp.acme.example",
+  "app": "Corporate Email",
+  "owner": "Sam Okafor",
+  "has_app": true
+ },
+ {
+  "host": "vpn-01",
+  "app": "VPN",
+  "owner": "Kofi Mensah",
+  "has_app": true
+ },
+ {
+  "host": "vpn-02.corp.acme.example",
+  "app": "VPN",
+  "owner": "Kofi Mensah",
+  "has_app": true
+ },
+ {
+  "host": "vpn-03",
+  "app": "VPN",
+  "owner": "Kofi Mensah",
+  "has_app": true
+ },
+ {
+  "host": "dc-01.corp.acme.example",
+  "app": "Identity (AD)",
+  "owner": "Kofi Mensah",
+  "has_app": true
+ },
+ {
+  "host": "dc-02.corp.acme.example",
+  "app": "Identity (AD)",
+  "owner": "Kofi Mensah",
+  "has_app": true
+ },
+ {
+  "host": "dc-03.corp.acme.example",
+  "app": "Identity (AD)",
+  "owner": "Kofi Mensah",
+  "has_app": true
+ },
+ {
+  "host": "dc-04.corp.acme.example",
+  "app": "Identity (AD)",
+  "owner": "Kofi Mensah",
+  "has_app": true
+ },
+ {
+  "host": "dc-05",
+  "app": "Identity (AD)",
+  "owner": "Kofi Mensah",
+  "has_app": true
+ },
+ {
+  "host": "dc-06.corp.acme.example",
+  "app": "Identity (AD)",
+  "owner": "Kofi Mensah",
+  "has_app": true
+ },
+ {
+  "host": "bkp-01",
+  "app": "Backup Service",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "bkp-02.corp.acme.example",
+  "app": "Backup Service",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "bkp-03",
+  "app": "Backup Service",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "bkp-04.corp.acme.example",
+  "app": "Backup Service",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "bkp-05",
+  "app": "Backup Service",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "bkp-06",
+  "app": "Backup Service",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "bkp-07.corp.acme.example",
+  "app": "Backup Service",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "bkp-08",
+  "app": "Backup Service",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "fs-01.corp.acme.example",
+  "app": "File Shares",
+  "owner": "Lee Chen",
+  "has_app": false
+ },
+ {
+  "host": "fs-02.corp.acme.example",
+  "app": "File Shares",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "fs-03.corp.acme.example",
+  "app": "File Shares",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "fs-04.corp.acme.example",
+  "app": "File Shares",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "fs-05",
+  "app": "File Shares",
+  "owner": "Lee Chen",
+  "has_app": false
+ },
+ {
+  "host": "fs-06",
+  "app": "File Shares",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "fs-08.corp.acme.example",
+  "app": "File Shares",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "fs-09",
+  "app": "File Shares",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "fs-10.corp.acme.example",
+  "app": "File Shares",
+  "owner": "Lee Chen",
+  "has_app": true
+ },
+ {
+  "host": "crm-01.corp.acme.example",
+  "app": "CRM",
+  "owner": "Julia Novak",
+  "has_app": true
+ },
+ {
+  "host": "crm-02",
+  "app": "CRM",
+  "owner": "Julia Novak",
+  "has_app": true
+ },
+ {
+  "host": "crm-03",
+  "app": "CRM",
+  "owner": "Julia Novak",
+  "has_app": true
+ },
+ {
+  "host": "crm-04",
+  "app": "CRM",
+  "owner": "Julia Novak",
+  "has_app": true
+ },
+ {
+  "host": "crm-05.corp.acme.example",
+  "app": "CRM",
+  "owner": "Julia Novak",
+  "has_app": true
+ },
+ {
+  "host": "bill-01",
+  "app": "Billing",
+  "owner": "Julia Novak",
+  "has_app": true
+ },
+ {
+  "host": "bill-02.corp.acme.example",
+  "app": "Billing",
+  "owner": "Julia Novak",
+  "has_app": true
+ },
+ {
+  "host": "bill-03",
+  "app": "Billing",
+  "owner": "Julia Novak",
+  "has_app": true
+ },
+ {
+  "host": "bill-04",
+  "app": "Billing",
+  "owner": "Julia Novak",
+  "has_app": true
+ },
+ {
+  "host": "bill-05.corp.acme.example",
+  "app": "Billing",
+  "owner": "Julia Novak",
+  "has_app": true
+ },
+ {
+  "host": "bill-06",
+  "app": "Billing",
+  "owner": "Julia Novak",
+  "has_app": true
+ },
+ {
+  "host": "erp-01.corp.acme.example",
+  "app": "ERP",
+  "owner": "Olu Adeyemi",
+  "has_app": true
+ },
+ {
+  "host": "erp-02.corp.acme.example",
+  "app": "ERP",
+  "owner": "Olu Adeyemi",
+  "has_app": true
+ },
+ {
+  "host": "erp-03",
+  "app": "ERP",
+  "owner": "Olu Adeyemi",
+  "has_app": true
+ },
+ {
+  "host": "erp-04.corp.acme.example",
+  "app": "ERP",
+  "owner": "Olu Adeyemi",
+  "has_app": true
+ },
+ {
+  "host": "erp-05",
+  "app": "ERP",
+  "owner": "Olu Adeyemi",
+  "has_app": true
+ },
+ {
+  "host": "erp-06.corp.acme.example",
+  "app": "ERP",
+  "owner": "Olu Adeyemi",
+  "has_app": true
+ },
+ {
+  "host": "erp-07",
+  "app": "ERP",
+  "owner": "Olu Adeyemi",
+  "has_app": true
+ },
+ {
+  "host": "erp-08",
+  "app": "ERP",
+  "owner": "Olu Adeyemi",
+  "has_app": true
+ },
+ {
+  "host": "erp-09.corp.acme.example",
+  "app": "ERP",
+  "owner": "Olu Adeyemi",
+  "has_app": true
+ },
+ {
+  "host": "erp-10",
+  "app": "ERP",
+  "owner": "Olu Adeyemi",
+  "has_app": true
+ },
+ {
+  "host": "log-01",
+  "app": "Logistics",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "log-02",
+  "app": "Logistics",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "log-03.corp.acme.example",
+  "app": "Logistics",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "log-04",
+  "app": "Logistics",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "log-05",
+  "app": "Logistics",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "log-07",
+  "app": "Logistics",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "wh-01",
+  "app": "Warehouse Scanners",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "wh-02.corp.acme.example",
+  "app": "Warehouse Scanners",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "wh-03.corp.acme.example",
+  "app": "Warehouse Scanners",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "wh-04.corp.acme.example",
+  "app": "Warehouse Scanners",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "wh-05.corp.acme.example",
+  "app": "Warehouse Scanners",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "wh-06",
+  "app": "Warehouse Scanners",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "wh-07",
+  "app": "Warehouse Scanners",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "wh-08",
+  "app": "Warehouse Scanners",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "wh-09",
+  "app": "Warehouse Scanners",
+  "owner": "Hana Sato",
+  "has_app": true
+ },
+ {
+  "host": "intra-01.corp.acme.example",
+  "app": "Intranet",
+  "owner": "Grace Kim",
+  "has_app": true
+ },
+ {
+  "host": "intra-02.corp.acme.example",
+  "app": "Intranet",
+  "owner": "Grace Kim",
+  "has_app": true
+ },
+ {
+  "host": "intra-03.corp.acme.example",
+  "app": "Intranet",
+  "owner": "Grace Kim",
+  "has_app": true
+ },
+ {
+  "host": "intra-04",
+  "app": "Intranet",
+  "owner": "Grace Kim",
+  "has_app": true
+ },
+ {
+  "host": "ci-01",
+  "app": "CI/CD",
+  "owner": "Dev Patel",
+  "has_app": true
+ },
+ {
+  "host": "ci-02",
+  "app": "CI/CD",
+  "owner": "Dev Patel",
+  "has_app": true
+ },
+ {
+  "host": "ci-03.corp.acme.example",
+  "app": "CI/CD",
+  "owner": "Dev Patel",
+  "has_app": true
+ },
+ {
+  "host": "ci-05",
+  "app": "CI/CD",
+  "owner": "Dev Patel",
+  "has_app": true
+ },
+ {
+  "host": "ci-06",
+  "app": "CI/CD",
+  "owner": "Dev Patel",
+  "has_app": true
+ },
+ {
+  "host": "ci-07",
+  "app": "CI/CD",
+  "owner": "Dev Patel",
+  "has_app": true
+ },
+ {
+  "host": "mon-01.corp.acme.example",
+  "app": "Monitoring",
+  "owner": "Dev Patel",
+  "has_app": true
+ },
+ {
+  "host": "mon-02",
+  "app": "Monitoring",
+  "owner": "Dev Patel",
+  "has_app": true
+ },
+ {
+  "host": "mon-03.corp.acme.example",
+  "app": "Monitoring",
+  "owner": "Dev Patel",
+  "has_app": true
+ },
+ {
+  "host": "mon-04",
+  "app": "Monitoring",
+  "owner": "Dev Patel",
+  "has_app": true
+ },
+ {
+  "host": "mon-05.corp.acme.example",
+  "app": "Monitoring",
+  "owner": "Dev Patel",
+  "has_app": true
+ },
+ {
+  "host": "mon-06.corp.acme.example",
+  "app": "Monitoring",
+  "owner": "Dev Patel",
+  "has_app": true
+ },
+ {
+  "host": "partner-01",
+  "app": "Partner API",
+  "owner": "Ivan Petrov",
+  "has_app": true
+ },
+ {
+  "host": "partner-02.corp.acme.example",
+  "app": "Partner API",
+  "owner": "Ivan Petrov",
+  "has_app": true
+ },
+ {
+  "host": "partner-03",
+  "app": "Partner API",
+  "owner": "Ivan Petrov",
+  "has_app": true
+ },
+ {
+  "host": "partner-04.corp.acme.example",
+  "app": "Partner API",
+  "owner": "Ivan Petrov",
+  "has_app": false
+ },
+ {
+  "host": "partner-05.corp.acme.example",
+  "app": "Partner API",
+  "owner": "Ivan Petrov",
+  "has_app": true
+ },
+ {
+  "host": "fax-01",
+  "app": "Legacy Fax Gateway",
+  "owner": "",
+  "has_app": true
+ },
+ {
+  "host": "fax-02.corp.acme.example",
+  "app": "Legacy Fax Gateway",
+  "owner": "",
+  "has_app": true
+ },
+ {
+  "host": "sbx-01.corp.acme.example",
+  "app": "Analytics Sandbox",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "sbx-02",
+  "app": "Analytics Sandbox",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "sbx-03.corp.acme.example",
+  "app": "Analytics Sandbox",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "sbx-04.corp.acme.example",
+  "app": "Analytics Sandbox",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "sbx-05.corp.acme.example",
+  "app": "Analytics Sandbox",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "sbx-06.corp.acme.example",
+  "app": "Analytics Sandbox",
+  "owner": "Wei Zhang",
+  "has_app": true
+ },
+ {
+  "host": "kiosk-01.corp.acme.example",
+  "app": "Kiosk Fleet",
+  "owner": "Grace Kim",
+  "has_app": true
+ },
+ {
+  "host": "kiosk-02",
+  "app": "Kiosk Fleet",
+  "owner": "Grace Kim",
+  "has_app": true
+ },
+ {
+  "host": "kiosk-03",
+  "app": "Kiosk Fleet",
+  "owner": "Grace Kim",
+  "has_app": true
+ },
+ {
+  "host": "kiosk-04",
+  "app": "Kiosk Fleet",
+  "owner": "Grace Kim",
+  "has_app": true
+ },
+ {
+  "host": "kiosk-06",
+  "app": "Kiosk Fleet",
+  "owner": "Grace Kim",
+  "has_app": true
+ },
+ {
+  "host": "kiosk-07.corp.acme.example",
+  "app": "Kiosk Fleet",
+  "owner": "Grace Kim",
+  "has_app": true
+ },
+ {
+  "host": "kiosk-08",
+  "app": "Kiosk Fleet",
+  "owner": "Grace Kim",
+  "has_app": true
+ },
+ {
+  "host": "kiosk-09.corp.acme.example",
+  "app": "Kiosk Fleet",
+  "owner": "Grace Kim",
+  "has_app": true
+ },
+ {
+  "host": "jenkins-old.corp.acme.example",
+  "app": null,
+  "owner": null,
+  "has_app": false
+ },
+ {
+  "host": "test-vm-42",
+  "app": null,
+  "owner": null,
+  "has_app": false
+ },
+ {
+  "host": "marketing-share.corp.acme.example",
+  "app": null,
+  "owner": null,
+  "has_app": false
+ }
+]

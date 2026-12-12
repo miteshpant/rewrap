@@ -4,6 +4,68 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+### Added
+
+- **`rewrap up`: a team server in one command.** With Docker installed, it
+  starts PostgreSQL, the server and an agent, registers the agent, runs a
+  first scan through the server and prints the result. Secrets are generated
+  once and kept; the web UI listens on 127.0.0.1 only. `--scan` points the
+  agent at a folder (read-only). See docs/control-plane.md.
+- **Agent installers for Linux, macOS and Windows.** Releases include `.deb`
+  and `.rpm` packages with a hardened systemd service that runs the agent as
+  its own `rewrap` user, and a Windows `.msi` that registers the
+  `RewrapAgent` service. The Homebrew formula gains `brew services` support.
+  `rewrap-agent enroll` sets the server, sources and token in one command,
+  reading the token so it stays out of shell history.
+- **Run Rewrap for your team**: a one-page guide (docs/team-guide.md) from
+  install to the first tickets, with backups, upgrades and what to do when
+  something goes wrong. `rewrap up` now writes `config/server.json` for team
+  settings (tickets, single sign-on, audit forwarding) and passes Jira,
+  ServiceNow and single sign-on credentials from `.env` to the server.
+  From following it as a first-time user: the setup guide now opens on
+  first sign-in after `rewrap up` too; sign-in accepts the token pasted with
+  its quotes from `.env`; the Agents page shows the enroll commands; the
+  Jobs form picks an online agent; a ticket sync that fails says so instead
+  of "nothing to change"; errors in the server's configuration file name
+  the line and column; the board report uses the organization name from
+  the setup guide; and the agent started by `rewrap up` keeps a fixed host
+  name, so its findings stay matched to their owner.
+- **Setup guide in the web UI.** A new installation opens a four-step guide
+  for administrators: name the organization, choose what to scan, connect an
+  agent (install and enroll commands filled in for Linux, macOS or Windows),
+  and run the first scan, ending on the score and the findings to fix first.
+- **Owners from your CMDB.** `rewrap owners import` and the Plan page's
+  Import owners read a CSV or ServiceNow export (one row per server, bucket
+  or path) and assign every finding its application, owner and team. The plan
+  shows the share of findings at risk with an owner and lists the places no
+  application claims. `rewrap owners check --min-coverage` gates CI. Planning
+  patterns gain `host:NAME` and `bucket:NAME`; agents record the host they
+  scanned on, and `rewrap scan --host` does the same for CLI scans.
+  Retired or decommissioned assets are left out of an import.
+- **Tickets in Jira and ServiceNow.** `rewrap tickets sync` and the Plan
+  page's Tickets panel open one ticket per application with findings at risk,
+  assigned through its owner and team, update it only when its findings
+  change, and resolve it when a rescan shows them fixed. Tickets are found
+  again by a stable key (a Jira label, ServiceNow's correlation_id), so there
+  are no duplicates. The CLI previews until `--apply`; the server can sync on
+  a schedule (`tickets` in the server configuration).
+- **Trends.** A Trends page shows findings at risk, critical findings and
+  progress (the share already post-quantum or fixed) over 30, 90 or 365 days,
+  for the organization and for each application with its change, and exports
+  CSV. History is rebuilt day by day from stored scans.
+- **The Overview leads with progress**: the share of findings already safe,
+  with its change over 90 days and a chart. The exposure score stays beside
+  it, with what holds it down; it is a strict verdict that stays low while
+  any critical finding remains, so in a large estate it rises only near the
+  end. The overview API gains `progress`.
+- **Federal inventory export (OMB M-23-02).** `rewrap board --format federal`
+  and the Plan page's Federal inventory write the annual inventory of
+  quantum-vulnerable cryptography: one row per system, algorithm and
+  function, prioritized by High Value Asset, FIPS 199 impact and how long the
+  data must stay protected, and say which systems lack a FISMA ID, FIPS 199
+  level or HVA flag. The CMDB import reads those fields too. See
+  docs/federal-inventory.md.
+
 ### Security
 
 - **Builds use Go 1.27.5** (release archives, container image, CI). It fixes

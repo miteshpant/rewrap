@@ -12,6 +12,7 @@ package ee
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -30,6 +31,8 @@ type Config struct {
 	SessionTTL   string                `json:"session_ttl,omitempty"`
 	SecureCookie *bool                 `json:"secure_cookie,omitempty"` // default true; false only for local plain HTTP
 	AuditForward *auditx.ForwardConfig `json:"audit_forward,omitempty"`
+	// Tickets connects the migration plan to Jira or ServiceNow.
+	Tickets *planning.TicketsConfig `json:"tickets,omitempty"`
 	// LicenseFile is ignored: every feature is free since v0.2.0. It is still
 	// accepted so configuration files written for v0.1.0 keep loading.
 	LicenseFile string `json:"license_file,omitempty"`
@@ -46,12 +49,29 @@ func Load(path string) (Config, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&c); err != nil {
+		var se *json.SyntaxError
+		var te *json.UnmarshalTypeError
+		switch {
+		case errors.As(err, &se):
+			return c, fmt.Errorf("ee config %s: %s: %w", path, lineCol(b, se.Offset), err)
+		case errors.As(err, &te):
+			return c, fmt.Errorf("ee config %s: %s: %w", path, lineCol(b, te.Offset), err)
+		}
 		return c, fmt.Errorf("ee config %s: %w", path, err)
 	}
 	if c.SSO != nil && c.SSO.ClientSecret == "" {
 		c.SSO.ClientSecret = os.Getenv("REWRAP_OIDC_CLIENT_SECRET")
 	}
 	return c, nil
+}
+
+// lineCol turns the decoder's offset (just past the byte at fault) into
+// "line L, column C" of that byte, for error messages.
+func lineCol(b []byte, off int64) string {
+	off = min(max(off-1, 0), int64(len(b)))
+	line := 1 + bytes.Count(b[:off], []byte("\n"))
+	col := off - int64(bytes.LastIndexByte(b[:off], '\n'))
+	return fmt.Sprintf("line %d, column %d", line, col)
 }
 
 // Extensions builds the extensions for a config.
@@ -65,7 +85,7 @@ func Extensions(c Config) ([]server.Extension, error) {
 		ttl = d
 	}
 	u := users.New(users.Config{SessionTTL: ttl, InsecureCookie: c.SecureCookie != nil && !*c.SecureCookie})
-	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, &planning.Extension{}}
+	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, &planning.Extension{Tickets: c.Tickets}}
 	if c.SSO != nil {
 		exts = append(exts, sso.New(*c.SSO, u))
 	}

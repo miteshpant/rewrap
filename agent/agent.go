@@ -98,19 +98,35 @@ type Agent struct {
 
 // New validates the configuration.
 func New(cfg Config, version string) (*Agent, error) {
-	if cfg.Server == "" {
-		return nil, errors.New("agent: server is required")
-	}
-	if len(cfg.Sources) == 0 {
-		return nil, errors.New("agent: at least one source is required")
-	}
-	if u, err := url.Parse(cfg.Server); err != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (cfg.InsecureHTTP || loopback(u.Hostname())))) {
-		return nil, fmt.Errorf("agent: server %q must use https (the agent token is sent with every request); set insecure_http only for testing", cfg.Server)
-	}
 	tok, err := loadToken(cfg)
 	if err != nil {
+		if verr := validate(cfg); verr != nil {
+			return nil, verr
+		}
 		return nil, err
 	}
+	return newWithToken(cfg, tok, version)
+}
+
+func validate(cfg Config) error {
+	if cfg.Server == "" {
+		return errors.New("agent: server is required")
+	}
+	if len(cfg.Sources) == 0 {
+		return errors.New("agent: at least one source is required")
+	}
+	if u, err := url.Parse(cfg.Server); err != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (cfg.InsecureHTTP || loopback(u.Hostname())))) {
+		return fmt.Errorf("agent: server %q must use https (the agent token is sent with every request); set insecure_http only for testing", cfg.Server)
+	}
+	return nil
+}
+
+// newWithToken finishes New with a token already loaded.
+func newWithToken(cfg Config, tok, version string) (*Agent, error) {
+	if err := validate(cfg); err != nil {
+		return nil, err
+	}
+	var err error
 	if cfg.Keyring == "" {
 		cfg.Keyring = keyring.DefaultPath()
 	}
@@ -462,7 +478,11 @@ func (a *Agent) scan(ctx context.Context, st store.Store, job api.Job, ps *polic
 	if target == "" {
 		target = ps.Default
 	}
-	return scan.Run(ctx, st, scan.RunOptions{Options: scan.Options{SecrecyYears: years, Policies: ps, Target: target}, Workers: a.cfg.Workers})
+	res, err := scan.Run(ctx, st, scan.RunOptions{Options: scan.Options{SecrecyYears: years, Policies: ps, Target: target}, Workers: a.cfg.Workers})
+	if res != nil {
+		res.Host, _ = os.Hostname()
+	}
+	return res, err
 }
 
 func (a *Agent) policies(ctx context.Context) (*policy.Set, error) {

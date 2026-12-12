@@ -194,6 +194,11 @@ func TestScanJobLifecycle(t *testing.T) {
 	if !strings.HasPrefix(ov.ScoreReason, "Held below 40 by 1 critical finding") {
 		t.Fatalf("overview score reason %q", ov.ScoreReason)
 	}
+	// One of two findings is already safe (RWP with ML-KEM): 50% progress,
+	// even though the critical finding holds the score low.
+	if ov.Progress != 50 {
+		t.Fatalf("overview progress %d, want 50", ov.Progress)
+	}
 	if ov.Sources != 1 || ov.Findings != 2 || ov.QuantumVulnerable != 1 || ov.ByRisk["critical"] != 1 || ov.Score != scan.Score(scan.Summary{ByRisk: map[string]int{"critical": 1}}) || ov.AgentsOnline != 1 || ov.Assessment != "complete" {
 		t.Fatalf("overview %+v", ov)
 	}
@@ -788,5 +793,45 @@ func TestSharedDatabase(t *testing.T) {
 	}
 	if ok, bad, err := servers[1].VerifyAudit(); !ok || err != nil {
 		t.Fatalf("audit chain broken at %d: %v", bad, err)
+	}
+}
+
+func TestSetup(t *testing.T) {
+	h := newHarness(t)
+	var st api.Setup
+	h.json("GET", "/api/v1/setup", admin, nil, &st, 200)
+	if st.Completed || st.OrgName != "" || st.Agents != 0 || st.Scans != 0 {
+		t.Fatalf("fresh server: %+v", st)
+	}
+	if code, _ := h.do("GET", "/api/v1/setup", "", nil); code != 401 {
+		t.Fatalf("unauthenticated GET: %d", code)
+	}
+	for _, bad := range []string{"", "   ", "two\nlines", strings.Repeat("x", 101)} {
+		if code, _ := h.do("PUT", "/api/v1/setup", admin, map[string]any{"org_name": bad}); code != 400 {
+			t.Errorf("org name %q: status %d, want 400", bad, code)
+		}
+	}
+	h.json("PUT", "/api/v1/setup", admin, map[string]any{"org_name": "  Acme Security "}, &st, 200)
+	if st.OrgName != "Acme Security" || st.Completed {
+		t.Fatalf("after naming: %+v", st)
+	}
+	var ag api.AgentCreated
+	h.json("POST", "/api/v1/agents", admin, map[string]string{"name": "a1"}, &ag, 201)
+	h.json("PUT", "/api/v1/setup", admin, map[string]any{"completed": true}, &st, 200)
+	if !st.Completed || st.Agents != 1 || st.OrgName != "Acme Security" {
+		t.Fatalf("after completing: %+v", st)
+	}
+	// An agent token cannot change setup.
+	if code, _ := h.do("PUT", "/api/v1/setup", ag.Token, map[string]any{"completed": false}); code != 403 && code != 401 {
+		t.Fatalf("agent PUT: %d", code)
+	}
+	var entries []api.AuditEntry
+	h.json("GET", "/api/v1/audit", admin, nil, &entries, 200)
+	seen := map[string]bool{}
+	for _, e := range entries {
+		seen[e.Action] = true
+	}
+	if !seen["setup.org_name"] || !seen["setup.completed"] {
+		t.Fatalf("setup changes not audited: %v", seen)
 	}
 }

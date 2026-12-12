@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: FSL-1.1-ALv2
+
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"text/tabwriter"
+	"time"
+
+	"github.com/miteshpant/rewrap/pkg/plan"
+	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/pkg/tickets"
+)
+
+// cmdTickets opens, updates and closes Jira or ServiceNow tickets from a
+// migration plan. Without --apply it only shows what it would do.
+func cmdTickets(e *env, args []string) error {
+	if len(args) == 0 || args[0] != "sync" {
+		return exitError{exitUsage, "usage: rewrap tickets sync --plan plan.json --jira URL --project KEY | --servicenow URL [--apply] <scan.json>..."}
+	}
+	fs := newFlags(e, "tickets sync")
+	planPath := fs.String("plan", "plan.json", "planning file with applications and owners (rewrap owners import)")
+	jira := fs.String("jira", "", "Jira Cloud site, e.g. https://acme.atlassian.net (credentials: REWRAP_JIRA_EMAIL, REWRAP_JIRA_TOKEN)")
+	project := fs.String("project", "", "Jira project key")
+	issueType := fs.String("issue-type", "Task", "Jira issue type")
+	snow := fs.String("servicenow", "", "ServiceNow instance, e.g. https://acme.service-now.com (credentials: REWRAP_SERVICENOW_TOKEN, or REWRAP_SERVICENOW_USER and REWRAP_SERVICENOW_PASSWORD)")
+	table := fs.String("table", "incident", "ServiceNow table")
+	group := fs.String("default-group", "", "ServiceNow assignment group for tickets whose application names no team")
+	statePath := fs.String("state", "rewrap-tickets.json", "file remembering what each ticket was last written with")
+	apply := fs.Bool("apply", false, "make the changes (default: only show them)")
+	unassigned := fs.Bool("unassigned", false, "also open tickets for places no application claims, one per host or bucket")
+	maxNew := fs.Int("max-new", 25, "most tickets to open in one run")
+	reportURL := fs.String("report-url", "", "link to the full plan, added to each ticket")
+	pos, err := parse(fs, args[1:])
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return exitError{exitUsage, "tickets sync needs one or more saved scans"}
+	}
+	var tr tickets.Tracker
+	switch {
+	case *jira != "" && *snow != "":
+		return exitError{exitUsage, "choose --jira or --servicenow"}
+	case *jira != "":
+		if *project == "" {
+			return exitError{exitUsage, "--jira needs --project"}
+		}
+		j := &tickets.Jira{BaseURL: *jira, Email: os.Getenv("REWRAP_JIRA_EMAIL"), Token: os.Getenv("REWRAP_JIRA_TOKEN"), Project: *project, IssueType: *issueType}
+		if j.Email == "" || j.Token == "" {
+			return errors.New("set REWRAP_JIRA_EMAIL and REWRAP_JIRA_TOKEN (an API token from id.atlassian.com)")
+		}
+		tr = j
+	case *snow != "":
+		s := &tickets.ServiceNow{BaseURL: *snow, Token: os.Getenv("REWRAP_SERVICENOW_TOKEN"), User: os.Getenv("REWRAP_SERVICENOW_USER"), Password: os.Getenv("REWRAP_SERVICENOW_PASSWORD"), Table: *table}
+		if s.Token == "" && (s.User == "" || s.Password == "") {
+			return errors.New("set REWRAP_SERVICENOW_TOKEN, or REWRAP_SERVICENOW_USER and REWRAP_SERVICENOW_PASSWORD")
+		}
+		if *group != "" {
+			s.Fields = map[string]string{"assignment_group": *group}
+		}
+		tr = s
+	default:
+		return exitError{exitUsage, "name a tracker: --jira URL --project KEY, or --servicenow URL"}
+	}
+	pb, err := os.ReadFile(*planPath)
+	if err != nil {
+		return err
+	}
+	cfg, err := plan.ParseConfig(pb)
+	if err != nil {
+		return fmt.Errorf("%s: %w", *planPath, err)
+	}
+	var results []*scan.Result
+	for _, path := range pos {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var res scan.Result
+		if err := json.Unmarshal(b, &res); err != nil {
+			return fmt.Errorf("%s is not a rewrap JSON scan: %w", path, err)
+		}
+		results = append(results, &res)
+	}
+	st := tickets.State{}
+	if b, err := os.ReadFile(*statePath); err == nil {
+		if err := json.Unmarshal(b, &st); err != nil {
+			return fmt.Errorf("%s: %w", *statePath, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	p := plan.Build(results, cfg.Systems, cfg.Exceptions, time.Now(), cfg.Vendors...)
+	actions, err := tickets.Sync(e.ctx, tr, p, st, tickets.Options{DryRun: !*apply, MaxNew: *maxNew, Unassigned: *unassigned, ReportURL: *reportURL})
+	if *apply {
+		if b, merr := json.MarshalIndent(st, "", "  "); merr == nil {
+			os.WriteFile(*statePath, append(b, '\n'), 0o644)
+		}
+	}
+	tw := tabwriter.NewWriter(e.stdout, 0, 2, 2, ' ', 0)
+	failed := 0
+	for _, a := range actions {
+		ref := a.Ticket
+		if ref == "" {
+			ref = "-"
+		}
+		note := a.Reason
+		if a.Error != "" {
+			note, failed = "FAILED: "+a.Error, failed+1
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", a.Kind, a.System, ref, note)
+	}
+	tw.Flush()
+	if len(actions) == 0 {
+		fmt.Fprintln(e.stdout, "Nothing to change: every ticket matches the latest scans.")
+	}
+	if err != nil {
+		return err
+	}
+	if !*apply && len(actions) > 0 {
+		fmt.Fprintf(e.stdout, "\nNothing was changed in %s. Run again with --apply to make these changes.\n", tr.Name())
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d ticket(s) could not be written", failed)
+	}
+	return nil
+}

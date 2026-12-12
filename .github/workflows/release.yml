@@ -30,6 +30,12 @@ jobs:
         run: go test ./...
       - name: Build (reproducible; see scripts/release-build.sh)
         run: ./scripts/release-build.sh "$GITHUB_REF_NAME" dist
+      - name: Linux packages (.deb, .rpm; see scripts/package-linux.sh)
+        run: ./scripts/package-linux.sh "$GITHUB_REF_NAME" dist
+      - name: Windows installer (.msi; see scripts/package-windows.sh)
+        run: |
+          sudo apt-get install -y -qq wixl >/dev/null
+          ./scripts/package-windows.sh "$GITHUB_REF_NAME" dist
       - name: SBOM (SPDX and CycloneDX) for Rewrap itself
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
@@ -46,7 +52,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: Checksums
-        run: cd dist && sha256sum *.tar.gz *.zip BINARIES-SHA256SUMS rewrap.spdx.json rewrap.cdx.json > SHA256SUMS
+        run: cd dist && sha256sum *.tar.gz *.zip *.deb *.rpm *.msi BINARIES-SHA256SUMS rewrap.spdx.json rewrap.cdx.json > SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist
@@ -76,12 +82,18 @@ jobs:
           subject-path: |
             dist/*.tar.gz
             dist/*.zip
+            dist/*.deb
+            dist/*.rpm
+            dist/*.msi
       - name: SBOM attestation
         uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
         with:
           subject-path: |
             dist/*.tar.gz
             dist/*.zip
+            dist/*.deb
+            dist/*.rpm
+            dist/*.msi
           sbom-path: dist/rewrap.spdx.json
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
       - name: Sign checksums (Sigstore keyless)

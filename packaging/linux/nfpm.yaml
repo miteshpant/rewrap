@@ -1,0 +1,60 @@
+# Linux packages (.deb and .rpm) for Rewrap, built with nFPM by
+# scripts/package-linux.sh from the release binaries (which fills in the
+# ${PKG_...} placeholders). The agent runs as a
+# systemd service under its own system user once it is configured.
+name: rewrap
+arch: ${PKG_ARCH}
+platform: linux
+version: ${PKG_VERSION}
+section: admin
+priority: optional
+maintainer: Rewrap maintainers <https://github.com/miteshpant/rewrap>
+description: |
+  Find quantum-vulnerable cryptography and migrate it to post-quantum.
+  Includes the rewrap CLI, rewrap-server, and rewrap-agent with a systemd
+  service that starts once /etc/rewrap/agent.json and the agent token are set.
+vendor: Rewrap
+homepage: https://github.com/miteshpant/rewrap
+license: FSL-1.1-ALv2
+umask: 0o022
+
+contents:
+  - src: ${PKG_BIN}/rewrap
+    dst: /usr/bin/rewrap
+    file_info: {mode: 0755}
+  - src: ${PKG_BIN}/rewrap-agent
+    dst: /usr/bin/rewrap-agent
+    file_info: {mode: 0755}
+  - src: ${PKG_BIN}/rewrap-server
+    dst: /usr/bin/rewrap-server
+    file_info: {mode: 0755}
+  - src: packaging/linux/rewrap-agent.service
+    dst: /usr/lib/systemd/system/rewrap-agent.service
+    file_info: {mode: 0644}
+  # Edited by the administrator: never replaced on upgrade.
+  - src: packaging/linux/agent.json
+    dst: /etc/rewrap/agent.json
+    type: config|noreplace
+    file_info: {mode: 0640, owner: root, group: rewrap}
+  - dst: /var/lib/rewrap
+    type: dir
+    file_info: {mode: 0750, owner: rewrap, group: rewrap}
+  - src: ${PKG_BIN}/LICENSE
+    dst: /usr/share/doc/rewrap/LICENSE
+    type: license
+  - src: ${PKG_BIN}/LICENSING.md
+    dst: /usr/share/doc/rewrap/LICENSING.md
+    type: doc
+  - src: ${PKG_BIN}/THIRD_PARTY_NOTICES.md
+    dst: /usr/share/doc/rewrap/THIRD_PARTY_NOTICES.md
+    type: doc
+
+scripts:
+  preinstall: packaging/linux/preinstall.sh
+  postinstall: packaging/linux/postinstall.sh
+  preremove: packaging/linux/preremove.sh
+  postremove: packaging/linux/postremove.sh
+
+rpm:
+  group: Applications/System
+  summary: Find quantum-vulnerable cryptography and migrate it to post-quantum
