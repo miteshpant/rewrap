@@ -131,16 +131,39 @@ each [roadmap](docs/roadmap.md) milestone.
 
 ## For teams
 
-- **Plan the work:** group findings into systems with owners and deadlines,
-  and get a one-page report for leadership. [Migration planning](docs/planning.md)
-- **A server for your team in one command:** `rewrap up` starts the server,
-  PostgreSQL and an agent with Docker and runs a first scan. Agents on many
-  hosts, single sign-on, compliance evidence (NIST, CNSA 2.0, PCI DSS, DORA)
-  and a tamper-evident audit log. [Control plane](docs/control-plane.md)
-- **Other tools:** reports as HTML, JSON, SARIF, CSV or a CycloneDX
-  cryptographic bill of materials; pre-commit hooks, a Helm chart,
-  Dependency-Track and CBOMkit. [Integrations](docs/integrations.md)
+`rewrap up` starts a team server (the server, PostgreSQL and an agent, with
+Docker) and runs a first scan. From there:
 
+1. **Get started in the browser.** A setup guide names the organization,
+   picks what to scan, and shows the exact commands to install and connect an
+   agent on Linux, macOS or Windows (`.deb`, `.rpm`, Homebrew, `.msi`).
+2. **Give every finding an owner.** Upload your CMDB or a spreadsheet
+   (ServiceNow exports work as they come); each finding gets its application,
+   owner and team, and the places no one owns are listed.
+3. **Turn findings into tickets.** One Jira or ServiceNow ticket per
+   application, updated when its findings change and closed when a rescan
+   shows the fix. No duplicates.
+4. **Show progress.** Trends by day for the whole organization and each
+   application, with CSV for board slides.
+
+<table>
+<tr>
+<td width="50%"><b>Setup guide</b><br><img src="docs/assets/setup-guide.png" alt="Setup guide: install and enroll commands for each platform, with the agent connected"></td>
+<td width="50%"><b>Owners from the CMDB</b><br><img src="docs/assets/owners.png" alt="Plan page: 91% of findings at risk have an owner; places without an owner are listed"></td>
+</tr>
+<tr>
+<td><b>Tickets in Jira or ServiceNow</b><br><img src="docs/assets/tickets.png" alt="Tickets panel: Sync now opened a ServiceNow ticket for the File Server application"></td>
+<td><b>Trends</b><br><img src="docs/assets/trends.png" alt="Trends page: findings at risk falling from 603 to 244 over 90 days, progress rising to 59%"></td>
+</tr>
+</table>
+
+The screenshots show a sample company with 156 servers and 25 applications.
+Also for teams: planning with deadlines and a one-page board report
+([Migration planning](docs/planning.md)), single sign-on, compliance evidence
+(NIST, CNSA 2.0, PCI DSS, DORA) and a tamper-evident audit log
+([Control plane](docs/control-plane.md)), and reports as HTML, JSON, SARIF,
+CSV or a CycloneDX cryptographic bill of materials, with pre-commit hooks, a
+Helm chart, Dependency-Track and CBOMkit ([Integrations](docs/integrations.md)).
 Everything Rewrap does is listed in [features](docs/features.md).
 
 ## Why now
