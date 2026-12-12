@@ -2,7 +2,30 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.5.0
+
+A team can now run Rewrap themselves in an afternoon: one command starts a
+server, agents install like any other software, a setup guide in the browser
+reaches a first report, the CMDB gives every finding an owner, the work
+lands as tickets in Jira or ServiceNow that close themselves when a rescan
+proves the fix, and leaders get trends. Federal agencies can export the
+yearly OMB M-23-02 inventory. One page, docs/team-guide.md, walks through
+all of it.
+
+### Upgrade notes
+
+- **The setup guide opens for administrators** on their first sign-in in
+  each browser session until it is finished or skipped, including on
+  servers upgraded from v0.4.0 that already have scans. **Skip setup**
+  closes it for good.
+- **The Overview leads with progress** (the share of findings already
+  post-quantum or fixed); the exposure score is still shown, with what
+  holds it down.
+- **No database or configuration changes are required.** The server
+  configuration file gains an optional `tickets` section; existing files
+  keep loading. Agents from v0.4.0 keep working with a v0.5.0 server.
+- **Helm chart 0.2.0** defaults to this release's image (`appVersion`
+  0.5.0; it had not moved since v0.2.0).
 
 ### Added
 
