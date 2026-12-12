@@ -61,6 +61,8 @@ Inventory
   import-cbom --vendor V <cbom.json> -o scan.json   Import a supplier's CycloneDX CBOM as a scan
   owners import <cmdb.csv|json> --plan plan.json   Import applications and owners (CSV, ServiceNow JSON)
   owners check --plan plan.json <scan.json>...      Share of findings with an owner, and the gaps
+  tickets sync --plan plan.json --jira URL --project KEY | --servicenow URL [--apply] <scan.json>...
+                                   One ticket per application at risk; updated on change, closed when fixed
   board --config plan.json <scan.json>...   Prioritized migration plan and board report
                                    (html, json or csv): systems, owners, target dates, exceptions
   inspect <file>                   Show the header of an RWP file (no key needed)
@@ -167,6 +169,7 @@ var commands = map[string]command{
 	"verify":      cmdVerify,
 	"up":          cmdUp,
 	"owners":      cmdOwners,
+	"tickets":     cmdTickets,
 }
 
 type exitError struct {

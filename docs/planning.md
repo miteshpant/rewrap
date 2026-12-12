@@ -113,6 +113,68 @@ In the control plane, use **Import owners** on the Plan page (administrators).
 
 `rewrap owners check --min-coverage 90` exits with code 3 below 90%, for CI.
 
+## Tickets in Jira or ServiceNow
+
+Rewrap can turn the plan into tickets in the tracker your teams already use:
+**one ticket per application** with findings at risk, assigned through its
+owner and team, listing what to fix with advice, highest priority first.
+
+- **No duplicates.** Each ticket carries a stable key (`rewrap:<application
+  id>`): a Jira label, or ServiceNow's `correlation_id`. Every sync finds the
+  existing ticket by that key, even if Rewrap's own memory is lost.
+- **Updated only when something changed.** If an application's findings are
+  the same as last time, its ticket is not touched. When they change, the
+  ticket is rewritten and a comment (Jira) or work note (ServiceNow) says so.
+- **Closed when fixed.** When a rescan shows an application has nothing left
+  at risk, its ticket is resolved with a note saying when that was verified.
+  A ticket stays open if the application's places have not been scanned.
+- **Closed too early?** If someone closes a ticket while findings remain, the
+  next sync opens a new one that refers to it.
+- **Safe to try.** The CLI only shows what it would do until you add
+  `--apply`; the server has a **Preview** button. No more than 25 tickets (set
+  with `max_new`) are opened in one sync, so a mistake cannot flood a queue.
+- `--unassigned` / `"unassigned": true` also opens one ticket per place no
+  application claims (a host or bucket missing from the CMDB), so those reach
+  someone too.
+
+From the command line, with the planning file from `rewrap owners import`:
+
+```bash
+export REWRAP_JIRA_EMAIL=bot@example.com REWRAP_JIRA_TOKEN=...   # an Atlassian API token
+rewrap tickets sync --plan plan.json --jira https://acme.atlassian.net --project SEC scan*.json            # preview
+rewrap tickets sync --plan plan.json --jira https://acme.atlassian.net --project SEC scan*.json --apply    # make the changes
+```
+
+For ServiceNow use `--servicenow https://acme.service-now.com` with
+`REWRAP_SERVICENOW_TOKEN` (OAuth) or `REWRAP_SERVICENOW_USER` and
+`REWRAP_SERVICENOW_PASSWORD`. Tickets go to the `incident` table by default
+(`--table` to change it), with `assignment_group` set to the application's
+team and `assigned_to` to its owner, both by name, so ServiceNow resolves
+them. `--default-group` catches tickets whose application names no team.
+
+In the control plane, add a `tickets` section to the server's configuration
+file (`REWRAP_EE_CONFIG`) and set the credentials in the server's
+environment. The Plan page then has a **Tickets** panel with Preview and
+Sync now; `auto_sync` syncs on a schedule. Syncs are recorded in the audit
+log.
+
+```json
+{
+  "tickets": {
+    "servicenow": { "url": "https://acme.service-now.com", "default_group": "Security Operations",
+                    "fields": { "category": "security" } },
+    "unassigned": true,
+    "auto_sync": "1h",
+    "report_url": "https://rewrap.example.com/#/plan"
+  }
+}
+```
+
+For Jira: `"jira": {"url": "https://acme.atlassian.net", "project": "SEC",
+"labels": ["quantum-readiness"], "assignees": {"Priya Shah": "<accountId>"}}`.
+Jira needs account IDs to assign issues; without a mapping, the owner and team
+are written in the description. Jira Cloud is supported (REST API v3).
+
 ## How priorities are scored
 
 Every finding gets a score from 0 to 100, and the report shows the reasons

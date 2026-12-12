@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/miteshpant/rewrap/ee/auditx"
+	"github.com/miteshpant/rewrap/ee/planning"
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/pkg/tickets/trackertest"
 	"github.com/miteshpant/rewrap/server"
 	"github.com/miteshpant/rewrap/server/api"
 )
@@ -318,4 +320,73 @@ func TestOwnerImport(t *testing.T) {
 	if code, body := get(t, hs.URL+"/api/v1/audit"); code != 200 || !strings.Contains(body, "plan.owners.import") {
 		t.Fatalf("import not audited")
 	}
+}
+
+// A5: the plan's applications become ServiceNow tickets through the server:
+// preview, apply, nothing on a second run, and the sync is audited.
+func TestTicketSync(t *testing.T) {
+	sn := &trackertest.ServiceNow{Token: "sn", Groups: map[string]string{"Storage": "g1"}}
+	fake := httptest.NewServer(sn)
+	defer fake.Close()
+	t.Setenv("REWRAP_SERVICENOW_TOKEN", "sn")
+	_, hs := setup(t, Config{Tickets: &planning.TicketsConfig{ServiceNow: &planning.ServiceNowConfig{URL: fake.URL}}})
+	seedScan(t, hs, "files-01")
+	req := func(method, path, body string) (int, map[string]any) {
+		r, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+admin)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	if code, _ := req("POST", "/api/v1/ee/plan/owners", "Application,Owner,Support group,Host name\nFile Server,Dana,Storage,files-01\n"); code != 200 {
+		t.Fatalf("owners: %d", code)
+	}
+	code, st := req("GET", "/api/v1/ee/tickets", "")
+	if code != 200 || st["configured"] != true || st["tracker"] != "servicenow" {
+		t.Fatalf("status: %d %v", code, st)
+	}
+	code, run := req("POST", "/api/v1/ee/tickets/sync", "")
+	if code != 200 || run["dry_run"] != true || len(run["actions"].([]any)) != 1 || sn.Writes != 0 {
+		t.Fatalf("preview: %d %v (writes %d)", code, run, sn.Writes)
+	}
+	code, run = req("POST", "/api/v1/ee/tickets/sync?apply=true", "")
+	acts := run["actions"].([]any)
+	if code != 200 || len(acts) != 1 || acts[0].(map[string]any)["kind"] != "create" || acts[0].(map[string]any)["ticket"] != "INC0000001" {
+		t.Fatalf("apply: %d %v", code, run)
+	}
+	sn.Lock()
+	rec := sn.Records[0]
+	sn.Unlock()
+	if rec["assignment_group"] != "g1" || rec["assigned_to"] != "Dana" || rec["correlation_id"] != "rewrap:file-server" {
+		t.Fatalf("record: %v", rec)
+	}
+	if _, run = req("POST", "/api/v1/ee/tickets/sync?apply=true", ""); len(run["actions"].([]any)) != 0 {
+		t.Fatalf("second run: %v", run)
+	}
+	if _, st = req("GET", "/api/v1/ee/tickets", ""); st["last"].(map[string]any)["by"] == "" {
+		t.Fatalf("last run not kept: %v", st)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/audit"); code != 200 || !strings.Contains(body, "tickets.sync") {
+		t.Fatal("sync not audited")
+	}
+}
+
+func TestTicketsNotConfigured(t *testing.T) {
+	_, hs := setup(t, Config{})
+	code, body := get(t, hs.URL+"/api/v1/ee/tickets")
+	if code != 200 || !strings.Contains(body, `"configured":false`) {
+		t.Fatalf("status: %d %s", code, body)
+	}
+	r, _ := http.NewRequest("POST", hs.URL+"/api/v1/ee/tickets/sync", nil)
+	r.Header.Set("Authorization", "Bearer "+admin)
+	resp, _ := http.DefaultClient.Do(r)
+	if resp.StatusCode != 400 {
+		t.Fatalf("sync without a tracker: %d", resp.StatusCode)
+	}
+	resp.Body.Close()
 }

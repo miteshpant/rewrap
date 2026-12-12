@@ -359,6 +359,37 @@ const views = {
           ...((last.warnings || []).length ? [h('ul', { class: 'muted' }, last.warnings.map(w => h('li', {}, w)))] : []));
       }
     }
+    // A5: tickets in Jira or ServiceNow.
+    const tk = await api('GET', '/api/v1/ee/tickets').catch(() => null);
+    if (tk) {
+      const runOut = h('div', { role: 'status', 'aria-live': 'polite' });
+      const showRun = run => {
+        if (!run) { runOut.replaceChildren(); return; }
+        const head = h('p', { class: 'muted' }, `${run.dry_run ? 'Preview' : 'Sync'} by ${(run.by || '').split(' <')[0]}, ${ago(run.time)}: `,
+          run.actions.length ? plural(run.actions.length, 'change') : 'nothing to change, every ticket matches the latest scans',
+          run.dry_run && run.actions.length ? '. Nothing was changed yet.' : '.');
+        runOut.replaceChildren(head, ...(run.error ? [h('p', { class: 'error' }, run.error)] : []),
+          ...(run.actions.length ? [table([
+            { label: 'Action', render: a => pill(a.kind, { create: 'c-low', reopen: 'c-high', update: 'c-medium', close: 'c-none', skip: 'c-high' }[a.kind] || '') },
+            { label: 'Application', render: a => a.system },
+            { label: 'Ticket', render: a => a.url ? h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.ticket) : (a.ticket || '') },
+            { label: 'Why', cls: 'wrap', render: a => a.error ? h('span', { class: 'error' }, a.error) : a.reason },
+          ], run.actions)] : []));
+      };
+      const go = async apply => {
+        try { showRun(await api('POST', '/api/v1/ee/tickets/sync' + (apply ? '?apply=true' : ''))); } catch (e) { runOut.replaceChildren(h('p', { class: 'error' }, e.message)); }
+      };
+      v.append(h('div', { class: 'card', style: 'margin-top:12px' },
+        h('strong', {}, 'Tickets'),
+        tk.configured
+          ? h('p', { class: 'muted' }, `One ${tk.tracker === 'jira' ? 'Jira issue' : 'ServiceNow ticket'} per application with findings at risk, assigned to its owner and team, updated when its findings change and resolved when a rescan shows them fixed.` + (tk.auto_sync ? ` Syncs every ${tk.auto_sync}.` : ''))
+          : h('p', { class: 'muted' }, tk.error && tk.error !== 'no ticket system configured' ? h('span', { class: 'error' }, tk.error) : 'Connect Jira or ServiceNow in the server configuration (tickets section) to turn this plan into tickets. See the planning docs.'),
+        tk.configured ? h('div', { class: 'actions' },
+          can('operator') ? h('button', { class: 'btn', type: 'button', onclick: () => go(false) }, 'Preview') : null,
+          can('admin') ? h('button', { class: 'btn primary', type: 'button', onclick: () => { if (confirm(`Open, update and close tickets in ${tk.tracker === 'jira' ? 'Jira' : 'ServiceNow'} now?`)) go(true); } }, 'Sync now') : null) : null,
+        runOut));
+      showRun(tk.last);
+    }
     if ((p.unowned || []).length) {
       v.append(h('h2', {}, 'Findings without an owner'), h('p', { class: 'muted' }, 'No application claims these places. Add them to the CMDB and import it again, or add a pattern to a system below.'),
         table([

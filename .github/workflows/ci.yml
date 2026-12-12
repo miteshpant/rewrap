@@ -126,7 +126,7 @@ jobs:
   ui-e2e:
     # The web UI in a real browser, against a real server and agent: the
     # setup guide (sign in, name, sources, agent token, enroll, first scan)
-    # and owner import on the Plan page. No console errors allowed.
+    # owner import and ticket sync on the Plan page. No console errors allowed.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -137,7 +137,9 @@ jobs:
         with:
           node-version: 22
       - name: Build
-        run: for c in rewrap rewrap-server rewrap-agent; do go build -o "$RUNNER_TEMP/bin/$c" "./cmd/$c"; done
+        run: |
+          for c in rewrap rewrap-server rewrap-agent; do go build -o "$RUNNER_TEMP/bin/$c" "./cmd/$c"; done
+          go build -o "$RUNNER_TEMP/bin/faketracker" ./internal/faketracker
       - name: Install Playwright and Chromium
         working-directory: server/ui/e2e
         run: npm ci && npx playwright install --with-deps chromium
@@ -145,6 +147,8 @@ jobs:
         run: mkdir -p "$RUNNER_TEMP/shots" && SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/wizard.mjs "$RUNNER_TEMP/bin"
       - name: Owner import, end to end
         run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/owners.mjs "$RUNNER_TEMP/bin"
+      - name: Ticket sync (fake ServiceNow), end to end
+        run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/tickets.mjs "$RUNNER_TEMP/bin"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

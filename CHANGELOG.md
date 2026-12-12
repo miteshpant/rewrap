@@ -29,6 +29,13 @@ All notable changes to Rewrap. Dates are release dates.
   patterns gain `host:NAME` and `bucket:NAME`; agents record the host they
   scanned on, and `rewrap scan --host` does the same for CLI scans.
   Retired or decommissioned assets are left out of an import.
+- **Tickets in Jira and ServiceNow.** `rewrap tickets sync` and the Plan
+  page's Tickets panel open one ticket per application with findings at risk,
+  assigned through its owner and team, update it only when its findings
+  change, and resolve it when a rescan shows them fixed. Tickets are found
+  again by a stable key (a Jira label, ServiceNow's correlation_id), so there
+  are no duplicates. The CLI previews until `--apply`; the server can sync on
+  a schedule (`tickets` in the server configuration).
 
 ### Security
 

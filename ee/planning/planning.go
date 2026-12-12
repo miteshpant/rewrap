@@ -26,6 +26,8 @@ const settingKey = "plan_config"
 type Extension struct {
 	s   *server.Server
 	Now func() time.Time // for tests
+	// Tickets connects the plan to Jira or ServiceNow (optional).
+	Tickets *TicketsConfig
 }
 
 // Name implements server.Extension.
@@ -42,7 +44,9 @@ func (x *Extension) Register(s *server.Server) error {
 	s.Route("PUT /api/v1/ee/plan/config", api.RoleAdmin, x.putConfig)
 	s.Route("POST /api/v1/ee/plan/cbom", api.RoleOperator, x.importCBOM)
 	s.Route("POST /api/v1/ee/plan/owners", api.RoleAdmin, x.importOwners)
-	return nil
+	s.Route("GET /api/v1/ee/tickets", api.RoleViewer, x.ticketsStatus)
+	s.Route("POST /api/v1/ee/tickets/sync", api.RoleOperator, x.ticketsSync)
+	return x.autoSync()
 }
 
 func (x *Extension) config() (*plan.Config, error) {

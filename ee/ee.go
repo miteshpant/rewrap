@@ -30,6 +30,8 @@ type Config struct {
 	SessionTTL   string                `json:"session_ttl,omitempty"`
 	SecureCookie *bool                 `json:"secure_cookie,omitempty"` // default true; false only for local plain HTTP
 	AuditForward *auditx.ForwardConfig `json:"audit_forward,omitempty"`
+	// Tickets connects the migration plan to Jira or ServiceNow.
+	Tickets *planning.TicketsConfig `json:"tickets,omitempty"`
 	// LicenseFile is ignored: every feature is free since v0.2.0. It is still
 	// accepted so configuration files written for v0.1.0 keep loading.
 	LicenseFile string `json:"license_file,omitempty"`
@@ -65,7 +67,7 @@ func Extensions(c Config) ([]server.Extension, error) {
 		ttl = d
 	}
 	u := users.New(users.Config{SessionTTL: ttl, InsecureCookie: c.SecureCookie != nil && !*c.SecureCookie})
-	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, &planning.Extension{}}
+	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, &planning.Extension{Tickets: c.Tickets}}
 	if c.SSO != nil {
 		exts = append(exts, sso.New(*c.SSO, u))
 	}
