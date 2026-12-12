@@ -235,3 +235,38 @@ func TestReportsExplainTheScore(t *testing.T) {
 		t.Errorf("Markdown report lacks %q", want)
 	}
 }
+
+// A scan that finds no cryptography is not evidence of protection: the HTML
+// report says so instead of "0 of 0 protected objects", and no report claims
+// that only file headers were read (databases, text files and archives are
+// read further).
+func TestReportsWithNoCryptography(t *testing.T) {
+	r := &scan.Result{
+		Tool: "rewrap", Version: "test", Source: "postgres://app@db/app", Score: 100, Secrecy: 10,
+		Assessment: scan.AssessmentComplete,
+		Summary:    scan.Summary{Objects: 3031, Bytes: 279859, ByRisk: map[string]int{}},
+	}
+	var h bytes.Buffer
+	if err := HTML(&h, r); err != nil {
+		t.Fatal(err)
+	}
+	html := h.String()
+	if !strings.Contains(html, "No cryptography was found") || !strings.Contains(html, "does not mean the data is protected") {
+		t.Fatal("HTML report does not explain an empty result")
+	}
+	if strings.Contains(html, "0 of 0 protected objects") {
+		t.Fatal("HTML report still says 0 of 0 protected objects")
+	}
+	var md bytes.Buffer
+	if err := Markdown(&md, r); err != nil {
+		t.Fatal(err)
+	}
+	for name, out := range map[string]string{"HTML": html, "Markdown": md.String()} {
+		if strings.Contains(out, "file headers") || strings.Contains(out, "headers only") {
+			t.Fatalf("%s report claims detection reads only headers", name)
+		}
+		if !strings.Contains(out, "nothing was decrypted or uploaded") {
+			t.Fatalf("%s report lost its read-only statement", name)
+		}
+	}
+}

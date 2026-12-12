@@ -78,7 +78,8 @@ misses, and it fixes the most common findings, certificates included.
 | B5 Deeper code analysis | Syntax-aware analysis for Go, Python, Java and JavaScript (key sizes, modes); misuse rules for Python and Java | A harder source-code corpus in the benchmark; precision and recall published with no regression | ⬜ | |
 | B6 CMS and ZIP migration | Upgrade CMS enveloped data to ML-KEM recipients (RFC 9629); re-encrypt ZipCrypto archives with AES-256 | Round-trip tests; output opens in OpenSSL (CMS) and 7-Zip (ZIP) | ⬜ | |
 | B7 A harder, public benchmark | Sanitized real-world samples; other open-source inventory tools run on the same corpus | Results page published with reproducible commands; CI still gates on regressions | ⬜ | |
-| B8 Release v0.6.0 | Tag the Phase B release | Release workflow green; fresh installs work | ⬜ | |
+| B8 Database connection TLS | Check whether PostgreSQL and MySQL servers offer TLS, which versions and ciphers, and post-quantum key exchange (both protocols start TLS inside their own handshake, so `tls://` scans can't reach them today) | Tests against PostgreSQL and MySQL containers with and without TLS; findings appear alongside the database's column scan | ⬜ | |
+| B9 Release v0.6.0 | Tag the Phase B release | Release workflow green; fresh installs work | ⬜ | |
 
 **Gate B:** a real team fixed something end to end through Rewrap (a
 reissued certificate or a migrated file) and a rescan showed their score
