@@ -46,6 +46,8 @@ jobs:
           kind version && kubectl version --client
           go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap
           scripts/test-k8s.sh "$RUNNER_TEMP/rewrap"
+      - name: Reissue a cert-manager certificate on kind
+        run: scripts/test-certmanager.sh "$RUNNER_TEMP/rewrap"
 
   cms-zip-interop:
     # CMS and ZIP migration against the tools people open the files with:
@@ -104,6 +106,31 @@ jobs:
         run: |
           go build -o rewrap.exe ./cmd/rewrap
           scripts/test-winstore.ps1 -Rewrap .\rewrap.exe
+
+  cert-lifecycle:
+    # Certificates reissued for real: over ACME from Pebble (Let's Encrypt's
+    # test CA) with HTTP-01 validation, through the CLI and the library, and
+    # re-imported into the same ARN on moto's ACM emulator.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Install Pebble and moto
+        run: |
+          GOBIN="$RUNNER_TEMP/pebble" go install github.com/letsencrypt/pebble/v2/cmd/pebble@v2.8.0
+          GOBIN="$RUNNER_TEMP/pebble" go install github.com/letsencrypt/pebble/v2/cmd/pebble-challtestsrv@v2.8.0
+          python3 -m venv "$RUNNER_TEMP/moto" && "$RUNNER_TEMP/moto/bin/pip" install -q "moto[server]==5.2.7"
+      - name: Library tests (Pebble, moto, cert-manager API)
+        run: |
+          REWRAP_PEBBLE="$RUNNER_TEMP/pebble" REWRAP_REQUIRE_PEBBLE=1 \
+          REWRAP_MOTO_SERVER="$RUNNER_TEMP/moto/bin/moto_server" REWRAP_REQUIRE_MOTO=1 \
+            go test -v -count=1 ./pkg/certlife
+      - name: rewrap cert renew against Pebble
+        run: |
+          go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap
+          scripts/test-acme.sh "$RUNNER_TEMP/rewrap" "$RUNNER_TEMP/pebble"
 
   self-hosting:
     # `rewrap up` from nothing: builds the image, starts PostgreSQL, the

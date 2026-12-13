@@ -6,6 +6,15 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Added
 
+- **Reissue certificates.** `rewrap cert renew` orders a new certificate
+  with a new key over ACME (Let's Encrypt, or a private CA such as step-ca
+  with `--acme-directory`), proves the domains with HTTP-01 (its own
+  responder or a webroot), and replaces the files with backups; with
+  `--acm-arn` it re-imports into the same AWS Certificate Manager ARN so
+  load balancers pick it up unchanged. `rewrap cert acm-request` requests a
+  stronger ACM certificate; `rewrap cert k8s-renew` reissues a cert-manager
+  Certificate with a new key algorithm and waits for it. Tested against
+  Pebble, moto's ACM and cert-manager on kind.
 - **Deeper code analysis.** Go, Python, Java (and Kotlin) and JavaScript
   (and TypeScript) are now read with their syntax instead of text patterns:
   crypto calls in comments, docstrings and strings are no longer reported,

@@ -71,7 +71,7 @@ misses, and it fixes the most common findings, certificates included.
 
 | Step | What gets built | Done when | Status | Result |
 | --- | --- | --- | --- | --- |
-| B1 Certificate lifecycle | ACME (public and private CAs), AWS Certificate Manager and cert-manager integrations to reissue weak or expiring certificates | Integration tests against Pebble, a local AWS emulator and a kind cluster; a real certificate reissued through Rewrap | ⬜ | |
+| B1 Certificate lifecycle | ACME (public and private CAs), AWS Certificate Manager and cert-manager integrations to reissue weak or expiring certificates | Integration tests against Pebble, a local AWS emulator and a kind cluster; a real certificate reissued through Rewrap | 🟡 | `rewrap cert renew` (ACME, HTTP-01, files with backups, ACM re-import), `acm-request`, `k8s-renew` (cert-manager); CI: Pebble, moto, kind with cert-manager. Still to do: a partner reissues a real certificate |
 | B2 Kubernetes scanner | Read-only scan of Secrets, TLS Secrets, Ingress TLS and service-mesh mTLS policy | End-to-end test on a kind cluster; Kubernetes category added to the benchmark | 🟡 | `rewrap k8s`, kind test in CI, benchmark category |
 | B3 Windows certificate stores and AD CS | Machine and user certificate stores, and AD CS templates (algorithm, key size, validity) | CI on a Windows runner with seeded certificates; Windows category in the benchmark | 🟡 | `rewrap windows`; seeded Windows CI job; Windows benchmark category |
 | B4 Passive network discovery | Import Zeek `ssl.log`/`ssh.log` and firewall TLS logs to see what's negotiated in real traffic | Fixture logs produce exactly the expected findings | 🟡 | `rewrap traffic`: Zeek TSV/JSON, x509 join, firewall CSV; agent `traffic://` sources |

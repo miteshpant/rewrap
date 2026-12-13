@@ -326,3 +326,59 @@ func (c *client) get(ctx context.Context, path string, out any) error {
 	}
 	return json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 256<<20)).Decode(out)
 }
+
+// API is a minimal client for the cluster API, for the callers that change
+// something (cert-manager reissue). The scanner itself only reads.
+type API struct{ c *client }
+
+// NewAPI returns a client for the cluster.
+func NewAPI(cfg *Config) (*API, error) {
+	c, err := newClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &API{c}, nil
+}
+
+// ErrNotFound is returned for a missing object or API.
+var ErrNotFound = errNotFound
+
+// Get GETs a path and decodes JSON into out.
+func (a *API) Get(ctx context.Context, path string, out any) error { return a.c.get(ctx, path, out) }
+
+// MergePatch applies a JSON merge patch (RFC 7386) to a path.
+func (a *API) MergePatch(ctx context.Context, path string, patch any) error {
+	body, err := json.Marshal(patch)
+	if err != nil {
+		return err
+	}
+	tok, err := a.c.token(ctx)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, "PATCH", strings.TrimRight(a.c.cfg.Server, "/")+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/merge-patch+json")
+	req.Header.Set("Accept", "application/json")
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := a.c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 404 {
+		return errNotFound
+	}
+	if resp.StatusCode/100 != 2 {
+		var st struct {
+			Message string `json:"message"`
+		}
+		json.NewDecoder(resp.Body).Decode(&st)
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, st.Message)
+	}
+	return nil
+}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/fips140"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -25,10 +26,14 @@ import (
 
 	"filippo.io/age"
 
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/acm"
 	"github.com/miteshpant/rewrap"
+
 	"github.com/miteshpant/rewrap/pkg/agex"
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/cbom"
+	"github.com/miteshpant/rewrap/pkg/certlife"
 	"github.com/miteshpant/rewrap/pkg/cloudscan"
 	"github.com/miteshpant/rewrap/pkg/cmsx"
 	"github.com/miteshpant/rewrap/pkg/demo"
@@ -101,6 +106,12 @@ age
   age keygen -o id.txt             Create a post-quantum age identity (prints its age1pq1 recipient)
   migrate <location> --policy age-pq --age-identity old.txt --age-identity id.txt --age-recipient age1pq1…
                                    Upgrade age files in place, keeping the age format
+
+Certificates
+  cert renew --cert site.crt --key site.key [--acme-directory URL] [--http-listen :80 | --webroot DIR] [--acm-arn ARN]
+                                   Reissue a certificate over ACME with a new key, keep a backup, optionally re-import into ACM
+  cert acm-request --domain d [--key-type ecdsa-p256]   Request a new ACM certificate with a stronger key (DNS validation)
+  cert k8s-renew --namespace N --name C [--algorithm ECDSA --size 384]   Reissue a cert-manager Certificate with a new key
 
 CMS / S/MIME and ZIP
   cms keygen [--kem ML-KEM-1024] -o name   Create an ML-KEM key pair (name.key, name.pub) for CMS recipients
@@ -183,6 +194,7 @@ var commands = map[string]command{
 	"pgp":         cmdPGP,
 	"age":         cmdAge,
 	"cms":         cmdCMS,
+	"cert":        cmdCert,
 	"verify":      cmdVerify,
 	"up":          cmdUp,
 	"owners":      cmdOwners,
@@ -1759,6 +1771,194 @@ func cmdPGP(e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Created post-quantum OpenPGP key %s\n  signing:    ML-DSA-65 + Ed25519 (v6 key)\n  encryption: ML-KEM-768 + X25519\nPrivate key: %s (keep it safe; it is not passphrase-protected)\nPublic key:  %s\n\nReaders need OpenPGP software with post-quantum support to open messages encrypted to this key.\n",
 		k.Fingerprint, *out, *pubOut)
+	return nil
+}
+
+func cmdCert(e *env, args []string) error {
+	if len(args) == 0 {
+		return exitError{exitUsage, "usage: rewrap cert renew | acm-request | k8s-renew (see rewrap help)"}
+	}
+	switch args[0] {
+	case "renew":
+		return certRenew(e, args[1:])
+	case "acm-request":
+		return certACMRequest(e, args[1:])
+	case "k8s-renew":
+		return certK8sRenew(e, args[1:])
+	}
+	return exitError{exitUsage, "unknown cert command " + args[0] + ": renew, acm-request or k8s-renew"}
+}
+
+func certRenew(e *env, args []string) error {
+	fs := newFlags(e, "cert renew")
+	certFile := fs.String("cert", "", "the certificate in use (PEM): its names are reissued, and it is replaced (a backup is kept)")
+	keyFile := fs.String("key", "", "its private key file, replaced by the new key (a backup is kept)")
+	var domains multiFlag
+	fs.Var(&domains, "domain", "domain name to include (repeatable; default: the names in --cert)")
+	dir := fs.String("acme-directory", certlife.LetsEncrypt, "ACME directory URL: Let's Encrypt by default, or a private CA (step-ca, Pebble)")
+	caFile := fs.String("acme-ca", "", "PEM roots to trust for a private ACME server's own TLS certificate")
+	email := fs.String("email", "", "contact for the ACME account")
+	account := fs.String("account-key", "", "ACME account key file (created if missing; default: in the user config folder)")
+	eabKID := fs.String("eab-kid", "", "external account binding key ID, for CAs that require one")
+	eabFile := fs.String("eab-hmac-file", "", "file holding the external account binding HMAC key")
+	listen := fs.String("http-listen", "", "answer HTTP-01 challenges by listening here (for example :80)")
+	webroot := fs.String("webroot", "", "answer HTTP-01 challenges by writing files under this web server root")
+	keyType := fs.String("key-type", "ecdsa-p256", "new key: "+strings.Join(certlife.KeyTypes, ", "))
+	acmArn := fs.String("acm-arn", "", "also re-import the new certificate into this imported AWS Certificate Manager certificate")
+	region := fs.String("region", "", "AWS region of --acm-arn (default: from the ARN)")
+	timeout := fs.Duration("timeout", 5*time.Minute, "give up after")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	names := []string(domains)
+	var old *x509.Certificate
+	if *certFile != "" {
+		c, err := certlife.ReadCertificate(*certFile)
+		if err != nil {
+			return fmt.Errorf("--cert: %w", err)
+		}
+		old = c
+		if len(names) == 0 {
+			names = certlife.Names(c)
+		}
+	}
+	if len(names) == 0 {
+		return exitError{exitUsage, "cert renew needs --cert or --domain"}
+	}
+	if (*certFile == "") != (*keyFile == "") {
+		return exitError{exitUsage, "--cert and --key go together: the new certificate and key replace both"}
+	}
+	if *account == "" {
+		cfgDir, err := os.UserConfigDir()
+		if err != nil {
+			return err
+		}
+		h := sha256.Sum256([]byte(*dir))
+		*account = filepath.Join(cfgDir, "rewrap", "acme", hex.EncodeToString(h[:8])+".key")
+	}
+	o := certlife.ACMEOptions{Directory: *dir, Email: *email, AccountKey: *account, Domains: names, KeyType: *keyType,
+		HTTPListen: *listen, Webroot: *webroot, Timeout: *timeout, EABKeyID: *eabKID}
+	if *caFile != "" {
+		b, err := os.ReadFile(*caFile)
+		if err != nil {
+			return err
+		}
+		o.CABundle = b
+	}
+	if *eabFile != "" {
+		b, err := os.ReadFile(*eabFile)
+		if err != nil {
+			return err
+		}
+		if o.EABHMAC, err = certlife.DecodeHMAC(string(b)); err != nil {
+			return fmt.Errorf("--eab-hmac-file: %w", err)
+		}
+	}
+	is, err := certlife.IssueACME(e.ctx, o)
+	if err != nil {
+		return err
+	}
+	before := ""
+	if old != nil {
+		before = certlife.KeyName(old) + ", expiring " + old.NotAfter.UTC().Format("2006-01-02") + " -> "
+	}
+	fmt.Fprintf(e.stdout, "Issued %s%s certificate for %s, valid until %s, by %s.\n", before, certlife.KeyName(is.Leaf), strings.Join(names, ", "),
+		is.Leaf.NotAfter.UTC().Format("2006-01-02"), is.Leaf.Issuer.CommonName)
+	if *certFile != "" {
+		backups, err := certlife.Install(*certFile, *keyFile, is)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(e.stdout, "Replaced %s and %s (previous files: %s). Reload the server that uses them.\n", *certFile, *keyFile, strings.Join(backups, ", "))
+	} else {
+		base := strings.ReplaceAll(names[0], "*", "_")
+		if err := os.WriteFile(base+".crt", is.ChainPEM, 0o644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(base+".key", is.KeyPEM, 0o600); err != nil {
+			return err
+		}
+		fmt.Fprintf(e.stdout, "Wrote %s.crt and %s.key.\n", base, base)
+	}
+	if *acmArn != "" {
+		r := *region
+		if r == "" {
+			if parts := strings.Split(*acmArn, ":"); len(parts) > 3 {
+				r = parts[3]
+			}
+		}
+		cfg, err := awsconfig.LoadDefaultConfig(e.ctx, awsconfig.WithRegion(r))
+		if err != nil {
+			return err
+		}
+		d, err := certlife.ReimportACM(e.ctx, acm.NewFromConfig(cfg), *acmArn, is)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(e.stdout, "Re-imported into %s (%s): everything using this ARN now serves the new certificate.\n", *acmArn, d.KeyAlgorithm)
+	}
+	return nil
+}
+
+func certACMRequest(e *env, args []string) error {
+	fs := newFlags(e, "cert acm-request")
+	var domains multiFlag
+	fs.Var(&domains, "domain", "domain name (repeatable; the first is the certificate's main name)")
+	keyType := fs.String("key-type", "ecdsa-p256", "ecdsa-p256, ecdsa-p384, rsa-3072 or rsa-4096")
+	region := fs.String("region", "", "AWS region (default: from the environment)")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	var opts []func(*awsconfig.LoadOptions) error
+	if *region != "" {
+		opts = append(opts, awsconfig.WithRegion(*region))
+	}
+	cfg, err := awsconfig.LoadDefaultConfig(e.ctx, opts...)
+	if err != nil {
+		return err
+	}
+	arn, err := certlife.RequestACM(e.ctx, acm.NewFromConfig(cfg), domains, *keyType)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Requested %s. Create the DNS validation records it lists (aws acm describe-certificate --certificate-arn %s), then point load balancers and distributions at the new ARN.\n", arn, arn)
+	return nil
+}
+
+func certK8sRenew(e *env, args []string) error {
+	fs := newFlags(e, "cert k8s-renew")
+	kctx := fs.String("context", "", "kubeconfig context (default: the current context)")
+	kubeconfig := fs.String("kubeconfig", "", "kubeconfig file")
+	inCluster := fs.Bool("in-cluster", false, "use the pod's service account")
+	ns := fs.String("namespace", "", "the Certificate's namespace")
+	name := fs.String("name", "", "the cert-manager Certificate")
+	alg := fs.String("algorithm", "ECDSA", "RSA, ECDSA or Ed25519")
+	size := fs.Int("size", 256, "RSA bits (at least 2048) or ECDSA curve size (256, 384 or 521)")
+	wait := fs.Duration("wait", 5*time.Minute, "how long to wait for the new certificate")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	if *ns == "" || *name == "" {
+		return exitError{exitUsage, "cert k8s-renew needs --namespace and --name"}
+	}
+	cfg, err := loadK8s(e.ctx, *inCluster, *kubeconfig, *kctx)
+	if err != nil {
+		return err
+	}
+	api, err := k8sscan.NewAPI(cfg)
+	if err != nil {
+		return err
+	}
+	res, err := certlife.RenewCertManager(e.ctx, api, certlife.CertManagerOptions{Namespace: *ns, Name: *name, Algorithm: *alg, Size: *size, Wait: *wait})
+	if err != nil {
+		return err
+	}
+	from := res.Before
+	if from == "" {
+		from = "no certificate"
+	}
+	fmt.Fprintf(e.stdout, "%s/%s reissued: Secret %s went from %s to %s, valid until %s. New keys at every renewal (rotationPolicy: Always).\n",
+		*ns, *name, res.Secret, from, res.After, res.NotAfter.UTC().Format("2006-01-02"))
 	return nil
 }
 

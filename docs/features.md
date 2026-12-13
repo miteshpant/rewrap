@@ -11,7 +11,7 @@ The full reference: every format and source Rewrap detects, every command, and t
 | OpenPGP keys | Algorithm and size, unencrypted secret keys | Manual (rotate) |
 | age | X25519, ssh-rsa, ssh-ed25519, ML-KEM-768 hybrid, scrypt recipients | **In place to post-quantum age** (`--policy age-pq`) |
 | JWE (compact and JSON) | Key management (`RSA1_5`, `RSA-OAEP`, `ECDH-ES`, `A*KW`, `dir`) and content encryption | Manual |
-| X.509 certificates (PEM, DER) | Key algorithm and size, SHA-1/MD5 signatures, expiry | Manual (reissue) |
+| X.509 certificates (PEM, DER) | Key algorithm and size, SHA-1/MD5 signatures, expiry | **Reissued** over ACME, into AWS Certificate Manager, or through cert-manager (`rewrap cert`, [guide](certificates.md)) |
 | Private keys (PKCS#1, PKCS#8, SEC1, legacy PEM encryption) | Algorithm, size, **unencrypted keys at rest** | Manual (rotate) |
 | OpenSSH private keys | Key type, cipher, unencrypted keys | Manual |
 | CMS / S-MIME enveloped data | Key transport (RSA, RSA-OAEP, ECDH, ML-KEM) and content ciphers (3DES, RC2, AES-CBC/GCM) | **In place to ML-KEM recipients** (`--policy cms-pq`, RFC 9629; opens in OpenSSL 3.6+) |
@@ -53,6 +53,7 @@ targets.
 | `rewrap scan tls://host[:port] ssh://host` | Endpoint inventory: post-quantum key exchange, legacy TLS (SSL 3.0, TLS 1.0, 1.1) and weak suites, weak SSH (`--targets file` for many) |
 | `rewrap scan sqlite://… postgres://… mysql://…` | Sample database columns for encrypted values, tokens and keys (read-only) |
 | `rewrap k8s [--context C] [--namespace N]` | Read-only scan of a Kubernetes cluster ([guide](kubernetes.md)) |
+| `rewrap cert renew \| acm-request \| k8s-renew` | Reissue certificates with a new key ([guide](certificates.md)) |
 | `rewrap windows [--store S] [--templates f.ldf] [--ad]` | Windows certificate stores and AD CS templates ([guide](windows.md)) |
 | `rewrap traffic <logs>` | Passive discovery from Zeek ssl/ssh/x509 logs and firewall TLS logs ([guide](traffic.md)) |
 | `rewrap sign [--anchor old.sig] <file>` / `rewrap verify <file.rws>` | Hybrid Ed25519 + ML-DSA-65 signatures; re-anchor classical signatures |
