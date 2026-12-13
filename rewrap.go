@@ -26,7 +26,7 @@ import (
 )
 
 // Version is the SDK version, set at build time for releases.
-var Version = "0.5.1"
+var Version = "0.6.0"
 
 // Provider wraps and unwraps data keys for one recipient type, e.g. a KMS.
 type Provider interface {

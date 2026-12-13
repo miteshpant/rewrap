@@ -2,73 +2,20 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.6.0
 
-### Added
+Rewrap no longer stops at a report. It reaches the places teams said it
+missed (Kubernetes, Windows and Active Directory, network traffic, database
+connections, and source code read with its syntax), and it fixes more of
+what it finds: certificates are reissued over ACME, into AWS Certificate
+Manager or through cert-manager, and CMS/S-MIME files and ZIP archives are
+re-encrypted in place. Plans handle shared infrastructure and the OMB
+M-26-15 migration plan, trackers connect from the browser, and the
+benchmark now compares Rewrap with other open-source tools on the same
+corpus.
 
-- **Database connection TLS.** `rewrap scan tls+postgres://host` and
-  `tls+mysql://host` check PostgreSQL, MySQL and MariaDB servers, which
-  start TLS inside their own protocol: whether TLS is offered at all
-  (plaintext is high risk), versions, cipher suites, post-quantum key
-  exchange and the certificate, without credentials. Every database column
-  scan (CLI or agent) now adds this finding for the server it reads.
-- **A public benchmark comparison.** The benchmark corpus now has samples
-  made by openssl, ssh-keygen, keytool, gpg, age and zip, and
-  `scripts/bench/compare.sh` runs gitleaks, cbomkit-theia and semgrep's
-  cryptography rules on the same corpus, each scored on what it claims to
-  cover. Results and the commands to reproduce them are on the "Compared
-  with other tools" page; a weekly workflow reruns it.
-- **Reissue certificates.** `rewrap cert renew` orders a new certificate
-  with a new key over ACME (Let's Encrypt, or a private CA such as step-ca
-  with `--acme-directory`), proves the domains with HTTP-01 (its own
-  responder or a webroot), and replaces the files with backups; with
-  `--acm-arn` it re-imports into the same AWS Certificate Manager ARN so
-  load balancers pick it up unchanged. `rewrap cert acm-request` requests a
-  stronger ACM certificate; `rewrap cert k8s-renew` reissues a cert-manager
-  Certificate with a new key algorithm and waits for it. Tested against
-  Pebble, moto's ACM and cert-manager on kind.
-- **Deeper code analysis.** Go, Python, Java (and Kotlin) and JavaScript
-  (and TypeScript) are now read with their syntax instead of text patterns:
-  crypto calls in comments, docstrings and strings are no longer reported,
-  import aliases are resolved, and key sizes, curves and cipher modes are
-  read from arguments and constants (RSA-1024, ECDSA-P224, AES-ECB through
-  a constant). On a harder benchmark corpus the old matcher scored 80%
-  precision and 83% recall; the new analysis 100% and 100%.
-- **Crypto misuse for Python and Java.** `rewrap misuse` now checks Python
-  and Java/Kotlin too, with 14 rules (ECB mode, fixed IVs and nonces,
-  hardcoded keys, short RSA/DSA keys, disabled TLS verification and
-  trust-all managers, weak PBKDF2, `random`/`java.util.Random` secrets),
-  each measured on a labelled corpus (60 cases across Go, Python and Java,
-  100% precision and recall). Suppress with `# rewrap:ignore` or
-  `// rewrap:ignore`.
-- **Windows certificate stores and AD CS templates.** `rewrap windows`
-  reads the machine's and user's certificate stores: each certificate's
-  algorithm, size, hash and expiry, and whether its private key is in
-  software, the TPM or a smart card and whether it can be exported. It
-  also reads AD CS certificate templates, from Active Directory on a
-  domain-joined machine (`--ad`) or an ldifde export anywhere: algorithm,
-  minimum key size, hash, validity, version 1 templates, and the ESC1
-  pattern. Agents scan `winstore://` and `adcs://ad` sources; the setup
-  wizard offers both. Tested on a Windows runner with seeded certificates;
-  the detection benchmark has a Windows category.
-- **CMS / S/MIME and ZIP migration.** `--policy cms-pq` re-encrypts CMS
-  enveloped data (S/MIME messages, `.p7m`, `openssl cms` output) from RSA
-  or ECDH recipients to ML-KEM recipients (RFC 9629, AES-256-GCM), keeping
-  DER, PEM or S/MIME form; the result opens in OpenSSL 3.6+.
-  `rewrap cms keygen` creates the ML-KEM key pair. `--policy zip-aes256`
-  re-encrypts ZipCrypto and AES-128 ZIP entries with WinZip AES-256 under
-  the archive's password (read from a file, never the command line),
-  keeping everything else; the result opens in 7-Zip and WinZip. Both are
-  verified by decrypting the result before the original is replaced. The
-  scanner now tells WinZip AES-128 from AES-256.
-- **Passive discovery from network logs.** `rewrap traffic` reads Zeek
-  `ssl.log`, `ssh.log` and `x509.log` (TSV or JSON, gzip too) and firewall
-  TLS / decryption logs exported as CSV (PAN-OS column names and common SIEM
-  names), and reports every endpoint seen in real traffic: how many
-  connections used a post-quantum key exchange, which clients did not,
-  protocol versions, ciphers and server certificates. Nothing is contacted.
-  Agents read a log folder on a schedule with a `traffic://` source; the
-  setup wizard offers it. See docs/traffic.md.
+### Added: places Rewrap reaches
+
 - **Kubernetes scanner.** `rewrap k8s` reads a cluster's Secrets, Ingress
   TLS, cert-manager Certificates and Istio mutual TLS policies and reports
   the algorithms they use, plain-HTTP Ingresses and mutual TLS that is off
@@ -79,6 +26,78 @@ All notable changes to Rewrap. Dates are release dates.
   `k8s://in-cluster` or `k8s://CONTEXT` sources, and the setup wizard
   offers a Kubernetes source. Tested on a kind cluster in CI; the detection
   benchmark has a Kubernetes category. See docs/kubernetes.md.
+- **Windows certificate stores and AD CS templates.** `rewrap windows`
+  reads the machine's and user's certificate stores: each certificate's
+  algorithm, size, hash and expiry, and whether its private key is in
+  software, the TPM or a smart card and whether it can be exported. It
+  also reads AD CS certificate templates, from Active Directory on a
+  domain-joined machine (`--ad`) or an ldifde export anywhere: algorithm,
+  minimum key size, hash, validity, version 1 templates, and the ESC1
+  pattern. Agents scan `winstore://` and `adcs://ad` sources; the setup
+  wizard offers both. Tested on a Windows runner with seeded certificates;
+  the detection benchmark has a Windows category.
+- **Passive discovery from network logs.** `rewrap traffic` reads Zeek
+  `ssl.log`, `ssh.log` and `x509.log` (TSV or JSON, gzip too) and firewall
+  TLS / decryption logs exported as CSV (PAN-OS column names and common SIEM
+  names), and reports every endpoint seen in real traffic: how many
+  connections used a post-quantum key exchange, which clients did not,
+  protocol versions, ciphers and server certificates. Nothing is contacted.
+  Agents read a log folder on a schedule with a `traffic://` source; the
+  setup wizard offers it. See docs/traffic.md.
+- **Database connection TLS.** `rewrap scan tls+postgres://host` and
+  `tls+mysql://host` check PostgreSQL, MySQL and MariaDB servers, which
+  start TLS inside their own protocol: whether TLS is offered at all
+  (plaintext is high risk), versions, cipher suites, post-quantum key
+  exchange and the certificate, without credentials. Every database column
+  scan (CLI or agent) now adds this finding for the server it reads.
+- **Deeper code analysis.** Go, Python, Java (and Kotlin) and JavaScript
+  (and TypeScript) are now read with their syntax instead of text patterns:
+  crypto calls in comments, docstrings and strings are no longer reported,
+  import aliases are resolved, and key sizes, curves and cipher modes are
+  read from arguments and constants (RSA-1024, ECDSA-P224, AES-ECB through
+  a constant). On a harder benchmark corpus the old matcher scored 80%
+  precision and 83% recall; the new analysis 100% and 100%.
+
+### Added: fixing what it finds
+
+- **Reissue certificates.** `rewrap cert renew` orders a new certificate
+  with a new key over ACME (Let's Encrypt, or a private CA such as step-ca
+  with `--acme-directory`), proves the domains with HTTP-01 (its own
+  responder or a webroot), and replaces the files with backups; with
+  `--acm-arn` it re-imports into the same AWS Certificate Manager ARN so
+  load balancers pick it up unchanged. `rewrap cert acm-request` requests a
+  stronger ACM certificate; `rewrap cert k8s-renew` reissues a cert-manager
+  Certificate with a new key algorithm and waits for it. Tested against
+  Pebble, moto's ACM and cert-manager on kind.
+- **CMS / S/MIME and ZIP migration.** `--policy cms-pq` re-encrypts CMS
+  enveloped data (S/MIME messages, `.p7m`, `openssl cms` output) from RSA
+  or ECDH recipients to ML-KEM recipients (RFC 9629, AES-256-GCM), keeping
+  DER, PEM or S/MIME form; the result opens in OpenSSL 3.6+.
+  `rewrap cms keygen` creates the ML-KEM key pair. `--policy zip-aes256`
+  re-encrypts ZipCrypto and AES-128 ZIP entries with WinZip AES-256 under
+  the archive's password (read from a file, never the command line),
+  keeping everything else; the result opens in 7-Zip and WinZip. Both are
+  verified by decrypting the result before the original is replaced. The
+  scanner now tells WinZip AES-128 from AES-256.
+- **Crypto misuse for Python and Java.** `rewrap misuse` now checks Python
+  and Java/Kotlin too, with 14 rules (ECB mode, fixed IVs and nonces,
+  hardcoded keys, short RSA/DSA keys, disabled TLS verification and
+  trust-all managers, weak PBKDF2, `random`/`java.util.Random` secrets),
+  each measured on a labelled corpus (60 cases across Go, Python and Java,
+  100% precision and recall). Suppress with `# rewrap:ignore` or
+  `// rewrap:ignore`.
+
+### Added: planning and tracking
+
+- **Shared places have one accountable owner.** When several applications
+  in the CMDB claim a place equally (a shared server, bucket or library),
+  the finding is no longer silently given to whichever comes first. The
+  application marked as a platform owner (`"platform": true`, or a Platform
+  column in the CMDB) is accountable; the others list the finding as shared
+  on their tickets, show "waiting on shared fix", and their tickets close
+  with the same clean rescan. Ties without a platform owner are listed on
+  the Plan page under "Shared between applications" for someone to
+  confirm. The finding counts once in totals.
 - **Connect Jira or ServiceNow in the browser.** Administrators connect a
   tracker from the Plan page's Tickets panel instead of editing the
   server's configuration file and environment: address, project or table,
@@ -89,15 +108,6 @@ All notable changes to Rewrap. Dates are release dates.
   never sent back or audited, and is not reused for a different address.
   A tracker in the configuration file still takes precedence. API:
   `GET/PUT/DELETE /api/v1/ee/tickets/settings`, `POST /api/v1/ee/tickets/test`.
-- **Shared places have one accountable owner.** When several applications
-  in the CMDB claim a place equally (a shared server, bucket or library),
-  the finding is no longer silently given to whichever comes first. The
-  application marked as a platform owner (`"platform": true`, or a Platform
-  column in the CMDB) is accountable; the others list the finding as shared
-  on their tickets, show "waiting on shared fix", and their tickets close
-  with the same clean rescan. Ties without a platform owner are listed on
-  the Plan page under "Shared between applications" for someone to
-  confirm. The finding counts once in totals.
 - **Federal migration plan (OMB M-26-15).** `rewrap board --format
   federal-plan` and the Plan page's **Migration plan (M-26-15)** write one
   row per system: fix or replace (replace when the CMDB says it cannot
@@ -109,6 +119,35 @@ All notable changes to Rewrap. Dates are release dates.
   whether it is late, and whether the system's TLS services negotiate TLS
   1.3 (required by 2 January 2030). The CMDB import reads a `pqc_support`
   column. See docs/federal-inventory.md.
+
+### Added: measuring
+
+- **A public benchmark comparison.** The benchmark corpus now has samples
+  made by openssl, ssh-keygen, keytool, gpg, age and zip, and
+  `scripts/bench/compare.sh` runs gitleaks, cbomkit-theia and semgrep's
+  cryptography rules on the same corpus, each scored on what it claims to
+  cover. Results and the commands to reproduce them are on the "Compared
+  with other tools" page; a weekly workflow reruns it.
+
+### Upgrade notes
+
+- Scans of Go, Python, Java and JavaScript source now name key sizes,
+  curves and modes (RSA-1024 rather than RSA) and no longer report crypto
+  calls that appear only in comments or strings: finding counts for source
+  code can change between v0.5 and v0.6 scans of the same code.
+- `rewrap misuse` now also checks Python and Java/Kotlin files. A CI gate
+  such as `rewrap misuse . --fail-on medium` can report findings it did
+  not report before; suppress a reviewed one with `# rewrap:ignore <rule>`
+  or `// rewrap:ignore <rule>`.
+- Database column scans add a finding for the server's connection TLS; a
+  server without TLS lowers the score.
+- Encrypted ZIP archives are reported as WinZip AES-128, AES-192 or
+  AES-256 instead of "WinZip AES".
+- Two built-in policies are new, `cms-pq` and `zip-aes256`. Agents read
+  new optional configuration: `cms_keys`, `cms_recipients`,
+  `zip_password_file`, `zip_new_password_file`, and the source kinds
+  `k8s://`, `traffic://`, `winstore://` and `adcs://ad`.
+- The Helm chart is 0.3.0.
 
 ## v0.5.1
 
