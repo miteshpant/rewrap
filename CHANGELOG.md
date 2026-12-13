@@ -6,6 +6,12 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Added
 
+- **Database connection TLS.** `rewrap scan tls+postgres://host` and
+  `tls+mysql://host` check PostgreSQL, MySQL and MariaDB servers, which
+  start TLS inside their own protocol: whether TLS is offered at all
+  (plaintext is high risk), versions, cipher suites, post-quantum key
+  exchange and the certificate, without credentials. Every database column
+  scan (CLI or agent) now adds this finding for the server it reads.
 - **A public benchmark comparison.** The benchmark corpus now has samples
   made by openssl, ssh-keygen, keytool, gpg, age and zip, and
   `scripts/bench/compare.sh` runs gitleaks, cbomkit-theia and semgrep's

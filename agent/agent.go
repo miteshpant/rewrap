@@ -642,7 +642,11 @@ func (a *Agent) scan(ctx context.Context, st store.Store, job api.Job, ps *polic
 	if target == "" {
 		target = ps.Default
 	}
-	res, err := scan.Run(ctx, st, scan.RunOptions{Options: scan.Options{SecrecyYears: years, Policies: ps, Target: target}, Workers: a.cfg.Workers})
+	opts := scan.Options{SecrecyYears: years, Policies: ps, Target: target}
+	res, err := scan.Run(ctx, st, scan.RunOptions{Options: opts, Workers: a.cfg.Workers})
+	if res != nil && err == nil && store.IsDatabase(job.Location) {
+		netscan.AddDatabaseTLS(ctx, res, job.Location, opts) // host and port only: no credentials needed
+	}
 	if res != nil {
 		res.Host, _ = os.Hostname()
 	}

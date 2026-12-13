@@ -375,6 +375,23 @@ jobs:
           REWRAP_TEST_POSTGRES: postgres://postgres:rewrap@127.0.0.1:5432/rewrap_it?sslmode=disable
           REWRAP_TEST_MYSQL: mysql://root:rewrap@127.0.0.1:3306/rewrap_it
         run: go test -v -run 'Postgres|MySQL' ./pkg/store
+      - name: Database connection TLS (with and without TLS)
+        run: |
+          # PostgreSQL with TLS on 5433 (the service on 5432 has none), and
+          # MariaDB without TLS on 3307 (MySQL 8.4 on 3306 has it by default).
+          mkdir -p "$RUNNER_TEMP/pgtls"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/pgtls/server.key" -out "$RUNNER_TEMP/pgtls/server.crt" -subj /CN=db.internal -days 2 2>/dev/null
+          sudo chown 999:999 "$RUNNER_TEMP/pgtls/server.key" "$RUNNER_TEMP/pgtls/server.crt" && sudo chmod 600 "$RUNNER_TEMP/pgtls/server.key"
+          docker run -d --name pgtls -e POSTGRES_PASSWORD=rewrap -p 5433:5432 -v "$RUNNER_TEMP/pgtls:/certs:ro" postgres:16 \
+            -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/certs/server.key
+          docker run -d --name mariadb -e MARIADB_ROOT_PASSWORD=rewrap -p 3307:3306 mariadb:11.4 --skip-ssl
+          for i in $(seq 60); do docker exec pgtls pg_isready -q && docker exec mariadb mariadb-admin ping -prewrap --silent && break; sleep 2; done
+          REWRAP_TEST_DB_TLS="tls+postgres://127.0.0.1:5433=yes,tls+postgres://127.0.0.1:5432=no,tls+mysql://127.0.0.1:3306=yes,tls+mysql://127.0.0.1:3307=no" \
+            go test -v -count=1 -run TestRealDatabaseTLS ./pkg/netscan
+          # The TLS finding appears next to a database's column scan.
+          go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap
+          PGPASSWORD=rewrap "$RUNNER_TEMP/rewrap" scan "postgres://postgres@127.0.0.1:5433/postgres?sslmode=require" --format json -o "$RUNNER_TEMP/pg.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); f=[x for x in r["findings"] if x["location"].startswith("tls+postgres://")]; assert f and f[0]["labels"]["tls"]=="yes", r["findings"]; print("ok:", f[0]["detail"])' "$RUNNER_TEMP/pg.json"
 
   enterprise:
     runs-on: ubuntu-latest

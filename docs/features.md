@@ -22,6 +22,7 @@ The full reference: every format and source Rewrap detects, every command, and t
 | Source code (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust, PHP, Ruby, Swift) | Crypto API calls with line numbers, private keys hardcoded in source | Manual |
 | Databases (SQLite, PostgreSQL, MySQL) | Any of the above stored in text/binary columns, including base64-wrapped values | n/a (read-only) |
 | TLS endpoints | Post-quantum key exchange support, TLS 1.0/1.1, cipher suites, certificate | Server configuration |
+| Database connections (PostgreSQL, MySQL, MariaDB) | Whether TLS is offered; versions, suites, post-quantum key exchange and certificate (`tls+postgres://`, `tls+mysql://`, and next to every database column scan) | Server configuration |
 | SSH endpoints | ML-KEM / sntrup key exchange, weak kex, host keys and ciphers | Server configuration |
 | S3 objects | Server-side encryption mode and KMS key, alongside content | n/a |
 | Network logs (Zeek, firewall TLS logs) | What real traffic negotiates per endpoint: post-quantum share, groups, versions, clients still classical ([guide](traffic.md)) | n/a (passive) |
@@ -51,7 +52,8 @@ targets.
 | --- | --- |
 | `rewrap scan <path\|s3://bucket/prefix>` | Inventory and score. `-o report.html`, `--format json\|sarif\|csv\|cyclonedx`, `--secrecy-years`, `--fail-on high` (exit 3, for CI) |
 | `rewrap scan tls://host[:port] ssh://host` | Endpoint inventory: post-quantum key exchange, legacy TLS (SSL 3.0, TLS 1.0, 1.1) and weak suites, weak SSH (`--targets file` for many) |
-| `rewrap scan sqlite://… postgres://… mysql://…` | Sample database columns for encrypted values, tokens and keys (read-only) |
+| `rewrap scan sqlite://… postgres://… mysql://…` | Sample database columns for encrypted values, tokens and keys (read-only), and check the connection's TLS |
+| `rewrap scan tls+postgres://host tls+mysql://host` | TLS of database servers, without credentials |
 | `rewrap k8s [--context C] [--namespace N]` | Read-only scan of a Kubernetes cluster ([guide](kubernetes.md)) |
 | `rewrap cert renew \| acm-request \| k8s-renew` | Reissue certificates with a new key ([guide](certificates.md)) |
 | `rewrap windows [--store S] [--templates f.ldf] [--ad]` | Windows certificate stores and AD CS templates ([guide](windows.md)) |

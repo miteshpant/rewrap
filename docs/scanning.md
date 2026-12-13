@@ -76,6 +76,28 @@ Compliance controls never pass on missing evidence: with no readable sources
 they are "not assessed", and with partial sources a clean result becomes a
 warning that names the incomplete sources.
 
+## Database connections
+
+PostgreSQL and MySQL (and MariaDB) start TLS inside their own protocol,
+before authentication, so a `tls://` scan cannot reach them. Rewrap speaks
+the opening of each protocol, then runs the same TLS checks as for any
+endpoint: protocol versions, cipher suites (including RSA key transport
+and CBC suites the server still accepts), post-quantum key exchange and
+the certificate. No credentials are needed.
+
+```bash
+rewrap scan tls+postgres://db.internal:5432 tls+mysql://db2.internal
+rewrap scan "postgres://scanner@db.internal/app"   # columns, and the connection's TLS next to them
+```
+
+A server that does not offer TLS at all is reported as high risk: queries,
+results and credentials cross the network in the clear. A database column
+scan (`postgres://`, `mysql://`, from the CLI or an agent) adds the TLS
+finding for the server it connects to. Whether clients are *required* to
+use TLS (PostgreSQL's `pg_hba.conf` `hostssl`, MySQL's
+`require_secure_transport`) is not visible before authentication and is
+not checked.
+
 ## How accurate is it?
 
 See the [detection benchmark](benchmark.md): precision and recall per

@@ -628,6 +628,10 @@ func cmdScan(e *env, args []string) error {
 		if err != nil {
 			return err
 		}
+		if store.IsDatabase(pos[0]) {
+			// The connection's TLS, next to the columns.
+			netscan.AddDatabaseTLS(e.ctx, res, pos[0], opts)
+		}
 	}
 	if res != nil && *host != "" {
 		res.Host = *host
