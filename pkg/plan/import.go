@@ -56,6 +56,7 @@ var columnAliases = map[string][]string{
 	"fips199":        {"fips_199", "fips199", "fips_199_categorization", "fips_199_impact", "security_categorization", "impact_level", "u_fips_199"},
 	"hva":            {"hva", "high_value_asset", "is_hva", "u_hva", "u_high_value_asset"},
 	"platform":       {"platform", "shared_component", "is_platform", "u_platform", "u_shared_component"},
+	"pqc_support":    {"pqc_support", "pqc_capable", "post_quantum_support", "pq_support", "u_pqc_support", "u_pqc_capable"},
 	"hosting":        {"hosting", "hosting_environment", "hosting_model", "deployment_model", "u_hosting"},
 	"os":             {"os", "operating_system", "os_version", "os_name"},
 }
@@ -108,7 +109,7 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 	}
 	res := &Imported{Columns: map[string]string{}}
 	idx := map[string]int{}
-	for _, role := range []string{"app", "owner", "team", "classification", "exposure", "target_date", "notes", "status", "fisma_id", "fips199", "hva", "hosting", "os", "platform"} {
+	for _, role := range []string{"app", "owner", "team", "classification", "exposure", "target_date", "notes", "status", "fisma_id", "fips199", "hva", "hosting", "os", "platform", "pqc_support"} {
 		explicit := map[string]string{"app": o.AppColumn, "owner": o.OwnerColumn, "team": o.TeamColumn}[role]
 		i, name, err := pick(explicit, role)
 		if err != nil {
@@ -259,6 +260,16 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 				}
 			} else {
 				warn("fips:"+v, fmt.Sprintf("row %d: FIPS 199 level %q not recognized (use low, moderate or high)", n+2, v))
+			}
+		}
+		if v := get(row, idx["pqc_support"]); v != "" {
+			if yes, ok := normYesNo(v); ok {
+				// One row that cannot support it is enough to plan a replacement.
+				if !yes {
+					s.PQCSupport = "no"
+				} else if s.PQCSupport == "" {
+					s.PQCSupport = "yes"
+				}
 			}
 		}
 		if v := get(row, idx["platform"]); v != "" {

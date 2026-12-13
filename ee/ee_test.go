@@ -594,6 +594,17 @@ func TestFederalInventoryRoute(t *testing.T) {
 	if code != 200 || !strings.Contains(body, `"systems":1`) || !strings.Contains(body, "1 rows: 1 instances") {
 		t.Fatalf("summary: %d %s", code, body)
 	}
+	// The M-26-15 migration plan, one row per system.
+	code, body = get(t, hs.URL+"/api/v1/ee/plan?format=federal-plan")
+	lines = strings.Split(strings.TrimSpace(body), "\n")
+	if code != 200 || !strings.HasPrefix(lines[0], "Priority,Agency system ID (FISMA),System name") || len(lines) != 2 ||
+		!strings.HasPrefix(lines[1], "1,AG-7,File Server,high,yes,") || !strings.Contains(lines[1], "2030-12-31") {
+		t.Fatalf("migration plan csv: %d\n%s", code, body)
+	}
+	code, body = get(t, hs.URL+"/api/v1/ee/plan?format=federal-plan-summary")
+	if code != 200 || !strings.Contains(body, "1 systems:") {
+		t.Fatalf("migration plan summary: %d %s", code, body)
+	}
 	if code, body := get(t, hs.URL+"/api/v1/audit"); code != 200 || !strings.Contains(body, "plan.export") {
 		t.Fatal("export not audited")
 	}

@@ -46,11 +46,15 @@ type System struct {
 	// the CMDB: the system's FISMA identifier, its FIPS 199 impact level
 	// (low, moderate, high), whether it is a High Value Asset ("yes"/"no"),
 	// where it runs, and its operating system.
-	FISMAID    string `json:"fisma_id,omitempty"`
-	FIPS199    string `json:"fips199,omitempty"`
-	HVA        string `json:"hva,omitempty"`
-	Hosting    string `json:"hosting,omitempty"`
-	OS         string `json:"os,omitempty"`
+	FISMAID string `json:"fisma_id,omitempty"`
+	FIPS199 string `json:"fips199,omitempty"`
+	HVA     string `json:"hva,omitempty"`
+	Hosting string `json:"hosting,omitempty"`
+	OS      string `json:"os,omitempty"`
+	// PQCSupport says whether the system can support post-quantum or hybrid
+	// cryptography ("yes"/"no"), usually from the CMDB; "no" flags it for
+	// replacement in the federal migration plan (OMB M-26-15).
+	PQCSupport string `json:"pqc_support,omitempty"`
 	TargetDate string `json:"target_date,omitempty"` // YYYY-MM-DD: migration milestone
 	// Platform marks a shared component or platform team (a shared host, a
 	// common library): when its patterns match a place as well as another
@@ -140,6 +144,9 @@ func (c *Config) Validate() error {
 		}
 		if s.FIPS199 != "" && s.FIPS199 != "low" && s.FIPS199 != "moderate" && s.FIPS199 != "high" {
 			errs = append(errs, fmt.Errorf("%s: fips199 %q must be low, moderate or high", where, s.FIPS199))
+		}
+		if s.PQCSupport != "" && s.PQCSupport != "yes" && s.PQCSupport != "no" {
+			errs = append(errs, fmt.Errorf("%s: pqc_support %q must be yes or no", where, s.PQCSupport))
 		}
 		if s.HVA != "" && s.HVA != "yes" && s.HVA != "no" {
 			errs = append(errs, fmt.Errorf("%s: hva %q must be yes or no", where, s.HVA))

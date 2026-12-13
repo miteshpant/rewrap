@@ -114,7 +114,13 @@ const [fed] = await Promise.all([page.waitForEvent('download'), page.getByRole('
 if (!/\d+ rows: \d+ instances/.test(dialogText) || !dialogText.includes('Missing a FISMA system ID for')) fail('federal summary: ' + dialogText);
 const fedCsv = readFileSync(await fed.path(), 'utf8').trim().split('\n');
 if (!fedCsv[0].startsWith('Priority,Agency system ID (FISMA)') || fedCsv.length < 10) fail('federal csv: ' + fedCsv.slice(0, 2).join(' | '));
+// The M-26-15 migration plan: one row per system, fix or replace, phases, TLS 1.3.
+page.once('dialog', d => { dialogText = d.message(); d.accept(); });
+const [mig] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Migration plan (M-26-15)' }).click()]);
+if (!/\d+ systems: \d+ to fix in place, \d+ to replace, \d+ to review\./.test(dialogText)) fail('migration plan summary: ' + dialogText);
+const migCsv = readFileSync(await mig.path(), 'utf8').trim().split('\n');
+if (!migCsv[0].includes('Fix or replace') || !migCsv[0].includes('TLS 1.3 requirement') || migCsv.length < 5) fail('migration plan csv: ' + migCsv.slice(0, 2).join(' | '));
 if (errors.length) fail('console errors: ' + errors.join(' | '));
 await browser.close();
-console.log(`federal inventory: ${fedCsv.length - 1} rows; trends OK: ${t.points.length} days, at risk ${first.at_risk} → ${last.at_risk}, progress ${first.progress}% → ${last.progress}%; ${improving} applications improving, ${stalled} stalled`);
+console.log(`federal inventory: ${fedCsv.length - 1} rows, migration plan: ${migCsv.length - 1} systems; trends OK: ${t.points.length} days, at risk ${first.at_risk} → ${last.at_risk}, progress ${first.progress}% → ${last.progress}%; ${improving} applications improving, ${stalled} stalled`);
 cleanup();

@@ -206,6 +206,15 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="quantum-vulnerable-inventory.csv"`)
 		plan.WriteFederalCSV(w, rows)
+	case "federal-plan":
+		x.s.AuditRead(p, "plan.export", "federal-plan")
+		rows, _ := plan.FederalMigrationPlan(results, c.Systems, c.Vendors, x.Now())
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="pqc-migration-plan.csv"`)
+		plan.WriteMigrationCSV(w, rows)
+	case "federal-plan-summary":
+		rows, sum := plan.FederalMigrationPlan(results, c.Systems, c.Vendors, x.Now())
+		server.WriteJSON(w, 200, map[string]any{"summary": sum, "text": sum.String(), "preview": rows[:min(len(rows), 10)]})
 	case "federal-summary":
 		rows, sum := plan.FederalInventory(results, c.Systems, c.Exceptions, c.Vendors)
 		server.WriteJSON(w, 200, map[string]any{"summary": sum, "text": sum.String(), "preview": rows[:min(len(rows), 10)]})

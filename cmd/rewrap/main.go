@@ -1125,8 +1125,16 @@ func cmdBoard(e *env, args []string) error {
 			fmt.Fprint(e.stderr, sum.String())
 		}
 		return err
+	case "federal-plan":
+		// The OMB M-26-15 migration plan: one row per system with fix or
+		// replace, deadlines, the target date's phase and TLS 1.3.
+		rows, sum := plan.FederalMigrationPlan(results, cfg.Systems, cfg.Vendors, time.Now())
+		if err = plan.WriteMigrationCSV(w, rows); err == nil {
+			fmt.Fprint(e.stderr, sum.String())
+		}
+		return err
 	default:
-		return exitError{exitUsage, "unknown format " + f + " (html, json, csv or federal)"}
+		return exitError{exitUsage, "unknown format " + f + " (html, json, csv, federal or federal-plan)"}
 	}
 	if err == nil && *out != "" {
 		fmt.Fprintf(e.stderr, "%d at risk, %d ready, %d accepted, %d overdue systems → %s\n",

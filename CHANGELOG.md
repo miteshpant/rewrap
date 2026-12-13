@@ -25,6 +25,17 @@ All notable changes to Rewrap. Dates are release dates.
   with the same clean rescan. Ties without a platform owner are listed on
   the Plan page under "Shared between applications" for someone to
   confirm. The finding counts once in totals.
+- **Federal migration plan (OMB M-26-15).** `rewrap board --format
+  federal-plan` and the Plan page's **Migration plan (M-26-15)** write one
+  row per system: fix or replace (replace when the CMDB says it cannot
+  support post-quantum cryptography or its vendor has no plan; fix when the
+  CMDB says it can or every finding is in files Rewrap upgrades or on TLS
+  1.3 services; review otherwise), the key establishment and signature
+  deadlines that apply (2030 and 2031 for High Value Assets and high-impact
+  systems, 2035 for the rest), the memo phase of the target date and
+  whether it is late, and whether the system's TLS services negotiate TLS
+  1.3 (required by 2 January 2030). The CMDB import reads a `pqc_support`
+  column. See docs/federal-inventory.md.
 
 ## v0.5.1
 

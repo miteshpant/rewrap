@@ -65,3 +65,49 @@ The export reports, by name, the systems with no FISMA ID, no FIPS 199 level
 or no HVA flag, and the instances in no system at all, so the gaps can be
 fixed in the CMDB rather than by hand in the spreadsheet. Scans cannot know
 these values; they come from your system records.
+
+## The migration plan (OMB M-26-15)
+
+M-26-15 (June 2026) builds on the inventory: agencies submit a dated plan
+for moving their systems to post-quantum cryptography. Rewrap writes it as
+one row per system:
+
+```bash
+rewrap board --config plan.json --format federal-plan scan*.json > migration-plan.csv
+```
+
+In the control plane: **Plan → Migration plan (M-26-15)** shows what still
+needs a person, then downloads the CSV. Both are recorded in the audit log.
+
+| Column | Where it comes from |
+| --- | --- |
+| Agency system ID, system name, FIPS 199, HVA | Your CMDB, as in the inventory |
+| Quantum-vulnerable, key establishment and signature instances | The scans |
+| Fix or replace, Why | See below |
+| Key establishment / signatures required by | High Value Assets and FIPS 199 high systems: key establishment by the end of 2030, signatures by the end of 2031; every other system: by the end of 2035 |
+| Migration target date | The system's target date |
+| Target date phase | Which of the memo's phases that date falls in: 1 discovery and inventory (2026–27), 2 pilots (2028), 3 key establishment for the highest-risk systems (by 2030), 4 signatures (by 2031), 5 remaining systems (by 2035) |
+| Schedule | on schedule, late (target after the deadline that applies), or no target date |
+| TLS services, with TLS 1.3, TLS 1.3 requirement | The system's scanned TLS services and whether each negotiates TLS 1.3, which the memo requires by 2 January 2030 |
+| Vendors or products, owner, team | Your vendor register and CMDB |
+
+**Fix or replace** follows the memo's instruction to flag systems that
+cannot support post-quantum or hybrid cryptography for replacement:
+
+- **Replace** when your CMDB says the system cannot support it (a
+  `pqc_support` column with no; also read as `pqc_capable`), or when it
+  depends on a vendor whose post-quantum status is *no plan* (replace it,
+  or get a dated plan from the vendor).
+- **Fix** when the CMDB says it can, or when every finding is in files
+  Rewrap upgrades in place (OpenPGP, age, RWP) or on TLS 1.3 services,
+  where hybrid post-quantum key exchange is a configuration change.
+- **Review** otherwise: there is no evidence either way. Record
+  `pqc_support` in the CMDB, or in the system's settings, to decide it.
+
+Systems that no CMDB application claims are left out of the plan (the
+inventory lists them): a plan needs an owner.
+
+**Check the dates.** The deadlines and phases above are as public summaries
+of M-26-15 and Executive Order 14412 report them, not taken from the memo's
+text. Confirm them against the memo your agency received, and against any
+later guidance, before submitting.
