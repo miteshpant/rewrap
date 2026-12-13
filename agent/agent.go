@@ -42,6 +42,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/store"
+	"github.com/miteshpant/rewrap/pkg/winstore"
 	"github.com/miteshpant/rewrap/server/api"
 )
 
@@ -418,6 +419,52 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 			years = a.cfg.SecrecyYears
 		}
 		res := k8sscan.Scan(ctx, cfg, k8sscan.Options{Options: scan.Options{SecrecyYears: years, Policies: ps}})
+		if res.Summary.Errors > 0 && res.Summary.Findings == 0 {
+			return failed("%s", strings.Join(res.ErrorList, "; "))
+		}
+		return api.Completion{Status: api.StatusDone, Scan: res}
+	}
+	if strings.HasPrefix(job.Location, "winstore://") || strings.HasPrefix(job.Location, "adcs://") {
+		// Windows certificate stores (winstore:// for the default stores,
+		// winstore://LocalMachine/My for one) or the forest's AD CS
+		// templates (adcs://ad). Read-only.
+		if job.Kind != api.JobScan {
+			return failed("certificate stores and templates can only be scanned")
+		}
+		years := job.SecrecyYears
+		if years == 0 {
+			years = a.cfg.SecrecyYears
+		}
+		var entries []winstore.Entry
+		var ts []winstore.Template
+		var errs []string
+		if rest, ok := strings.CutPrefix(job.Location, "winstore://"); ok {
+			stores := winstore.DefaultStores
+			if rest != "" {
+				stores = []string{rest}
+			}
+			for _, st := range stores {
+				es, err := winstore.ReadStore(st)
+				if err != nil {
+					if errors.Is(err, winstore.ErrNotWindows) {
+						return failed("%v", err)
+					}
+					errs = append(errs, err.Error())
+				}
+				entries = append(entries, es...)
+			}
+		} else {
+			if job.Location != "adcs://ad" {
+				return failed("an AD CS source is adcs://ad: the templates of this machine's forest")
+			}
+			got, err := winstore.ReadAD(ctx)
+			if err != nil {
+				return failed("%v", err)
+			}
+			ts = got
+		}
+		host, _ := os.Hostname()
+		res := winstore.Combined(host, job.Location, entries, ts, errs, scan.Options{SecrecyYears: years})
 		if res.Summary.Errors > 0 && res.Summary.Findings == 0 {
 			return failed("%s", strings.Join(res.ErrorList, "; "))
 		}

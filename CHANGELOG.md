@@ -6,6 +6,16 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Added
 
+- **Windows certificate stores and AD CS templates.** `rewrap windows`
+  reads the machine's and user's certificate stores: each certificate's
+  algorithm, size, hash and expiry, and whether its private key is in
+  software, the TPM or a smart card and whether it can be exported. It
+  also reads AD CS certificate templates, from Active Directory on a
+  domain-joined machine (`--ad`) or an ldifde export anywhere: algorithm,
+  minimum key size, hash, validity, version 1 templates, and the ESC1
+  pattern. Agents scan `winstore://` and `adcs://ad` sources; the setup
+  wizard offers both. Tested on a Windows runner with seeded certificates;
+  the detection benchmark has a Windows category.
 - **CMS / S/MIME and ZIP migration.** `--policy cms-pq` re-encrypts CMS
   enveloped data (S/MIME messages, `.p7m`, `openssl cms` output) from RSA
   or ECDH recipients to ML-KEM recipients (RFC 9629, AES-256-GCM), keeping

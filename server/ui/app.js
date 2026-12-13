@@ -755,6 +755,10 @@ const SOURCE_KINDS = [
     ok: v => /^(k8s:\/\/)?[A-Za-z0-9_.@:-]+$/.test(v), hint: 'in-cluster for an agent running in the cluster, or a kubectl context on the agent\'s machine' },
   { id: 'traffic', label: 'Network logs (Zeek or firewall)', ph: '/opt/zeek/logs/current', make: v => 'traffic://' + v.replace(/^traffic:\/\//, ''),
     ok: v => /^(traffic:\/\/)?\/./.test(v), hint: 'a folder of Zeek ssl.log / ssh.log files, or firewall TLS logs exported as CSV, on the agent\'s machine: read in place, nothing is contacted' },
+  { id: 'winstore', label: 'Windows certificate stores', ph: 'personal  or  LocalMachine/My', make: v => v.toLowerCase() === 'personal' ? 'winstore://' : 'winstore://' + v.replace(/^winstore:\/\//, '').replace(/\\/g, '/'),
+    ok: v => v.toLowerCase() === 'personal' || /^(winstore:\/\/)?(LocalMachine|CurrentUser)[\/\\][^\/\\]+$/i.test(v), hint: '"personal" (the machine and user personal stores) or a store such as LocalMachine/My: certificates on a Windows agent, with whether each private key is exportable or in a TPM' },
+  { id: 'adcs', label: 'AD CS certificate templates', ph: 'ad', make: () => 'adcs://ad',
+    ok: v => /^(adcs:\/\/)?ad$/.test(v), hint: 'the templates of the forest a domain-joined Windows agent belongs to: algorithm, key size, validity' },
 ];
 
 function shellQuote(s) { return /^[A-Za-z0-9_\/.:@%+=,-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'"; }

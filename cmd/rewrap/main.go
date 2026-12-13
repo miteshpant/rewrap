@@ -50,6 +50,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/sig"
 	"github.com/miteshpant/rewrap/pkg/store"
+	"github.com/miteshpant/rewrap/pkg/winstore"
 )
 
 const usage = `Usage: rewrap <command> [flags] [args]
@@ -81,6 +82,7 @@ Rollout
   gcp --project P                  Read-only inventory of Cloud KMS keys, load balancer SSL policies and certificates
   k8s [--context C]                Read-only inventory of a Kubernetes cluster: keys and certificates in Secrets, Ingress TLS, cert-manager, Istio mTLS
   traffic <logs>                   What real traffic negotiates, from Zeek ssl/ssh logs and firewall TLS logs (no connections made)
+  windows [--store S] [--templates f.ldf] [--ad]Windows certificate stores and AD CS certificate templates (read-only)
 
 Upgrade
   plan <location>                  Show what migrate would change (dry run)
@@ -172,6 +174,7 @@ var commands = map[string]command{
 	"gcp":         cmdGCP,
 	"k8s":         cmdK8s,
 	"traffic":     cmdTraffic,
+	"windows":     cmdWindows,
 	"misuse":      cmdMisuse,
 	"migrate":     cmdMigrate,
 	"demo":        cmdDemo,
@@ -992,6 +995,78 @@ func cmdTraffic(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	return emitCloud(e, res, *format, *out, *failOn)
+}
+
+// cmdWindows inventories Windows certificate stores (on Windows) and AD CS
+// certificate templates (from an ldifde export anywhere, or from Active
+// Directory on a domain-joined machine).
+func cmdWindows(e *env, args []string) error {
+	fs := newFlags(e, "windows")
+	var stores, templates multiFlag
+	fs.Var(&stores, "store", `certificate store to read, LocalMachine\My or CurrentUser\My (repeatable; default: the personal, web hosting and Remote Desktop stores)`)
+	fs.Var(&templates, "templates", "AD CS templates exported with ldifde (repeatable; any system)")
+	ad := fs.Bool("ad", false, "also read the forest's AD CS templates from Active Directory (domain-joined Windows)")
+	noStores := fs.Bool("no-stores", false, "do not read certificate stores (templates only)")
+	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 {
+		return exitError{exitUsage, "windows takes no arguments; name stores with --store and template exports with --templates"}
+	}
+	readStores := !*noStores && (winstore.Supported() || len(stores) > 0)
+	if !readStores && len(templates) == 0 && !*ad {
+		return exitError{exitUsage, "nothing to read: certificate stores can only be read on Windows; pass --templates templates.ldf (export with: ldifde -f templates.ldf -d \"CN=Certificate Templates,CN=Public Key Services,CN=Services,CN=Configuration,DC=...\" -p onelevel)"}
+	}
+	var entries []winstore.Entry
+	var ts []winstore.Template
+	var errs []string
+	if readStores {
+		list := []string(stores)
+		if len(list) == 0 {
+			list = winstore.DefaultStores
+		}
+		for _, s := range list {
+			es, err := winstore.ReadStore(s)
+			if err != nil {
+				if errors.Is(err, winstore.ErrNotWindows) {
+					return err
+				}
+				errs = append(errs, err.Error())
+			}
+			entries = append(entries, es...)
+		}
+	}
+	for _, p := range templates {
+		f, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		got, err := winstore.ParseLDIF(f)
+		f.Close()
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		if len(got) == 0 {
+			errs = append(errs, p+": no certificate templates in this export")
+		}
+		ts = append(ts, got...)
+	}
+	if *ad {
+		got, err := winstore.ReadAD(e.ctx)
+		if err != nil {
+			return err
+		}
+		ts = append(ts, got...)
+	}
+	host, _ := os.Hostname()
+	scan.ToolVersion = rewrap.Version
+	res := winstore.Combined(host, "Windows certificate stores and AD CS templates", entries, ts, errs, scan.Options{SecrecyYears: *secrecy})
 	return emitCloud(e, res, *format, *out, *failOn)
 }
 

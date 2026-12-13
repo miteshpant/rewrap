@@ -85,6 +85,26 @@ jobs:
           REWRAP_OPENSSL="$RUNNER_TEMP/openssl36" REWRAP_REQUIRE_OPENSSL=1 REWRAP_REQUIRE_7Z=1 \
             go test -v -run 'OpenSSL|RealTools|Upgrade' ./pkg/cmsx ./pkg/zipx
 
+  windows-certstore:
+    # `rewrap windows` on a real Windows machine: certificates seeded into
+    # the current user's and the machine's stores (RSA-1024 with SHA-1 and
+    # an exportable key, ECDSA with a non-exportable key, a legacy CryptoAPI
+    # key, an expired one, a machine certificate) must each be reported
+    # correctly; AD CS templates are read from the ldifde fixture.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Unit tests (Windows)
+        run: go test ./pkg/winstore
+      - name: Seeded certificate stores
+        shell: pwsh
+        run: |
+          go build -o rewrap.exe ./cmd/rewrap
+          scripts/test-winstore.ps1 -Rewrap .\rewrap.exe
+
   self-hosting:
     # `rewrap up` from nothing: builds the image, starts PostgreSQL, the
     # server and an agent, registers the agent and completes a first scan
