@@ -538,7 +538,7 @@ const views = {
     try { tokens = await api('GET', '/api/v1/ee/tokens'); } catch (e) { v.append(h('div', { class: 'card error' }, e.message)); return; }
     const name = h('input', { id: 'tname', required: true, placeholder: 'ci-pipeline' });
     const role = h('select', { id: 'trole' }, ['viewer', 'operator', 'admin'].filter(r => RANK[r] <= RANK[me.role]).map(r => h('option', { value: r }, r)));
-    const days = h('input', { id: 'tdays', type: 'number', min: 0, value: 90, style: 'width:90px' });
+    const days = h('input', { id: 'tdays', type: 'number', min: 1, max: 365, value: 90, style: 'width:90px' });
     const out = h('div');
     v.append(h('form', { class: 'inline card', onsubmit: async e => {
       e.preventDefault();
@@ -549,7 +549,7 @@ const views = {
         const list = await api('GET', '/api/v1/ee/tokens'); renderList(list);
       } catch (err) { toast(err.message); }
     } }, h('div', { style: 'flex:1' }, h('label', { for: 'tname' }, 'Name'), name), h('div', {}, h('label', { for: 'trole' }, 'Role'), role),
-      h('div', {}, h('label', { for: 'tdays' }, 'Expires (days, 0 = never)'), days), h('button', { class: 'btn primary', type: 'submit' }, 'Create token')), out);
+      h('div', {}, h('label', { for: 'tdays' }, 'Expires in (days, at most 365)'), days), h('button', { class: 'btn primary', type: 'submit' }, 'Create token')), out);
     const listEl = h('div', { style: 'margin-top:12px' });
     const renderList = list => listEl.replaceChildren(table([
       { label: 'Name', render: t => t.name }, { label: 'Role', render: t => t.role },
