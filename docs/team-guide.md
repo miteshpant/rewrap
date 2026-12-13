@@ -130,44 +130,30 @@ team. When an application's findings change, it updates that ticket. When a
 rescan shows the application is fixed, it closes the ticket. It never opens
 duplicates.
 
-1. **Credentials.** Add them to `~/.rewrap/stack/.env`, then run `rewrap up`
-   again, which hands them to the server:
+1. **Connect.** On the **Plan** page, in the **Tickets** panel, choose
+   **Connect Jira or ServiceNow** (administrators). Enter:
+    - Jira Cloud: the site address (`https://acme.atlassian.net`), the
+      project key (the prefix of its issue numbers, such as `SEC`), and an
+      account's email and API token (id.atlassian.com → Security → API
+      tokens).
+    - ServiceNow: the instance address, and an OAuth token or a user and
+      password; optionally the table (`incident` by default) and a default
+      assignment group.
 
-    ```bash
-    # Jira Cloud: an Atlassian account and its API token
-    # (id.atlassian.com → Security → API tokens)
-    REWRAP_JIRA_EMAIL="rewrap-bot@example.com"
-    REWRAP_JIRA_TOKEN="..."
-    # or ServiceNow: an OAuth token, or a user and password
-    REWRAP_SERVICENOW_USER="rewrap.integration"
-    REWRAP_SERVICENOW_PASSWORD="..."
-    ```
+    Tick **Also open a ticket for each place no application claims** so
+    gaps in the CMDB reach someone, and pick how often to sync.
+2. **Test, then save.** **Test connection** signs in and reads the project
+   or table without changing anything; a wrong token or project key is
+   reported there. **Save** stores the settings. The token or password is
+   stored encrypted and is never shown again.
+3. **Preview, then sync.** **Preview** lists what would be opened, updated
+   or closed without changing anything. **Sync now** does it. At most 25
+   tickets are opened in one sync, so a mistake cannot flood a queue.
 
-2. **Where tickets go.** Edit `~/.rewrap/stack/config/server.json`:
-
-    ```json
-    {
-      "tickets": {
-        "jira": { "url": "https://acme.atlassian.net", "project": "SEC" }
-      }
-    }
-    ```
-
-    For ServiceNow use
-    `"servicenow": { "url": "https://acme.service-now.com", "default_group": "Security Operations" }`.
-    Add `"unassigned": true` to the `tickets` section to also open one ticket
-    for each place no application claims, so gaps in the CMDB reach someone.
-    Then restart the server, which reads this file when it starts:
-
-    ```bash
-    docker compose --project-directory ~/.rewrap/stack restart server
-    ```
-
-3. **Preview, then sync.** The Plan page now has a **Tickets** panel.
-   **Preview** lists what would be opened, updated or closed without
-   changing anything. **Sync now** does it. At most 25 tickets are opened in
-   one sync, so a mistake cannot flood a queue. Add `"auto_sync": "1h"` to
-   the `tickets` section to keep tickets up to date by themselves.
+Teams that keep configuration in files can set the tracker in
+`config/server.json` and the credentials in `.env` instead
+([Tickets in Jira or ServiceNow](planning.md#tickets-in-jira-or-servicenow));
+a tracker set there takes precedence and the browser shows it read-only.
 
 **You get:** the work in the queues your teams already use, closed when the
 fix is proven.
@@ -212,7 +198,7 @@ deadlines. US federal agencies can download the yearly
 | An agent never shows as connected | On that machine, `journalctl -u rewrap-agent` (Linux). Most often the address is wrong or the certificate is not trusted. |
 | An agent can't read a folder | Give the `rewrap` user read access (`setfacl`, above), then scan again. |
 | Owner coverage is low | The places without an owner are listed on the Plan page; add them to the CMDB, export and import again. |
-| Ticket preview says the tracker refused (401 or 403) | Check the credentials in `.env`, run `rewrap up` again, then retry. Jira needs the account's email and an API token, not its password. |
-| Ticket preview says it could not reach the tracker | Check the `url` in `server.json`. The server runs in a container: `localhost` there is the container itself, not this machine. |
+| Ticket preview says the tracker refused (401 or 403) | Open **Connection settings**, enter the token again and use **Test connection**. Jira needs the account's email and an API token, not its password. |
+| Ticket preview says it could not reach the tracker | Check the site address in **Connection settings**. The server runs in a container: `localhost` there is the container itself, not this machine. |
 | Ticket preview has nothing to change | No application with an owner has findings at risk yet. Import owners (step 5), or add `"unassigned": true`. |
 | The server does not start after editing `server.json` | `docker compose --project-directory ~/.rewrap/stack logs server` names the line and column that are wrong. |

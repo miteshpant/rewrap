@@ -240,3 +240,36 @@ func contains(l []string, s string) bool {
 	}
 	return false
 }
+
+func TestCheck(t *testing.T) {
+	ctx := context.Background()
+	jf := &trackertest.Jira{Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	js := httptest.NewServer(jf)
+	defer js.Close()
+	msg, err := (&Jira{BaseURL: js.URL, Email: "bot@example.com", Token: "tok", Project: "SEC"}).Check(ctx)
+	if err != nil || !strings.Contains(msg, "Rewrap Bot") || !strings.Contains(msg, "SEC") {
+		t.Fatalf("jira check: %q %v", msg, err)
+	}
+	if _, err := (&Jira{BaseURL: js.URL, Email: "bot@example.com", Token: "wrong", Project: "SEC"}).Check(ctx); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("wrong token: %v", err)
+	}
+	if _, err := (&Jira{BaseURL: js.URL, Email: "bot@example.com", Token: "tok", Project: "NOPE"}).Check(ctx); err == nil || !strings.Contains(err.Error(), "NOPE") {
+		t.Fatalf("missing project: %v", err)
+	}
+	if jf.Writes != 0 {
+		t.Fatalf("check wrote %d times", jf.Writes)
+	}
+
+	sf := &trackertest.ServiceNow{Token: "sn"}
+	ss := httptest.NewServer(sf)
+	defer ss.Close()
+	if msg, err := (&ServiceNow{BaseURL: ss.URL, Token: "sn"}).Check(ctx); err != nil || !strings.Contains(msg, "incident") {
+		t.Fatalf("servicenow check: %q %v", msg, err)
+	}
+	if _, err := (&ServiceNow{BaseURL: ss.URL, Token: "bad"}).Check(ctx); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("servicenow wrong token: %v", err)
+	}
+	if sf.Writes != 0 {
+		t.Fatalf("check wrote %d times", sf.Writes)
+	}
+}

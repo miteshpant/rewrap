@@ -150,6 +150,8 @@ jobs:
         run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/owners.mjs "$RUNNER_TEMP/bin"
       - name: Ticket sync (fake ServiceNow), end to end
         run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/tickets.mjs "$RUNNER_TEMP/bin"
+      - name: Tracker settings in the browser
+        run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/tracker-settings.mjs "$RUNNER_TEMP/bin"
       - name: Trends (13 weeks of history), end to end
         run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/trends.mjs "$RUNNER_TEMP/bin"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

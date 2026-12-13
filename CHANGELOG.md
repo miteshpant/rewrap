@@ -2,6 +2,21 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+### Added
+
+- **Connect Jira or ServiceNow in the browser.** Administrators connect a
+  tracker from the Plan page's Tickets panel instead of editing the
+  server's configuration file and environment: address, project or table,
+  credentials, how often to sync, and whether places without an owner get
+  tickets. **Test connection** signs in and reads the project or table
+  without changing anything. The token or password is stored encrypted
+  (AES-256-GCM, key derived from the audit key outside the database), is
+  never sent back or audited, and is not reused for a different address.
+  A tracker in the configuration file still takes precedence. API:
+  `GET/PUT/DELETE /api/v1/ee/tickets/settings`, `POST /api/v1/ee/tickets/test`.
+
 ## v0.5.1
 
 Fixes found while running v0.5.0 for real: the installer copes with a

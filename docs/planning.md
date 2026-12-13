@@ -152,9 +152,20 @@ For ServiceNow use `--servicenow https://acme.service-now.com` with
 team and `assigned_to` to its owner, both by name, so ServiceNow resolves
 them. `--default-group` catches tickets whose application names no team.
 
-In the control plane, add a `tickets` section to the server's configuration
-file (`REWRAP_EE_CONFIG`) and set the credentials in the server's
-environment. The Plan page then has a **Tickets** panel with Preview and
+In the control plane, an administrator connects the tracker on the Plan
+page: **Connect Jira or ServiceNow** asks for the address, the project or
+table and the credentials, **Test connection** signs in and reads the
+project or table without changing anything, and **Save** keeps the
+settings. The token or password is stored in the database encrypted with a
+key derived from the audit key (which lives outside the database), is never
+sent back to the browser, and is never written to the audit log. A changed
+address does not inherit the saved token. Plain `http://` addresses are
+accepted only for this machine or a private network.
+
+Or add a `tickets` section to the server's configuration file
+(`REWRAP_EE_CONFIG`) and set the credentials in the server's environment; a
+tracker set in the file takes precedence, and the browser shows it
+read-only. The Plan page then has a **Tickets** panel with Preview and
 Sync now; `auto_sync` syncs on a schedule. Syncs are recorded in the audit
 log.
 

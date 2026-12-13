@@ -3,6 +3,7 @@ package ee
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/miteshpant/rewrap/server/servertest"
 	"io"
 	"net/http"
@@ -404,6 +405,90 @@ func TestTicketsNotConfigured(t *testing.T) {
 		t.Fatalf("sync without a tracker: %d", resp.StatusCode)
 	}
 	resp.Body.Close()
+}
+
+// B10: Jira connected from the browser. The token is stored encrypted, never
+// sent back or written to the audit log; a changed address does not inherit
+// it; a tracker in the configuration file cannot be changed this way.
+func TestTicketSettingsInBrowser(t *testing.T) {
+	jf := &trackertest.Jira{Email: "bot@example.com", Token: "secret-tok-42", Project: "SEC"}
+	fake := httptest.NewServer(jf)
+	defer fake.Close()
+	s, hs := setup(t, Config{})
+	seedScan(t, hs, "files-01")
+	req := func(method, path, body string) (int, string) {
+		r, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+admin)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if code, body := req("GET", "/api/v1/ee/tickets/settings", ""); code != 200 || !strings.Contains(body, `"source":"none"`) {
+		t.Fatalf("empty settings: %d %s", code, body)
+	}
+	settings := func(url, token string) string {
+		return fmt.Sprintf(`{"tracker":"jira","url":%q,"project":"sec","email":"bot@example.com","token":%q,"unassigned":true}`, url, token)
+	}
+	// A wrong token is caught by Test connection, before anything is saved.
+	if code, body := req("POST", "/api/v1/ee/tickets/test", settings(fake.URL, "wrong")); code != 200 || !strings.Contains(body, `"ok":false`) || !strings.Contains(body, "401") {
+		t.Fatalf("test with a wrong token: %d %s", code, body)
+	}
+	// Plain HTTP to a public address is refused: credentials would cross the internet unencrypted.
+	if code, body := req("PUT", "/api/v1/ee/tickets/settings", settings("http://acme.atlassian.net", "secret-tok-42")); code != 400 || !strings.Contains(body, "https") {
+		t.Fatalf("public http: %d %s", code, body)
+	}
+	code, body := req("PUT", "/api/v1/ee/tickets/settings", settings(fake.URL, "secret-tok-42"))
+	if code != 200 || strings.Contains(body, "secret-tok-42") || !strings.Contains(body, `"has_token":true`) || !strings.Contains(body, `"project":"SEC"`) {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	raw, _ := s.Setting("tickets_settings")
+	if raw == "" || strings.Contains(raw, "secret-tok-42") {
+		t.Fatalf("stored settings hold the token in clear: %s", raw)
+	}
+	if code, body := req("GET", "/api/v1/ee/tickets/settings", ""); code != 200 || strings.Contains(body, "secret-tok-42") || !strings.Contains(body, `"source":"browser"`) {
+		t.Fatalf("read back: %d %s", code, body)
+	}
+	if code, body := req("POST", "/api/v1/ee/tickets/test", ""); code != 200 || !strings.Contains(body, `"ok":true`) || !strings.Contains(body, "SEC") {
+		t.Fatalf("test stored: %d %s", code, body)
+	}
+	if code, body := req("GET", "/api/v1/ee/tickets", ""); code != 200 || !strings.Contains(body, `"configured":true`) || !strings.Contains(body, `"source":"browser"`) {
+		t.Fatalf("status: %d %s", code, body)
+	}
+	// Saving again without a token keeps it; a new address does not get it.
+	if code, body := req("PUT", "/api/v1/ee/tickets/settings", settings(fake.URL, "")); code != 200 || !strings.Contains(body, `"has_token":true`) {
+		t.Fatalf("update keeping the token: %d %s", code, body)
+	}
+	if code, body := req("PUT", "/api/v1/ee/tickets/settings", settings("https://other.atlassian.net", "")); code != 400 || !strings.Contains(body, "token") {
+		t.Fatalf("token carried to a new address: %d %s", code, body)
+	}
+	// Unassigned places become tickets in the fake Jira.
+	if code, body := req("POST", "/api/v1/ee/tickets/sync?apply=true", ""); code != 200 || !strings.Contains(body, `"kind":"create"`) {
+		t.Fatalf("sync: %d %s", code, body)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/audit"); code != 200 || !strings.Contains(body, "tickets.settings.update") || strings.Contains(body, "secret-tok-42") {
+		t.Fatalf("audit: %d (token present: %v)", code, strings.Contains(body, "secret-tok-42"))
+	}
+	if code, _ := req("DELETE", "/api/v1/ee/tickets/settings", ""); code != 204 {
+		t.Fatalf("disconnect: %d", code)
+	}
+	if code, body := req("GET", "/api/v1/ee/tickets", ""); code != 200 || !strings.Contains(body, `"configured":false`) {
+		t.Fatalf("after disconnect: %d %s", code, body)
+	}
+
+	// A tracker in the configuration file wins and is read-only here.
+	t.Setenv("REWRAP_SERVICENOW_TOKEN", "sn")
+	_, hs2 := setup(t, Config{Tickets: &planning.TicketsConfig{ServiceNow: &planning.ServiceNowConfig{URL: "https://acme.service-now.com"}}})
+	hs = hs2
+	if code, body := req("GET", "/api/v1/ee/tickets/settings", ""); code != 200 || !strings.Contains(body, `"source":"file"`) {
+		t.Fatalf("file settings: %d %s", code, body)
+	}
+	if code, _ := req("PUT", "/api/v1/ee/tickets/settings", settings(fake.URL, "x")); code != 409 {
+		t.Fatalf("browser change over a file tracker: %d", code)
+	}
 }
 
 // A6: the trend dashboard replays history day by day, per organization and

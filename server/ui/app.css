@@ -85,3 +85,9 @@ svg.chart .bar-risk{fill:var(--high);opacity:.55}svg.chart .bar-crit{fill:var(--
 svg.spark{width:120px;height:28px}svg.spark polyline{fill:none;stroke:var(--accent);stroke-width:2}
 .tile strong{font-size:26px}
 .headline .v{font-size:56px}
+/* Tracker settings on the Plan page */
+.tk-settings{margin-top:14px;max-width:560px}
+.tk-settings .field{margin-bottom:12px}
+.tk-settings .field input:not([type=checkbox]),.tk-settings .field select{width:100%}
+.tk-settings label.check{display:flex;gap:8px;align-items:center;font-weight:400}
+.muted.small{font-size:12.5px;margin:4px 0 0}

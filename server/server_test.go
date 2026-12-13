@@ -835,3 +835,26 @@ func TestSetup(t *testing.T) {
 		t.Fatalf("setup changes not audited: %v", seen)
 	}
 }
+
+func TestSealedSecrets(t *testing.T) {
+	h := newHarness(t)
+	s := h.s
+	sealed, err := s.SealSecret("tickets", []byte("tok-123"))
+	if err != nil || strings.Contains(sealed, "tok-123") || !strings.HasPrefix(sealed, "v1:") {
+		t.Fatalf("seal: %q %v", sealed, err)
+	}
+	if p, err := s.OpenSecret("tickets", sealed); err != nil || string(p) != "tok-123" {
+		t.Fatalf("open: %q %v", p, err)
+	}
+	// Bound to its purpose, and tamper-evident.
+	if _, err := s.OpenSecret("other", sealed); err == nil {
+		t.Fatal("opened under another purpose")
+	}
+	bad := sealed[:len(sealed)-2] + "AA"
+	if _, err := s.OpenSecret("tickets", bad); err == nil {
+		t.Fatal("opened a tampered value")
+	}
+	if _, err := s.OpenSecret("tickets", "plain"); err == nil {
+		t.Fatal("opened a value that was never sealed")
+	}
+}

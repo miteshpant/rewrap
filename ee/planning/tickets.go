@@ -67,8 +67,24 @@ type TicketRun struct {
 	Error   string           `json:"error,omitempty"`
 }
 
-// Tracker builds the configured tracker, or explains what is missing.
-func (c *TicketsConfig) Tracker() (tickets.Tracker, error) {
+// creds are a tracker's credentials: from the environment for a file
+// configuration, or decrypted from the database for one set in the browser.
+type creds struct {
+	JiraEmail, JiraToken        string
+	SNToken, SNUser, SNPassword string
+	envNames                    bool // say which environment variables are missing
+}
+
+func envCreds() creds {
+	return creds{JiraEmail: os.Getenv("REWRAP_JIRA_EMAIL"), JiraToken: os.Getenv("REWRAP_JIRA_TOKEN"),
+		SNToken: os.Getenv("REWRAP_SERVICENOW_TOKEN"), SNUser: os.Getenv("REWRAP_SERVICENOW_USER"), SNPassword: os.Getenv("REWRAP_SERVICENOW_PASSWORD"), envNames: true}
+}
+
+// Tracker builds the configured tracker with credentials from the
+// environment, or explains what is missing.
+func (c *TicketsConfig) Tracker() (tickets.Tracker, error) { return c.tracker(envCreds()) }
+
+func (c *TicketsConfig) tracker(cr creds) (tickets.Tracker, error) {
 	switch {
 	case c == nil || (c.Jira == nil && c.ServiceNow == nil):
 		return nil, errors.New("no ticket system configured")
@@ -76,17 +92,20 @@ func (c *TicketsConfig) Tracker() (tickets.Tracker, error) {
 		return nil, errors.New("tickets: configure jira or servicenow, not both")
 	case c.Jira != nil:
 		j := &tickets.Jira{BaseURL: c.Jira.URL, Project: c.Jira.Project, IssueType: c.Jira.IssueType, Labels: c.Jira.Labels, Assignees: c.Jira.Assignees,
-			Email: os.Getenv("REWRAP_JIRA_EMAIL"), Token: os.Getenv("REWRAP_JIRA_TOKEN")}
+			Email: cr.JiraEmail, Token: cr.JiraToken}
 		if j.BaseURL == "" || j.Project == "" {
 			return nil, errors.New("tickets.jira: url and project are required")
 		}
 		if j.Email == "" || j.Token == "" {
+			if !cr.envNames {
+				return nil, errors.New("tickets.jira: the account email and API token are required")
+			}
 			return nil, errors.New("tickets.jira: set REWRAP_JIRA_EMAIL and REWRAP_JIRA_TOKEN for the server")
 		}
 		return j, nil
 	default:
 		s := &tickets.ServiceNow{BaseURL: c.ServiceNow.URL, Table: c.ServiceNow.Table, ResolveFields: c.ServiceNow.ResolveFields,
-			Token: os.Getenv("REWRAP_SERVICENOW_TOKEN"), User: os.Getenv("REWRAP_SERVICENOW_USER"), Password: os.Getenv("REWRAP_SERVICENOW_PASSWORD")}
+			Token: cr.SNToken, User: cr.SNUser, Password: cr.SNPassword}
 		s.Fields = map[string]string{}
 		for k, v := range c.ServiceNow.Fields {
 			s.Fields[k] = v
@@ -98,6 +117,9 @@ func (c *TicketsConfig) Tracker() (tickets.Tracker, error) {
 			return nil, errors.New("tickets.servicenow: url is required")
 		}
 		if s.Token == "" && (s.User == "" || s.Password == "") {
+			if !cr.envNames {
+				return nil, errors.New("tickets.servicenow: a token, or a user and password, is required")
+			}
 			return nil, errors.New("tickets.servicenow: set REWRAP_SERVICENOW_TOKEN, or REWRAP_SERVICENOW_USER and REWRAP_SERVICENOW_PASSWORD, for the server")
 		}
 		return s, nil
@@ -111,7 +133,11 @@ func (x *Extension) SyncTickets(ctx context.Context, by string, dryRun bool) (*T
 	syncMu.Lock()
 	defer syncMu.Unlock()
 	run := &TicketRun{Time: x.Now().UTC(), By: by, DryRun: dryRun, Actions: []tickets.Action{}}
-	tr, err := x.Tickets.Tracker()
+	tc, cr, _, err := x.effectiveTickets()
+	if err != nil {
+		return nil, err
+	}
+	tr, err := tc.tracker(cr)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +154,7 @@ func (x *Extension) SyncTickets(ctx context.Context, by string, dryRun bool) (*T
 	if v, _ := x.s.Setting(ticketStateKey); v != "" {
 		json.Unmarshal([]byte(v), &st)
 	}
-	run.Actions, err = tickets.Sync(ctx, tr, pl, st, tickets.Options{DryRun: dryRun, MaxNew: x.Tickets.MaxNew, Unassigned: x.Tickets.Unassigned, ReportURL: x.Tickets.ReportURL, Now: x.Now()})
+	run.Actions, err = tickets.Sync(ctx, tr, pl, st, tickets.Options{DryRun: dryRun, MaxNew: tc.MaxNew, Unassigned: tc.Unassigned, ReportURL: tc.ReportURL, Now: x.Now()})
 	if err != nil {
 		run.Error = err.Error()
 	}
@@ -155,12 +181,16 @@ func (x *Extension) SyncTickets(ctx context.Context, by string, dryRun bool) (*T
 
 func (x *Extension) ticketsStatus(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
 	out := map[string]any{"configured": false}
-	if tr, err := x.Tickets.Tracker(); err == nil {
+	tc, cr, source, err := x.effectiveTickets()
+	out["source"] = source
+	if err != nil {
+		out["error"] = err.Error()
+	} else if tr, err := tc.tracker(cr); err == nil {
 		out["configured"], out["tracker"] = true, tr.Name()
-		if x.Tickets.AutoSync != "" {
-			out["auto_sync"] = x.Tickets.AutoSync
+		if tc.AutoSync != "" {
+			out["auto_sync"] = tc.AutoSync
 		}
-	} else if x.Tickets != nil {
+	} else if source != "none" {
 		out["error"] = err.Error()
 	}
 	if v, _ := x.s.Setting(ticketLastKey); v != "" {
@@ -190,26 +220,44 @@ func (x *Extension) ticketsSync(w http.ResponseWriter, r *http.Request, p *api.P
 	server.WriteJSON(w, 200, run)
 }
 
-// autoSync runs syncs on the configured interval until the process ends.
+// autoSync checks once a minute whether a sync is due under the current
+// configuration (from the file or the browser) and runs it.
 func (x *Extension) autoSync() error {
-	if x.Tickets == nil || x.Tickets.AutoSync == "" {
-		return nil
-	}
-	d, err := time.ParseDuration(x.Tickets.AutoSync)
-	if err != nil || d < time.Minute {
-		return fmt.Errorf("tickets.auto_sync %q: use a duration of at least 1m, such as 1h", x.Tickets.AutoSync)
-	}
-	if _, err := x.Tickets.Tracker(); err != nil {
-		return err
+	if x.Tickets != nil && x.Tickets.AutoSync != "" {
+		// A file configuration is checked at start, as before.
+		if _, err := parseAutoSync(x.Tickets.AutoSync); err != nil {
+			return err
+		}
+		if _, err := x.Tickets.Tracker(); err != nil {
+			return err
+		}
 	}
 	go func() {
-		t := time.NewTicker(d)
+		var last time.Time
+		t := time.NewTicker(time.Minute)
 		defer t.Stop()
 		for range t.C {
+			tc, _, _, err := x.effectiveTickets()
+			if err != nil || tc == nil || tc.AutoSync == "" {
+				continue
+			}
+			d, err := parseAutoSync(tc.AutoSync)
+			if err != nil || time.Since(last) < d {
+				continue
+			}
+			last = time.Now()
 			ctx, cancel := context.WithTimeout(context.Background(), d)
 			x.SyncTickets(ctx, "auto-sync", false)
 			cancel()
 		}
 	}()
 	return nil
+}
+
+func parseAutoSync(v string) (time.Duration, error) {
+	d, err := time.ParseDuration(v)
+	if err != nil || d < time.Minute {
+		return 0, fmt.Errorf("tickets.auto_sync %q: use a duration of at least 1m, such as 1h", v)
+	}
+	return d, nil
 }

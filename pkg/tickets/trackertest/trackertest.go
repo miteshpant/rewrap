@@ -65,6 +65,12 @@ func (f *Jira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/rest/api/3/"), "/")
 	switch {
+	case r.Method == "GET" && r.URL.Path == "/rest/api/3/myself":
+		jsonOut(200, map[string]string{"displayName": "Rewrap Bot", "emailAddress": f.Email})
+	case r.Method == "GET" && r.URL.Path == "/rest/api/3/project/"+f.Project:
+		jsonOut(200, map[string]string{"key": f.Project, "name": "Security"})
+	case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/rest/api/3/project/"):
+		jsonOut(404, map[string]any{"errorMessages": []string{"No project could be found with key '" + strings.TrimPrefix(r.URL.Path, "/rest/api/3/project/") + "'."}})
 	case r.Method == "POST" && r.URL.Path == "/rest/api/3/search/jql":
 		m := regexp.MustCompile(`labels = "([^"]+)"`).FindStringSubmatch(body["jql"].(string))
 		out := []any{}

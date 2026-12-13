@@ -417,15 +417,82 @@ const views = {
       const go = async apply => {
         try { showRun(await api('POST', '/api/v1/ee/tickets/sync' + (apply ? '?apply=true' : ''))); } catch (e) { runOut.replaceChildren(h('p', { class: 'error' }, e.message)); }
       };
+      // B10: administrators connect Jira or ServiceNow here, unless the
+      // server's configuration file already does.
+      const settingsBox = h('div');
+      const openSettings = async () => {
+        let cur = {};
+        try { cur = await api('GET', '/api/v1/ee/tickets/settings'); } catch (e) { toast(e.message); return; }
+        const st = cur.settings || {};
+        const f = (id, label, attrs, hint) => h('div', { class: 'field' }, h('label', { for: id }, label), h('input', Object.assign({ id, name: id }, attrs)), hint ? h('p', { class: 'muted small' }, hint) : null);
+        const tracker = h('select', { id: 'tk-tracker' }, h('option', { value: 'jira' }, 'Jira Cloud'), h('option', { value: 'servicenow' }, 'ServiceNow'));
+        tracker.value = st.tracker || 'jira';
+        const keep = has => has ? { placeholder: 'saved (leave blank to keep)' } : {};
+        const jira = h('div', {},
+          f('tk-url-j', 'Site address', { type: 'url', placeholder: 'https://acme.atlassian.net', value: st.tracker === 'jira' ? st.url || '' : '' }),
+          f('tk-project', 'Project key', { placeholder: 'SEC', value: st.project || '' }, 'The prefix of its issue numbers, such as SEC in SEC-12.'),
+          f('tk-email', 'Account email', { type: 'email', autocomplete: 'off', value: st.email || '' }),
+          f('tk-token-j', 'API token', Object.assign({ type: 'password', autocomplete: 'new-password' }, keep(cur.has_token && st.tracker === 'jira')), 'Create one at id.atlassian.com → Security → API tokens. It is stored encrypted and never shown again.'),
+          f('tk-type', 'Issue type (optional)', { placeholder: 'Task', value: st.issue_type || '' }));
+        const sn = h('div', {},
+          f('tk-url-s', 'Instance address', { type: 'url', placeholder: 'https://acme.service-now.com', value: st.tracker === 'servicenow' ? st.url || '' : '' }),
+          f('tk-table', 'Table (optional)', { placeholder: 'incident', value: st.table || '' }),
+          f('tk-group', 'Default assignment group (optional)', { placeholder: 'Security Operations', value: st.default_group || '' }, 'Used when an application names no team.'),
+          f('tk-token-s', 'OAuth token', Object.assign({ type: 'password', autocomplete: 'new-password' }, keep(cur.has_token && st.tracker === 'servicenow'))),
+          f('tk-user', 'or user', { autocomplete: 'off', value: st.user || '' }),
+          f('tk-pass', 'and password', Object.assign({ type: 'password', autocomplete: 'new-password' }, keep(cur.has_password))));
+        const unassigned = h('input', { type: 'checkbox', id: 'tk-unassigned', checked: !!st.unassigned });
+        const auto = h('select', { id: 'tk-auto' }, [['', 'Only when someone clicks Sync now'], ['1h', 'Every hour'], ['6h', 'Every 6 hours'], ['24h', 'Every day']].map(([v, l]) => h('option', { value: v }, l)));
+        auto.value = st.auto_sync || '';
+        const result = h('p', { role: 'status', 'aria-live': 'polite' });
+        const show = () => { jira.hidden = tracker.value !== 'jira'; sn.hidden = tracker.value !== 'servicenow'; };
+        tracker.onchange = show; show();
+        const val = id => settingsBox.querySelector('#' + id).value.trim();
+        const body = () => {
+          const b = { tracker: tracker.value, unassigned: unassigned.checked, auto_sync: auto.value, report_url: st.report_url || location.origin + '/#/plan' };
+          if (tracker.value === 'jira') Object.assign(b, { url: val('tk-url-j'), project: val('tk-project'), email: val('tk-email'), token: val('tk-token-j'), issue_type: val('tk-type') });
+          else Object.assign(b, { url: val('tk-url-s'), table: val('tk-table'), default_group: val('tk-group'), token: val('tk-token-s'), user: val('tk-user'), password: val('tk-pass') });
+          return b;
+        };
+        const test = async () => {
+          result.replaceChildren(h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Testing…');
+          try {
+            const r = await api('POST', '/api/v1/ee/tickets/test', body());
+            result.replaceChildren(r.ok ? pill('connected', 'st-done') : pill('failed', 'st-failed'), ' ', r.detail);
+          } catch (e) { result.replaceChildren(h('span', { class: 'error' }, e.message)); }
+        };
+        const save = async e => {
+          e.preventDefault();
+          try { await api('PUT', '/api/v1/ee/tickets/settings', body()); toast('Tracker connected'); route(); }
+          catch (err) { result.replaceChildren(h('span', { class: 'error' }, err.message)); }
+        };
+        settingsBox.replaceChildren(h('form', { class: 'tk-settings', onsubmit: save, autocomplete: 'off' },
+          h('div', { class: 'field' }, h('label', { for: 'tk-tracker' }, 'Tracker'), tracker), jira, sn,
+          h('div', { class: 'field' }, h('label', { class: 'check' }, unassigned, ' Also open a ticket for each place no application claims')),
+          h('div', { class: 'field' }, h('label', { for: 'tk-auto' }, 'Sync'), auto),
+          h('div', { class: 'actions' },
+            h('button', { class: 'btn', type: 'button', onclick: test }, 'Test connection'),
+            h('button', { class: 'btn primary', type: 'submit' }, 'Save'),
+            h('button', { class: 'btn', type: 'button', onclick: () => settingsBox.replaceChildren() }, 'Cancel')),
+          result));
+      };
+      const disconnect = async () => {
+        if (!confirm('Disconnect the tracker? Existing tickets stay in the tracker; Rewrap stops updating them.')) return;
+        try { await api('DELETE', '/api/v1/ee/tickets/settings'); toast('Tracker disconnected'); route(); } catch (e) { toast(e.message); }
+      };
+      const admin = can('admin');
+      const intro = tk.configured
+        ? h('p', { class: 'muted' }, `One ${tk.tracker === 'jira' ? 'Jira issue' : 'ServiceNow ticket'} per application with findings at risk, assigned to its owner and team, updated when its findings change and resolved when a rescan shows them fixed.` + (tk.auto_sync ? ` Syncs every ${tk.auto_sync}.` : '') + (tk.source === 'file' ? ' Set in the server’s configuration file.' : ''))
+        : h('p', { class: 'muted' }, tk.error && tk.error !== 'no ticket system configured' ? h('span', { class: 'error' }, tk.error)
+          : admin ? 'Connect Jira or ServiceNow to turn this plan into tickets: one per application, closed when a rescan shows the fix.' : 'An administrator can connect Jira or ServiceNow to turn this plan into tickets.');
       v.append(h('div', { class: 'card', style: 'margin-top:12px' },
-        h('strong', {}, 'Tickets'),
-        tk.configured
-          ? h('p', { class: 'muted' }, `One ${tk.tracker === 'jira' ? 'Jira issue' : 'ServiceNow ticket'} per application with findings at risk, assigned to its owner and team, updated when its findings change and resolved when a rescan shows them fixed.` + (tk.auto_sync ? ` Syncs every ${tk.auto_sync}.` : ''))
-          : h('p', { class: 'muted' }, tk.error && tk.error !== 'no ticket system configured' ? h('span', { class: 'error' }, tk.error) : 'Connect Jira or ServiceNow in the server configuration (tickets section) to turn this plan into tickets. See the planning docs.'),
-        tk.configured ? h('div', { class: 'actions' },
-          can('operator') ? h('button', { class: 'btn', type: 'button', onclick: () => go(false) }, 'Preview') : null,
-          can('admin') ? h('button', { class: 'btn primary', type: 'button', onclick: () => { if (confirm(`Open, update and close tickets in ${tk.tracker === 'jira' ? 'Jira' : 'ServiceNow'} now?`)) go(true); } }, 'Sync now') : null) : null,
-        runOut));
+        h('strong', {}, 'Tickets'), intro,
+        h('div', { class: 'actions' },
+          tk.configured && can('operator') ? h('button', { class: 'btn', type: 'button', onclick: () => go(false) }, 'Preview') : null,
+          tk.configured && admin ? h('button', { class: 'btn primary', type: 'button', onclick: () => { if (confirm(`Open, update and close tickets in ${tk.tracker === 'jira' ? 'Jira' : 'ServiceNow'} now?`)) go(true); } }, 'Sync now') : null,
+          admin && tk.source !== 'file' ? h('button', { class: 'btn', type: 'button', onclick: openSettings }, tk.source === 'browser' ? 'Connection settings' : 'Connect Jira or ServiceNow') : null,
+          admin && tk.source === 'browser' ? h('button', { class: 'btn', type: 'button', onclick: disconnect }, 'Disconnect') : null),
+        settingsBox, runOut));
       showRun(tk.last);
     }
     if ((p.unowned || []).length) {
