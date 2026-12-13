@@ -6,6 +6,16 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Added
 
+- **Kubernetes scanner.** `rewrap k8s` reads a cluster's Secrets, Ingress
+  TLS, cert-manager Certificates and Istio mutual TLS policies and reports
+  the algorithms they use, plain-HTTP Ingresses and mutual TLS that is off
+  or not enforced. It only reads and never keeps a secret's value. Signs in
+  with any kubectl context (exec plugins such as EKS, GKE and AKS work), a
+  JSON kubeconfig, or the pod's service account; a least-privilege
+  ClusterRole is in `deploy/kubernetes/scanner-rbac.yaml`. Agents scan
+  `k8s://in-cluster` or `k8s://CONTEXT` sources, and the setup wizard
+  offers a Kubernetes source. Tested on a kind cluster in CI; the detection
+  benchmark has a Kubernetes category. See docs/kubernetes.md.
 - **Connect Jira or ServiceNow in the browser.** Administrators connect a
   tracker from the Plan page's Tickets panel instead of editing the
   server's configuration file and environment: address, project or table,

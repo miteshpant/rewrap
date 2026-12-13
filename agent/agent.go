@@ -32,6 +32,7 @@ import (
 
 	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/agex"
+	"github.com/miteshpant/rewrap/pkg/k8sscan"
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/kms"
 	"github.com/miteshpant/rewrap/pkg/migrate"
@@ -370,6 +371,39 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 	}
 	if job.Kind == api.JobMigrate && !a.cfg.AllowMigrate {
 		return failed("migrations are disabled on this agent (allow_migrate is false)")
+	}
+	if strings.HasPrefix(job.Location, "k8s://") {
+		// A Kubernetes cluster: k8s://in-cluster (this pod's service account)
+		// or k8s://CONTEXT (kubectl's kubeconfig on this machine).
+		if job.Kind != api.JobScan {
+			return failed("Kubernetes clusters can only be scanned")
+		}
+		ps, err := a.policies(ctx)
+		if err != nil {
+			return failed("policies: %v", err)
+		}
+		name := strings.TrimPrefix(job.Location, "k8s://")
+		if name == "" || strings.Contains(name, "/") {
+			return failed("a Kubernetes source is a whole cluster: k8s://in-cluster or k8s://CONTEXT")
+		}
+		var cfg *k8sscan.Config
+		if name == k8sscan.InCluster {
+			cfg, err = k8sscan.LoadInCluster()
+		} else {
+			cfg, err = k8sscan.LoadKubectl(ctx, "", name)
+		}
+		if err != nil {
+			return failed("%v", err)
+		}
+		years := job.SecrecyYears
+		if years == 0 {
+			years = a.cfg.SecrecyYears
+		}
+		res := k8sscan.Scan(ctx, cfg, k8sscan.Options{Options: scan.Options{SecrecyYears: years, Policies: ps}})
+		if res.Summary.Errors > 0 && res.Summary.Findings == 0 {
+			return failed("%s", strings.Join(res.ErrorList, "; "))
+		}
+		return api.Completion{Status: api.StatusDone, Scan: res}
 	}
 	if netscan.IsTarget(job.Location) {
 		if job.Kind != api.JobScan {

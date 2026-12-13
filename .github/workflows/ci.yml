@@ -30,6 +30,23 @@ jobs:
       - name: End-to-end demo
         run: make demo
 
+  kubernetes:
+    # `rewrap k8s` on a real cluster (kind, preinstalled on the runner):
+    # seeded secrets, Ingresses, cert-manager and Istio objects, scanned as
+    # the admin through kubectl and as the read-only service account from
+    # deploy/kubernetes/scanner-rbac.yaml. Secret values must not leak.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Scan a kind cluster
+        run: |
+          kind version && kubectl version --client
+          go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap
+          scripts/test-k8s.sh "$RUNNER_TEMP/rewrap"
+
   self-hosting:
     # `rewrap up` from nothing: builds the image, starts PostgreSQL, the
     # server and an agent, registers the agent and completes a first scan

@@ -46,7 +46,7 @@ func enroll(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfgPath := fs.String("config", defaultConfigPath(), "agent config to create or update")
 	server := fs.String("server", "", "Rewrap server URL, e.g. https://rewrap.example.com")
 	var sources listFlag
-	fs.Var(&sources, "source", "a folder, bucket or database the agent may scan (repeatable; replaces the configured list)")
+	fs.Var(&sources, "source", "a folder, bucket, database or k8s:// cluster the agent may scan (repeatable; replaces the configured list)")
 	migrate := fs.Bool("allow-migrate", false, "let the server ask this agent to migrate (rewrite) data")
 	insecure := fs.Bool("insecure-http", false, "allow a plain-HTTP server URL (testing only: the token is sent in cleartext)")
 	group := fs.String("group", "", "group that may read the token and config (default rewrap, if it exists)")

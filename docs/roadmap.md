@@ -72,7 +72,7 @@ misses, and it fixes the most common findings, certificates included.
 | Step | What gets built | Done when | Status | Result |
 | --- | --- | --- | --- | --- |
 | B1 Certificate lifecycle | ACME (public and private CAs), AWS Certificate Manager and cert-manager integrations to reissue weak or expiring certificates | Integration tests against Pebble, a local AWS emulator and a kind cluster; a real certificate reissued through Rewrap | ⬜ | |
-| B2 Kubernetes scanner | Read-only scan of Secrets, TLS Secrets, Ingress TLS and service-mesh mTLS policy | End-to-end test on a kind cluster; Kubernetes category added to the benchmark | ⬜ | |
+| B2 Kubernetes scanner | Read-only scan of Secrets, TLS Secrets, Ingress TLS and service-mesh mTLS policy | End-to-end test on a kind cluster; Kubernetes category added to the benchmark | 🟡 | `rewrap k8s`, kind test in CI, benchmark category |
 | B3 Windows certificate stores and AD CS | Machine and user certificate stores, and AD CS templates (algorithm, key size, validity) | CI on a Windows runner with seeded certificates; Windows category in the benchmark | ⬜ | |
 | B4 Passive network discovery | Import Zeek `ssl.log`/`ssh.log` and firewall TLS logs to see what's negotiated in real traffic | Fixture logs produce exactly the expected findings | ⬜ | |
 | B5 Deeper code analysis | Syntax-aware analysis for Go, Python, Java and JavaScript (key sizes, modes); misuse rules for Python and Java | A harder source-code corpus in the benchmark; precision and recall published with no regression | ⬜ | |

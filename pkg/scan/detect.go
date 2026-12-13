@@ -119,6 +119,11 @@ func (f *Finding) label(k, v string) {
 	f.Labels[k] = v
 }
 
+// SetMinRisk sets the least risk Finalize assigns, for findings whose risk
+// does not come from an algorithm (traffic in clear, a policy that allows
+// it).
+func (f *Finding) SetMinRisk(r algo.Risk) { f.minRisk = max(f.minRisk, r) }
+
 // Finalize computes risk, advice and migration path from the algorithms.
 // Detectors outside this package (network probes, code scanning) call it
 // after filling in Algorithms and Detail.

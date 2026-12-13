@@ -31,6 +31,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/cbom"
 	"github.com/miteshpant/rewrap/pkg/cloudscan"
 	"github.com/miteshpant/rewrap/pkg/demo"
+	"github.com/miteshpant/rewrap/pkg/k8sscan"
 	"github.com/miteshpant/rewrap/pkg/kem"
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/kms"
@@ -77,6 +78,7 @@ Rollout
   aws --region R [--region R2]     Read-only inventory of KMS keys, ACM certificates, load balancers, API Gateway, CloudFront
   azure --subscription S | --vault URL   Read-only inventory of Key Vault keys and certificates, Application Gateway TLS
   gcp --project P                  Read-only inventory of Cloud KMS keys, load balancer SSL policies and certificates
+  k8s [--context C]                Read-only inventory of a Kubernetes cluster: keys and certificates in Secrets, Ingress TLS, cert-manager, Istio mTLS
 
 Upgrade
   plan <location>                  Show what migrate would change (dry run)
@@ -159,6 +161,7 @@ var commands = map[string]command{
 	"aws":         cmdAWS,
 	"azure":       cmdAzure,
 	"gcp":         cmdGCP,
+	"k8s":         cmdK8s,
 	"misuse":      cmdMisuse,
 	"migrate":     cmdMigrate,
 	"demo":        cmdDemo,
@@ -929,6 +932,47 @@ func cmdGCP(e *env, args []string) error {
 	scan.ToolVersion = rewrap.Version
 	res := cloudscan.ScanGCP(e.ctx, cloudscan.GCPConfig{Projects: projects, Locations: locations, Token: kms.GCPDefaultToken}, scan.Options{SecrecyYears: *secrecy})
 	return emitCloud(e, res, *format, *out, *failOn)
+}
+
+func cmdK8s(e *env, args []string) error {
+	fs := newFlags(e, "k8s")
+	var namespaces multiFlag
+	kctx := fs.String("context", "", "kubeconfig context (default: the current context)")
+	kubeconfig := fs.String("kubeconfig", "", "kubeconfig file (default: kubectl's; a JSON kubeconfig needs no kubectl)")
+	inCluster := fs.Bool("in-cluster", false, "use the pod's service account (when running inside the cluster)")
+	fs.Var(&namespaces, "namespace", "namespace to scan (repeatable; default: all)")
+	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 {
+		return exitError{exitUsage, "k8s takes no arguments (read-only; access: " + k8sscan.PermissionsDoc + ")"}
+	}
+	cfg, err := loadK8s(e.ctx, *inCluster, *kubeconfig, *kctx)
+	if err != nil {
+		return err
+	}
+	scan.ToolVersion = rewrap.Version
+	res := k8sscan.Scan(e.ctx, cfg, k8sscan.Options{Options: scan.Options{SecrecyYears: *secrecy}, Namespaces: namespaces})
+	return emitCloud(e, res, *format, *out, *failOn)
+}
+
+// loadK8s finds a cluster's settings: the pod's service account, a JSON
+// kubeconfig read directly, or kubectl's view of a YAML one.
+func loadK8s(ctx context.Context, inCluster bool, kubeconfig, kctx string) (*k8sscan.Config, error) {
+	if inCluster {
+		return k8sscan.LoadInCluster()
+	}
+	if kubeconfig != "" {
+		if b, err := os.ReadFile(kubeconfig); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "{") {
+			return k8sscan.ParseKubeconfig(b, kctx)
+		}
+	}
+	return k8sscan.LoadKubectl(ctx, kubeconfig, kctx)
 }
 
 func cmdMisuse(e *env, args []string) error {

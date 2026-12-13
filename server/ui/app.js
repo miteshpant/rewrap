@@ -751,6 +751,8 @@ const SOURCE_KINDS = [
     ok: v => /^((tls|https?):\/\/)?[A-Za-z0-9.-]+(:\d+)?\/?$/.test(v), hint: 'a host name, optionally with a port' },
   { id: 'db', label: 'Database', ph: 'postgres://scanner@db.internal:5432/app', make: v => v,
     ok: v => /^(postgres|postgresql|mysql|sqlite):\/\//.test(v) && !/:[^@/]*@/.test(v.replace(/^[a-z]+:\/\//, '')), hint: 'a postgres://, mysql:// or sqlite:// address, without a password' },
+  { id: 'k8s', label: 'Kubernetes cluster', ph: 'in-cluster  or  a kubectl context such as prod-eks', make: v => 'k8s://' + v.replace(/^k8s:\/\//, ''),
+    ok: v => /^(k8s:\/\/)?[A-Za-z0-9_.@:-]+$/.test(v), hint: 'in-cluster for an agent running in the cluster, or a kubectl context on the agent\'s machine' },
 ];
 
 function shellQuote(s) { return /^[A-Za-z0-9_\/.:@%+=,-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'"; }

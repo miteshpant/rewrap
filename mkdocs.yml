@@ -38,6 +38,7 @@ nav:
   - Roadmap: roadmap.md
   - Roadmap to v0.4 (done): roadmap-v0.md
   - Scanning: scanning.md
+  - Kubernetes: kubernetes.md
   - Detection benchmark: benchmark.md
   - Migrating: migrating.md
   - Migration planning: planning.md

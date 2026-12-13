@@ -24,6 +24,7 @@ The full reference: every format and source Rewrap detects, every command, and t
 | TLS endpoints | Post-quantum key exchange support, TLS 1.0/1.1, cipher suites, certificate | Server configuration |
 | SSH endpoints | ML-KEM / sntrup key exchange, weak kex, host keys and ciphers | Server configuration |
 | S3 objects | Server-side encryption mode and KMS key, alongside content | n/a |
+| Kubernetes clusters | Secrets, Ingress TLS, cert-manager Certificates, Istio mutual TLS policy ([guide](kubernetes.md)) | n/a (read-only) |
 
 ## What is actually at risk
 
@@ -49,6 +50,7 @@ targets.
 | `rewrap scan <path\|s3://bucket/prefix>` | Inventory and score. `-o report.html`, `--format json\|sarif\|csv\|cyclonedx`, `--secrecy-years`, `--fail-on high` (exit 3, for CI) |
 | `rewrap scan tls://host[:port] ssh://host` | Endpoint inventory: post-quantum key exchange, legacy TLS (SSL 3.0, TLS 1.0, 1.1) and weak suites, weak SSH (`--targets file` for many) |
 | `rewrap scan sqlite://… postgres://… mysql://…` | Sample database columns for encrypted values, tokens and keys (read-only) |
+| `rewrap k8s [--context C] [--namespace N]` | Read-only scan of a Kubernetes cluster ([guide](kubernetes.md)) |
 | `rewrap sign [--anchor old.sig] <file>` / `rewrap verify <file.rws>` | Hybrid Ed25519 + ML-DSA-65 signatures; re-anchor classical signatures |
 | `rewrap plan <location>` | What `migrate` would do |
 | `rewrap migrate <location>` | Upgrade to `--policy`; `--pgp-key` to import OpenPGP, `--journal` to resume, `--replace-original` |

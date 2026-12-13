@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/miteshpant/rewrap/pkg/k8sscan"
 	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/store"
@@ -182,6 +183,50 @@ func TestDetectionBenchmark(t *testing.T) {
 				t.Logf("false positive: %s (%s): %q", e.Target, e.Note, p)
 			}
 		}
+	}
+
+	// Kubernetes: objects in a cluster, through its API.
+	kcfg, ksamples, kstop, err := K8sCluster()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kstop()
+	kres := k8sscan.Scan(context.Background(), kcfg, k8sscan.Options{Options: scan.Options{SecrecyYears: 10}})
+	if len(kres.ErrorList) > 0 {
+		t.Fatalf("kubernetes scan: %v", kres.ErrorList)
+	}
+	byLoc := map[string]*scan.Finding{}
+	for i := range kres.Findings {
+		byLoc[kres.Findings[i].Location] = &kres.Findings[i]
+	}
+	for _, s := range ksamples {
+		r := get(s.Category)
+		r.samples++
+		f := byLoc[s.Path]
+		delete(byLoc, s.Path)
+		if s.Negative {
+			if f != nil {
+				r.fp++
+				t.Logf("false positive: %s (%s): reported as %s", s.Path, s.Note, f.Format)
+			}
+			continue
+		}
+		r.expected++
+		if f == nil || f.Format != s.Format {
+			t.Logf("missed: %s (%s): want %s", s.Path, s.Note, s.Format)
+			continue
+		}
+		r.found++
+		r.verdicts++
+		if f.QuantumVulnerable == s.QuantumVulnerable {
+			r.verdictOK++
+		} else {
+			t.Logf("wrong verdict: %s (%s): quantum-vulnerable %v, want %v", s.Path, s.Note, f.QuantumVulnerable, s.QuantumVulnerable)
+		}
+	}
+	for loc, f := range byLoc {
+		get("Kubernetes").fp++
+		t.Logf("false positive: %s: unlabelled finding %s", loc, f.Format)
 	}
 
 	table := render(rows, len(samples), len(eps))

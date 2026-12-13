@@ -18,7 +18,8 @@ labelled corpus, regenerated in CI on every pull request.
 | look-alikes | 10 | 0 | 0 | 0 | 100% | 100% | n/a |
 | TLS endpoints | 20 | 4 | 4 | 0 | 100% | 100% | n/a |
 | SSH endpoints | 8 | 3 | 3 | 0 | 100% | 100% | n/a |
-| **All** | 95 | 59 | 59 | 0 | 100% | 100% | 52 of 52 |
+| Kubernetes | 17 | 11 | 11 | 0 | 100% | 100% | 11 of 11 |
+| **All** | 112 | 70 | 70 | 0 | 100% | 100% | 63 of 63 |
 
 Corpus: 67 files and 9 live endpoints (4 TLS questions, 2 SSH questions per server).
 <!-- benchmark:end -->
