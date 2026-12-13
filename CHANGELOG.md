@@ -6,6 +6,10 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- **API token expiry is labelled correctly.** The form said "0 = never",
+  but tokens always expire: 0 meant the 90-day default, and one year is the
+  most. The field now reads "Expires in (days, at most 365)" and accepts 1
+  to 365.
 - **The Agents page shows the right commands for your computer.** After
   Register agent it showed only the Linux commands, with `sudo` and a
   placeholder server address; on a Mac, `sudo` then asked for a password
