@@ -53,6 +53,17 @@ grep -q 'version=v99.0.0' "$work/unbuilt.sh" || { echo "FAIL: could not simulate
 run fallback "$(dirname "$(command -v cosign)"):$bare" "$work/unbuilt.sh"
 grep -q "installing $tag instead" "$work/log" || { cat "$work/log"; echo "FAIL: fallback: no notice"; exit 1; }
 
+# A latest release with a malformed tag (v.0.5.1 was published once by
+# mistake) is skipped the same way; a malformed version asked for by name
+# is still refused.
+sed 's|^    version="${url##\*/}"$|    version=v.99.0.0|' "$src/install.sh" > "$work/badtag.sh"
+grep -q 'version=v.99.0.0' "$work/badtag.sh" || { echo "FAIL: could not simulate a malformed tag"; exit 1; }
+run badtag "$(dirname "$(command -v cosign)"):$bare" "$work/badtag.sh"
+grep -q "is not a version tag" "$work/log" || { cat "$work/log"; echo "FAIL: badtag: no notice"; exit 1; }
+if env -i HOME="$work" PATH="$bare" REWRAP_INSTALL_DIR="$work/no" REWRAP_VERSION=v.0.5.1 sh "$src/install.sh" 2>/dev/null; then
+  echo "FAIL: installed a malformed version asked for by name"; exit 1
+fi
+
 gh release download "$tag" -R miteshpant/rewrap -D "$work/rel" -p SHA256SUMS -p SHA256SUMS.sigstore.json
 cosign verify-blob "$work/rel/SHA256SUMS" --bundle "$work/rel/SHA256SUMS.sigstore.json" \
   --certificate-identity "https://github.com/miteshpant/rewrap/.github/workflows/release.yml@refs/tags/$tag" \
