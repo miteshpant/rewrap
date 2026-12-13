@@ -3,7 +3,10 @@ package netscan
 import (
 	"bytes"
 	"encoding/binary"
+	"os"
 	"testing"
+
+	"github.com/miteshpant/rewrap/pkg/scan"
 )
 
 // FuzzKexInit feeds readKexInit what any SSH server the scanner probes may
@@ -38,4 +41,18 @@ func FuzzSSL3Reply(f *testing.F) {
 	f.Add(append([]byte{0x16, 3, 0, 0, byte(len(hello))}, hello...))
 	f.Add([]byte{0x15, 3, 0, 0, 2, 2, 40})
 	f.Fuzz(func(t *testing.T, b []byte) { parseSSL3Reply(bytes.NewReader(b)) })
+}
+
+// FuzzTrafficLogs: any log content is read without panicking.
+func FuzzTrafficLogs(f *testing.F) {
+	for _, n := range []string{"ssl.log", "ssh.log", "x509.log", "ssl.json", "decryption.csv", "siem.csv"} {
+		if b, err := os.ReadFile("testdata/traffic/" + n); err == nil {
+			f.Add(n, b)
+		}
+	}
+	f.Fuzz(func(t *testing.T, name string, data []byte) {
+		o := NewObserver()
+		o.Read(name, bytes.NewReader(data))
+		o.Result("fuzz", scan.Options{})
+	})
 }

@@ -1,0 +1,19 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	ssl
+#open	2026-12-01-00-00-00
+#fields	ts	uid	id.orig_h	id.orig_p	id.resp_h	id.resp_p	version	cipher	curve	server_name	resumed	last_alert	next_protocol	established	ssl_history	cert_chain_fps	client_cert_chain_fps	sni_matches_cert
+#types	string	string	string	string	string	string	string	string	string	string	string	string	string	string	string	string	string	string
+1764547200.000001	C001	10.0.0.5	51000	192.0.2.10	443	TLSv13	TLS_AES_128_GCM_SHA256	X25519MLKEM768	pq.example.com	F	-	h2	T	CsiI	fp-ec	(empty)	T
+1764547201.000002	C002	10.0.0.6	51000	192.0.2.10	443	TLSv13	TLS_AES_128_GCM_SHA256	X25519MLKEM768	pq.example.com	F	-	h2	T	CsiI	fp-ec	(empty)	T
+1764547202.000003	C003	10.0.0.6	51000	192.0.2.10	443	TLSv13	TLS_AES_128_GCM_SHA256	-	pq.example.com	T	-	h2	T	CsiI	-	(empty)	T
+1764547203.000004	C004	10.0.0.5	51000	192.0.2.20	443	TLSv13	TLS_AES_256_GCM_SHA384	x25519	mixed.example.com	F	-	h2	T	CsiI	-	(empty)	T
+1764547204.000005	C005	10.0.0.7	51000	192.0.2.20	443	TLSv13	TLS_AES_256_GCM_SHA384	unknown-4588	mixed.example.com	F	-	h2	T	CsiI	-	(empty)	T
+1764547205.000006	C006	10.0.0.8	51000	192.0.2.30	8443	TLSv12	TLS_RSA_WITH_AES_128_CBC_SHA	-	legacy.example.com	F	-	h2	T	CsiI	fp-rsa	(empty)	T
+1764547206.000007	C007	10.0.0.8	51000	192.0.2.30	8443	TLSv10	TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA	secp256r1	legacy.example.com	F	-	h2	T	CsiI	fp-rsa	(empty)	T
+1764547207.000008	C008	10.0.0.9	51000	192.0.2.40	443	TLSv12	TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384	secp384r1	-	F	-	h2	T	CsiI	-	(empty)	T
+1764547208.000009	C009	10.0.0.9	51000	192.0.2.50	443	-	-	-	broken.example.com	F	-	h2	F	CsiI	-	(empty)	T
+1764547209.000010	C010	10.0.0.9	51000	192.0.2.51	443	-	-	-	-	F	-	h2	T	CsiI	-	(empty)	T
+#close	2026-12-01-01-00-00

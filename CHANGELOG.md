@@ -6,6 +6,14 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Added
 
+- **Passive discovery from network logs.** `rewrap traffic` reads Zeek
+  `ssl.log`, `ssh.log` and `x509.log` (TSV or JSON, gzip too) and firewall
+  TLS / decryption logs exported as CSV (PAN-OS column names and common SIEM
+  names), and reports every endpoint seen in real traffic: how many
+  connections used a post-quantum key exchange, which clients did not,
+  protocol versions, ciphers and server certificates. Nothing is contacted.
+  Agents read a log folder on a schedule with a `traffic://` source; the
+  setup wizard offers it. See docs/traffic.md.
 - **Kubernetes scanner.** `rewrap k8s` reads a cluster's Secrets, Ingress
   TLS, cert-manager Certificates and Istio mutual TLS policies and reports
   the algorithms they use, plain-HTTP Ingresses and mutual TLS that is off

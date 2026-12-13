@@ -1,0 +1,2 @@
+{"ts": 1764547400.5, "uid": "Cj1", "id.orig_h": "10.0.1.5", "id.orig_p": 53000, "id.resp_h": "198.51.100.7", "id.resp_p": 443, "version": "TLSv13", "cipher": "TLS_CHACHA20_POLY1305_SHA256", "curve": "X25519MLKEM768", "server_name": "json.example.com", "resumed": false, "established": true}
+{"ts": 1764547401.5, "uid": "Cj2", "id.orig_h": "10.0.1.6", "id.orig_p": 53001, "id.resp_h": "198.51.100.7", "id.resp_p": 443, "version": "TLSv13", "cipher": "TLS_AES_128_GCM_SHA256", "curve": "x25519", "server_name": "json.example.com", "resumed": false, "established": true}

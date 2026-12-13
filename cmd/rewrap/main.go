@@ -79,6 +79,7 @@ Rollout
   azure --subscription S | --vault URL   Read-only inventory of Key Vault keys and certificates, Application Gateway TLS
   gcp --project P                  Read-only inventory of Cloud KMS keys, load balancer SSL policies and certificates
   k8s [--context C]                Read-only inventory of a Kubernetes cluster: keys and certificates in Secrets, Ingress TLS, cert-manager, Istio mTLS
+  traffic <logs>                   What real traffic negotiates, from Zeek ssl/ssh logs and firewall TLS logs (no connections made)
 
 Upgrade
   plan <location>                  Show what migrate would change (dry run)
@@ -162,6 +163,7 @@ var commands = map[string]command{
 	"azure":       cmdAzure,
 	"gcp":         cmdGCP,
 	"k8s":         cmdK8s,
+	"traffic":     cmdTraffic,
 	"misuse":      cmdMisuse,
 	"migrate":     cmdMigrate,
 	"demo":        cmdDemo,
@@ -958,6 +960,29 @@ func cmdK8s(e *env, args []string) error {
 	}
 	scan.ToolVersion = rewrap.Version
 	res := k8sscan.Scan(e.ctx, cfg, k8sscan.Options{Options: scan.Options{SecrecyYears: *secrecy}, Namespaces: namespaces})
+	return emitCloud(e, res, *format, *out, *failOn)
+}
+
+// cmdTraffic reads network sensor and firewall logs: passive discovery of
+// the TLS and SSH endpoints in use and what they negotiate.
+func cmdTraffic(e *env, args []string) error {
+	fs := newFlags(e, "traffic")
+	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return exitError{exitUsage, "traffic needs log files or folders: Zeek ssl.log, ssh.log and x509.log (TSV or JSON, .gz too), or a firewall TLS/decryption log exported as CSV with a header row"}
+	}
+	scan.ToolVersion = rewrap.Version
+	res, err := netscan.ImportLogs(pos, scan.Options{SecrecyYears: *secrecy})
+	if err != nil {
+		return err
+	}
 	return emitCloud(e, res, *format, *out, *failOn)
 }
 

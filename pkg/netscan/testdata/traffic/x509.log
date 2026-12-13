@@ -1,0 +1,11 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	x509
+#open	2026-12-01-00-00-00
+#fields	ts	fingerprint	certificate.version	certificate.serial	certificate.subject	certificate.issuer	certificate.not_valid_before	certificate.not_valid_after	certificate.key_alg	certificate.sig_alg	certificate.key_type	certificate.key_length	certificate.exponent	certificate.curve
+#types	string	string	string	string	string	string	string	string	string	string	string	string	string	string
+1764547200.0	fp-ec	3	01	CN=pq.example.com	CN=Example CA	1764547200.0	1796083200.0	id-ecPublicKey	ecdsa-with-SHA256	ecdsa	256	-	prime256v1
+1764547205.0	fp-rsa	3	02	CN=legacy.example.com	CN=Example CA	1764547200.0	1796083200.0	rsaEncryption	sha256WithRSAEncryption	rsa	2048	65537	-
+#close	2026-12-01-01-00-00

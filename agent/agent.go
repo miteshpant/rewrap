@@ -405,6 +405,38 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 		}
 		return api.Completion{Status: api.StatusDone, Scan: res}
 	}
+	if strings.HasPrefix(job.Location, "traffic://") {
+		// Network sensor or firewall logs on this machine, read in place:
+		// traffic:///opt/zeek/logs/current. Passive: nothing is contacted.
+		if job.Kind != api.JobScan {
+			return failed("traffic logs can only be scanned")
+		}
+		dir := strings.TrimPrefix(loc, "traffic://")
+		inside := ""
+		for _, s := range a.cfg.Sources {
+			if src, ok := strings.CutPrefix(s, "traffic://"); ok {
+				if inside = realWithin(dir, src); inside != "" {
+					break
+				}
+			}
+		}
+		if inside == "" || !filepath.IsAbs(dir) {
+			return failed("traffic logs must be an absolute path inside a traffic:// source")
+		}
+		years := job.SecrecyYears
+		if years == 0 {
+			years = a.cfg.SecrecyYears
+		}
+		ps, err := a.policies(ctx)
+		if err != nil {
+			return failed("policies: %v", err)
+		}
+		res, err := netscan.ImportLogs([]string{inside}, scan.Options{SecrecyYears: years, Policies: ps})
+		if err != nil {
+			return failed("%v", err)
+		}
+		return api.Completion{Status: api.StatusDone, Scan: res}
+	}
 	if netscan.IsTarget(job.Location) {
 		if job.Kind != api.JobScan {
 			return failed("network endpoints can only be scanned")

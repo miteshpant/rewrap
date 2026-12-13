@@ -1,0 +1,5 @@
+Receive Time,Source address,Destination address,Destination Port,Server Name Indication,TLS Version,TLS Key Exchange,TLS Encryption Algorithm,Elliptic Curve,Error
+2026/12/01 10:00:00,10.1.0.5,203.0.113.10,443,fw.example.com,TLS1.3,ECDHE,AES_256_GCM,X25519MLKEM768,
+2026/12/01 10:00:05,10.1.0.6,203.0.113.10,443,fw.example.com,TLS1.2,ECDHE,AES_128_GCM,secp256r1,
+2026/12/01 10:01:00,10.1.0.7,203.0.113.20,443,old.example.com,TLS1.0,RSA,AES_128_CBC,,
+2026/12/01 10:02:00,10.1.0.8,203.0.113.30,443,strict.example.com,,,,,Client only supports Post-Quantum algorithms

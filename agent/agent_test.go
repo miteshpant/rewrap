@@ -395,3 +395,32 @@ func TestHugeScansAreCappedNotLost(t *testing.T) {
 		t.Fatalf("listed findings: %d (highest risk first expected)", len(full.Findings))
 	}
 }
+
+func TestTrafficLogsJob(t *testing.T) {
+	logs := t.TempDir()
+	b, err := os.ReadFile("../pkg/netscan/testdata/traffic/ssl.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(logs, "ssl.log"), b, 0o600)
+	outside := t.TempDir()
+	os.WriteFile(filepath.Join(outside, "ssl.log"), b, 0o600)
+	os.Symlink(outside, filepath.Join(logs, "escape"))
+
+	e := setup(t, false)
+	src := "traffic://" + logs
+	e.agent.cfg.Sources = append(e.agent.cfg.Sources, src)
+	e.agent.RunOnce(context.Background())
+	run := func(loc, kind string) api.Job {
+		var job api.Job
+		e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: kind, AgentID: e.id, Location: loc}, &job, 201)
+		e.agent.RunOnce(context.Background())
+		return e.job(job.ID)
+	}
+	if j := run(src, api.JobScan); j.Status != api.StatusDone || j.ScanID == "" {
+		t.Fatalf("traffic job: %+v", j)
+	}
+	if j := run(src+"/escape", api.JobScan); j.Status != api.StatusFailed {
+		t.Fatalf("symlink out of a traffic source ran: %+v", j)
+	}
+}
