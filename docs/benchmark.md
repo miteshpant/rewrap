@@ -57,6 +57,13 @@ supported but not chosen; TLS 1.0/1.1 accepted; insecure cipher suites
 accepted. And of each SSH server: post-quantum key exchange offered; weak
 algorithms offered.
 
+## Other tools on the same corpus
+
+[Compared with other tools](benchmark-comparison.md) runs gitleaks,
+cbomkit-theia and semgrep's cryptography rules on this corpus plus samples
+made by openssl, ssh-keygen, keytool, gpg, age and zip, with the commands
+to reproduce it.
+
 ## Limits
 
 - The corpus was written by the people who wrote the scanner. It shows the

@@ -1,0 +1,48 @@
+name: Benchmark comparison
+
+# Runs Rewrap and other open-source tools (gitleaks, cbomkit-theia, semgrep's
+# crypto rules) on the same labelled corpus, weekly and on demand, and keeps
+# the tables as an artifact (docs/benchmark-comparison.md explains them).
+# The main benchmark gates every change in ci.yml; this one only reports.
+on:
+  schedule:
+    - cron: "37 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Install the tools (pinned)
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/zricethezav/gitleaks/v8@v8.28.0
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/cbomkit/cbomkit-theia@v1.3.0
+          python3 -m venv "$RUNNER_TEMP/sg" && "$RUNNER_TEMP/sg/bin/pip" install -q semgrep==1.95.0 "setuptools<81"
+          git clone -q https://github.com/semgrep/semgrep-rules "$RUNNER_TEMP/semgrep-rules"
+          git -C "$RUNNER_TEMP/semgrep-rules" checkout -q 42b26ef1bb1f6335270e25cc27133deb16edd416
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/sg/bin" >> "$GITHUB_PATH"
+      - name: Compare
+        env:
+          SEMGREP_RULES: ${{ runner.temp }}/semgrep-rules
+          THEIA_VERSION: v1.3.0
+          GITLEAKS_VERSION: v8.28.0
+        run: |
+          scripts/bench/compare.sh --update | tee "$RUNNER_TEMP/comparison.txt"
+          cp docs/benchmark-comparison.md "$RUNNER_TEMP/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: benchmark-comparison
+          path: |
+            ${{ runner.temp }}/comparison.txt
+            ${{ runner.temp }}/benchmark-comparison.md

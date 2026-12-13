@@ -6,6 +6,12 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Added
 
+- **A public benchmark comparison.** The benchmark corpus now has samples
+  made by openssl, ssh-keygen, keytool, gpg, age and zip, and
+  `scripts/bench/compare.sh` runs gitleaks, cbomkit-theia and semgrep's
+  cryptography rules on the same corpus, each scored on what it claims to
+  cover. Results and the commands to reproduce them are on the "Compared
+  with other tools" page; a weekly workflow reruns it.
 - **Reissue certificates.** `rewrap cert renew` orders a new certificate
   with a new key over ACME (Let's Encrypt, or a private CA such as step-ca
   with `--acme-directory`), proves the domains with HTTP-01 (its own

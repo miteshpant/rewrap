@@ -132,6 +132,19 @@ jobs:
           go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap
           scripts/test-acme.sh "$RUNNER_TEMP/rewrap" "$RUNNER_TEMP/pebble"
 
+  tool-made-corpus:
+    # The benchmark corpus plus samples made by openssl, ssh-keygen,
+    # keytool, gpg and zip on a stock runner: Rewrap must keep at least 95%
+    # precision and recall on them (docs/benchmark-comparison.md).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Score Rewrap on the tool-made corpus
+        run: REWRAP_FLOOR=0.95 scripts/bench/compare.sh
+
   self-hosting:
     # `rewrap up` from nothing: builds the image, starts PostgreSQL, the
     # server and an agent, registers the agent and completes a first scan

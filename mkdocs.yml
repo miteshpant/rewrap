@@ -42,6 +42,7 @@ nav:
   - Network logs (passive): traffic.md
   - Windows and AD CS: windows.md
   - Detection benchmark: benchmark.md
+  - Compared with other tools: benchmark-comparison.md
   - Migrating: migrating.md
   - Reissuing certificates: certificates.md
   - Migration planning: planning.md
