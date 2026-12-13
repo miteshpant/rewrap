@@ -19,10 +19,10 @@
   "repository": { "type": "git", "url": "https://github.com/miteshpant/rewrap.git", "directory": "sdk/typescript" },
   "keywords": ["post-quantum", "ml-kem", "encryption", "crypto-agility"],
   "dependencies": {
-    "@noble/ciphers": "^2.0.0",
-    "@noble/curves": "^2.0.0",
-    "@noble/hashes": "^2.0.0",
-    "@noble/post-quantum": "^0.7.1"
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
+    "@noble/post-quantum": "^0.8.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
