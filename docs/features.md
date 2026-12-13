@@ -14,9 +14,9 @@ The full reference: every format and source Rewrap detects, every command, and t
 | X.509 certificates (PEM, DER) | Key algorithm and size, SHA-1/MD5 signatures, expiry | Manual (reissue) |
 | Private keys (PKCS#1, PKCS#8, SEC1, legacy PEM encryption) | Algorithm, size, **unencrypted keys at rest** | Manual (rotate) |
 | OpenSSH private keys | Key type, cipher, unencrypted keys | Manual |
-| CMS / S-MIME enveloped data | Key transport (RSA, RSA-OAEP, ECDH, ML-KEM) and content ciphers (3DES, RC2, AES-CBC/GCM) | Planned |
+| CMS / S-MIME enveloped data | Key transport (RSA, RSA-OAEP, ECDH, ML-KEM) and content ciphers (3DES, RC2, AES-CBC/GCM) | **In place to ML-KEM recipients** (`--policy cms-pq`, RFC 9629; opens in OpenSSL 3.6+) |
 | PKCS#12, JKS, JCEKS keystores | Legacy key protection (3DES, RC2, RC4, SHA-1) | Manual |
-| Encrypted ZIP | ZipCrypto vs WinZip AES | Planned |
+| Encrypted ZIP | ZipCrypto vs WinZip AES-128/256 | **Re-encrypted with AES-256** (`--policy zip-aes256`; opens in 7-Zip, WinZip) |
 | `openssl enc` output | Password-based, weak legacy key derivation | Planned |
 | OpenPGP / CMS signatures, RWS signatures | Signature algorithm; classical ones get re-anchoring advice | `rewrap sign --anchor` |
 | Source code (Go, Python, Java/Kotlin, JS/TS, C/C++, C#, Rust, PHP, Ruby, Swift) | Crypto API calls with line numbers, private keys hardcoded in source | Manual |

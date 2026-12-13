@@ -6,6 +6,16 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Added
 
+- **CMS / S/MIME and ZIP migration.** `--policy cms-pq` re-encrypts CMS
+  enveloped data (S/MIME messages, `.p7m`, `openssl cms` output) from RSA
+  or ECDH recipients to ML-KEM recipients (RFC 9629, AES-256-GCM), keeping
+  DER, PEM or S/MIME form; the result opens in OpenSSL 3.6+.
+  `rewrap cms keygen` creates the ML-KEM key pair. `--policy zip-aes256`
+  re-encrypts ZipCrypto and AES-128 ZIP entries with WinZip AES-256 under
+  the archive's password (read from a file, never the command line),
+  keeping everything else; the result opens in 7-Zip and WinZip. Both are
+  verified by decrypting the result before the original is replaced. The
+  scanner now tells WinZip AES-128 from AES-256.
 - **Passive discovery from network logs.** `rewrap traffic` reads Zeek
   `ssl.log`, `ssh.log` and `x509.log` (TSV or JSON, gzip too) and firewall
   TLS / decryption logs exported as CSV (PAN-OS column names and common SIEM

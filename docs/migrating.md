@@ -162,6 +162,72 @@ and are upgraded the same way. Readers need age v1.3 or later, or another
 implementation with post-quantum hybrid support. Agents use `age_identities`,
 `age_recipients` and `keep_original`.
 
+## Upgrading CMS / S/MIME messages in place
+
+CMS enveloped data (S/MIME `.p7m` files and messages, and anything written
+by `openssl cms -encrypt`) can be re-encrypted to ML-KEM recipients
+(RFC 9629 `KEMRecipientInfo`) and stay CMS:
+
+```bash
+rewrap cms keygen -o archive-pq            # archive-pq.key and archive-pq.pub (ML-KEM-768)
+rewrap migrate /data/mail --policy cms-pq \
+  --cms-key old-rsa.key --cms-key archive-pq.key \
+  --cms-recipient archive-pq.pub
+```
+
+- **Reads** EnvelopedData and AuthEnvelopedData encrypted to RSA (PKCS #1
+  v1.5 and OAEP) or ECDH (P-256, P-384, P-521) recipients, with AES-CBC,
+  AES-GCM or 3DES content, as DER, BER (streamed), PEM or an S/MIME
+  message. Keys are PEM (PKCS #1, SEC 1 or PKCS #8); convert a `.p12` with
+  `openssl pkcs12 -in key.p12 -nocerts -nodes -out key.pem`.
+- **Writes** AuthEnvelopedData with AES-256-GCM, one ML-KEM-768 or
+  ML-KEM-1024 recipient per `--cms-recipient` (HKDF-SHA256, AES-256 key
+  wrap), the same structure OpenSSL 3.6 writes. A recipient can be a public
+  key or a certificate issued for one; the format of the original (DER,
+  PEM, S/MIME) is kept, and an S/MIME message's `smime-type` becomes
+  `authEnveloped-data`.
+- **Verified** like every other migration: the new message is decrypted
+  with the new key given in `--cms-key` and compared with the original
+  content before it replaces anything. Messages already encrypted only to
+  ML-KEM are skipped.
+- **Who can read the result:** OpenSSL 3.6 or later
+  (`openssl cms -decrypt -in msg.p7m -inkey archive-pq.key`), and Rewrap.
+  Mail clients do not read ML-KEM S/MIME yet, so this is for archives and
+  files, not mailboxes people read every day.
+- A signed-then-encrypted message keeps its inner signature unchanged;
+  re-anchoring classical signatures is separate (`rewrap sign --anchor`).
+- Agents use `cms_keys`, `cms_recipients` and `keep_original`.
+
+## Re-encrypting password-protected ZIP archives
+
+Traditional ZIP encryption ("ZipCrypto") can be broken today with a few
+known bytes of content, quantum computer or not. `zip-aes256` re-encrypts
+every encrypted entry with WinZip AES-256 (AE-2) under the archive's
+password, or a new one:
+
+```bash
+rewrap migrate /data/exports --policy zip-aes256 --zip-password-file pw.txt
+rewrap migrate /data/exports --policy zip-aes256 --zip-password-file pw.txt \
+  --zip-new-password-file new-pw.txt                  # also change the password
+```
+
+- The password is read from a file (first line) or `REWRAP_ZIP_PASSWORD`,
+  never from the command line, where other users could see it.
+- ZipCrypto and AES-128/192 entries are re-encrypted; AES-256 entries and
+  unencrypted entries are copied unchanged. Compressed data, names, dates
+  and comments are kept: only the encryption changes.
+- Every entry is checked while reading (CRC or authentication code), and
+  the new archive is decrypted again and compared before it replaces the
+  original. A wrong password changes nothing.
+- **Who can read the result:** 7-Zip, WinZip, PeaZip, Keka and most
+  command-line tools that read AES ZIP. The ZIP support built into Windows
+  Explorer and macOS Finder does not read AES: people who open archives
+  there need one of those tools.
+- Only stored and deflated entries can be verified, so archives using other
+  compression methods are refused.
+- Agents use `zip_password_file` and `zip_new_password_file` (files readable
+  only by the agent's user).
+
 ## How an RWP upgrade works
 
 ```mermaid

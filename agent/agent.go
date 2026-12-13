@@ -32,6 +32,7 @@ import (
 
 	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/agex"
+	"github.com/miteshpant/rewrap/pkg/cmsx"
 	"github.com/miteshpant/rewrap/pkg/k8sscan"
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/kms"
@@ -53,13 +54,17 @@ type Config struct {
 	AllowMigrate  bool     `json:"allow_migrate,omitempty"` // permit migrate jobs
 	Keyring       string   `json:"keyring,omitempty"`       // default ~/.rewrap/keyring.json
 	KMSConfig     string   `json:"kms_config,omitempty"`
-	PGPKey        string   `json:"pgp_key,omitempty"`        // current OpenPGP private key (passphrase: $REWRAP_PGP_PASSPHRASE)
-	PGPKeys       []string `json:"pgp_keys,omitempty"`       // more private keys, e.g. the new post-quantum key used to verify upgrades
-	PGPRecipients []string `json:"pgp_recipients,omitempty"` // post-quantum public keys for openpgp policies
-	KeepOriginal  bool     `json:"keep_original,omitempty"`  // openpgp/age policies: write upgraded copies next to originals
-	AgeIdentities []string `json:"age_identities,omitempty"` // age identity files (current and new)
-	AgeRecipients []string `json:"age_recipients,omitempty"` // post-quantum age recipients (age1pq1…) or files of them
-	StateDir      string   `json:"state_dir,omitempty"`      // migration journals; default ~/.rewrap/agent
+	PGPKey        string   `json:"pgp_key,omitempty"`               // current OpenPGP private key (passphrase: $REWRAP_PGP_PASSPHRASE)
+	PGPKeys       []string `json:"pgp_keys,omitempty"`              // more private keys, e.g. the new post-quantum key used to verify upgrades
+	PGPRecipients []string `json:"pgp_recipients,omitempty"`        // post-quantum public keys for openpgp policies
+	KeepOriginal  bool     `json:"keep_original,omitempty"`         // openpgp/age policies: write upgraded copies next to originals
+	AgeIdentities []string `json:"age_identities,omitempty"`        // age identity files (current and new)
+	AgeRecipients []string `json:"age_recipients,omitempty"`        // post-quantum age recipients (age1pq1…) or files of them
+	CMSKeys       []string `json:"cms_keys,omitempty"`              // cms policies: PEM private key files (current keys, and the new ML-KEM key)
+	CMSRecipients []string `json:"cms_recipients,omitempty"`        // cms policies: ML-KEM public key or certificate files
+	ZipPassword   string   `json:"zip_password_file,omitempty"`     // zip policies: file holding the archives' password
+	ZipNewPass    string   `json:"zip_new_password_file,omitempty"` // zip policies: file holding a new password (optional)
+	StateDir      string   `json:"state_dir,omitempty"`             // migration journals; default ~/.rewrap/agent
 	PollInterval  string   `json:"poll_interval,omitempty"`
 	SecrecyYears  int      `json:"secrecy_years,omitempty"` // default for scans
 	Workers       int      `json:"workers,omitempty"`
@@ -360,6 +365,19 @@ func (a *Agent) reportedSources() []string {
 	return out
 }
 
+// firstLine reads a password file's first line; "" reads nothing.
+func firstLine(path string) ([]byte, error) {
+	if path == "" {
+		return nil, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	line, _, _ := strings.Cut(string(b), "\n")
+	return []byte(strings.TrimSuffix(line, "\r")), nil
+}
+
 func failed(format string, args ...any) api.Completion {
 	return api.Completion{Status: api.StatusFailed, Error: fmt.Sprintf(format, args...)}
 }
@@ -508,7 +526,40 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 			}
 			ageRcpts = append(ageRcpts, rs...)
 		}
-		opts := migrate.Options{AgeIdentities: ageIDs, AgeRecipients: ageRcpts, Target: job.Policy, DryRun: job.Kind == api.JobPlan, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: a.cfg.KeepOriginal, Workers: a.cfg.Workers, HeaderOnly: job.HeaderOnly}
+		var cmsKeys []any
+		for _, p := range a.cfg.CMSKeys {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return failed("%v", err)
+			}
+			ks, err := cmsx.ParsePrivateKeys(b)
+			if err != nil {
+				return failed("%s: %v", p, err)
+			}
+			cmsKeys = append(cmsKeys, ks...)
+		}
+		var cmsRcpts []cmsx.Recipient
+		for _, p := range a.cfg.CMSRecipients {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return failed("%v", err)
+			}
+			rs, err := cmsx.ParseRecipients(b)
+			if err != nil {
+				return failed("%s: %v", p, err)
+			}
+			cmsRcpts = append(cmsRcpts, rs...)
+		}
+		zipPass, err := firstLine(a.cfg.ZipPassword)
+		if err != nil {
+			return failed("zip_password_file: %v", err)
+		}
+		zipNew, err := firstLine(a.cfg.ZipNewPass)
+		if err != nil {
+			return failed("zip_new_password_file: %v", err)
+		}
+		opts := migrate.Options{CMSKeys: cmsKeys, CMSRecipients: cmsRcpts, ZipPassword: zipPass, ZipNewPassword: zipNew,
+			AgeIdentities: ageIDs, AgeRecipients: ageRcpts, Target: job.Policy, DryRun: job.Kind == api.JobPlan, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: a.cfg.KeepOriginal, Workers: a.cfg.Workers, HeaderOnly: job.HeaderOnly}
 		if job.Kind == api.JobMigrate {
 			if err := os.MkdirAll(a.cfg.StateDir, 0o700); err != nil {
 				return failed("%v", err)

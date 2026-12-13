@@ -30,6 +30,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/cbom"
 	"github.com/miteshpant/rewrap/pkg/cloudscan"
+	"github.com/miteshpant/rewrap/pkg/cmsx"
 	"github.com/miteshpant/rewrap/pkg/demo"
 	"github.com/miteshpant/rewrap/pkg/k8sscan"
 	"github.com/miteshpant/rewrap/pkg/kem"
@@ -98,6 +99,13 @@ age
   age keygen -o id.txt             Create a post-quantum age identity (prints its age1pq1 recipient)
   migrate <location> --policy age-pq --age-identity old.txt --age-identity id.txt --age-recipient age1pq1…
                                    Upgrade age files in place, keeping the age format
+
+CMS / S/MIME and ZIP
+  cms keygen [--kem ML-KEM-1024] -o name   Create an ML-KEM key pair (name.key, name.pub) for CMS recipients
+  migrate <location> --policy cms-pq --cms-key old.key --cms-key name.key --cms-recipient name.pub
+                                   Re-encrypt CMS / S/MIME messages to ML-KEM recipients (opens in OpenSSL 3.6+)
+  migrate <location> --policy zip-aes256 --zip-password-file pw.txt [--zip-new-password-file new.txt]
+                                   Re-encrypt ZipCrypto and AES-128 ZIP archives with AES-256
 
 Signatures
   sign [--anchor old.sig] <file>   Hybrid Ed25519 + ML-DSA-65 detached signature (<file>.rws);
@@ -171,6 +179,7 @@ var commands = map[string]command{
 	"index":       cmdIndex,
 	"pgp":         cmdPGP,
 	"age":         cmdAge,
+	"cms":         cmdCMS,
 	"verify":      cmdVerify,
 	"up":          cmdUp,
 	"owners":      cmdOwners,
@@ -1243,6 +1252,11 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	var ageIDs, ageRecipients multiFlag
 	fs.Var(&ageIDs, "age-identity", "age identity file (repeatable): current identities to decrypt, and the new one to verify upgrades")
 	fs.Var(&ageRecipients, "age-recipient", "post-quantum age recipient (age1pq1…) or a file of them (repeatable; age policies)")
+	var cmsKeys, cmsRecipients multiFlag
+	fs.Var(&cmsKeys, "cms-key", "PEM private key file (repeatable; cms policies): current RSA or EC keys to decrypt, and the new ML-KEM key to verify")
+	fs.Var(&cmsRecipients, "cms-recipient", "ML-KEM public key or certificate, PEM (repeatable; cms policies)")
+	zipPassFile := fs.String("zip-password-file", "", "file holding the archives' current password (zip policies; or set REWRAP_ZIP_PASSWORD)")
+	zipNewPassFile := fs.String("zip-new-password-file", "", "file holding a new password for the upgraded archives (zip policies; default: keep the current one)")
 	journal := fs.String("journal", "", "progress journal (JSONL) used to resume interrupted runs")
 	replace := fs.Bool("replace-original", false, "delete imported originals after a verified write")
 	headerOnly := fs.Bool("header-only", false, "RWP: rewrite only the header (fast; the data key stays the same, so older copies of each file stay exposed once the old key is broken). Default: re-encrypt with a fresh data key")
@@ -1285,6 +1299,38 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 		}
 		ageRcpts = append(ageRcpts, rs...)
 	}
+	var cmsPrivate []any
+	for _, p := range cmsKeys {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		ks, err := cmsx.ParsePrivateKeys(b)
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		cmsPrivate = append(cmsPrivate, ks...)
+	}
+	var cmsRcpts []cmsx.Recipient
+	for _, p := range cmsRecipients {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rs, err := cmsx.ParseRecipients(b)
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		cmsRcpts = append(cmsRcpts, rs...)
+	}
+	zipPass, err := readSecretFile(*zipPassFile, "REWRAP_ZIP_PASSWORD")
+	if err != nil {
+		return err
+	}
+	zipNewPass, err := readSecretFile(*zipNewPassFile, "")
+	if err != nil {
+		return err
+	}
 	st, err := store.Open(e.ctx, pos[0])
 	if err != nil {
 		return err
@@ -1299,6 +1345,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	}
 	rep, err := migrate.Run(e.ctx, st, cl, migrate.Options{
 		Target: *pol, DryRun: dryRun, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: *keep, HeaderOnly: *headerOnly, AgeIdentities: ageIdentities, AgeRecipients: ageRcpts, Journal: *journal,
+		CMSKeys: cmsPrivate, CMSRecipients: cmsRcpts, ZipPassword: zipPass, ZipNewPassword: zipNewPass,
 		ReplaceOriginal: *replace, Workers: *workers,
 	})
 	if err != nil {
@@ -1637,6 +1684,56 @@ func cmdPGP(e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Created post-quantum OpenPGP key %s\n  signing:    ML-DSA-65 + Ed25519 (v6 key)\n  encryption: ML-KEM-768 + X25519\nPrivate key: %s (keep it safe; it is not passphrase-protected)\nPublic key:  %s\n\nReaders need OpenPGP software with post-quantum support to open messages encrypted to this key.\n",
 		k.Fingerprint, *out, *pubOut)
+	return nil
+}
+
+// readSecretFile reads a password from a file (first line, without its
+// line ending) or, when no file is named, from an environment variable.
+// Passwords are never taken as command-line arguments: those are visible
+// to other users in the process list.
+func readSecretFile(path, envVar string) ([]byte, error) {
+	if path == "" {
+		if envVar != "" {
+			return []byte(os.Getenv(envVar)), nil
+		}
+		return nil, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	line, _, _ := strings.Cut(string(b), "\n")
+	line = strings.TrimSuffix(line, "\r")
+	if line == "" {
+		return nil, fmt.Errorf("%s: empty password", path)
+	}
+	return []byte(line), nil
+}
+
+func cmdCMS(e *env, args []string) error {
+	if len(args) == 0 || args[0] != "keygen" {
+		return exitError{exitUsage, "usage: rewrap cms keygen [--kem ML-KEM-768|ML-KEM-1024] -o name"}
+	}
+	fs := newFlags(e, "cms keygen")
+	out := fs.String("o", "", "writes name.key (private, mode 0600) and name.pub")
+	kemName := fs.String("kem", "ML-KEM-768", "ML-KEM-768 or ML-KEM-1024")
+	if _, err := parse(fs, args[1:]); err != nil {
+		return err
+	}
+	if *out == "" {
+		return exitError{exitUsage, "cms keygen needs -o"}
+	}
+	priv, pub, err := cmsx.GenerateKEMKey(*kemName)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out+".key", priv, 0o600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out+".pub", pub, 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Created %s key pair: %s.key (private) and %s.pub (recipient).\nOpenSSL 3.6+ reads both; to issue a certificate for it, use your CA with the public key.\n", *kemName, *out, *out)
 	return nil
 }
 

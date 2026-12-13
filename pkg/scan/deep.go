@@ -176,6 +176,14 @@ func zipMembers(name string, data []byte, primary *Finding, o Options, depth int
 			kind := "ZipCrypto"
 			if f.Method == 99 {
 				kind = "WinZip AES"
+				switch zipAESStrength(f.Extra) {
+				case 1:
+					kind = "WinZip AES-128"
+				case 2:
+					kind = "WinZip AES-192"
+				case 3:
+					kind = "WinZip AES-256"
+				}
 			}
 			encrypted = append(encrypted, fmt.Sprintf("%s (%s)", f.Name, kind))
 			continue
@@ -199,10 +207,13 @@ func zipMembers(name string, data []byte, primary *Finding, o Options, depth int
 	if len(encrypted) > 0 && (primary == nil || primary.Format != FormatZip) {
 		f := &Finding{Format: FormatZip, Migrate: MigrateWithKey}
 		for _, e := range encrypted {
-			if strings.HasSuffix(e, "(ZipCrypto)") {
+			switch {
+			case strings.HasSuffix(e, "(ZipCrypto)"):
 				f.add("ZipCrypto")
-			} else {
-				f.add("WinZip AES-256")
+			case strings.HasSuffix(e, "(WinZip AES)"):
+				f.add("WinZip AES")
+			default:
+				f.add(e[strings.LastIndex(e, "(")+1 : len(e)-1])
 			}
 		}
 		f.note("encrypted entries: %s", strings.Join(encrypted[:min(len(encrypted), 10)], ", "))

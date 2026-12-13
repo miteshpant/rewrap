@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -422,5 +423,35 @@ func TestTrafficLogsJob(t *testing.T) {
 	}
 	if j := run(src+"/escape", api.JobScan); j.Status != api.StatusFailed {
 		t.Fatalf("symlink out of a traffic source ran: %+v", j)
+	}
+}
+
+func TestZipMigrateJob(t *testing.T) {
+	zipBin, err := exec.LookPath("zip")
+	if err != nil {
+		t.Skip("zip not installed")
+	}
+	e := setup(t, true)
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("export"), 0o600)
+	c := exec.Command(zipBin, "-q", "-P", "pw123", filepath.Join(e.layout.Data, "export.zip"), "a.txt")
+	c.Dir = dir
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	pw := filepath.Join(dir, "pw")
+	os.WriteFile(pw, []byte("pw123\n"), 0o600)
+	e.agent.cfg.ZipPassword = pw
+	var job api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobMigrate, AgentID: e.id, Location: e.layout.Data, Policy: "zip-aes256"}, &job, 201)
+	e.agent.RunOnce(context.Background())
+	// The demo data's customers-2016.zip is only a fake header for the
+	// scanner: it is refused and left as it is.
+	if j := e.job(job.ID); j.Counts["done"] != 1 || j.Counts["failed"] != 1 {
+		t.Fatalf("zip-aes256 job %+v", j)
+	}
+	b, _ := os.ReadFile(filepath.Join(e.layout.Data, "export.zip"))
+	if !bytes.Contains(b, []byte{0x01, 0x99, 7, 0, 2, 0, 'A', 'E', 3}) {
+		t.Fatal("archive not re-encrypted with AES-256")
 	}
 }

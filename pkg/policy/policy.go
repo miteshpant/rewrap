@@ -19,6 +19,8 @@ const (
 	FormatRWP     = "rwp"     // Rewrap's own format (default)
 	FormatOpenPGP = "openpgp" // OpenPGP messages (RFC 9580 + post-quantum keys)
 	FormatAge     = "age"     // age files (age-encryption.org/v1)
+	FormatCMS     = "cms"     // CMS / S/MIME enveloped data (RFC 5652, ML-KEM recipients per RFC 9629)
+	FormatZip     = "zip"     // password-protected ZIP archives (WinZip AES-256)
 )
 
 // OpenPGP key algorithms a policy can require (post-quantum OpenPGP).
@@ -57,8 +59,10 @@ func (p Policy) PostQuantum() bool {
 		return false
 	}
 	switch p.EffectiveFormat() {
-	case FormatOpenPGP, FormatAge:
+	case FormatOpenPGP, FormatAge, FormatCMS:
 		return true // validate() accepts only post-quantum KEMs for these formats
+	case FormatZip:
+		return true // password-based AES-256: no public-key cryptography to break
 	}
 	if strings.HasPrefix(p.KEM, "kms:") {
 		return QuantumSafeKMS[p.KEM]
@@ -81,8 +85,16 @@ func (p Policy) validate() error {
 		if p.KEM != "mlkem768x25519" {
 			return fmt.Errorf("policy %q: age policies need kem mlkem768x25519 (post-quantum hybrid recipients), got %q", p.Name, p.KEM)
 		}
+	case FormatCMS:
+		if p.KEM != "ML-KEM-768" && p.KEM != "ML-KEM-1024" {
+			return fmt.Errorf("policy %q: CMS policies need kem ML-KEM-768 or ML-KEM-1024, got %q", p.Name, p.KEM)
+		}
+	case FormatZip:
+		if p.KEM != "aes-256" {
+			return fmt.Errorf("policy %q: ZIP policies need kem aes-256 (WinZip AES-256 under the archive's password), got %q", p.Name, p.KEM)
+		}
 	default:
-		return fmt.Errorf("policy %q: unknown format %q (rwp, openpgp, age)", p.Name, p.Format)
+		return fmt.Errorf("policy %q: unknown format %q (rwp, openpgp, age, cms, zip)", p.Name, p.Format)
 	}
 	return nil
 }
@@ -110,6 +122,10 @@ func Builtin() *Set {
 				Description: "Keep OpenPGP, upgrade the keys: messages encrypted to post-quantum OpenPGP keys (ML-KEM-768 + X25519)."},
 			{Name: "age-pq", Format: FormatAge, KEM: "mlkem768x25519", SecrecyYears: 10,
 				Description: "Keep age, upgrade the recipients: files encrypted to post-quantum hybrid (age1pq1) recipients."},
+			{Name: "cms-pq", Format: FormatCMS, KEM: "ML-KEM-768", SecrecyYears: 10,
+				Description: "Keep CMS / S/MIME, upgrade the recipients: messages re-encrypted to ML-KEM-768 recipients (RFC 9629), AES-256-GCM. Opens in OpenSSL 3.6+."},
+			{Name: "zip-aes256", Format: FormatZip, KEM: "aes-256", SecrecyYears: 10,
+				Description: "Keep ZIP, replace broken ZipCrypto (and AES-128) with WinZip AES-256 under the archive's password. Opens in 7-Zip and WinZip; the ZIP support built into Windows Explorer and macOS Finder does not read AES."},
 			{Name: "legacy-x25519", KEM: kem.NameX25519, SecrecyYears: 1, Deprecated: true,
 				Description: "Classical X25519 only. Quantum-vulnerable: kept so legacy data can be represented and upgraded."},
 		},

@@ -47,6 +47,44 @@ jobs:
           go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap
           scripts/test-k8s.sh "$RUNNER_TEMP/rewrap"
 
+  cms-zip-interop:
+    # CMS and ZIP migration against the tools people open the files with:
+    # ML-KEM CMS written by Rewrap must decrypt in OpenSSL 3.6 (and the
+    # other way round), and upgraded ZIP archives must extract in 7-Zip.
+    # OpenSSL 3.6 is built from the release tarball (checksum pinned),
+    # cached by version.
+    runs-on: ubuntu-latest
+    env:
+      OPENSSL_VERSION: 3.6.5
+      OPENSSL_SHA256: a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ossl
+        with:
+          path: ~/openssl
+          key: openssl-${{ env.OPENSSL_VERSION }}-${{ runner.os }}
+      - name: Build OpenSSL ${{ env.OPENSSL_VERSION }}
+        if: steps.ossl.outputs.cache-hit != 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o ossl.tgz "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz"
+          echo "$OPENSSL_SHA256  ossl.tgz" | sha256sum -c -
+          tar xzf ossl.tgz && cd "openssl-$OPENSSL_VERSION"
+          ./Configure --prefix="$HOME/openssl" no-docs no-tests >/dev/null
+          make -j"$(nproc)" >/dev/null && make install_sw >/dev/null
+      - name: Install 7-Zip
+        run: sudo apt-get install -y -q p7zip-full
+      - name: CMS and ZIP interop tests
+        run: |
+          printf '#!/bin/sh\nLD_LIBRARY_PATH=%s/openssl/lib64 exec %s/openssl/bin/openssl "$@"\n' "$HOME" "$HOME" > "$RUNNER_TEMP/openssl36"
+          chmod +x "$RUNNER_TEMP/openssl36" && "$RUNNER_TEMP/openssl36" version
+          REWRAP_OPENSSL="$RUNNER_TEMP/openssl36" REWRAP_REQUIRE_OPENSSL=1 REWRAP_REQUIRE_7Z=1 \
+            go test -v -run 'OpenSSL|RealTools|Upgrade' ./pkg/cmsx ./pkg/zipx
+
   self-hosting:
     # `rewrap up` from nothing: builds the image, starts PostgreSQL, the
     # server and an agent, registers the agent and completes a first scan
