@@ -6,6 +6,13 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- **The Agents page shows the right commands for your computer.** After
+  Register agent it showed only the Linux commands, with `sudo` and a
+  placeholder server address; on a Mac, `sudo` then asked for a password
+  and the address was wrong. It now has the same Linux, macOS (Homebrew,
+  no `sudo`) and Windows tabs as the setup guide, with this server's
+  address filled in, and both open on the visitor's own platform. The
+  setup guide's macOS tab no longer shows a stray "null".
 - **The installer no longer fails while a release is being published.** A
   release is public a few minutes before its build has uploaded the files.
   Asked for the latest release in that window, `install.sh` now installs the

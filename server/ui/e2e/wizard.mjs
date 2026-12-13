@@ -114,6 +114,21 @@ await page.reload();
 await page.getByRole('heading', { name: 'Overview' }).waitFor();
 if (page.url().includes('#/setup')) fail('the guide reopened after it was finished');
 
+// The Agents page shows enroll commands for each platform, for this
+// server's own address (not a placeholder), and nothing like "null".
+await page.goto(url + '/#/agents');
+await page.getByLabel('New agent name').fill('second-agent');
+await page.getByRole('button', { name: 'Register agent' }).click();
+const reg = page.locator('.card', { hasText: 'Copy the token now' });
+await reg.waitFor();
+for (const tab of ['Debian / Ubuntu', 'macOS', 'Windows']) {
+  await reg.getByRole('tab', { name: tab }).click();
+  const text = await reg.innerText();
+  if (!text.includes('enroll') || !text.includes(url)) fail(`Agents page, ${tab}: no enroll command for ${url}`);
+  if (/rewrap\.example\.com|\bnull\b|undefined/.test(text)) fail(`Agents page, ${tab}: placeholder or null shown`);
+}
+if (!(await reg.innerText()).includes('Set-Service RewrapAgent')) fail('Agents page: Windows steps missing');
+
 if (errors.length) fail('console errors: ' + errors.join(' | '));
 await browser.close();
 console.log(`setup guide OK: sign-in to first results in ${seconds} s (score ${score})`);
