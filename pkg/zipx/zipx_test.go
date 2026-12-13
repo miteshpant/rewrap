@@ -6,7 +6,9 @@ import (
 	"compress/flate"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"hash/crc32"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -200,5 +202,18 @@ func TestRealTools(t *testing.T) {
 				t.Errorf("7z accepted the wrong password:\n%s", o)
 			}
 		})
+	}
+}
+
+// A wrong password that passes ZipCrypto's one-byte check is still
+// reported as a wrong password.
+func TestWrongPasswordPassingCheckByte(t *testing.T) {
+	in := zipCryptoArchive(t, "right", map[string][]byte{"a.txt": bytes.Repeat([]byte("data "), 400)}, nil)
+	for i := 0; i < 2000; i++ {
+		pw := []byte(fmt.Sprintf("guess-%d", i))
+		_, err := Upgrade(io.Discard, bytes.NewReader(in), int64(len(in)), pw, nil)
+		if !errors.Is(err, ErrPassword) {
+			t.Fatalf("password %q: %v", pw, err)
+		}
 	}
 }

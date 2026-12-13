@@ -247,6 +247,11 @@ func Upgrade(dst io.Writer, src io.ReaderAt, size int64, oldPassword, newPasswor
 		}
 		plain, err := inflate(f.Name, data, method, f.UncompressedSize64, f.CRC32, kind == KindZipCrypto || f.CRC32 != 0)
 		if err != nil {
+			if kind == KindZipCrypto {
+				// ZipCrypto checks the password with one byte: a wrong one
+				// passes 1 time in 256 and shows up here instead.
+				return nil, fmt.Errorf("%w, or the entry is corrupt (%v)", ErrPassword, err)
+			}
 			return nil, err
 		}
 		res.Contents[f.Name] = sha256.Sum256(plain)
