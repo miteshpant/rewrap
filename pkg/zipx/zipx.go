@@ -358,7 +358,7 @@ func (z *zipCrypto) decrypt(b []byte) []byte {
 // ---------------------------------------------------------------- WinZip AES
 
 func aeKeys(password, salt []byte, keyLen int) (enc, mac, pwv []byte, err error) {
-	dk, err := pbkdf2.Key(sha1.New, string(password), salt, 1000, 2*keyLen+2)
+	dk, err := pbkdf2.Key(sha1.New, string(password), salt, 1000, 2*keyLen+2) //rewrap:ignore go-weak-kdf the WinZip AES format requires it
 	if err != nil {
 		return nil, nil, nil, err
 	}
