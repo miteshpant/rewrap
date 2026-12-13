@@ -55,6 +55,7 @@ var columnAliases = map[string][]string{
 	"fisma_id":       {"fisma_id", "fisma_system_id", "fisma_identifier", "u_fisma_id", "fisma", "emass_id", "system_id"},
 	"fips199":        {"fips_199", "fips199", "fips_199_categorization", "fips_199_impact", "security_categorization", "impact_level", "u_fips_199"},
 	"hva":            {"hva", "high_value_asset", "is_hva", "u_hva", "u_high_value_asset"},
+	"platform":       {"platform", "shared_component", "is_platform", "u_platform", "u_shared_component"},
 	"hosting":        {"hosting", "hosting_environment", "hosting_model", "deployment_model", "u_hosting"},
 	"os":             {"os", "operating_system", "os_version", "os_name"},
 }
@@ -107,7 +108,7 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 	}
 	res := &Imported{Columns: map[string]string{}}
 	idx := map[string]int{}
-	for _, role := range []string{"app", "owner", "team", "classification", "exposure", "target_date", "notes", "status", "fisma_id", "fips199", "hva", "hosting", "os"} {
+	for _, role := range []string{"app", "owner", "team", "classification", "exposure", "target_date", "notes", "status", "fisma_id", "fips199", "hva", "hosting", "os", "platform"} {
 		explicit := map[string]string{"app": o.AppColumn, "owner": o.OwnerColumn, "team": o.TeamColumn}[role]
 		i, name, err := pick(explicit, role)
 		if err != nil {
@@ -258,6 +259,11 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 				}
 			} else {
 				warn("fips:"+v, fmt.Sprintf("row %d: FIPS 199 level %q not recognized (use low, moderate or high)", n+2, v))
+			}
+		}
+		if v := get(row, idx["platform"]); v != "" {
+			if yes, ok := normYesNo(v); ok && yes {
+				s.Platform = true // a shared component: it owns places it shares
 			}
 		}
 		if v := get(row, idx["hva"]); v != "" {
@@ -612,6 +618,9 @@ func Merge(c *Config, imported []System, source string) (merged *Config, added, 
 		if old, ok := byID[s.ID]; ok {
 			if s.TargetDate == "" {
 				s.TargetDate = old.TargetDate
+			}
+			if old.Platform {
+				s.Platform = true // a platform owner marked by hand stays one
 			}
 			if s.Notes == "" {
 				s.Notes = old.Notes

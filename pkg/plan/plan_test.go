@@ -264,3 +264,54 @@ func TestEmptySystemIsNoEvidence(t *testing.T) {
 		t.Fatal("board must say 'no evidence' for systems nothing was found in")
 	}
 }
+
+// B8: places several systems claim equally. Without a platform owner the
+// accountable one is chosen by ID and the tie is reported as undecided; a
+// Platform system decides it. Findings count once, for the accountable
+// system; the others see them as shared.
+func TestSharedPlaces(t *testing.T) {
+	crit := scan.Finding{Location: "tls://files-01:443", Risk: algo.RiskCritical, QuantumVulnerable: true}
+	res := &scan.Result{Findings: []scan.Finding{crit}}
+	billing := System{ID: "billing", Name: "Billing", Owner: "Ann", Patterns: []string{"host:files-01"}}
+	hr := System{ID: "hr", Name: "HR", Owner: "Tom", Patterns: []string{"host:files-01"}}
+	storage := System{ID: "storage", Name: "Storage platform", Owner: "Sam", Patterns: []string{"host:files-01"}}
+
+	p := Build([]*scan.Result{res}, []System{hr, billing}, nil, time.Now())
+	if len(p.Shared) != 1 || p.Shared[0].Decided || p.Shared[0].Accountable != "billing" || strings.Join(p.Shared[0].Systems, ",") != "billing,hr" {
+		t.Fatalf("undecided tie: %+v", p.Shared)
+	}
+	it := p.Items[0]
+	if it.System != "billing" || strings.Join(it.SharedWith, ",") != "hr" {
+		t.Fatalf("item: %+v", it)
+	}
+	if p.Totals.AtRisk != 1 {
+		t.Fatalf("counted %d times", p.Totals.AtRisk)
+	}
+	for _, st := range p.Systems {
+		switch st.System.ID {
+		case "billing":
+			if st.AtRisk != 1 || st.SharedAtRisk != 0 {
+				t.Fatalf("billing: %+v", st)
+			}
+		case "hr":
+			if st.AtRisk != 0 || st.SharedAtRisk != 1 {
+				t.Fatalf("hr: %+v", st)
+			}
+		}
+	}
+
+	storage.Platform = true
+	p = Build([]*scan.Result{res}, []System{hr, billing, storage}, nil, time.Now())
+	if len(p.Shared) != 1 || !p.Shared[0].Decided || p.Shared[0].Accountable != "storage" || p.Shared[0].Owner != "Sam" {
+		t.Fatalf("platform owner: %+v", p.Shared)
+	}
+	if got := p.Items[0].SharedWith; strings.Join(got, ",") != "billing,hr" {
+		t.Fatalf("shared with: %v", got)
+	}
+	// A more specific pattern still wins outright: no tie.
+	hr.Patterns = []string{"tls://files-01:443"}
+	p = Build([]*scan.Result{res}, []System{hr, billing, storage}, nil, time.Now())
+	if len(p.Shared) != 0 || p.Items[0].System != "hr" {
+		t.Fatalf("specific pattern: %+v %+v", p.Shared, p.Items[0])
+	}
+}

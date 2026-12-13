@@ -16,6 +16,15 @@ All notable changes to Rewrap. Dates are release dates.
   never sent back or audited, and is not reused for a different address.
   A tracker in the configuration file still takes precedence. API:
   `GET/PUT/DELETE /api/v1/ee/tickets/settings`, `POST /api/v1/ee/tickets/test`.
+- **Shared places have one accountable owner.** When several applications
+  in the CMDB claim a place equally (a shared server, bucket or library),
+  the finding is no longer silently given to whichever comes first. The
+  application marked as a platform owner (`"platform": true`, or a Platform
+  column in the CMDB) is accountable; the others list the finding as shared
+  on their tickets, show "waiting on shared fix", and their tickets close
+  with the same clean rescan. Ties without a platform owner are listed on
+  the Plan page under "Shared between applications" for someone to
+  confirm. The finding counts once in totals.
 
 ## v0.5.1
 

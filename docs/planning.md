@@ -113,6 +113,29 @@ In the control plane, use **Import owners** on the Plan page (administrators).
 
 `rewrap owners check --min-coverage 90` exits with code 3 below 90%, for CI.
 
+### Shared places
+
+When several applications claim a place equally (two applications on one
+server, a bucket or library every service uses), the finding is not
+silently given to one of them:
+
+- **One application is accountable** for the fix: the one marked as a
+  shared component or platform team (`"platform": true` on the system, or a
+  `Platform` column with yes in the CMDB export), else the first by ID.
+- **The others see it as shared.** On each of their tickets it is listed
+  under "Shared with other applications" with who fixes it; their plan
+  status reads "waiting on shared fix" when nothing else is left.
+- **Counted once.** Totals and progress count the finding for the
+  accountable application only.
+- **One rescan closes every ticket.** Each claiming application's ticket
+  stays open until a rescan shows the shared finding fixed.
+- **Ties without a platform owner are flagged.** The Plan page lists them
+  under "Shared between applications" with *confirm owner*, so a person
+  decides instead of the alphabet.
+
+A more specific pattern still wins outright: a pattern naming the exact
+address beats `host:` for the whole machine.
+
 ## Tickets in Jira or ServiceNow
 
 Rewrap can turn the plan into tickets in the tracker your teams already use:

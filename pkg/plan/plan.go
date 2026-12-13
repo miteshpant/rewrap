@@ -52,7 +52,11 @@ type System struct {
 	Hosting    string `json:"hosting,omitempty"`
 	OS         string `json:"os,omitempty"`
 	TargetDate string `json:"target_date,omitempty"` // YYYY-MM-DD: migration milestone
-	Notes      string `json:"notes,omitempty"`
+	// Platform marks a shared component or platform team (a shared host, a
+	// common library): when its patterns match a place as well as another
+	// system's do, it owns the fix and the other systems see it as shared.
+	Platform bool   `json:"platform,omitempty"`
+	Notes    string `json:"notes,omitempty"`
 }
 
 // secrecy returns the system's secrecy horizon in years.
@@ -247,16 +251,64 @@ func Match(loc string, systems []System) *System { return MatchOn(loc, "", syste
 // MatchOn is Match for a finding from a scan run on host (see scan.Result's
 // Host): host: patterns also match local paths scanned there.
 func MatchOn(loc, host string, systems []System) *System {
-	var best *System
+	m := MatchAllOn(loc, host, systems)
+	return m.System
+}
+
+// Matched is where a location belongs: the system accountable for it and,
+// when several systems claim it equally (two applications on one host, a
+// library every service uses), the others that share it.
+type Matched struct {
+	System *System
+	Shared []*System
+	// Decided is false when systems tie and none is marked Platform: the
+	// accountable one is then simply the first by ID, which a person should
+	// confirm.
+	Decided bool
+}
+
+// MatchAllOn returns every system that claims a location with the most
+// specific pattern. Of several, a Platform system is accountable; otherwise
+// the first by ID, and the tie is reported as undecided.
+func MatchAllOn(loc, host string, systems []System) Matched {
+	var tied []*System
 	bestLen := -1
 	for i := range systems {
+		n := -1
 		for _, p := range systems[i].Patterns {
-			if ok, n := matchesOn(p, loc, host); ok && n > bestLen {
-				best, bestLen = &systems[i], n
+			if ok, l := matchesOn(p, loc, host); ok && l > n {
+				n = l
 			}
 		}
+		switch {
+		case n < 0:
+		case n > bestLen:
+			tied, bestLen = []*System{&systems[i]}, n
+		case n == bestLen:
+			tied = append(tied, &systems[i])
+		}
 	}
-	return best
+	if len(tied) == 0 {
+		return Matched{Decided: true}
+	}
+	if len(tied) == 1 {
+		return Matched{System: tied[0], Decided: true}
+	}
+	sort.SliceStable(tied, func(i, j int) bool { return tied[i].ID < tied[j].ID })
+	lead, decided := 0, false
+	for i, t := range tied {
+		if t.Platform {
+			lead, decided = i, true
+			break
+		}
+	}
+	m := Matched{System: tied[lead], Decided: decided}
+	for i, t := range tied {
+		if i != lead {
+			m.Shared = append(m.Shared, t)
+		}
+	}
+	return m
 }
 
 // matchesOn extends matches with host: and bucket: patterns.
@@ -405,6 +457,9 @@ type Item struct {
 	Priority  Priority     `json:"priority"`
 	Exception string       `json:"exception,omitempty"` // ID of the exception that covers it
 	Vendor    string       `json:"vendor,omitempty"`
+	// SharedWith lists the other systems that claim this place as strongly
+	// as System does; System is accountable for the fix.
+	SharedWith []string `json:"shared_with,omitempty"`
 }
 
 // VendorStatus is a supplier's exposure in the inventory.
@@ -450,6 +505,10 @@ type SystemStatus struct {
 	// NoEvidence is set when no finding matched the system: its patterns
 	// may be wrong or it was never scanned. It is not "done".
 	NoEvidence bool `json:"no_evidence"`
+	// SharedAtRisk counts findings at risk in places this system shares
+	// with another system that is accountable for them: not its own work,
+	// but it is not finished until they are fixed.
+	SharedAtRisk int `json:"shared_at_risk,omitempty"`
 }
 
 // Totals summarize the plan.
@@ -493,6 +552,22 @@ type Plan struct {
 	// Unowned groups at-risk findings no system claims, by host, bucket or
 	// top folder, largest first: the gaps to fill in the CMDB.
 	Unowned []Gap `json:"unowned,omitempty"`
+	// Shared lists places several systems claim equally, with the one
+	// accountable for their findings at risk.
+	Shared []SharedPlace `json:"shared,omitempty"`
+}
+
+// SharedPlace is a place several systems claim equally.
+type SharedPlace struct {
+	Where       string   `json:"where"` // host:NAME, bucket:NAME or a folder
+	Accountable string   `json:"accountable"`
+	Owner       string   `json:"owner,omitempty"`
+	Systems     []string `json:"systems"` // every system that claims it, accountable first
+	// Decided is false when no system is marked as the platform owner, so
+	// the accountable one was chosen by name: confirm it, or mark one.
+	Decided bool   `json:"decided"`
+	AtRisk  int    `json:"at_risk"`
+	Example string `json:"example"`
 }
 
 // Gap is a place with at-risk findings and no owner.
@@ -550,15 +625,23 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 		status[s.ID] = &SystemStatus{System: s}
 	}
 	gaps := map[string]*Gap{}
+	shared := map[string]*SharedPlace{}
+	sharedSeen := map[string]bool{} // systems that share a scanned place
+
 	for _, r := range results {
 		for _, f := range r.Findings {
-			sys := MatchOn(f.Location, r.Host, systems)
+			m := MatchAllOn(f.Location, r.Host, systems)
+			sys := m.System
 			it := Item{Finding: f, Priority: Score(f, sys)}
 			var st *SystemStatus
 			if sys != nil {
 				it.System, it.Owner = sys.ID, sys.Owner
 				st = status[sys.ID]
 				st.Findings++
+				for _, o := range m.Shared {
+					it.SharedWith = append(it.SharedWith, o.ID)
+					sharedSeen[o.ID] = true
+				}
 			}
 			for _, e := range active {
 				if ok, _ := matches(e.Pattern, f.Location); ok && !ready(f) {
@@ -589,6 +672,21 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 				}
 			default:
 				p.Totals.AtRisk++
+				if len(m.Shared) > 0 {
+					k := gapKey(f.Location, r.Host)
+					sp := shared[k]
+					if sp == nil {
+						sp = &SharedPlace{Where: k, Accountable: sys.ID, Owner: sys.Owner, Systems: []string{sys.ID}, Decided: m.Decided, Example: f.Location}
+						for _, o := range m.Shared {
+							sp.Systems = append(sp.Systems, o.ID)
+						}
+						shared[k] = sp
+					}
+					sp.AtRisk++
+					for _, o := range m.Shared {
+						status[o.ID].SharedAtRisk++
+					}
+				}
 				if st != nil {
 					st.AtRisk++
 					st.TopScore = max(st.TopScore, it.Priority.Score)
@@ -624,10 +722,24 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 	if len(p.Unowned) > 20 {
 		p.Unowned = p.Unowned[:20]
 	}
+	for _, sp := range shared {
+		p.Shared = append(p.Shared, *sp)
+	}
+	// Undecided ties first: they need a person.
+	sort.Slice(p.Shared, func(i, j int) bool {
+		a, b := p.Shared[i], p.Shared[j]
+		if a.Decided != b.Decided {
+			return !a.Decided
+		}
+		if a.AtRisk != b.AtRisk {
+			return a.AtRisk > b.AtRisk
+		}
+		return a.Where < b.Where
+	})
 	for _, s := range systems {
 		st := status[s.ID]
 		st.Progress = percent(st.Ready, st.Ready+st.AtRisk+st.Excepted)
-		st.NoEvidence = st.Findings == 0
+		st.NoEvidence = st.Findings == 0 && !sharedSeen[s.ID]
 		st.Overdue = st.AtRisk+st.Excepted > 0 && s.TargetDate != "" && s.TargetDate < today
 		if st.Overdue {
 			p.Totals.Overdue++

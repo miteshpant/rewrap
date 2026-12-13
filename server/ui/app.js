@@ -495,6 +495,19 @@ const views = {
         settingsBox, runOut));
       showRun(tk.last);
     }
+    if ((p.shared || []).length) {
+      const names = Object.fromEntries((p.systems || []).map(x => [x.system.id, x.system.name]));
+      const nm = id => names[id] || id;
+      v.append(h('h2', {}, 'Shared between applications'),
+        h('p', { class: 'muted' }, 'Places several applications claim equally: a shared server, bucket or component. One application is accountable for the fix; the others see the findings on their tickets as shared, and every ticket closes when a rescan shows the fix. Mark a shared component or platform team with "platform": true (or a Platform column in the CMDB) to decide who owns them.'),
+        table([
+          { label: 'Where', render: g => h('code', {}, g.where) },
+          { label: 'Accountable', render: g => [h('strong', {}, nm(g.accountable)), g.owner ? h('div', { class: 'muted' }, g.owner) : null,
+              g.decided ? null : h('div', {}, pill('confirm owner', 'c-high'))] },
+          { label: 'Also claimed by', cls: 'wrap', render: g => g.systems.filter(x => x !== g.accountable).map(nm).join(', ') },
+          { label: 'At risk', num: true, render: g => g.at_risk },
+        ], p.shared));
+    }
     if ((p.unowned || []).length) {
       v.append(h('h2', {}, 'Findings without an owner'), h('p', { class: 'muted' }, 'No application claims these places. Add them to the CMDB and import it again, or add a pattern to a system below.'),
         table([
@@ -510,6 +523,7 @@ const views = {
       { label: 'Progress', num: true, render: s => s.progress + '%' },
       { label: 'At risk', num: true, render: s => s.at_risk },
       { label: 'Status', render: s => s.no_evidence ? pill('no evidence', 'c-high') : s.overdue ? pill('overdue', 'c-critical')
+          : s.at_risk === 0 && s.shared_at_risk ? pill('waiting on shared fix', 'c-medium')
           : s.at_risk === 0 && s.excepted === 0 ? pill('done', 'c-none') : s.at_risk === 0 ? pill('accepted risks only', 'c-medium') : pill('on track', 'c-low') },
     ], p.systems, 'No systems yet. Define them below to assign owners and target dates.'));
     v.append(h('h2', {}, 'Top risks'), table([
