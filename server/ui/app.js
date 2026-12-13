@@ -263,16 +263,29 @@ const views = {
         try {
           const a = await api('POST', '/api/v1/agents', { name: name.value });
           const cfg = JSON.stringify({ server: location.origin, sources: ['/data/backups', 's3://bucket/prefix'], allow_migrate: false, keyring: '/etc/rewrap/keyring.json' }, null, 2);
-          const server = /^https:/.test(location.origin) ? location.origin : 'https://rewrap.example.com';
+          // The same commands as the setup guide, for this server's address.
+          let platform = guessPlatform();
+          const box = h('div');
+          const draw = () => {
+            const src = platform === 'win' ? 'D:\\Data' : '/path/to/data';
+            const steps = installSteps(platform, location.origin, [src]);
+            const rel = steps.pop();
+            box.replaceChildren(
+              h('div', { class: 'tabs', role: 'tablist' }, PLATFORMS.map(([id, label]) =>
+                h('button', { type: 'button', role: 'tab', 'aria-selected': String(platform === id), class: 'tab' + (platform === id ? ' on' : ''), onclick: () => { platform = id; draw(); } }, label))),
+              ...(rel ? [h('p', {}, h('a', { href: rel, target: '_blank', rel: 'noopener' }, 'Releases page'), ' (download the newest version).')] : []),
+              ...steps.map(([what, cmd]) => [h('p', {}, what), copyBlock(cmd)]).flat(),
+              h('p', { class: 'muted' }, `Replace ${src} with the folders the agent should scan (one --source each). `,
+                /^https:|^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|$)/.test(location.origin) ? '' : 'Agents on other machines need this server over HTTPS. ',
+                'enroll asks for the token, so it stays out of shell history.'),
+              h('details', {}, h('summary', {}, 'Run it by hand instead'),
+                h('label', {}, 'agent.json'), h('pre', { class: 'secret mono' }, cfg),
+                h('label', {}, 'Run'), h('pre', { class: 'secret mono' }, 'REWRAP_AGENT_TOKEN=<token> rewrap-agent --config agent.json')));
+          };
+          draw();
           out.replaceChildren(h('div', { class: 'card', style: 'margin-top:12px' },
             h('strong', {}, `Agent "${a.name}" registered. Copy the token now: it is not shown again.`),
-            h('label', {}, 'Token'), h('div', { class: 'secret mono' }, a.token),
-            h('label', {}, 'On the machine, after installing the agent package (Linux shown)'),
-            h('pre', { class: 'secret mono' }, `sudo rewrap-agent enroll --server ${server} --source /srv/data\nsudo systemctl enable --now rewrap-agent`),
-            h('p', { class: 'muted' }, 'enroll asks for the token, so it stays out of shell history. ', h('a', { href: '#/setup' }, 'Get started'), ' shows the commands for macOS and Windows too.'),
-            h('details', {}, h('summary', {}, 'Run it by hand instead'),
-              h('label', {}, 'agent.json'), h('pre', { class: 'secret mono' }, cfg),
-              h('label', {}, 'Run'), h('pre', { class: 'secret mono' }, 'REWRAP_AGENT_TOKEN=<token> rewrap-agent --config agent.json'))));
+            h('label', {}, 'Token'), copyBlock(a.token, 'token'), box));
           name.value = '';
         } catch (err) { toast(err.message); }
       } }, h('div', { style: 'flex:1' }, h('label', { for: 'agent-name' }, 'New agent name'), name), h('button', { class: 'btn primary', type: 'submit' }, 'Register agent')), out);
@@ -663,6 +676,13 @@ function copyBlock(text, label) {
   } }, 'Copy'));
 }
 
+// The platform tab to show first: the visitor's own, as the browser reports it.
+function guessPlatform() {
+  const p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '').toLowerCase();
+  return p.includes('mac') ? 'mac' : p.includes('win') ? 'win' : 'deb';
+}
+const PLATFORMS = [['deb', 'Debian / Ubuntu'], ['rpm', 'RHEL / Rocky / Fedora'], ['mac', 'macOS'], ['win', 'Windows']];
+
 function installSteps(platform, server, sources) {
   const src = sources.map(x => '--source ' + shellQuote(x)).join(' ');
   const rel = 'https://github.com/miteshpant/rewrap/releases/latest';
@@ -691,7 +711,7 @@ views.setup = async function setup(v) {
   if (!can('admin')) { v.append(h('div', { class: 'card empty' }, 'Setup needs an administrator.')); return; }
   const st = await api('GET', '/api/v1/setup');
   const saved = JSON.parse(sessionStorage.getItem('rewrap-setup') || '{}');
-  const w = Object.assign({ step: 1, org: st.org_name || '', sources: [], agentId: '', agentName: '', token: '', platform: 'deb', server: location.origin }, saved);
+  const w = Object.assign({ step: 1, org: st.org_name || '', sources: [], agentId: '', agentName: '', token: '', platform: guessPlatform(), server: location.origin }, saved);
   const save = () => { const { token, ...keep } = w; sessionStorage.setItem('rewrap-setup', JSON.stringify(keep)); };
   const body = h('div');
   const steps = ['Name', 'What to scan', 'Connect an agent', 'First scan'];
@@ -778,9 +798,9 @@ views.setup = async function setup(v) {
       box.replaceChildren(
         h('h2', {}, 'Install the agent next to your data'),
         h('p', { class: 'muted' }, 'The agent runs on a machine that can reach the places you chose. It reads them, keeps any keys on that machine, and sends back only what it found.'),
-        h('div', { class: 'tabs', role: 'tablist' }, [['deb', 'Debian / Ubuntu'], ['rpm', 'RHEL / Rocky / Fedora'], ['mac', 'macOS'], ['win', 'Windows']].map(([id, label]) =>
+        h('div', { class: 'tabs', role: 'tablist' }, PLATFORMS.map(([id, label]) =>
           h('button', { type: 'button', role: 'tab', 'aria-selected': String(w.platform === id), class: 'tab' + (w.platform === id ? ' on' : ''), onclick: () => { w.platform = id; save(); drawCreated(); } }, label))),
-        rel ? h('p', {}, h('a', { href: rel, target: '_blank', rel: 'noopener' }, 'Releases page'), ' (download the newest version).') : null,
+        ...(rel ? [h('p', {}, h('a', { href: rel, target: '_blank', rel: 'noopener' }, 'Releases page'), ' (download the newest version).')] : []),
         ...steps.map(([what, cmd]) => [h('p', {}, what), copyBlock(cmd)]).flat(),
         h('p', {}, h('strong', {}, `Token for ${w.agentName}`), ' (paste it when enroll asks; it is shown only now):'),
         w.token ? copyBlock(w.token, 'token') : h('p', { class: 'error' }, 'The token is no longer shown. ', h('button', { class: 'link', type: 'button', onclick: newToken }, 'Create a new one')),
