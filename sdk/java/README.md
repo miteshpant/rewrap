@@ -13,7 +13,7 @@ X25519, the JDK for AES-GCM, SHA3 and HMAC.
 <dependency>
   <groupId>io.github.miteshpant</groupId>
   <artifactId>rewrap-sdk</artifactId>
-  <version>0.5.0</version>
+  <version>0.5.1</version>
 </dependency>
 ```
 

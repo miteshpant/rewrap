@@ -64,13 +64,18 @@ if [ -z "$version" ]; then
     latest=yes
   fi
 fi
-case "$version" in
-  v[0-9]*.[0-9]*.[0-9]*) ;;
-  *) die "'$version' is not a release version (expected vX.Y.Z)" ;;
-esac
-case "$version" in
-  *[!0-9A-Za-z.v-]*) die "'$version' is not a release version" ;;
-esac
+valid_tag() {
+  case "$1" in v[0-9]*.[0-9]*.[0-9]*) ;; *) return 1 ;; esac
+  case "$1" in *[!0-9A-Za-z.v-]*) return 1 ;; esac
+}
+# A latest release whose tag is not a version (a typo such as v.1.2.3) is
+# skipped like one still being published; a version asked for by name must
+# be valid.
+badtag=""
+if ! valid_tag "$version"; then
+  [ -n "$latest" ] || die "'$version' is not a release version (expected vX.Y.Z)"
+  badtag=yes
+fi
 
 # A release is published a few minutes before its build has uploaded the
 # files. Asked for the latest one in that window, install the newest release
@@ -84,13 +89,17 @@ has_files() { # tag
     case "$code" in 2?? | 3??) ;; *) return 1 ;; esac
   done
 }
-if [ -n "$latest" ] && ! has_files "$version"; then
+if [ -n "$latest" ] && { [ -n "$badtag" ] || ! has_files "$version"; }; then
   newest=$version
-  say "rewrap install: $newest is still being published; looking for the release before it."
+  if [ -n "$badtag" ]; then
+    say "rewrap install: the latest release, '$newest', is not a version tag; looking for the newest one that is."
+  else
+    say "rewrap install: $newest is still being published; looking for the release before it."
+  fi
   # The releases feed on github.com, newest first; the API as a fallback
   # (its unauthenticated limit is easily reached from a shared address).
   tags=""
-  if feed=$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "https://github.com/$repo/releases.atom"); then
+  if feed=$(curl -fsL --proto '=https' --tlsv1.2 --retry 3 "https://github.com/$repo/releases.atom" 2>/dev/null); then
     tags=$(printf '%s\n' "$feed" | awk '{
       while (match($0, /releases\/tag\/v[0-9]+\.[0-9]+\.[0-9]+"/)) {
         t = substr($0, RSTART + 13, RLENGTH - 14); if (!seen[t]++) print t
@@ -107,7 +116,11 @@ if [ -n "$latest" ] && ! has_files "$version"; then
     if has_files "$t"; then version=$t; break; fi
   done
   [ -n "$version" ] || die "no release has a download for $os/$arch yet; try again in a few minutes"
-  say "rewrap install: installing $version instead. Run this again in a few minutes for $newest."
+  if [ -n "$badtag" ]; then
+    say "rewrap install: installing $version instead."
+  else
+    say "rewrap install: installing $version instead. Run this again in a few minutes for $newest."
+  fi
 fi
 
 name="rewrap_${version#v}_${os}_${arch}"

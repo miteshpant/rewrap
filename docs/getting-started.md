@@ -15,7 +15,7 @@
     otherwise checksums that the docs site copied from a release it had
     verified. In the few minutes after a release is published, before its
     files are uploaded, it installs the release before it and says so. Set
-    `REWRAP_VERSION=v0.5.0` for a specific release, or
+    `REWRAP_VERSION=v0.5.1` for a specific release, or
     `REWRAP_INSTALL_DIR` to install elsewhere.
     [Read the script](https://github.com/miteshpant/rewrap/blob/main/install.sh)
     before you run it.

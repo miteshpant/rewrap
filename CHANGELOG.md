@@ -2,10 +2,31 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.5.1
+
+Fixes found while running v0.5.0 for real: the installer copes with a
+release that is still being published or was tagged by mistake, the Agents
+page shows the right commands for each computer, and the README explains
+how to connect single sign-on.
+
+### Added
+
+- **Single sign-on setup in the README**: the three steps to connect an
+  OpenID Connect identity provider, with the issuer and groups notes for
+  Microsoft Entra ID, Okta and Google.
 
 ### Fixed
 
+- **The installer skips a latest release whose tag is not a version.** A
+  release tagged `v.0.5.1` by mistake (since deleted) made every
+  `install.sh` run stop with "not a release version". Asked for the latest
+  release, the installer now skips such a tag like one still being
+  published and installs the newest proper release, saying so. A malformed
+  version asked for with `REWRAP_VERSION` is still refused.
+- **API token expiry is labelled correctly.** The form said "0 = never",
+  but tokens always expire: 0 meant the 90-day default, and one year is the
+  most. The field now reads "Expires in (days, at most 365)" and accepts 1
+  to 365.
 - **The Agents page shows the right commands for your computer.** After
   Register agent it showed only the Linux commands, with `sudo` and a
   placeholder server address; on a Mac, `sudo` then asked for a password

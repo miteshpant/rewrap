@@ -167,6 +167,51 @@ CSV or a CycloneDX cryptographic bill of materials, with pre-commit hooks, a
 Helm chart, Dependency-Track and CBOMkit ([Integrations](docs/integrations.md)).
 Everything Rewrap does is listed in [features](docs/features.md).
 
+### Single sign-on
+
+People sign in with their company account through any OpenID Connect
+identity provider (Microsoft Entra ID, Okta, Google, Auth0, Keycloak).
+Rewrap keeps no passwords; accounts are created at first sign-in, and roles
+(viewer, operator, admin) come from the provider's groups.
+
+1. In the identity provider, register a web app with the redirect URL
+   `https://<your rewrap address>/auth/oidc/callback`, and note its issuer
+   URL, client ID and client secret.
+2. Add an `sso` section to the server's settings file
+   (`~/.rewrap/stack/config/server.json` with `rewrap up`):
+
+    ```json
+    {
+      "sso": {
+        "issuer": "https://login.microsoftonline.com/<tenant id>/v2.0",
+        "client_id": "<client id>",
+        "redirect_url": "https://rewrap.example.com/auth/oidc/callback",
+        "role_map": { "<admins group>": "admin", "<operators group>": "operator" },
+        "default_role": "viewer",
+        "admins": ["you@example.com"],
+        "allowed_domains": ["example.com"]
+      }
+    }
+    ```
+
+3. Put the secret in `~/.rewrap/stack/.env` as
+   `REWRAP_OIDC_CLIENT_SECRET="..."`, run `rewrap up`, then
+   `docker compose --project-directory ~/.rewrap/stack restart server`.
+   The sign-in page gains **Sign in with SSO**.
+
+| Provider | Issuer | Groups for `role_map` |
+| --- | --- | --- |
+| Microsoft Entra ID | `https://login.microsoftonline.com/<tenant id>/v2.0` | Add a groups claim under Token configuration; the values are group object IDs. Entra sends no `email_verified`: add the optional claim `xms_edov` and set `"email_verified_claim": "xms_edov"`. |
+| Okta | `https://<your org>.okta.com` | Add a groups claim to the app's ID token; the values are group names. |
+| Google | `https://accounts.google.com` | None sent: use `admins` and `default_role`. |
+
+`default_role` left empty refuses anyone without a mapped group;
+`allowed_domains` keeps out accounts from other organizations. People the
+provider stops granting a role are disabled at their next sign-in. Serve
+Rewrap over HTTPS for single sign-on (a quick local trial on
+`http://localhost` works with most providers). Every option:
+[Team features](docs/team-features.md#configuration-eejson).
+
 ## Why now
 
 On December 2, 2026, ONCD, NSA and CISA issued a [joint statement](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities)
