@@ -1,0 +1,561 @@
+package srcan
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// Hit is one place where code creates or uses a cryptographic algorithm.
+type Hit struct {
+	Line  int
+	Names []string // algorithm names as Rewrap classifies them: RSA-1024, ECDSA-P256, AES-ECB
+	Match string   // the call as written
+}
+
+// Analyze inventories the algorithms a Go, Python, Java or JavaScript
+// file uses.
+func Analyze(lang, src string) []Hit {
+	f := Parse(lang, src)
+	var hits []Hit
+	switch lang {
+	case "go":
+		hits = f.goHits()
+	case "python":
+		hits = f.pyHits()
+	case "java":
+		hits = f.javaHits()
+	case "js":
+		hits = f.jsHits()
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Line < hits[j].Line })
+	return hits
+}
+
+func hit(c Call, names ...string) Hit {
+	return Hit{Line: c.Line, Names: names, Match: c.Name + "(…)"}
+}
+
+// suffix reports whether a resolved call name ends with one of the
+// suffixes at a name boundary.
+func suffix(name string, sfx ...string) bool {
+	for _, s := range sfx {
+		if name == s || strings.HasSuffix(name, "."+s) || strings.HasSuffix(name, "/"+s) {
+			return true
+		}
+	}
+	return false
+}
+
+func sized(base string, bits int64, ok bool) string {
+	if !ok || bits <= 0 {
+		return base
+	}
+	return fmt.Sprintf("%s-%d", base, bits)
+}
+
+// curveName normalizes curve spellings to Rewrap's: P256, P384, P521...
+func curveName(s string) string {
+	u := strings.ToUpper(strings.NewReplacer("-", "", "_", "").Replace(s))
+	switch u {
+	case "P256", "SECP256R1", "PRIME256V1", "NISTP256":
+		return "P256"
+	case "P384", "SECP384R1", "NISTP384":
+		return "P384"
+	case "P521", "SECP521R1", "NISTP521":
+		return "P521"
+	case "P224", "SECP224R1", "NISTP224":
+		return "P224"
+	case "P192", "SECP192R1", "PRIME192V1":
+		return "P192"
+	case "SECP256K1":
+		return "secp256k1"
+	}
+	return ""
+}
+
+// ---------------------------------------------------------------- Go
+
+func (f *File) goHits() []Hit {
+	var out []Hit
+	var outer []Call // calls whose arguments were read: inner curve calls belong to them
+	inOuter := func(c Call) bool {
+		for _, o := range outer {
+			if o.Inside(c) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, c := range f.Calls {
+		n := c.Full
+		pkg, fn, _ := strings.Cut(n, ".")
+		switch pkg {
+		case "crypto/rsa":
+			switch fn {
+			case "GenerateKey":
+				bits, ok := f.Int(c.Arg(1, ""))
+				out = append(out, hit(c, sized("RSA", bits, ok)))
+				outer = append(outer, c)
+			case "GenerateMultiPrimeKey":
+				bits, ok := f.Int(c.Arg(2, ""))
+				out = append(out, hit(c, sized("RSA", bits, ok)))
+			case "EncryptPKCS1v15", "DecryptPKCS1v15", "DecryptPKCS1v15SessionKey", "SignPKCS1v15", "VerifyPKCS1v15":
+				out = append(out, hit(c, "RSA"))
+			case "EncryptOAEP", "DecryptOAEP":
+				out = append(out, hit(c, "RSA-OAEP"))
+			case "SignPSS", "VerifyPSS":
+				out = append(out, hit(c, "RSA-PSS"))
+			}
+		case "crypto/ecdsa":
+			switch fn {
+			case "GenerateKey":
+				name := "ECDSA"
+				for _, d := range f.Calls {
+					if c.Inside(d) && strings.HasPrefix(d.Full, "crypto/elliptic.") {
+						if cv := curveName(strings.TrimPrefix(d.Full, "crypto/elliptic.")); cv != "" {
+							name = "ECDSA-" + cv
+						}
+					}
+				}
+				out = append(out, hit(c, name))
+				outer = append(outer, c)
+			case "Sign", "SignASN1", "Verify", "VerifyASN1":
+				out = append(out, hit(c, "ECDSA"))
+			}
+		case "crypto/elliptic":
+			if cv := curveName(fn); cv != "" && !inOuter(c) {
+				out = append(out, hit(c, "ECDSA-"+cv))
+			}
+		case "crypto/ecdh":
+			switch fn {
+			case "X25519":
+				out = append(out, hit(c, "X25519"))
+			case "P256", "P384", "P521":
+				out = append(out, hit(c, "ECDH-"+fn))
+			}
+		case "crypto/ed25519":
+			switch fn {
+			case "GenerateKey", "Sign", "Verify", "NewKeyFromSeed":
+				out = append(out, hit(c, "Ed25519"))
+			}
+		case "crypto/dsa":
+			out = append(out, hit(c, "DSA"))
+		case "crypto/des":
+			if fn == "NewTripleDESCipher" {
+				out = append(out, hit(c, "3DES"))
+			} else if fn == "NewCipher" {
+				out = append(out, hit(c, "DES-CBC"))
+			}
+		case "crypto/rc4":
+			if fn == "NewCipher" {
+				out = append(out, hit(c, "RC4"))
+			}
+		case "crypto/md5":
+			if fn == "New" || fn == "Sum" {
+				out = append(out, hit(c, "MD5"))
+			}
+		case "crypto/sha1":
+			if fn == "New" || fn == "Sum" {
+				out = append(out, hit(c, "SHA-1"))
+			}
+		case "crypto/cipher":
+			switch fn {
+			case "NewCBCEncrypter", "NewCBCDecrypter":
+				out = append(out, hit(c, "AES-CBC"))
+			}
+		case "crypto/mlkem":
+			switch {
+			case strings.HasSuffix(fn, "1024"):
+				out = append(out, hit(c, "ML-KEM-1024"))
+			case strings.HasSuffix(fn, "768"):
+				out = append(out, hit(c, "ML-KEM-768"))
+			}
+		case "crypto/x509":
+			switch fn {
+			case "ParsePKCS1PrivateKey", "ParsePKCS1PublicKey", "MarshalPKCS1PrivateKey", "MarshalPKCS1PublicKey":
+				out = append(out, hit(c, "RSA"))
+			case "ParseECPrivateKey", "MarshalECPrivateKey":
+				out = append(out, hit(c, "ECDSA"))
+			}
+		}
+	}
+	// References that are not calls: x509.SHA1WithRSA, tls.VersionTLS10.
+	for i := 0; i+2 < len(f.Toks); i++ {
+		if f.Toks[i].Kind != Ident || !f.is(i+1, ".") || f.tok(i+2).Kind != Ident || i > 0 && f.is(i-1, ".") {
+			continue
+		}
+		pkg, _, _ := strings.Cut(f.Resolve(f.Toks[i].Text+"."+f.Toks[i+2].Text), ".")
+		name := f.Toks[i+2].Text
+		line := f.Toks[i].Line
+		switch {
+		case pkg == "crypto/x509" && (strings.HasPrefix(name, "SHA1With") || name == "DSAWithSHA1" || name == "ECDSAWithSHA1"):
+			out = append(out, Hit{Line: line, Names: []string{"SHA-1"}, Match: "x509." + name})
+		case pkg == "crypto/x509" && strings.HasPrefix(name, "MD5With"):
+			out = append(out, Hit{Line: line, Names: []string{"MD5"}, Match: "x509." + name})
+		case pkg == "crypto/tls" && (name == "VersionSSL30" || name == "VersionTLS10" || name == "VersionTLS11"):
+			out = append(out, Hit{Line: line, Names: []string{map[string]string{"VersionSSL30": "SSL 3.0", "VersionTLS10": "TLS 1.0", "VersionTLS11": "TLS 1.1"}[name]}, Match: "tls." + name})
+		}
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- Python
+
+var pyCurves = map[string]string{"SECP192R1": "P192", "SECP224R1": "P224", "SECP256R1": "P256", "SECP384R1": "P384", "SECP521R1": "P521", "SECP256K1": "secp256k1",
+	"BrainpoolP256R1": "brainpoolP256r1", "BrainpoolP384R1": "brainpoolP384r1", "BrainpoolP512R1": "brainpoolP512r1"}
+
+func (f *File) pyHits() []Hit {
+	var out []Hit
+	var outer []Call
+	inOuter := func(c Call) bool {
+		for _, o := range outer {
+			if o.Inside(c) {
+				return true
+			}
+		}
+		return false
+	}
+	pycrypto := func(n, mod string) bool {
+		return strings.Contains(n, "Crypto."+mod) || strings.Contains(n, "Cryptodome."+mod) || strings.HasPrefix(n, mod)
+	}
+	for _, c := range f.Calls {
+		n := c.Full
+		switch {
+		case suffix(n, "rsa.generate_private_key"):
+			bits, ok := f.Int(c.Arg(1, "key_size"))
+			out = append(out, hit(c, sized("RSA", bits, ok)))
+		case suffix(n, "RSA.generate") && pycrypto(n, "PublicKey.RSA") || n == "rsa.newkeys":
+			bits, ok := f.Int(c.Arg(0, "bits"))
+			out = append(out, hit(c, sized("RSA", bits, ok)))
+		case suffix(n, "dsa.generate_private_key"):
+			bits, ok := f.Int(c.Arg(0, "key_size"))
+			out = append(out, hit(c, sized("DSA", bits, ok)))
+		case suffix(n, "DSA.generate") && pycrypto(n, "PublicKey.DSA"):
+			bits, ok := f.Int(c.Arg(0, "bits"))
+			out = append(out, hit(c, sized("DSA", bits, ok)))
+		case suffix(n, "ec.generate_private_key"):
+			name := "ECDSA"
+			for _, d := range f.Calls {
+				if c.Inside(d) {
+					if cv, ok := pyCurves[d.Name[strings.LastIndex(d.Name, ".")+1:]]; ok {
+						name = "ECDSA-" + cv
+					}
+				}
+			}
+			out = append(out, hit(c, name))
+			outer = append(outer, c)
+		case suffix(n, "ECC.generate") && pycrypto(n, "PublicKey.ECC"):
+			name := "ECDSA"
+			if s, ok := f.Str(c.Arg(-1, "curve")); ok {
+				if cv := curveName(s); cv != "" {
+					name = "ECDSA-" + cv
+				}
+			}
+			out = append(out, hit(c, name))
+		case suffix(n, "Ed25519PrivateKey.generate", "Ed448PrivateKey.generate", "X25519PrivateKey.generate", "X448PrivateKey.generate"):
+			k := n[strings.LastIndex(n[:len(n)-len(".generate")], ".")+1 : len(n)-len("PrivateKey.generate")]
+			out = append(out, hit(c, k))
+		case suffix(n, "dh.generate_parameters"):
+			bits, ok := f.Int(c.Arg(1, "key_size"))
+			out = append(out, hit(c, sized("Diffie-Hellman", bits, ok)))
+		case n == "hashlib.md5" || n == "hashlib.sha1":
+			out = append(out, hit(c, map[string]string{"hashlib.md5": "MD5", "hashlib.sha1": "SHA-1"}[n]))
+		case n == "hashlib.new":
+			if s, ok := f.Str(c.Arg(0, "name")); ok {
+				switch strings.ToLower(s) {
+				case "md5":
+					out = append(out, hit(c, "MD5"))
+				case "sha1":
+					out = append(out, hit(c, "SHA-1"))
+				}
+			}
+		case suffix(n, "algorithms.TripleDES") || suffix(n, "DES3.new") && pycrypto(n, "Cipher.DES3"):
+			out = append(out, hit(c, "3DES"))
+		case suffix(n, "DES.new") && pycrypto(n, "Cipher.DES"):
+			out = append(out, hit(c, "DES-CBC"))
+		case suffix(n, "algorithms.ARC4") || suffix(n, "ARC4.new") && pycrypto(n, "Cipher.ARC4"):
+			out = append(out, hit(c, "RC4"))
+		case suffix(n, "modes.ECB"):
+			out = append(out, hit(c, "AES-ECB"))
+			outer = append(outer, c)
+		case suffix(n, "AES.new") && pycrypto(n, "Cipher.AES"):
+			if Has(c.Arg(1, "mode"), "MODE_ECB") {
+				out = append(out, hit(c, "AES-ECB"))
+			}
+		case suffix(n, "KeyEncapsulation") && strings.Contains(n, "oqs"):
+			if s, ok := f.Str(c.Arg(0, "")); ok && strings.Contains(strings.ToUpper(s), "ML-KEM") {
+				out = append(out, hit(c, strings.ToUpper(s)))
+			}
+		}
+		_ = inOuter
+	}
+	for _, t := range f.Toks {
+		if t.Kind == Ident && (t.Text == "MLKEM768PrivateKey" || t.Text == "MLKEM1024PrivateKey") {
+			out = append(out, Hit{Line: t.Line, Names: []string{map[string]string{"MLKEM768PrivateKey": "ML-KEM-768", "MLKEM1024PrivateKey": "ML-KEM-1024"}[t.Text]}, Match: t.Text})
+		}
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- Java
+
+var javaKPG = map[string]string{"RSA": "RSA", "EC": "ECDSA", "DSA": "DSA", "DH": "Diffie-Hellman", "DIFFIEHELLMAN": "Diffie-Hellman",
+	"X25519": "X25519", "XDH": "X25519", "ED25519": "Ed25519", "EDDSA": "Ed25519", "ML-KEM": "ML-KEM-768", "ML-KEM-768": "ML-KEM-768", "ML-KEM-1024": "ML-KEM-1024",
+	"ML-DSA": "ML-DSA-65", "ML-DSA-65": "ML-DSA-65", "ML-DSA-87": "ML-DSA-87"}
+
+// JavaCipher maps a JCA transformation ("AES/ECB/PKCS5Padding") to names.
+func JavaCipher(t string) []string {
+	parts := strings.Split(strings.ToUpper(t), "/")
+	alg := parts[0]
+	mode := ""
+	if len(parts) > 1 {
+		mode = parts[1]
+	}
+	switch {
+	case strings.HasPrefix(alg, "DESEDE"), alg == "TRIPLEDES":
+		return []string{"3DES"}
+	case alg == "DES":
+		return []string{"DES-CBC"}
+	case alg == "RC4", alg == "ARCFOUR":
+		return []string{"RC4"}
+	case alg == "RSA":
+		return []string{"RSA"}
+	case alg == "AES" && (mode == "" || mode == "ECB"):
+		return []string{"AES-ECB"} // a bare "AES" transformation defaults to ECB
+	case strings.HasPrefix(alg, "AES"):
+		return []string{"AES-" + mode}
+	case alg == "CHACHA20-POLY1305", alg == "CHACHA20":
+		return []string{"ChaCha20-Poly1305"}
+	}
+	return []string{alg}
+}
+
+func javaSignature(s string) []string {
+	u := strings.ToUpper(s)
+	h, alg, ok := strings.Cut(u, "WITH")
+	if !ok {
+		return nil
+	}
+	var out []string
+	switch {
+	case strings.HasPrefix(alg, "RSA"):
+		out = append(out, "RSA signature")
+	case strings.HasPrefix(alg, "ECDSA"):
+		out = append(out, "ECDSA")
+	case strings.HasPrefix(alg, "DSA"):
+		out = append(out, "DSA signature")
+	default:
+		return nil
+	}
+	if h == "SHA1" || h == "MD5" {
+		out = append(out, map[string]string{"SHA1": "SHA-1", "MD5": "MD5"}[h])
+	}
+	return out
+}
+
+func (f *File) javaHits() []Hit {
+	var out []Hit
+	for _, c := range f.Calls {
+		short := c.Name
+		if i := strings.LastIndex(short, "."); i >= 0 {
+			if j := strings.LastIndex(short[:i], "."); j >= 0 {
+				short = short[j+1:] // javax.crypto.Cipher.getInstance -> Cipher.getInstance
+			}
+		}
+		switch short {
+		case "KeyPairGenerator.getInstance":
+			s, ok := f.Str(c.Arg(0, ""))
+			if !ok {
+				continue
+			}
+			base, known := javaKPG[strings.ToUpper(s)]
+			if !known {
+				base = s
+			}
+			name := base
+			// The generator's size: kpg.initialize(2048) or
+			// initialize(new ECGenParameterSpec("secp256r1")).
+			for v, vc := range f.Vars {
+				if vc.start != c.start {
+					continue
+				}
+				for _, ini := range f.CallsOn(v, "initialize") {
+					if bits, ok := f.Int(ini.Arg(0, "")); ok && base != "ECDSA" {
+						name = sized(base, bits, true)
+					}
+					for _, d := range f.Calls {
+						if ini.Inside(d) && suffix(d.Name, "new ECGenParameterSpec", "ECGenParameterSpec") {
+							if cs, ok := f.Str(d.Arg(0, "")); ok {
+								if cv := curveName(cs); cv != "" {
+									name = "ECDSA-" + cv
+								}
+							}
+						}
+					}
+				}
+			}
+			out = append(out, hit(c, name))
+		case "Cipher.getInstance":
+			if s, ok := f.Str(c.Arg(0, "")); ok {
+				out = append(out, hit(c, JavaCipher(s)...))
+			}
+		case "KeyGenerator.getInstance":
+			if s, ok := f.Str(c.Arg(0, "")); ok {
+				switch u := strings.ToUpper(s); {
+				case strings.HasPrefix(u, "DESEDE"):
+					out = append(out, hit(c, "3DES"))
+				case u == "DES":
+					out = append(out, hit(c, "DES-CBC"))
+				case u == "RC4" || u == "ARCFOUR":
+					out = append(out, hit(c, "RC4"))
+				}
+			}
+		case "MessageDigest.getInstance":
+			if s, ok := f.Str(c.Arg(0, "")); ok {
+				switch strings.ToUpper(strings.ReplaceAll(s, "-", "")) {
+				case "MD5":
+					out = append(out, hit(c, "MD5"))
+				case "SHA1", "SHA":
+					out = append(out, hit(c, "SHA-1"))
+				}
+			}
+		case "Signature.getInstance":
+			if s, ok := f.Str(c.Arg(0, "")); ok {
+				if names := javaSignature(s); names != nil {
+					out = append(out, hit(c, names...))
+				}
+			}
+		case "KeyAgreement.getInstance":
+			if s, ok := f.Str(c.Arg(0, "")); ok {
+				if n, ok := map[string]string{"ECDH": "ECDH", "DH": "Diffie-Hellman", "DIFFIEHELLMAN": "Diffie-Hellman", "X25519": "X25519", "XDH": "X25519"}[strings.ToUpper(s)]; ok {
+					out = append(out, hit(c, n))
+				}
+			}
+		}
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- JavaScript
+
+// NodeCipher maps OpenSSL-style names ("aes-128-ecb", "des-ede3-cbc").
+func NodeCipher(s string) []string {
+	n := strings.ToLower(s)
+	switch {
+	case strings.HasPrefix(n, "des-ede3"), strings.HasPrefix(n, "des3"):
+		return []string{"3DES"}
+	case strings.HasPrefix(n, "des"):
+		return []string{"DES-CBC"}
+	case strings.HasPrefix(n, "rc4"):
+		return []string{"RC4"}
+	case strings.HasPrefix(n, "aes"):
+		return []string{strings.ToUpper(n)}
+	case strings.HasPrefix(n, "chacha20"):
+		return []string{"ChaCha20-Poly1305"}
+	}
+	return []string{n}
+}
+
+var jsKeyTypes = map[string]string{"rsa": "RSA", "rsa-pss": "RSA-PSS", "ec": "ECDSA", "ed25519": "Ed25519", "ed448": "Ed448", "x25519": "X25519", "x448": "X448", "dsa": "DSA", "dh": "Diffie-Hellman"}
+
+var webCrypto = map[string]string{"RSA-OAEP": "RSA", "RSASSA-PKCS1-V1_5": "RSA", "RSA-PSS": "RSA", "ECDSA": "ECDSA", "ECDH": "ECDH", "ED25519": "Ed25519", "X25519": "X25519"}
+
+func (f *File) jsHits() []Hit {
+	var out []Hit
+	crypto := func(n string) bool {
+		return strings.HasPrefix(n, "crypto.") || !strings.Contains(n, ".")
+	}
+	used := map[int]bool{} // object literals already read as a call's options
+	for _, c := range f.Calls {
+		n := c.Full
+		fn := n[strings.LastIndex(n, ".")+1:]
+		switch {
+		case (fn == "generateKeyPair" || fn == "generateKeyPairSync") && crypto(n):
+			t, ok := f.Str(c.Arg(0, ""))
+			if !ok {
+				continue
+			}
+			name, known := jsKeyTypes[strings.ToLower(t)]
+			if !known {
+				continue
+			}
+			if opts := c.Arg(1, ""); len(opts) > 0 {
+				p := f.Props(opts)
+				if bits, ok := f.Int(p["modulusLength"]); ok && strings.HasPrefix(name, "RSA") || ok && name == "DSA" {
+					name = sized(strings.TrimSuffix(name, "-PSS"), bits, true)
+				}
+				if cs, ok := f.Str(p["namedCurve"]); ok && name == "ECDSA" {
+					if cv := curveName(cs); cv != "" {
+						name = "ECDSA-" + cv
+					}
+				}
+				used[c.start] = true
+			}
+			out = append(out, hit(c, name))
+		case (fn == "createCipheriv" || fn == "createDecipheriv" || fn == "createCipher" || fn == "createDecipher") && crypto(n):
+			if s, ok := f.Str(c.Arg(0, "")); ok {
+				out = append(out, hit(c, NodeCipher(s)...))
+			}
+		case fn == "createHash" && crypto(n):
+			if s, ok := f.Str(c.Arg(0, "")); ok {
+				switch strings.ToLower(s) {
+				case "md5":
+					out = append(out, hit(c, "MD5"))
+				case "sha1":
+					out = append(out, hit(c, "SHA-1"))
+				}
+			}
+		case fn == "createECDH" && crypto(n):
+			name := "ECDH"
+			if s, ok := f.Str(c.Arg(0, "")); ok {
+				if cv := curveName(s); cv != "" {
+					name = "ECDH-" + cv
+				}
+			}
+			out = append(out, hit(c, name))
+		case (fn == "createDiffieHellman" || fn == "getDiffieHellman") && crypto(n):
+			out = append(out, hit(c, "Diffie-Hellman"))
+		}
+	}
+	// WebCrypto algorithm objects, wherever they are written:
+	// { name: 'RSA-OAEP', modulusLength: 2048 }, { name: 'ECDSA', namedCurve: 'P-256' }.
+	for i, t := range f.Toks {
+		if t.Kind != Punct || t.Text != "{" {
+			continue
+		}
+		end := f.match(i)
+		if end >= len(f.Toks) {
+			continue
+		}
+		p := f.Props(f.Toks[i : end+1])
+		nm, ok := f.Str(p["name"])
+		if !ok {
+			continue
+		}
+		base, known := webCrypto[strings.ToUpper(nm)]
+		if !known {
+			continue
+		}
+		name := base
+		if bits, ok := f.Int(p["modulusLength"]); ok && base == "RSA" {
+			name = sized("RSA", bits, true)
+		} else if base == "RSA" {
+			name = map[string]string{"RSA-OAEP": "RSA-OAEP", "RSASSA-PKCS1-V1_5": "RSA signature", "RSA-PSS": "RSA-PSS"}[strings.ToUpper(nm)]
+		}
+		if cs, ok := f.Str(p["namedCurve"]); ok && (base == "ECDSA" || base == "ECDH") {
+			if cv := curveName(cs); cv != "" {
+				name = base + "-" + cv
+			}
+		}
+		out = append(out, Hit{Line: t.Line, Names: []string{name}, Match: "{ name: '" + nm + "' }"})
+	}
+	for _, t := range f.Toks {
+		if t.Kind == Ident && (t.Text == "ml_kem768" || t.Text == "ml_kem1024") {
+			out = append(out, Hit{Line: t.Line, Names: []string{map[string]string{"ml_kem768": "ML-KEM-768", "ml_kem1024": "ML-KEM-1024"}[t.Text]}, Match: t.Text})
+			break
+		}
+	}
+	_ = used
+	return out
+}

@@ -6,6 +6,20 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Added
 
+- **Deeper code analysis.** Go, Python, Java (and Kotlin) and JavaScript
+  (and TypeScript) are now read with their syntax instead of text patterns:
+  crypto calls in comments, docstrings and strings are no longer reported,
+  import aliases are resolved, and key sizes, curves and cipher modes are
+  read from arguments and constants (RSA-1024, ECDSA-P224, AES-ECB through
+  a constant). On a harder benchmark corpus the old matcher scored 80%
+  precision and 83% recall; the new analysis 100% and 100%.
+- **Crypto misuse for Python and Java.** `rewrap misuse` now checks Python
+  and Java/Kotlin too, with 14 rules (ECB mode, fixed IVs and nonces,
+  hardcoded keys, short RSA/DSA keys, disabled TLS verification and
+  trust-all managers, weak PBKDF2, `random`/`java.util.Random` secrets),
+  each measured on a labelled corpus (60 cases across Go, Python and Java,
+  100% precision and recall). Suppress with `# rewrap:ignore` or
+  `// rewrap:ignore`.
 - **Windows certificate stores and AD CS templates.** `rewrap windows`
   reads the machine's and user's certificate stores: each certificate's
   algorithm, size, hash and expiry, and whether its private key is in

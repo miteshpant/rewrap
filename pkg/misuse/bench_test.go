@@ -13,7 +13,7 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the benchmark table in docs/misuse.md")
 
-var wantRe = regexp.MustCompile(`// want "([a-z0-9-]+)"`)
+var wantRe = regexp.MustCompile(`(?://|#) want "([a-z0-9-]+)"`)
 
 type counts struct{ tp, fp, fn int }
 
@@ -35,7 +35,11 @@ func (c counts) recall() float64 {
 // finding is marked with a `// want "rule"` comment on its line; every other
 // report is a false positive.
 func TestBenchmark(t *testing.T) {
-	files, _ := filepath.Glob("testdata/corpus/*.go")
+	var files []string
+	for _, ext := range []string{"go", "py", "java"} {
+		m, _ := filepath.Glob("testdata/corpus/*." + ext)
+		files = append(files, m...)
+	}
 	if len(files) == 0 {
 		t.Fatal("no corpus")
 	}
@@ -55,13 +59,21 @@ func TestBenchmark(t *testing.T) {
 			for _, m := range wantRe.FindAllStringSubmatch(line, -1) {
 				want[fmt.Sprintf("%s:%d", m[1], i+1)] = true
 			}
-			if strings.HasPrefix(strings.TrimSpace(line), "// Positive") || strings.HasPrefix(strings.TrimSpace(line), "// Negative") {
+			if tl := strings.TrimLeft(strings.TrimSpace(line), "/# "); strings.HasPrefix(tl, "Positive") || strings.HasPrefix(tl, "Negative") {
 				cases++
 			}
 		}
-		got, err := CheckFile(path, src)
-		if err != nil {
-			t.Fatal(err)
+		var got []Finding
+		switch filepath.Ext(path) {
+		case ".go":
+			got, err = CheckFile(path, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+		case ".py":
+			got = CheckPython(path, src)
+		case ".java":
+			got = CheckJava(path, src)
 		}
 		for _, g := range got {
 			k := fmt.Sprintf("%s:%d", g.Rule, g.Line)

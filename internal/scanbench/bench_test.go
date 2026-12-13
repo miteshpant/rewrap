@@ -132,10 +132,14 @@ func TestDetectionBenchmark(t *testing.T) {
 		}
 		r.found++
 		r.verdicts++
-		if hit.QuantumVulnerable == s.QuantumVulnerable {
-			r.verdictOK++
-		} else {
+		missing := missingAlgorithms(hit, s.Algorithms)
+		switch {
+		case hit.QuantumVulnerable != s.QuantumVulnerable:
 			t.Logf("wrong verdict: %s (%s): quantum-vulnerable %v, want %v", s.Path, s.Note, hit.QuantumVulnerable, s.QuantumVulnerable)
+		case len(missing) > 0:
+			t.Logf("wrong verdict: %s (%s): %v not named (got %v)", s.Path, s.Note, missing, hit.Algorithms)
+		default:
+			r.verdictOK++
 		}
 	}
 
@@ -352,4 +356,18 @@ func scoreLocated(t *testing.T, get func(string) *row, category string, findings
 		get(category).fp++
 		t.Logf("false positive: %s: unlabelled finding %s", loc, f.Format)
 	}
+}
+
+func missingAlgorithms(f *scan.Finding, want []string) []string {
+	var out []string
+	for _, w := range want {
+		ok := false
+		for _, a := range f.Algorithms {
+			ok = ok || a.Name == w
+		}
+		if !ok {
+			out = append(out, w)
+		}
+	}
+	return out
 }

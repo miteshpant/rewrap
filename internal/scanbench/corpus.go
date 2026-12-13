@@ -60,6 +60,9 @@ type Sample struct {
 	Note              string `json:"note"`
 	// Negative samples must not be reported at all.
 	Negative bool `json:"negative,omitempty"`
+	// Algorithms, when set, must all be named in the finding (key sizes,
+	// curves, modes) for the verdict to count as correct.
+	Algorithms []string `json:"algorithms,omitempty"`
 }
 
 // Formats, as Rewrap names them (pkg/scan).
@@ -551,7 +554,41 @@ var sourcePostQuantum = []struct{ path, note, code string }{
 	{"src/go/mlkem.go", "Go: crypto/mlkem", "package kex\n\nimport \"crypto/mlkem\"\n\nfunc NewKey() (*mlkem.DecapsulationKey768, error) {\n\treturn mlkem.GenerateKey768()\n}\n"},
 }
 
+// Harder source code: sizes, curves and modes read from arguments and
+// constants, aliased imports, and crypto calls that appear only in
+// comments, docstrings and string literals (which must not be reported).
+var sourceHarder = []struct {
+	path, note, code string
+	qv               bool
+	algs             []string
+}{
+	{"src/hard/go/alias_const.go", "Go: aliased import, key size from a constant", "package keys\n\nimport (\n\tcr \"crypto/rand\"\n\tr \"crypto/rsa\"\n)\n\nconst legacyBits = 1024\n\nfunc Legacy() (*r.PrivateKey, error) { return r.GenerateKey(cr.Reader, legacyBits) }\n", true, []string{"RSA-1024"}},
+	{"src/hard/go/curve.go", "Go: curve from the argument", "package keys\n\nimport (\n\t\"crypto/ecdsa\"\n\t\"crypto/elliptic\"\n\t\"crypto/rand\"\n)\n\nfunc Device() (*ecdsa.PrivateKey, error) { return ecdsa.GenerateKey(elliptic.P224(), rand.Reader) }\n", true, []string{"ECDSA-P224"}},
+	{"src/hard/python/alias_const.py", "Python (PyCryptodome): aliased import, size from a constant", "from Crypto.PublicKey import RSA as R\n\nKEY_BITS = 1024\n\n\ndef make():\n    return R.generate(KEY_BITS)\n", true, []string{"RSA-1024"}},
+	{"src/hard/python/curve.py", "Python (cryptography): curve from the argument", "from cryptography.hazmat.primitives.asymmetric import ec\n\n\ndef make():\n    return ec.generate_private_key(ec.SECP384R1())\n", true, []string{"ECDSA-P384"}},
+	{"src/hard/python/dsa.py", "Python (cryptography): DSA-1024 by keyword", "from cryptography.hazmat.primitives.asymmetric import dsa\n\nkey = dsa.generate_private_key(key_size=1024)\n", true, []string{"DSA-1024"}},
+	{"src/hard/java/SizedKeys.java", "Java: generator variable, size from a constant", "import java.security.KeyPairGenerator;\n\nclass SizedKeys {\n    static final int KEY_BITS = 1024;\n\n    KeyPairGenerator gen() throws Exception {\n        KeyPairGenerator g = KeyPairGenerator.getInstance(\"RSA\");\n        g.initialize(KEY_BITS);\n        return g;\n    }\n}\n", true, []string{"RSA-1024"}},
+	{"src/hard/java/Curve.java", "Java: EC curve from ECGenParameterSpec", "import java.security.KeyPairGenerator;\nimport java.security.spec.ECGenParameterSpec;\n\nclass Curve {\n    KeyPairGenerator gen() throws Exception {\n        KeyPairGenerator g = KeyPairGenerator.getInstance(\"EC\");\n        g.initialize(new ECGenParameterSpec(\"secp521r1\"));\n        return g;\n    }\n}\n", true, []string{"ECDSA-P521"}},
+	{"src/hard/java/Transform.java", "Java: cipher transformation in a constant", "import javax.crypto.Cipher;\n\nclass Transform {\n    private static final String MODE = \"AES/ECB/PKCS5Padding\";\n\n    Cipher c() throws Exception { return Cipher.getInstance(MODE); }\n}\n", false, []string{"AES-ECB"}},
+	{"src/hard/js/destructured.js", "Node.js: destructured require, size in the options", "const { generateKeyPairSync } = require('node:crypto');\n\nmodule.exports = () => generateKeyPairSync('rsa', { modulusLength: 1024 });\n", true, []string{"RSA-1024"}},
+	{"src/hard/ts/webcrypto.ts", "TypeScript (WebCrypto): RSA-OAEP 4096 algorithm object", "const alg = { name: 'RSA-OAEP', modulusLength: 4096, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' };\n\nexport const newKey = () => crypto.subtle.generateKey(alg, true, ['encrypt', 'decrypt']);\n", true, []string{"RSA-4096"}},
+}
+
+var sourceHarderNegatives = []struct{ path, note, code string }{
+	{"src/hard/go/comments.go", "Go: crypto calls only in comments and strings", "package docs\n\n// Before: rsa.GenerateKey(rand.Reader, 2048) and md5.New().\nconst Example = \"des.NewTripleDESCipher(key)\"\n\nfunc Help() string { return Example }\n"},
+	{"src/hard/go/vendor_rsa.go", "Go: a package named rsa that is not crypto/rsa", "package client\n\nimport \"example.com/billing/rsa\" // regional sales area\n\nfunc Totals() int { return rsa.GenerateKey(nil, 1) }\n"},
+	{"src/hard/python/docstring.py", "Python: examples in a docstring and comments", "def migrate():\n    \"\"\"Replace rsa.generate_private_key(public_exponent=65537, key_size=2048)\n    and hashlib.md5(data) with post-quantum code.\"\"\"\n    # AES.new(key, AES.MODE_ECB) is forbidden here\n    return None\n"},
+	{"src/hard/java/Javadoc.java", "Java: transformations in Javadoc and a text block", "/**\n * Never call Cipher.getInstance(\"DES\") or KeyPairGenerator.getInstance(\"RSA\").\n */\nclass Javadoc {\n    String doc = \"\"\"\n        MessageDigest.getInstance(\"MD5\")\n        \"\"\";\n}\n"},
+	{"src/hard/js/template.js", "JavaScript: crypto calls in a template literal and a comment", "// crypto.createCipheriv('des-ede3-cbc', key, iv) was removed\nconst help = `Do not use createCipheriv('rc4', key) or createHash('md5')`;\nmodule.exports = { help };\n"},
+}
+
 func (g *gen) sourceCode() {
+	for _, s := range sourceHarder {
+		g.write(s.path, []byte(s.code), Sample{Category: "source code", Format: fCode, QuantumVulnerable: s.qv, Note: s.note, Algorithms: s.algs})
+	}
+	for _, s := range sourceHarderNegatives {
+		g.neg("source code", s.path, s.note, []byte(s.code))
+	}
 	for _, s := range sourcePositives {
 		g.pos("source code", s.path, fCode, true, s.note, []byte(s.code))
 	}

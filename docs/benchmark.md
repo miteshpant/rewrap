@@ -14,15 +14,15 @@ labelled corpus, regenerated in CI on every pull request.
 | keystores | 3 | 3 | 3 | 0 | 100% | 100% | 3 of 3 |
 | encrypted files | 15 | 15 | 15 | 0 | 100% | 100% | 15 of 15 |
 | archives | 3 | 3 | 3 | 0 | 100% | 100% | 3 of 3 |
-| source code | 19 | 14 | 14 | 0 | 100% | 100% | 14 of 14 |
+| source code | 34 | 24 | 24 | 0 | 100% | 100% | 24 of 24 |
 | look-alikes | 10 | 0 | 0 | 0 | 100% | 100% | n/a |
 | TLS endpoints | 20 | 4 | 4 | 0 | 100% | 100% | n/a |
 | SSH endpoints | 8 | 3 | 3 | 0 | 100% | 100% | n/a |
 | Kubernetes | 17 | 11 | 11 | 0 | 100% | 100% | 11 of 11 |
 | Windows | 14 | 10 | 10 | 0 | 100% | 100% | 10 of 10 |
-| **All** | 126 | 80 | 80 | 0 | 100% | 100% | 73 of 73 |
+| **All** | 141 | 90 | 90 | 0 | 100% | 100% | 83 of 83 |
 
-Corpus: 67 files and 9 live endpoints (4 TLS questions, 2 SSH questions per server).
+Corpus: 82 files and 9 live endpoints (4 TLS questions, 2 SSH questions per server).
 <!-- benchmark:end -->
 
 **How to read it.** For files, a case is *found* when Rewrap reports it in
@@ -45,10 +45,12 @@ the sample is written, never by running the scanner.
 | Keystores | PKCS#12 written by `openssl pkcs12 -export` (with and without the `.p12` extension), a Java keystore |
 | Encrypted files | OpenPGP to RSA (binary and armored) and passphrase-only; age to X25519, to a passphrase, and to an ML-KEM-768 hybrid; CMS and S/MIME from `openssl cms`; `openssl enc`; JWE with RSA-OAEP and with a shared key; ZipCrypto and WinZip AES archives; RWP to classical and hybrid keys |
 | Archives | a key inside a ZIP, inside a `.tar.gz`, and two ZIP levels deep |
-| Source code | one key-generation call per language (Go, Python, Java, Kotlin, JavaScript, TypeScript, C#, Rust, C, PHP, Ruby, Swift), post-quantum ML-KEM code that must be inventoried as not vulnerable, and code that only mentions crypto words |
+| Source code | one key-generation call per language (Go, Python, Java, Kotlin, JavaScript, TypeScript, C#, Rust, C, PHP, Ruby, Swift), post-quantum ML-KEM code that must be inventoried as not vulnerable, and code that only mentions crypto words. Harder cases for Go, Python, Java and JavaScript: key sizes, curves and modes that must be read from arguments and constants (RSA-1024, ECDSA-P224, AES-ECB through a constant) through aliased and destructured imports, and crypto calls that appear only in comments, docstrings, Javadoc, text blocks and template literals, which must not be reported. On these cases the earlier pattern matcher scored 80% precision, 83% recall and 14 of 20 correct verdicts |
 | Look-alikes | random bytes, docs quoting a PEM header, an empty PEM block, a placeholder `server.key`, plain ZIP and gzip, a dotted token that is not a JWE, text mentioning `Salted__`, JSON with a `private_key: null` field, a PNG |
 | TLS endpoints | local servers: hybrid key exchange only; classical and hybrid groups; classical only; TLS 1.0-1.2; RSA key-transport suites |
 | SSH endpoints | local servers: `mlkem768x25519-sha256`; classical only; default MACs including `hmac-sha1`; `diffie-hellman-group14-sha1` with an RSA host key |
+| Kubernetes | a cluster API served in-process: TLS and opaque Secrets with certificates and keys, Ingresses with and without TLS, cert-manager Certificates, Istio mutual TLS policies, and Secrets Rewrap must skip (service-account tokens, Helm releases, registry credentials) |
+| Windows | certificate store entries (software, TPM and legacy CryptoAPI keys, a trusted root, blobs that are not certificates) and AD CS templates from an ldifde export, with enrollment services and other configuration objects that are not templates |
 
 Questions asked of each TLS server: post-quantum key exchange chosen;
 supported but not chosen; TLS 1.0/1.1 accepted; insecure cipher suites

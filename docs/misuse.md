@@ -2,7 +2,7 @@
 
 Capable AI will find implementation mistakes (reused nonces, predictable
 randomness, weak key derivation) long before anyone breaks the mathematics.
-`rewrap misuse` finds them in Go code today.
+`rewrap misuse` finds them in Go, Python and Java (and Kotlin) code.
 
 ![rewrap misuse output](assets/cli-misuse.png)
 
@@ -34,6 +34,35 @@ writes is.
 | `go-static-salt` | medium | a literal salt in PBKDF2, scrypt or Argon2 | no |
 | `go-ecb-mode` | high | a raw block cipher applied block by block in a loop | no |
 
+### Python and Java
+
+Python and Java are read with Rewrap's syntax-aware source analysis
+(`pkg/srcan`): comments and strings are never mistaken for code, imports
+and aliases are resolved, and constants and simple assignments are followed
+(`KEY_BITS = 1024` … `key_size=KEY_BITS` is RSA-1024; a buffer filled by
+`SecureRandom.nextBytes` or `os.urandom` is not a fixed IV). It does not
+type-check or follow values across functions.
+
+| Rule | Risk | Finds |
+| --- | --- | --- |
+| `py-ecb-mode` | high | `modes.ECB()`, `AES.new(…, MODE_ECB)` |
+| `py-static-iv` | high | `modes.CBC/CTR/GCM(…)` or `AES.new(…, iv=/nonce=)` with literal or constant bytes |
+| `py-hardcoded-key` | high | `AESGCM`, `Fernet`, `algorithms.AES`, `AES.new` with a key written in the source |
+| `py-weak-rsa` | high | RSA or DSA keys below 2048 bits (cryptography, PyCryptodome, python-rsa) |
+| `py-tls-insecure` | high | `verify=False`, `ssl._create_unverified_context()`, `check_hostname = False`, `CERT_NONE` |
+| `py-weak-kdf` | medium | `hashlib.pbkdf2_hmac`, `PBKDF2HMAC`, PyCryptodome `PBKDF2` (default 1,000) below the thresholds above |
+| `py-insecure-random` | critical | keys, tokens, passwords, nonces and salts made with the `random` module |
+| `java-ecb-mode` | high | `Cipher.getInstance("AES")` (ECB by default) or any `…/ECB/…` block cipher; RSA is not affected |
+| `java-static-iv` | high | `IvParameterSpec`/`GCMParameterSpec` with `new byte[n]`, a byte literal or `"…".getBytes()` that nothing fills |
+| `java-hardcoded-key` | high | `SecretKeySpec` with a key written in the source |
+| `java-weak-rsa` | high | `KeyPairGenerator` for RSA, DSA or DH initialized below 2048 bits |
+| `java-insecure-random` | critical | `java.util.Random.nextBytes`, and secrets made with `Math.random` or `ThreadLocalRandom` |
+| `java-tls-trust-all` | high | an empty `checkServerTrusted`, a `HostnameVerifier` returning `true`, `NoopHostnameVerifier`, `TrustAllStrategy` |
+| `java-weak-kdf` | medium | `PBEKeySpec` below the PBKDF2 threshold for the `SecretKeyFactory` algorithm in the file |
+
+Test files (`test_*.py`, `*_test.py`, `*Test.java`, `src/test/`) and
+virtual environments are skipped unless `--include-tests` is given.
+
 Thresholds follow the OWASP Password Storage Cheat Sheet. Autofixes keep the
 same function signatures, so the fixed code compiles wherever the original
 did; the tests compile every fix. The rest need a decision (where does the
@@ -50,6 +79,9 @@ the rule and a reason:
 //rewrap:ignore go-static-nonce the key is a fresh KEM shared secret used once
 wrapped := aead.Seal(nil, make([]byte, 12), dek, aad)
 ```
+
+In Python write `# rewrap:ignore <rule> <reason>`, and in Java and Kotlin
+`// rewrap:ignore <rule> <reason>`, the same way.
 
 A suppression applies only to the rule it names. Rewrap's own code carries
 two, and CI runs `rewrap misuse . --fail-on medium` on every change.
@@ -80,9 +112,23 @@ precision or recall, or if this table is out of date:
 | `go-tls-insecure` | 2 | 2 | 0 | 100% | 100% |
 | `go-tls-old-version` | 1 | 1 | 0 | 100% | 100% |
 | `go-weak-kdf` | 6 | 6 | 0 | 100% | 100% |
-| **All** | 30 | 30 | 0 | 100% | 100% |
+| `java-ecb-mode` | 2 | 2 | 0 | 100% | 100% |
+| `java-hardcoded-key` | 2 | 2 | 0 | 100% | 100% |
+| `java-insecure-random` | 2 | 2 | 0 | 100% | 100% |
+| `java-static-iv` | 3 | 3 | 0 | 100% | 100% |
+| `java-tls-trust-all` | 3 | 3 | 0 | 100% | 100% |
+| `java-weak-kdf` | 1 | 1 | 0 | 100% | 100% |
+| `java-weak-rsa` | 1 | 1 | 0 | 100% | 100% |
+| `py-ecb-mode` | 2 | 2 | 0 | 100% | 100% |
+| `py-hardcoded-key` | 2 | 2 | 0 | 100% | 100% |
+| `py-insecure-random` | 1 | 1 | 0 | 100% | 100% |
+| `py-static-iv` | 2 | 2 | 0 | 100% | 100% |
+| `py-tls-insecure` | 3 | 3 | 0 | 100% | 100% |
+| `py-weak-kdf` | 3 | 3 | 0 | 100% | 100% |
+| `py-weak-rsa` | 3 | 3 | 0 | 100% | 100% |
+| **All** | 60 | 60 | 0 | 100% | 100% |
 
-Corpus: 7 files, 62 labeled cases, 493 lines.
+Corpus: 9 files, 109 labeled cases, 797 lines.
 <!-- benchmark:end -->
 
 The corpus was written alongside the rules, so these numbers show the rules

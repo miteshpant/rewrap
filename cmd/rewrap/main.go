@@ -69,7 +69,7 @@ Inventory
   board --config plan.json <scan.json>...   Prioritized migration plan and board report
                                    (html, json or csv): systems, owners, target dates, exceptions
   inspect <file>                   Show the header of an RWP file (no key needed)
-  misuse <dir> [--fix]             Find crypto misuse in Go code (static nonces, math/rand keys, disabled
+  misuse <dir> [--fix]             Find crypto misuse in Go, Python and Java code (static nonces, math/rand keys, disabled
                                    TLS verification, hardcoded keys, weak KDFs, ECB); --fix the safe ones
   libs <dir|image.tar|file>        Find cryptographic libraries (OpenSSL, Go, Java, Bouncy Castle) in
                                    binaries, root filesystems and docker save images; --matrix lists versions
@@ -662,8 +662,8 @@ func emit(e *env, res *scan.Result, format, out string) error {
 
 func summary(w io.Writer, res *scan.Result) {
 	s := res.Summary
-	if len(res.Findings) > 0 && s.ByFormat[misuse.FormatMisuse] == len(res.Findings) || (len(res.Findings) == 0 && strings.HasSuffix(res.Tool, "misuse")) {
-		fmt.Fprintf(w, "Checked %s: %d Go files, %d findings (critical %d, high %d, medium %d)\n\n", res.Source, s.Objects, s.Findings,
+	if len(res.Findings) > 0 && s.ByFormat[misuse.FormatMisuse]+s.ByFormat[misuse.FormatMisusePython]+s.ByFormat[misuse.FormatMisuseJava] == len(res.Findings) || (len(res.Findings) == 0 && strings.HasSuffix(res.Tool, "misuse")) {
+		fmt.Fprintf(w, "Checked %s: %d source files (Go, Python, Java), %d findings (critical %d, high %d, medium %d)\n\n", res.Source, s.Objects, s.Findings,
 			s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"])
 		summaryTable(w, res)
 		return
