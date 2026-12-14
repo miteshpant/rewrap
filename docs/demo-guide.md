@@ -9,16 +9,6 @@ The commands are checked in CI against every change (`scripts/test-demo-guide.sh
 and they read the version you installed, so this page stays right release
 after release.
 
-## Before the call
-
-- On your own laptop, run the whole guide once.
-- Ask whether you may install software on the machine you will use. If not,
-  share your screen and run it on yours.
-- Steps 1 to 12 need only a terminal and internet. Step 13 needs Docker
-  (Docker Desktop on macOS or Windows). The optional steps need Docker or a
-  Kubernetes cluster.
-- Say up front: **Rewrap only reads, except where a step says it changes a
-  file, and then only files this demo creates. Nothing is sent anywhere.**
 
 ## 1. Install
 
