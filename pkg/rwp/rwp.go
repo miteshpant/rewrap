@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -259,6 +260,12 @@ func readRawHeader(src io.Reader) (*Header, []byte, []byte, error) {
 	if _, err := io.ReadFull(src, mac); err != nil {
 		return nil, nil, nil, ErrNotRWP
 	}
+	// Go matches JSON keys without regard to case and keeps the last of
+	// duplicates; another reader may not. A header that two parsers could
+	// read differently is refused.
+	if err := uniqueKeys(js); err != nil {
+		return nil, nil, nil, fmt.Errorf("%w: bad header: %v", ErrNotRWP, err)
+	}
 	var h Header
 	if err := json.Unmarshal(js, &h); err != nil {
 		return nil, nil, nil, fmt.Errorf("%w: bad header: %v", ErrNotRWP, err)
@@ -281,8 +288,63 @@ func validate(h *Header) error {
 		return errors.New("rwp: invalid salt")
 	case len(h.Recipients) == 0:
 		return errors.New("rwp: no recipients")
+	case len(h.Recipients) > MaxRecipients:
+		return fmt.Errorf("rwp: %d recipients (at most %d)", len(h.Recipients), MaxRecipients)
+	case len(h.Meta) > MaxMeta:
+		return fmt.Errorf("rwp: %d metadata entries (at most %d)", len(h.Meta), MaxMeta)
 	}
 	return nil
+}
+
+// Limits on what a header may hold, so a hostile file cannot make a reader
+// try thousands of key unwraps.
+const (
+	MaxRecipients = 1024
+	MaxMeta       = 256
+)
+
+// uniqueKeys refuses JSON with two keys in one object that differ at most
+// in letter case.
+func uniqueKeys(js []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(js))
+	var walk func() error
+	walk = func() error {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		d, ok := t.(json.Delim)
+		if !ok {
+			return nil
+		}
+		switch d {
+		case '{':
+			seen := map[string]bool{}
+			for dec.More() {
+				k, err := dec.Token()
+				if err != nil {
+					return err
+				}
+				key := strings.ToLower(k.(string))
+				if seen[key] {
+					return fmt.Errorf("duplicate key %q", k)
+				}
+				seen[key] = true
+				if err := walk(); err != nil {
+					return err
+				}
+			}
+		case '[':
+			for dec.More() {
+				if err := walk(); err != nil {
+					return err
+				}
+			}
+		}
+		_, err = dec.Token() // the closing delimiter
+		return err
+	}
+	return walk()
 }
 
 func openHeader(src io.Reader, ids []Unwrapper) (*Header, []byte, error) {

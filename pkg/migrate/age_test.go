@@ -116,3 +116,38 @@ func TestAgeSafety(t *testing.T) {
 		t.Fatalf("missing recipient: %v", err)
 	}
 }
+
+// An upgrade that would drop a recipient (here, an escrow key) is refused
+// unless asked for; the file stays as it was.
+func TestUpgradeKeepsEveryRecipient(t *testing.T) {
+	f := setupAge(t)
+	escrow, _ := age.GenerateX25519Identity()
+	var buf bytes.Buffer
+	agex.Encrypt(&buf, strings.NewReader("payroll"), []age.Recipient{f.old.Recipient(), escrow.Recipient()}, false)
+	p := filepath.Join(f.root, "backups", "two.age")
+	os.WriteFile(p, buf.Bytes(), 0o644)
+	if n := agex.RecipientCount(buf.Bytes()); n != 2 {
+		t.Fatalf("counted %d recipients", n)
+	}
+	rep, _ := Run(context.Background(), f.st, f.client, f.opts())
+	var it Item
+	for _, x := range rep.Items {
+		if x.Key == "backups/two.age" {
+			it = x
+		}
+	}
+	if it.Status != StatusFailed || !strings.Contains(it.Reason, "2 recipients") {
+		t.Fatalf("two-recipient file: %+v", it)
+	}
+	if after, _ := os.ReadFile(p); !bytes.Equal(after, buf.Bytes()) {
+		t.Fatal("the file changed though the upgrade was refused")
+	}
+	o := f.opts()
+	o.AllowFewerRecipients = true
+	rep, _ = Run(context.Background(), f.st, f.client, o)
+	for _, x := range rep.Items {
+		if x.Key == "backups/two.age" && x.Status != StatusDone {
+			t.Fatalf("with --allow-fewer-recipients: %+v", x)
+		}
+	}
+}

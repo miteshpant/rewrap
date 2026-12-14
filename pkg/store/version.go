@@ -30,3 +30,16 @@ type Versioned interface {
 type Stager interface {
 	TempDir(key string) string
 }
+
+// ErrExists means a create-only write found an object already there.
+var ErrExists = errors.New("store: object already exists")
+
+// Exclusive stores can create an object only if it is absent, and delete
+// one only if it is unchanged.
+type Exclusive interface {
+	// PutNew creates key, or returns ErrExists without touching what is there.
+	PutNew(ctx context.Context, key string, r io.Reader, size int64) error
+	// DeleteIf deletes key only if its version still equals version
+	// (ErrChanged otherwise).
+	DeleteIf(ctx context.Context, key, version string) error
+}

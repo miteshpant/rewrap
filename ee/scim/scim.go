@@ -370,7 +370,10 @@ func (x *SCIM) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	id := newID()
 	acct, err := x.users.CreateManaged("scim:"+id, in.email(), in.display())
-	if err != nil {
+	if errors.Is(err, users.ErrProvisioned) {
+		fail(w, 409, "uniqueness", "a user with this email is already provisioned")
+		return
+	} else if err != nil {
 		fail(w, 500, "", err.Error())
 		return
 	}

@@ -110,6 +110,8 @@ func TestTenantsAreIsolated(t *testing.T) {
 }
 
 func TestTenantConfigChecks(t *testing.T) {
+	t.Setenv("TEST_TOK_A", "same-token-value-0123456789abcdef")
+	t.Setenv("TEST_TOK_B", "same-token-value-0123456789abcdef")
 	base := func() Config {
 		return Config{Tenants: []Tenant{
 			{ID: "a", Hosts: []string{"a.example"}, DB: "a.db", AuditKey: "a.key"},
@@ -117,14 +119,28 @@ func TestTenantConfigChecks(t *testing.T) {
 		}}
 	}
 	for name, mutate := range map[string]func(*Config){
-		"shared host":     func(c *Config) { c.Tenants[1].Hosts = []string{"A.example"} },
-		"shared database": func(c *Config) { c.Tenants[1].DB = "a.db" },
-		"shared key":      func(c *Config) { c.Tenants[1].AuditKey = "a.key" },
-		"bad id":          func(c *Config) { c.Tenants[1].ID = "B C" },
-		"duplicate id":    func(c *Config) { c.Tenants[1].ID = "a" },
-		"no hosts":        func(c *Config) { c.Tenants[1].Hosts = nil },
-		"pg without key":  func(c *Config) { c.Tenants[1].DB, c.Tenants[1].AuditKey = "postgres://db/b", "" },
-		"msp on a tenant": func(c *Config) { c.MSP = &MSP{Host: "a.example", TokenEnv: "X"} },
+		"shared host":             func(c *Config) { c.Tenants[1].Hosts = []string{"A.example"} },
+		"shared database":         func(c *Config) { c.Tenants[1].DB = "a.db" },
+		"shared key":              func(c *Config) { c.Tenants[1].AuditKey = "a.key" },
+		"bad id":                  func(c *Config) { c.Tenants[1].ID = "B C" },
+		"duplicate id":            func(c *Config) { c.Tenants[1].ID = "a" },
+		"no hosts":                func(c *Config) { c.Tenants[1].Hosts = nil },
+		"pg without key":          func(c *Config) { c.Tenants[1].DB, c.Tenants[1].AuditKey = "postgres://db/b", "" },
+		"msp on a tenant":         func(c *Config) { c.MSP = &MSP{Host: "a.example", TokenEnv: "X"} },
+		"same db, other spelling": func(c *Config) { c.Tenants[1].DB = "./sub/../a.db" },
+		"same pg db, other spelling": func(c *Config) {
+			c.Tenants[0].DB, c.Tenants[1].DB = "postgres://u@DB:5432/x", "postgres://v@db/x?sslmode=require"
+			c.Tenants[0].AuditKey, c.Tenants[1].AuditKey = "a.key", "b.key"
+		},
+		"same key, other spelling": func(c *Config) { c.Tenants[1].AuditKey = "./a.key" },
+		"shared ee config":         func(c *Config) { c.Tenants[0].EEConfig, c.Tenants[1].EEConfig = "ee.json", "./ee.json" },
+		"same admin token": func(c *Config) {
+			c.Tenants[0].AdminTokenEnv, c.Tenants[1].AdminTokenEnv = "TEST_TOK_A", "TEST_TOK_B"
+		},
+		"msp token is a tenant's": func(c *Config) {
+			c.Tenants[0].AdminTokenEnv = "TEST_TOK_A"
+			c.MSP = &MSP{Host: "msp.example", TokenEnv: "TEST_TOK_B"}
+		},
 	} {
 		c := base()
 		mutate(&c)

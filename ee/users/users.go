@@ -205,7 +205,9 @@ func (u *Users) SecureCookies() bool { return u.cfg.SecureCookie }
 // longer grants a role. Returns whether a user was found.
 func (u *Users) Deprovision(subject, reason string) (bool, error) {
 	var id string
-	err := u.db.QueryRow(`SELECT id FROM ee_users WHERE subject = ?`, subject).Scan(&id)
+	// A SCIM-provisioned account's access is decided by SCIM, not by the
+	// claims of one sign-in.
+	err := u.db.QueryRow(`SELECT id FROM ee_users WHERE subject = ? AND managed_by != 'scim'`, subject).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -588,9 +590,41 @@ func (u *Users) revokeToken(w http.ResponseWriter, r *http.Request, p *api.Princ
 	server.WriteJSON(w, 200, map[string]string{"status": "revoked"})
 }
 
+// ErrProvisioned is returned when SCIM already provisions an account with
+// the email being provisioned.
+var ErrProvisioned = errors.New("users: an account with this email is already provisioned")
+
+// Managed reports whether the account that signs in as subject (or, before
+// its first sign-in, the provisioned account with this email) is
+// provisioned by SCIM, so SCIM, not the sign-in's claims, decides its access.
+func (u *Users) Managed(subject, email string) bool {
+	var n int
+	u.db.QueryRow(`SELECT COUNT(*) FROM ee_users WHERE managed_by = 'scim' AND (subject = ? OR (subject LIKE 'scim:%' AND LOWER(email) = LOWER(?) AND ? != ''))`, subject, email, email).Scan(&n)
+	return n > 0
+}
+
 // CreateManaged creates an account an identity provider provisions (SCIM).
-// It starts without access until SetAccess grants some.
+// It starts without access until SetAccess grants some. An account the
+// person already has from single sign-on is taken over instead, so SCIM's
+// deprovisioning reaches it; it is disabled until SCIM grants access.
 func (u *Users) CreateManaged(subject, email, name string) (User, error) {
+	if email != "" {
+		existing, err := scanUser(u.db.QueryRow(`SELECT `+userCols+` FROM ee_users WHERE LOWER(email) = LOWER(?) ORDER BY created LIMIT 1`, email))
+		switch {
+		case err == nil && existing.ManagedBy == "scim":
+			return User{}, ErrProvisioned
+		case err == nil:
+			if _, err := u.db.Exec(`UPDATE ee_users SET managed_by = 'scim', name = ?, disabled = 1, role_locked = 0 WHERE id = ?`, name, existing.ID); err != nil {
+				return User{}, err
+			}
+			u.db.Exec(`DELETE FROM ee_sessions WHERE user_id = ?`, existing.ID)
+			u.db.Exec(`DELETE FROM ee_tokens WHERE user_id = ?`, existing.ID)
+			u.s.Audit("SCIM", "user.adopt", existing.ID, email+": existing single sign-on account now provisioned by SCIM")
+			return u.user(existing.ID)
+		case !errors.Is(err, sql.ErrNoRows):
+			return User{}, err
+		}
+	}
 	id := random("usr_")[:28]
 	_, err := u.db.Exec(`INSERT INTO ee_users(id, subject, email, name, role, disabled, created, managed_by) VALUES(?,?,?,?,?,1,?,'scim')`,
 		id, subject, email, name, api.RoleViewer, ts(time.Now()))

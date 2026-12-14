@@ -211,11 +211,17 @@ func (s *Server) visibleAgents(sc Scoper) ([]api.Agent, error) {
 	}
 	var out []api.Agent
 	for _, a := range as {
+		// Show only the sources that reach into the scope: the others name
+		// places that are not the person's.
+		var mine []string
 		for _, src := range a.Sources {
 			if sc.Reaches(src, a.Hostname) {
-				out = append(out, a)
-				break
+				mine = append(mine, src)
 			}
+		}
+		if len(mine) > 0 {
+			a.Sources = mine
+			out = append(out, a)
 		}
 	}
 	return out, nil
@@ -243,7 +249,14 @@ func (s *Server) visibleJobs(sc Scoper, limit int) ([]api.Job, error) {
 		if err != nil {
 			return nil, err
 		}
-		if sc == nil || sc.Reaches(j.Location, host) {
+		switch {
+		case sc == nil || sc.Covers(j.Location, host):
+			out = append(out, j)
+		case sc.Reaches(j.Location, host):
+			// A broader job (say, a scan of a whole server) is shown so the
+			// person knows it runs, but its counts and error cover places
+			// outside the scope.
+			j.Counts, j.Error = nil, ""
 			out = append(out, j)
 		}
 	}

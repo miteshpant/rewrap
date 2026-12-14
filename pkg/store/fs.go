@@ -222,8 +222,13 @@ func (s *FS) PutIf(_ context.Context, key string, r io.Reader, _ int64, version 
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	orig, statErr := os.Stat(p)
+	orig, statErr := os.Lstat(p)
 	if statErr == nil {
+		if orig.Mode()&os.ModeSymlink != 0 {
+			// Replacing a link would turn it into a file and leave its
+			// target as it was.
+			return fmt.Errorf("store: %s is a symbolic link: not replaced", p)
+		}
 		if _, err := fileVersion(orig); err == ErrHardLinked {
 			return err
 		}
@@ -250,7 +255,7 @@ func (s *FS) PutIf(_ context.Context, key string, r io.Reader, _ int64, version 
 	}
 	mode := os.FileMode(0o644)
 	if statErr == nil {
-		mode = orig.Mode().Perm()
+		mode = orig.Mode() & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
 		if err := copyOwner(orig, tmp.Name()); err != nil {
 			return err
 		}
@@ -262,19 +267,98 @@ func (s *FS) PutIf(_ context.Context, key string, r io.Reader, _ int64, version 
 		return err
 	}
 	if version != "" {
-		// Last check before the rename: a concurrent writer's content wins.
-		cur, err := os.Stat(p)
-		if err != nil {
-			return ErrChanged
+		if err := replaceIf(tmp.Name(), p, version); err != nil {
+			return err
 		}
-		if v, err := fileVersion(cur); err != nil || v != version {
-			return ErrChanged
-		}
+		return syncDir(filepath.Dir(p))
 	}
 	if err := os.Rename(tmp.Name(), p); err != nil {
 		return err
 	}
 	return syncDir(filepath.Dir(p))
+}
+
+// replaceIfPortable checks the version, then renames: a concurrent
+// writer's content wins unless it lands between the two.
+func replaceIfPortable(tmp, p, version string) error {
+	cur, err := os.Lstat(p)
+	if err != nil || !cur.Mode().IsRegular() {
+		return ErrChanged
+	}
+	if v, err := fileVersion(cur); err != nil || v != version {
+		return ErrChanged
+	}
+	return os.Rename(tmp, p)
+}
+
+// renameNoReplacePortable renames through a hard link, which fails if the
+// target exists.
+func renameNoReplacePortable(old, new string) error {
+	if err := os.Link(old, new); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return ErrExists
+		}
+		return err
+	}
+	return os.Remove(old)
+}
+
+// PutNew implements Exclusive: the object is created only if absent.
+func (s *FS) PutNew(_ context.Context, key string, r io.Reader, _ int64) error {
+	p, err := s.path(key)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".rewrap-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	if _, err := io.Copy(tmp, r); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+		return err
+	}
+	if err := renameNoReplace(tmp.Name(), p); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(p))
+}
+
+// DeleteIf implements Exclusive: the file is moved aside atomically and
+// deleted only if it is the version given; otherwise it is put back.
+func (s *FS) DeleteIf(_ context.Context, key, version string) error {
+	p, err := s.path(key)
+	if err != nil {
+		return err
+	}
+	aside := filepath.Join(filepath.Dir(p), fmt.Sprintf(".rewrap-del-%d-%s", os.Getpid(), filepath.Base(p)))
+	if err := os.Rename(p, aside); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return ErrChanged
+		}
+		return err
+	}
+	if fi, err := os.Lstat(aside); err == nil && fi.Mode().IsRegular() {
+		if v, err := fileVersion(fi); err == nil && v == version {
+			if err := os.Remove(aside); err != nil {
+				return err
+			}
+			return syncDir(filepath.Dir(p))
+		}
+	}
+	if err := renameNoReplace(aside, p); err != nil {
+		return fmt.Errorf("store: %s changed while being deleted and a new file took its place; the changed version is at %s", p, aside)
+	}
+	return ErrChanged
 }
 
 // Delete implements Store.

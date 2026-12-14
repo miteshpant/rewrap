@@ -58,12 +58,13 @@ hostname, a database or an audit key, and refuses to start otherwise.
 - **Each tenant's team features are its own**: `ee_config` is that tenant's
   single sign-on, SCIM, access grants and ticket tracker, as
   `REWRAP_EE_CONFIG` is for a single server.
-- **Backups are per tenant:** `rewrap-server backup --db <tenant's db>`,
-  and the tenant's audit key with it.
+- **Backups are per tenant:** `rewrap-server backup --db <tenant's db>
+  --audit-key <tenant's key>`; keep the tenant's audit key with it.
 
 CI checks that a tenant's admin token, agent token and findings are
 invisible from another tenant's hostname, that unknown hostnames reveal
-nothing, and that configurations sharing a host, database or key are
+nothing, and that configurations sharing a host, database, key, team
+configuration or token (however its path is written) are
 refused.
 
 ## The MSP view

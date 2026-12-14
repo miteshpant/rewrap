@@ -212,6 +212,36 @@ func cleanSources(in []string) []string {
 	return out
 }
 
+// cleanLocation reports whether loc is written in its one normal form: no
+// "." or ".." parts and no empty parts (a trailing slash is allowed), after
+// any scheme://host. Scope and source checks compare locations as text, so
+// they must refuse other spellings of the same place.
+func cleanLocation(loc string) bool {
+	if loc == "" || strings.ContainsAny(loc, "\x00\\") {
+		return false
+	}
+	rest := loc
+	if i := strings.Index(loc, "://"); i >= 0 {
+		rest = loc[i+3:]
+		if j := strings.IndexByte(rest, '/'); j >= 0 {
+			rest = rest[j:]
+		} else {
+			return true // scheme://host alone
+		}
+	}
+	body := strings.TrimSuffix(rest, "/")
+	if body == "" {
+		return true // "/" or "s3://bucket/"
+	}
+	parts := strings.Split(body, "/")
+	for i, part := range parts {
+		if part == "." || part == ".." || (part == "" && i > 0) {
+			return false
+		}
+	}
+	return true
+}
+
 // allowed reports whether loc is one of the agent's sources or inside one.
 func allowed(loc string, sources []string) bool {
 	for _, s := range sources {
@@ -289,14 +319,27 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request, p *api.Princi
 	}
 	var src []string
 	json.Unmarshal([]byte(sources), &src)
-	if !allowed(in.Location, src) {
-		writeErr(w, 400, fmt.Sprintf("location %q is not one of the agent's sources %v", in.Location, src))
+	if !cleanLocation(in.Location) {
+		// Scope and source checks compare text, so /srv/./payroll must not
+		// pass as something other than /srv/payroll.
+		writeErr(w, 400, "location must be a normalized path (no ., .., empty or repeated / parts)")
 		return
 	}
-	if sc, err := s.ScoperFor(p); err != nil {
+	sc, err := s.ScoperFor(p)
+	if err != nil {
 		writeErr(w, 403, err.Error())
 		return
-	} else if sc != nil {
+	}
+	if !allowed(in.Location, src) {
+		if sc != nil {
+			// A scoped person sees only their sources; don't list the rest.
+			writeErr(w, 400, fmt.Sprintf("location %q is not one of the agent's sources", in.Location))
+		} else {
+			writeErr(w, 400, fmt.Sprintf("location %q is not one of the agent's sources %v", in.Location, src))
+		}
+		return
+	}
+	if sc != nil {
 		// Scanning reads a source: something in it must be the person's.
 		// Planning and migrating change it: all of it must be.
 		host := s.agentHost(in.AgentID)
@@ -335,7 +378,7 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request, p *api.Princi
 	}
 	id := newID("job_")
 	_, err = s.db.Exec(`INSERT INTO jobs(id, kind, agent_id, location, policy, secrecy_years, status, created_by, created, header_only) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-		id, in.Kind, in.AgentID, in.Location, in.Policy, in.SecrecyYears, api.StatusQueued, p.Name, now(), in.HeaderOnly)
+		id, in.Kind, in.AgentID, in.Location, in.Policy, in.SecrecyYears, api.StatusQueued, api.Actor(p), now(), in.HeaderOnly)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -355,9 +398,15 @@ func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request, p *api.Princi
 		writeErr(w, 403, err.Error())
 		return
 	} else if sc != nil {
+		// A scoped person may cancel their own jobs and jobs wholly on
+		// their applications, not a broader job that merely reaches in.
 		j, err := s.job(id)
 		if err != nil || !sc.Reaches(j.Location, s.agentHost(j.AgentID)) {
 			writeErr(w, 404, "no such job")
+			return
+		}
+		if j.CreatedBy != api.Actor(p) && !sc.Covers(j.Location, s.agentHost(j.AgentID)) {
+			writeErr(w, 403, "this job also covers other applications; ask an administrator to cancel it")
 			return
 		}
 	}

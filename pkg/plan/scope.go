@@ -81,6 +81,9 @@ func (m *ScopeMatcher) Finding(loc, host string) bool {
 // or (for a local path) an in-scope system claims the host it is on. It
 // decides which sources and agents a person sees and may scan.
 func (m *ScopeMatcher) Reaches(loc, host string) bool {
+	if !normalLoc(loc) {
+		return false
+	}
 	if m.Finding(loc, host) {
 		return true
 	}
@@ -116,6 +119,9 @@ func (m *ScopeMatcher) Reaches(loc, host string) bool {
 // system is in scope, it is shared with no system outside the scope, and no
 // system outside the scope claims anything under it.
 func (m *ScopeMatcher) Covers(loc, host string) bool {
+	if !normalLoc(loc) {
+		return false
+	}
 	mt := MatchAllOn(loc, host, m.systems)
 	if mt.System == nil && !strings.HasSuffix(loc, "/") {
 		mt = MatchAllOn(loc+"/", host, m.systems) // a folder named without its slash
@@ -157,4 +163,25 @@ func literalPrefix(p string) string {
 		return p[:i]
 	}
 	return p
+}
+
+// normalLoc refuses other spellings of a place ("/srv/./x", "/srv//x",
+// "/srv/x/.."): scope decisions compare locations as text.
+func normalLoc(loc string) bool {
+	rest := loc
+	if i := strings.Index(loc, "://"); i >= 0 {
+		rest = loc[i+3:]
+		j := strings.IndexByte(rest, '/')
+		if j < 0 {
+			return true
+		}
+		rest = rest[j:]
+	}
+	body := strings.TrimSuffix(rest, "/")
+	for i, part := range strings.Split(body, "/") {
+		if part == "." || part == ".." || (part == "" && i > 0) {
+			return false
+		}
+	}
+	return true
 }

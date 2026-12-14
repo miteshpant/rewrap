@@ -66,6 +66,7 @@ nav:
   - FIPS 140-3: fips.md
   - Threat model: threat-model.md
   - Independent review: audit.md
+  - Pre-audit review: pre-audit-review.md
   - Verify a release: verify.md
   - RWP format spec: spec.md
   - Live demo report: demo-report.html

@@ -211,6 +211,11 @@ func (s *SSO) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	role, scope := s.role(email, claims)
+	if role == "" && s.users.Managed(idt.Issuer+"|"+idt.Subject, email) {
+		// SCIM decides this account's access; the account's own state
+		// (disabled or not) is checked below.
+		role, scope = api.RoleViewer, nil
+	}
 	if role == "" {
 		// The identity provider no longer grants a role: revoke what the
 		// account already has (sessions and API tokens), not just this sign-in.

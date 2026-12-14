@@ -306,3 +306,12 @@ func TestOpenSSLInteropMLKEM(t *testing.T) {
 		t.Fatalf("openssl on upgraded S/MIME: %q", got)
 	}
 }
+
+// A PEM file holding the message and something more is refused, not cut
+// down to the message.
+func TestParseRefusesExtraPEM(t *testing.T) {
+	msg := "-----BEGIN PKCS7-----\nMAA=\n-----END PKCS7-----\n"
+	if _, err := Parse([]byte(msg + "-----BEGIN CERTIFICATE-----\nMAA=\n-----END CERTIFICATE-----\n")); err == nil || !strings.Contains(err.Error(), "more than the message") {
+		t.Fatalf("extra block: %v", err)
+	}
+}

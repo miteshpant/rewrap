@@ -396,3 +396,82 @@ func TestSCIMProvisioning(t *testing.T) {
 		t.Errorf("%d SCIM changes in the audit log", n)
 	}
 }
+
+// Pre-audit findings on scoped access: other spellings of a location are
+// refused, agents show only the person's sources, setup shows no
+// organization totals, and a broad job can't be cancelled by a scoped
+// person who didn't start it.
+func TestScopedAccessHardening(t *testing.T) {
+	e := newScopeEnv(t, Config{})
+	pat := e.person("pat@example.com", "operator", &api.Scope{Systems: []string{"payroll"}})
+
+	for _, loc := range []string{"/data/./payroll", "/data//payroll", "/data/payroll/../web", "/data/payroll/.", "/data/web/.."} {
+		e.call("POST", "/api/v1/jobs", pat, api.JobRequest{Kind: api.JobMigrate, AgentID: e.agent.ID, Location: loc}, nil, 400)
+		e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: e.agent.ID, Location: loc}, nil, 400)
+	}
+	// The source list is not leaked in errors to a scoped person.
+	if b := e.call("POST", "/api/v1/jobs", pat, api.JobRequest{Kind: api.JobScan, AgentID: e.agent.ID, Location: "/elsewhere"}, nil, 400); strings.Contains(b, "/data/web") {
+		t.Errorf("error lists other sources: %s", b)
+	}
+
+	var agents []api.Agent
+	e.call("GET", "/api/v1/agents", pat, nil, &agents, 200)
+	if len(agents) != 1 || strings.Join(agents[0].Sources, ",") != "/data,/data/payroll" {
+		t.Errorf("agents seen: %+v", agents)
+	}
+
+	var st api.Setup
+	e.call("GET", "/api/v1/setup", pat, nil, &st, 200)
+	if st.Agents != 1 || st.Scans != 1 {
+		t.Errorf("setup shows %d agents and %d scans, want the person's 1 and 1", st.Agents, st.Scans)
+	}
+
+	// A broad scan started by an administrator: pat sees it, without its
+	// counts, and may not cancel it.
+	var broad api.Job
+	e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: e.agent.ID, Location: "/data"}, &broad, 201)
+	e.call("POST", "/api/v1/jobs/"+broad.ID+"/cancel", pat, nil, nil, 403)
+	// Pat's own job on payroll they may cancel.
+	var own api.Job
+	e.call("POST", "/api/v1/jobs", pat, api.JobRequest{Kind: api.JobScan, AgentID: e.agent.ID, Location: "/data/payroll"}, &own, 201)
+	e.call("POST", "/api/v1/jobs/"+own.ID+"/cancel", pat, nil, nil, 200)
+}
+
+// An account someone already has from single sign-on is taken over when
+// SCIM provisions their email, so SCIM's deprovisioning reaches it, and a
+// sign-in whose claims map to no role does not disable a SCIM account.
+func TestSCIMAdoptsExistingAccount(t *testing.T) {
+	t.Setenv("TEST_SCIM_TOKEN", strings.Repeat("s", 40))
+	e := newScopeEnv(t, Config{
+		SCIM:   &scim.Config{TokenEnv: "TEST_SCIM_TOKEN"},
+		Access: []access.Grant{{Group: "payroll-eng", Role: "operator", Systems: []string{"payroll"}}},
+	})
+	scimTok := strings.Repeat("s", 40)
+	before, err := e.users.Upsert("idp|bob", "bob@example.com", "Bob", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bob struct{ ID string }
+	e.call("POST", "/scim/v2/Users", scimTok, map[string]any{"userName": "bob@example.com", "emails": []map[string]any{{"value": "bob@example.com"}}}, &bob, 201)
+	e.call("POST", "/scim/v2/Users", scimTok, map[string]any{"userName": "bob2", "emails": []map[string]any{{"value": "BOB@example.com"}}}, nil, 409)
+	var us []users.User
+	e.call("GET", "/api/v1/ee/users", admin, nil, &us, 200)
+	n := 0
+	for _, u := range us {
+		if strings.EqualFold(u.Email, "bob@example.com") {
+			n++
+			if u.ID != before.ID || u.ManagedBy != "scim" || !u.Disabled {
+				t.Errorf("adopted account: %+v", u)
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d accounts for bob", n)
+	}
+	if !e.users.Managed("idp|bob", "bob@example.com") {
+		t.Fatal("adopted account not reported as managed")
+	}
+	if found, _ := e.users.Deprovision("idp|bob", "no role mapping at sign-in"); found {
+		t.Fatal("a sign-in deprovisioned a SCIM account")
+	}
+}

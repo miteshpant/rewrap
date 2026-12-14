@@ -41,7 +41,9 @@ type SQL struct {
 func OpenSQL(ctx context.Context, location string) (*SQL, error) {
 	u, err := url.Parse(location)
 	if err != nil {
-		return nil, err
+		// url.Parse's error quotes the whole location, password included,
+		// and errors are logged and sent to the server.
+		return nil, errors.New("store: the database location is not a valid URL")
 	}
 	s := &SQL{sample: 100, cache: map[string][]byte{}}
 	q := u.Query()

@@ -127,6 +127,9 @@ func (HybridX25519MLKEM768) Encapsulate(rand io.Reader, pub []byte) ([]byte, []b
 	if len(pub) != x25519Size+mlkemPubSize {
 		return nil, nil, errSize
 	}
+	if !canonicalX25519(pub[:x25519Size]) {
+		return nil, nil, errNonCanonical
+	}
 	xpub, err := ecdh.X25519().NewPublicKey(pub[:x25519Size])
 	if err != nil {
 		return nil, nil, err
@@ -205,6 +208,9 @@ func (X25519) PublicKey(priv []byte) ([]byte, error) {
 func (X25519) Encapsulate(rand io.Reader, pub []byte) ([]byte, []byte, error) {
 	if len(pub) != x25519Size {
 		return nil, nil, errSize
+	}
+	if !canonicalX25519(pub) {
+		return nil, nil, errNonCanonical
 	}
 	p, err := ecdh.X25519().NewPublicKey(pub)
 	if err != nil {
@@ -407,4 +413,29 @@ func (MLKEM1024) Decapsulate(priv, enc []byte) ([]byte, error) {
 		return nil, err
 	}
 	return combine(mlkem1024Label, ss, enc), nil
+}
+
+// errNonCanonical refuses an X25519 public key that is not in canonical
+// form. X25519 ignores the top bit and reduces values above 2^255-19, so
+// such a key works for the exchange, but the combiner hashes the key as
+// given while the recipient hashes its canonical form: files encrypted to
+// it could never be opened.
+var errNonCanonical = errors.New("kem: X25519 public key is not in canonical form (top bit set or not reduced): ask for the key again")
+
+// canonicalX25519 reports whether a little-endian X25519 public key is
+// below 2^255-19 with the top bit clear.
+func canonicalX25519(b []byte) bool {
+	if len(b) != 32 || b[31]&0x80 != 0 {
+		return false
+	}
+	// p = 2^255 - 19: 0xed, then 0xff..., then 0x7f (little-endian).
+	if b[31] != 0x7f {
+		return true
+	}
+	for i := 30; i >= 1; i-- {
+		if b[i] != 0xff {
+			return true
+		}
+	}
+	return b[0] < 0xed
 }

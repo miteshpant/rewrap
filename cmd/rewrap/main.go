@@ -1357,6 +1357,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	zipNewPassFile := fs.String("zip-new-password-file", "", "file holding a new password for the upgraded archives (zip policies; default: keep the current one)")
 	journal := fs.String("journal", "", "progress journal (JSONL) used to resume interrupted runs")
 	replace := fs.Bool("replace-original", false, "delete imported originals after a verified write")
+	fewer := fs.Bool("allow-fewer-recipients", false, "let an upgrade encrypt to fewer recipients than the original (off: such files are refused)")
 	headerOnly := fs.Bool("header-only", false, "RWP: rewrite only the header (fast; the data key stays the same, so older copies of each file stay exposed once the old key is broken). Default: re-encrypt with a fresh data key")
 	keep := fs.Bool("keep-original", false, "openpgp policies: write the post-quantum copy next to the original (name.pq.gpg) instead of replacing it")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
@@ -1444,7 +1445,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	rep, err := migrate.Run(e.ctx, st, cl, migrate.Options{
 		Target: *pol, DryRun: dryRun, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: *keep, HeaderOnly: *headerOnly, AgeIdentities: ageIdentities, AgeRecipients: ageRcpts, Journal: *journal,
 		CMSKeys: cmsPrivate, CMSRecipients: cmsRcpts, ZipPassword: zipPass, ZipNewPassword: zipNewPass,
-		ReplaceOriginal: *replace, Workers: *workers,
+		ReplaceOriginal: *replace, Workers: *workers, AllowFewerRecipients: *fewer,
 	})
 	if err != nil {
 		return err

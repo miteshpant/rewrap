@@ -22,12 +22,14 @@ func backupCmd(args []string) error {
 	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
 	db := fs.String("db", env("REWRAP_DB", "rewrap.db"), "SQLite database file, or a postgres:// URL")
 	out := fs.String("o", "", "write the backup to this file (- for standard output)")
+	auditKey := fs.String("audit-key", os.Getenv("REWRAP_AUDIT_KEY_FILE"), "the server's audit key, which authenticates the backup (default: <db>.audit-key)")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(), `Usage: rewrap-server backup --db DB -o FILE
 
 Writes a consistent copy of the database while the server keeps running.
-The backup does not hold the audit key (--audit-key, or <db>.audit-key),
-which also protects secrets stored in the database: back it up separately.
+The backup is authenticated with the audit key (--audit-key, or
+<db>.audit-key) but does not hold it. The key also protects secrets stored
+in the database: back it up separately, in your secret store.
 
 `)
 		fs.PrintDefaults()
@@ -38,6 +40,10 @@ which also protects secrets stored in the database: back it up separately.
 	if *out == "" {
 		fs.Usage()
 		return errors.New("-o is required")
+	}
+	key, err := server.ReadAuditKey(*auditKey, *db)
+	if err != nil {
+		return fmt.Errorf("%w: the backup is authenticated with the server's audit key; pass --audit-key", err)
 	}
 	var w io.Writer = os.Stdout
 	var tmp *os.File
@@ -50,7 +56,7 @@ which also protects secrets stored in the database: back it up separately.
 		defer os.Remove(tmp.Name())
 		w = tmp
 	}
-	st, err := server.Backup(context.Background(), *db, w, rewrap.Version)
+	st, err := server.Backup(context.Background(), *db, w, rewrap.Version, key)
 	if err != nil {
 		return err
 	}

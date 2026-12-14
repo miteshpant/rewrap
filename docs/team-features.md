@@ -124,7 +124,14 @@ emails current, and remove access the moment someone leaves or changes team,
 with SCIM 2.0. Group memberships decide each person's role and scope, with
 the same `role_map` and `access` grants as single sign-on. People still sign
 in with single sign-on; their first sign-in links to the account SCIM made
-(by email).
+(by email). Someone who already has an account from single sign-on keeps
+it: SCIM takes it over, so its deprovisioning reaches it.
+
+Linking by email trusts the identity provider to verify emails: anyone it
+lets sign in with a provisioned person's email gets that person's account.
+Keep `email_verified_claim` on and limit sign-in to your domains
+(`allowed_domains`). An account SCIM manages is never disabled or changed by
+a sign-in; SCIM alone decides its access.
 
 ```json
 {

@@ -94,11 +94,13 @@ servers keep running. It reads one snapshot, so a backup never mixes data
 from before and after a write. On SQLite it does not block the server.
 
 ```bash
-rewrap-server backup --db "$REWRAP_DB" -o rewrap-$(date +%F).rwb
+rewrap-server backup --db "$REWRAP_DB" --audit-key /etc/rewrap/audit.key -o rewrap-$(date +%F).rwb
 ```
 
 The file is compressed, readable only by its owner, and ends with a
-checksum. It holds everything in the database (inventory, scan history,
+checksum and an HMAC under the audit key: a backup changed after it was
+made, or made with another key, is refused at restore, as is one whose
+audit log does not verify. Each restore is recorded in the audit log. It holds everything in the database (inventory, scan history,
 jobs, agents, policies, applications, users and the audit log) except the
 findings index, which a restore rebuilds.
 
@@ -116,7 +118,7 @@ of history is a reasonable start. For example, with systemd:
 Type=oneshot
 User=rewrap
 EnvironmentFile=/etc/rewrap/backup.env
-ExecStart=/bin/sh -c 'rewrap-server backup --db "$REWRAP_DB" -o /var/backups/rewrap/rewrap-$(date +%%F).rwb && find /var/backups/rewrap -name "*.rwb" -mtime +30 -delete'
+ExecStart=/bin/sh -c 'rewrap-server backup --db "$REWRAP_DB" --audit-key /etc/rewrap/audit.key -o /var/backups/rewrap/rewrap-$(date +%%F).rwb && find /var/backups/rewrap -name "*.rwb" -mtime +30 -delete'
 
 # /etc/systemd/system/rewrap-backup.timer
 [Timer]

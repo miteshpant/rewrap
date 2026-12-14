@@ -1,9 +1,11 @@
 package server
 
 import (
+	"context"
 	"database/sql"
 	"strconv"
 	"strings"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // PostgreSQL
 	_ "modernc.org/sqlite"
@@ -128,13 +130,51 @@ func (d *DB) ddl(q string) string {
 // ExecSchema runs schema statements (separated by semicolons), adapted to
 // the dialect. Extensions use it for their own tables.
 func (d *DB) ExecSchema(schema string) error {
-	for _, st := range strings.Split(schema, ";") {
-		if strings.TrimSpace(st) == "" {
-			continue
+	return d.WithSchemaLock(func(exec func(string) error) error {
+		for _, st := range strings.Split(schema, ";") {
+			if strings.TrimSpace(st) == "" {
+				continue
+			}
+			if err := exec(d.ddl(st)); err != nil {
+				return err
+			}
 		}
-		if _, err := d.DB.Exec(d.ddl(st)); err != nil {
+		return nil
+	})
+}
+
+// schemaLock is the PostgreSQL advisory lock that serializes schema
+// changes: servers starting together on one database would otherwise
+// deadlock creating the same tables and indexes.
+const schemaLock = 7271652
+
+// WithSchemaLock runs f with schema changes serialized across every server
+// sharing the database. exec runs a statement on the locked connection.
+// With SQLite there is one writer already.
+func (d *DB) WithSchemaLock(f func(exec func(string) error) error) error {
+	if !d.pg {
+		return f(func(q string) error { _, err := d.DB.Exec(q); return err })
+	}
+	ctx := context.Background()
+	conn, err := d.DB.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	// Poll rather than block in pg_advisory_lock: a session blocked in a
+	// statement holds a snapshot, and CREATE INDEX CONCURRENTLY, run under
+	// this lock, waits for every such statement to end, which would never
+	// happen.
+	for delay := 10 * time.Millisecond; ; delay = min(2*delay, time.Second) {
+		var got bool
+		if err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock($1)`, schemaLock).Scan(&got); err != nil {
 			return err
 		}
+		if got {
+			break
+		}
+		time.Sleep(delay)
 	}
-	return nil
+	defer conn.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, schemaLock)
+	return f(func(q string) error { _, err := conn.ExecContext(ctx, q); return err })
 }

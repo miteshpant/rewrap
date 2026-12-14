@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"compress/gzip"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
@@ -52,6 +53,9 @@ type backupEnd struct {
 	End    bool           `json:"end"`
 	Rows   map[string]int `json:"rows"`
 	SHA256 string         `json:"sha256"`
+	// HMAC is an HMAC-SHA256 under the audit key of everything before the
+	// closing line: only the key's holder can make a backup that restores.
+	HMAC string `json:"hmac"`
 }
 
 // derived tables are rebuilt from others and left out of backups.
@@ -74,8 +78,13 @@ func (b BackupStats) Total() int {
 // Backup writes a consistent copy of the database at dbPath to w while the
 // server keeps running: one read transaction (a snapshot) on PostgreSQL,
 // and on SQLite a read of the write-ahead log's snapshot that does not
-// block writers. version is recorded in the header.
-func Backup(ctx context.Context, dbPath string, w io.Writer, version string) (BackupStats, error) {
+// block writers. version is recorded in the header. key is the server's
+// audit key (ReadAuditKey): it authenticates the backup, so a changed
+// backup is refused at restore even if its checksum was recomputed.
+func Backup(ctx context.Context, dbPath string, w io.Writer, version string, key []byte) (BackupStats, error) {
+	if len(key) < 16 {
+		return BackupStats{}, errors.New("backup: the audit key is needed to authenticate the backup")
+	}
 	var db *sql.DB
 	var err error
 	pg := IsPostgres(dbPath)
@@ -110,7 +119,8 @@ func Backup(ctx context.Context, dbPath string, w io.Writer, version string) (Ba
 
 	gz := gzip.NewWriter(w)
 	h := sha256.New()
-	bw := bufio.NewWriterSize(io.MultiWriter(gz, h), 1<<20)
+	mac := hmac.New(sha256.New, key)
+	bw := bufio.NewWriterSize(io.MultiWriter(gz, h, mac), 1<<20)
 	line := func(v any) error {
 		b, err := json.Marshal(v)
 		if err != nil {
@@ -174,7 +184,7 @@ func Backup(ctx context.Context, dbPath string, w io.Writer, version string) (Ba
 	if err := bw.Flush(); err != nil {
 		return stats, err
 	}
-	end, _ := json.Marshal(backupEnd{End: true, Rows: stats.Rows, SHA256: hex.EncodeToString(h.Sum(nil))})
+	end, _ := json.Marshal(backupEnd{End: true, Rows: stats.Rows, SHA256: hex.EncodeToString(h.Sum(nil)), HMAC: hex.EncodeToString(mac.Sum(nil))})
 	gz.Write(append(end, '\n'))
 	return stats, gz.Close()
 }
@@ -187,7 +197,9 @@ type RestoreOptions struct {
 }
 
 // Restore replaces the database's contents with a backup, in one
-// transaction: if the backup is damaged or incomplete, nothing changes.
+// transaction: if the backup is damaged, incomplete, not made with this
+// server's audit key, or holds an audit log that does not verify, nothing
+// changes. A restore is recorded in the audit log.
 // The server must have been created with the same extensions as the one
 // backed up, so every table exists. The findings index is rebuilt.
 func (s *Server) Restore(ctx context.Context, r io.Reader, o RestoreOptions) (BackupStats, error) {
@@ -209,7 +221,9 @@ func (s *Server) Restore(ctx context.Context, r io.Reader, o RestoreOptions) (Ba
 	}
 	defer gz.Close()
 	br := bufio.NewReaderSize(gz, 1<<20)
-	h := sha256.New()
+	sum := sha256.New()
+	mac := hmac.New(sha256.New, s.auditKey)
+	h := io.MultiWriter(sum, mac)
 	next := func() ([]byte, error) {
 		b, err := br.ReadBytes('\n')
 		if err != nil {
@@ -318,8 +332,11 @@ func (s *Server) Restore(ctx context.Context, r io.Reader, o RestoreOptions) (Ba
 			break
 		}
 	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != end.SHA256 {
+	if got := hex.EncodeToString(sum.Sum(nil)); got != end.SHA256 {
 		return stats, errors.New("restore: the backup is damaged (its checksum does not match); nothing was restored")
+	}
+	if want, err := hex.DecodeString(end.HMAC); err != nil || !hmac.Equal(want, mac.Sum(nil)) {
+		return stats, errors.New("restore: the backup was not made with this audit key, or was changed after it was made; nothing was restored (use --audit-key with the backed-up server's key)")
 	}
 	for t, n := range end.Rows {
 		if stats.Rows[t] != n {
@@ -336,9 +353,16 @@ func (s *Server) Restore(ctx context.Context, r io.Reader, o RestoreOptions) (Ba
 	if _, err := tx.Exec(`UPDATE scans SET indexed = 0 WHERE id IN (SELECT s.id FROM scans s WHERE ` + latestCond + `)`); err != nil {
 		return stats, err
 	}
+	// The restored audit log must verify before anything is committed.
+	if ok, bad, err := s.verifyAudit(tx); err != nil {
+		return stats, fmt.Errorf("restore: checking the audit log: %w", err)
+	} else if !ok {
+		return stats, fmt.Errorf("restore: the backup's audit log does not verify (first bad entry %d); nothing was restored", bad)
+	}
 	if err := tx.Commit(); err != nil {
 		return stats, fmt.Errorf("restore: %w", err)
 	}
+	s.Audit("rewrap-server", "backup.restore", "", fmt.Sprintf("restored %d rows from a backup made by %s at %s", stats.Total(), hdr.Rewrap, hdr.Created.Format(time.RFC3339)))
 	s.setSetting("findings_index", "latest")
 	if err := s.backfillFindings(); err != nil {
 		return stats, fmt.Errorf("restore: rebuilding the findings index: %w", err)

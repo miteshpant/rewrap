@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http/httptest"
@@ -38,8 +40,12 @@ func TestBackupRestore(t *testing.T) {
 	h.json("PUT", "/api/v1/setup", admin, map[string]any{"org_name": "Example Corp"}, nil, 200)
 	src, srcKey := h.s.cfg.DBPath, keyFile(h.s.cfg.DBPath, h.s.cfg.AuditKeyFile)
 
+	key, err := ReadAuditKey(srcKey, src)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var buf bytes.Buffer
-	st, err := Backup(context.Background(), src, &buf, "test")
+	st, err := Backup(context.Background(), src, &buf, "test", key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +88,9 @@ func TestBackupRestore(t *testing.T) {
 			d.srv = srv
 			for p, w := range want {
 				_, b := d.do("GET", p, admin, nil)
+				if p == "/api/v1/audit" {
+					b = withoutRestoreEntries(t, b)
+				}
 				if !jsonEqual(string(b), w) {
 					t.Errorf("%s differs after restore:\n got %s\nwant %s", p, b, w)
 				}
@@ -107,7 +116,7 @@ func TestRestoreRejectsDamage(t *testing.T) {
 	h := newHarness(t)
 	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskCritical), nil, 201)
 	var buf bytes.Buffer
-	if _, err := Backup(context.Background(), h.s.cfg.DBPath, &buf, "test"); err != nil {
+	if _, err := Backup(context.Background(), h.s.cfg.DBPath, &buf, "test", h.s.auditKey); err != nil {
 		t.Fatal(err)
 	}
 	zr, _ := gzip.NewReader(&buf)
@@ -122,7 +131,17 @@ func TestRestoreRejectsDamage(t *testing.T) {
 	tampered := bytes.Replace(plain, []byte(`/a/a.gpg`), []byte(`/a/x.gpg`), 1)
 	lines := bytes.Split(bytes.TrimSpace(plain), []byte("\n"))
 	cut := bytes.Join(lines[:len(lines)-2], []byte("\n"))
-	for name, b := range map[string][]byte{"tampered": recompress(tampered), "cut short": recompress(append(cut, '\n')), "not a backup": []byte("hello")} {
+	// A forger without the audit key recomputes the checksum.
+	forgedLines := bytes.Split(bytes.TrimSpace(tampered), []byte("\n"))
+	body := append(bytes.Join(forgedLines[:len(forgedLines)-1], []byte("\n")), '\n')
+	var end backupEnd
+	json.Unmarshal(forgedLines[len(forgedLines)-1], &end)
+	sum := sha256.Sum256(body)
+	end.SHA256 = hex.EncodeToString(sum[:])
+	endLine, _ := json.Marshal(end)
+	forged := append(append(body, endLine...), '\n')
+	cases := map[string][]byte{"tampered": recompress(tampered), "re-checksummed": recompress(forged), "cut short": recompress(append(cut, '\n')), "not a backup": []byte("hello")}
+	for name, b := range cases {
 		dst, err := New(Config{DBPath: filepath.Join(t.TempDir(), "r.db"), AuditKeyFile: keyFile(h.s.cfg.DBPath, h.s.cfg.AuditKeyFile), AdminToken: admin})
 		if err != nil {
 			t.Fatal(err)
@@ -137,6 +156,47 @@ func TestRestoreRejectsDamage(t *testing.T) {
 		}
 		dst.Close()
 	}
+}
+
+// A backup whose audit log was edited, with the backup then re-signed by
+// someone holding the key, still restores nothing: the log must verify.
+func TestRestoreRefusesBadAuditLog(t *testing.T) {
+	h := newHarness(t)
+	h.s.Audit("alice", "x", "t", "original")
+	h.s.DB().Exec(`UPDATE audit SET details = 'edited' WHERE details = 'original'`)
+	var buf bytes.Buffer
+	if _, err := Backup(context.Background(), h.s.cfg.DBPath, &buf, "test", h.s.auditKey); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := New(Config{DBPath: filepath.Join(t.TempDir(), "r.db"), AuditKeyFile: keyFile(h.s.cfg.DBPath, h.s.cfg.AuditKeyFile), AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+	if _, err := dst.Restore(context.Background(), &buf, RestoreOptions{}); err == nil || !strings.Contains(err.Error(), "does not verify") {
+		t.Fatalf("restore of an edited audit log: %v", err)
+	}
+	var n int
+	dst.DB().QueryRow(`SELECT COUNT(*) FROM audit`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d audit rows restored", n)
+	}
+}
+
+// withoutRestoreEntries drops the entry a restore adds to the audit log.
+func withoutRestoreEntries(t *testing.T, b []byte) []byte {
+	var es []map[string]any
+	if err := json.Unmarshal(b, &es); err != nil {
+		return b
+	}
+	out := es[:0]
+	for _, e := range es {
+		if e["action"] != "backup.restore" {
+			out = append(out, e)
+		}
+	}
+	nb, _ := json.Marshal(out)
+	return nb
 }
 
 func jsonEqual(a, b string) bool {

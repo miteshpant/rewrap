@@ -20,7 +20,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -102,23 +104,49 @@ func (c Config) Validate() error {
 		if t.DB == "" {
 			return fmt.Errorf("tenants: %s: db is required", t.ID)
 		}
-		if o, ok := dbs[t.DB]; ok {
+		if o, ok := dbs[dbKey(t.DB)]; ok {
 			return fmt.Errorf("tenants: %s and %s share a database: each tenant needs its own", o, t.ID)
 		}
-		dbs[t.DB] = t.ID
+		dbs[dbKey(t.DB)] = t.ID
 		if server.IsPostgres(t.DB) && t.AuditKey == "" {
 			return fmt.Errorf("tenants: %s: audit_key is required with PostgreSQL", t.ID)
 		}
 	}
-	keys := map[string]string{}
+	// Nothing that grants access may be shared: a tenant's audit key, team
+	// configuration (which holds its SCIM token and single sign-on) and
+	// admin token are its own, and none is the MSP's token.
+	keys, confs, tokens := map[string]string{}, map[string]string{}, map[string]string{}
+	token := func(env, owner string) error {
+		v := os.Getenv(env)
+		if v == "" {
+			return nil
+		}
+		if o, ok := tokens[v]; ok {
+			return fmt.Errorf("tenants: %s and %s use the same token: each needs its own", o, owner)
+		}
+		tokens[v] = owner
+		return nil
+	}
 	for _, t := range c.Tenants {
-		if t.AuditKey == "" {
-			continue
+		if t.AuditKey != "" {
+			k := fileKey(t.AuditKey)
+			if o, ok := keys[k]; ok {
+				return fmt.Errorf("tenants: %s and %s share an audit key: each tenant needs its own", o, t.ID)
+			}
+			keys[k] = t.ID
 		}
-		if o, ok := keys[t.AuditKey]; ok {
-			return fmt.Errorf("tenants: %s and %s share an audit key: each tenant needs its own", o, t.ID)
+		if t.EEConfig != "" {
+			k := fileKey(t.EEConfig)
+			if o, ok := confs[k]; ok {
+				return fmt.Errorf("tenants: %s and %s share a team configuration (ee_config): each tenant needs its own, so a SCIM token or sign-in for one cannot reach the other", o, t.ID)
+			}
+			confs[k] = t.ID
 		}
-		keys[t.AuditKey] = t.ID
+		if t.AdminTokenEnv != "" {
+			if err := token(t.AdminTokenEnv, t.ID); err != nil {
+				return err
+			}
+		}
 	}
 	if c.MSP != nil {
 		if c.MSP.Host == "" || c.MSP.TokenEnv == "" {
@@ -127,8 +155,39 @@ func (c Config) Validate() error {
 		if o, ok := hosts[strings.ToLower(c.MSP.Host)]; ok {
 			return fmt.Errorf("tenants: the MSP host is also %s's", o)
 		}
+		if err := token(c.MSP.TokenEnv, "the MSP view"); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// fileKey names a file the same however its path is written.
+func fileKey(p string) string {
+	if a, err := filepath.Abs(p); err == nil {
+		p = a
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		p = r
+	}
+	return filepath.Clean(p)
+}
+
+// dbKey names a database the same however it is written: a SQLite file by
+// its path, a PostgreSQL database by host, port and name.
+func dbKey(db string) string {
+	if !server.IsPostgres(db) {
+		return "file:" + fileKey(db)
+	}
+	u, err := url.Parse(db)
+	if err != nil {
+		return db
+	}
+	port := u.Port()
+	if port == "" {
+		port = "5432"
+	}
+	return "pg:" + strings.ToLower(u.Hostname()) + ":" + port + "/" + strings.TrimPrefix(u.Path, "/")
 }
 
 // Router sends each request to its tenant's server.

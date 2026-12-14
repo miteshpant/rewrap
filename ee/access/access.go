@@ -48,13 +48,16 @@ func Validate(gs []Grant) error {
 
 // Resolve returns the access a person's groups give. orgRoles maps groups
 // to organization-wide roles (single sign-on's role_map); defaultRole
-// applies to everyone. An empty role means no access.
+// applies to people no role_map entry or grant matches. An empty role means
+// no access.
 func Resolve(groups []string, orgRoles map[string]string, grants []Grant, defaultRole string) (role string, scope *api.Scope) {
 	in := map[string]bool{}
 	for _, g := range groups {
 		in[g] = true
 	}
-	org := defaultRole
+	// The default role applies only to people no grant matches: it must
+	// not widen someone a scoped grant limits to their applications.
+	org := ""
 	better := func(cur, r string) string {
 		if api.RoleRank(r) > api.RoleRank(cur) {
 			return r
@@ -88,7 +91,7 @@ func Resolve(groups []string, orgRoles map[string]string, grants []Grant, defaul
 		return org, nil
 	}
 	if scoped == "" {
-		return "", nil
+		return defaultRole, nil
 	}
 	return scoped, &api.Scope{Systems: sorted(systems), BusinessUnits: sorted(units)}
 }

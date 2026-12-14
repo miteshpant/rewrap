@@ -51,3 +51,15 @@ func TestValidate(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// The default role does not widen a scoped grant.
+func TestDefaultRoleDoesNotWidenScope(t *testing.T) {
+	grants := []Grant{{Group: "payroll-team", Role: "operator", Systems: []string{"payroll"}}}
+	role, sc := Resolve([]string{"payroll-team"}, nil, grants, "viewer")
+	if role != "operator" || sc == nil || len(sc.Systems) != 1 {
+		t.Fatalf("scoped person got %q %+v", role, sc)
+	}
+	if role, sc := Resolve([]string{"other"}, nil, grants, "viewer"); role != "viewer" || sc != nil {
+		t.Fatalf("unmatched person got %q %+v", role, sc)
+	}
+}

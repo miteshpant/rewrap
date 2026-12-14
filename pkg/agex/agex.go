@@ -88,6 +88,22 @@ func unarmor(data []byte) []byte {
 	return b
 }
 
+// RecipientCount counts the recipient stanzas in an age file's header
+// (binary or armored), passphrase stanzas included.
+func RecipientCount(data []byte) int {
+	data = unarmor(data)
+	n := 0
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		if bytes.HasPrefix(line, []byte("---")) {
+			break
+		}
+		if bytes.HasPrefix(line, []byte("-> ")) {
+			n++
+		}
+	}
+	return n
+}
+
 // IsPostQuantum reports whether every recipient stanza of an age file
 // (binary or armored) is the ML-KEM-768 + X25519 hybrid. Passphrase (scrypt)
 // files are not recipient-key files and report false.

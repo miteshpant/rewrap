@@ -38,8 +38,8 @@ d = json.load(sys.stdin)
 def strip(x):  # what depends on the clock, not on the data
     if isinstance(x, dict):
         return {k: strip(v) for k, v in x.items() if k not in ("online",)}
-    if isinstance(x, list):
-        return [strip(v) for v in x]
+    if isinstance(x, list):  # a restore adds its own audit entry
+        return [strip(v) for v in x if not (isinstance(v, dict) and v.get("action") == "backup.restore")]
     return x
 json.dump(strip(d), sys.stdout, sort_keys=True, indent=1)' >"$2/$(echo "$v" | tr / _).json"; done
 }
@@ -85,11 +85,22 @@ open(sys.argv[2], "wb").write(gzip.compress(b))
 EOF
 if "$bin" restore --db "$work/bad.db" --audit-key "$work/a.db.audit-key" -i "$work/bad.rwb" 2>"$work/bad.err"; then fail "a tampered backup was restored"; fi
 grep -q "damaged" "$work/bad.err" || { cat "$work/bad.err"; fail "unexpected error for a tampered backup"; }
+# A backup changed and given a new checksum is refused: only the audit
+# key's holder can make one that restores.
+python3 - "$work/a.rwb" "$work/forged.rwb" <<'EOF'
+import gzip, hashlib, json, sys
+lines = gzip.decompress(open(sys.argv[1], "rb").read()).replace(b"Drill Corp", b"Evil Corp").split(b"\n")
+body, end = lines[:-2], json.loads(lines[-2])
+end["sha256"] = hashlib.sha256(b"".join(l + b"\n" for l in body)).hexdigest()
+open(sys.argv[2], "wb").write(gzip.compress(b"".join(l + b"\n" for l in body) + json.dumps(end).encode() + b"\n"))
+EOF
+if "$bin" restore --db "$work/forged.db" --audit-key "$work/a.db.audit-key" -i "$work/forged.rwb" 2>"$work/forged.err"; then fail "a re-checksummed backup was restored"; fi
+grep -q "not made with this audit key" "$work/forged.err" || { cat "$work/forged.err"; fail "unexpected error for a forged backup"; }
 # A wrong audit key is reported.
 head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$work/wrong.key"; chmod 600 "$work/wrong.key"
 if "$bin" restore --db "$work/wrong.db" --audit-key "$work/wrong.key" -i "$work/a.rwb" 2>"$work/wrong.err"; then fail "restore with the wrong audit key passed"; fi
 grep -q "audit-key" "$work/wrong.err" || { cat "$work/wrong.err"; fail "wrong key not explained"; }
-echo "damaged backup and wrong audit key: refused with a reason"
+echo "damaged backup, forged backup and wrong audit key: refused with a reason"
 
 # PostgreSQL: SQLite backup into PostgreSQL, and back again.
 if [ -n "${REWRAP_TEST_POSTGRES:-}" ]; then
@@ -101,7 +112,7 @@ if [ -n "${REWRAP_TEST_POSTGRES:-}" ]; then
   snapshot 18303 "$work/postgres"
   diff -r "$work/want" "$work/postgres" || fail "restored PostgreSQL server differs"
   verify_audit 18303
-  "$bin" backup --db "$pg" -o "$work/pg.rwb"
+  "$bin" backup --db "$pg" --audit-key "$work/a.db.audit-key" -o "$work/pg.rwb"
   "$bin" restore --db "$work/back.db" --audit-key "$work/a.db.audit-key" -i "$work/pg.rwb"
   start 18304 "$work/back.db" "$work/a.db.audit-key"
   snapshot 18304 "$work/roundtrip"

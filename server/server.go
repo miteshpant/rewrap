@@ -171,6 +171,10 @@ func New(cfg Config) (*Server, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := s.ensureAuditHead(entries); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("server: sealing the audit log: %w", err)
+	}
 	if err := s.bootstrapAdmin(); err != nil {
 		db.Close()
 		return nil, err
@@ -222,6 +226,13 @@ var migrations = []string{
 // (shipped with PostgreSQL, and offered by the major managed services);
 // without it, search still works by reading every finding.
 func (s *Server) searchIndex() {
+	// Under the schema lock, so servers starting together build it once and
+	// no migration changes the table meanwhile. The first build on a large
+	// inventory takes minutes; a server starting meanwhile waits for it.
+	s.db.WithSchemaLock(func(func(string) error) error { s.buildSearchIndex(); return nil })
+}
+
+func (s *Server) buildSearchIndex() {
 	if _, err := s.db.DB.Exec(`CREATE EXTENSION IF NOT EXISTS pg_trgm`); err != nil {
 		s.log.Info("inventory search without a trigram index: the pg_trgm extension is not available", "err", err)
 		return
@@ -241,12 +252,14 @@ func (s *Server) searchIndex() {
 }
 
 func migrateSchema(db *DB) error {
-	for _, m := range migrations {
-		if _, err := db.DB.Exec(db.ddl(m)); err != nil && !strings.Contains(err.Error(), "duplicate column") {
-			return err
+	return db.WithSchemaLock(func(exec func(string) error) error {
+		for _, m := range migrations {
+			if err := exec(db.ddl(m)); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+				return err
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // Close closes the database.
@@ -493,6 +506,22 @@ func auditHashV2(prev string, seq int64, ts, actor, action, target, details stri
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// ReadAuditKey reads an existing audit key: from path, or <dbPath>.audit-key.
+func ReadAuditKey(path, dbPath string) ([]byte, error) {
+	if path == "" {
+		path = dbPath + ".audit-key"
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("audit key: %w", err)
+	}
+	k, err := hex.DecodeString(strings.TrimSpace(string(b)))
+	if err != nil || len(k) < 16 {
+		return nil, fmt.Errorf("audit key %s must hold the key in hex", path)
+	}
+	return k, nil
+}
+
 func loadAuditKey(cfg Config, existing int) ([]byte, error) {
 	path := cfg.AuditKeyFile
 	if path == "" {
@@ -515,6 +544,22 @@ func loadAuditKey(cfg Config, existing int) ([]byte, error) {
 		return nil, fmt.Errorf("server: audit key %s: %w", path, err)
 	}
 	return k, nil
+}
+
+// ensureAuditHead seals the audit log when it has no sealed head: an empty
+// log gets a sealed empty head, and a log written by a version before
+// sealing is adopted with an entry saying so (which a forwarded copy of the
+// log shows). From then on VerifyAudit treats a missing head as tampering.
+func (s *Server) ensureAuditHead(entries int) error {
+	head, err := s.setting("audit_head")
+	if err != nil || head != "" {
+		return err
+	}
+	if entries == 0 {
+		_, err := s.db.Exec(`INSERT INTO settings(key, value) VALUES('audit_head', ?) ON CONFLICT(key) DO NOTHING`, s.headSeal(0, zeroHash))
+		return err
+	}
+	return s.appendAudit("rewrap-server", "audit.sealed", "", fmt.Sprintf("sealing started; %d earlier entries adopted", entries))
 }
 
 // headSeal authenticates the newest audit entry with the audit key.
@@ -598,15 +643,27 @@ func (s *Server) appendAudit(actor, action, target, details string) error {
 // edits, deletions in the middle and deletions of the newest entries are
 // detected. Someone holding both the database and the audit key can still
 // rewrite history: forward the log to a SIEM to keep an external copy.
+//
+// A missing head fails: every server seals the log when it starts. A copy
+// of the whole database from earlier (a rollback) still verifies; only an
+// external copy of the log, such as a SIEM's, shows that.
 func (s *Server) VerifyAudit() (ok bool, badSeq int64, err error) {
-	rows, err := s.db.Query(`SELECT seq, ts, actor, action, COALESCE(target,''), COALESCE(details,''), prev_hash, hash, hv FROM audit ORDER BY seq`)
+	return s.verifyAudit(s.db)
+}
+
+type querier interface {
+	Query(q string, a ...any) (*sql.Rows, error)
+	QueryRow(q string, a ...any) *sql.Row
+}
+
+func (s *Server) verifyAudit(q querier) (ok bool, badSeq int64, err error) {
+	rows, err := q.Query(`SELECT seq, ts, actor, action, COALESCE(target,''), COALESCE(details,''), prev_hash, hash, hv FROM audit ORDER BY seq`)
 	if err != nil {
 		return false, 0, err
 	}
 	defer rows.Close()
 	prev := zeroHash
 	var expect int64 = 1
-	sealed := false
 	for rows.Next() {
 		var seq int64
 		var hv int
@@ -616,7 +673,7 @@ func (s *Server) VerifyAudit() (ok bool, badSeq int64, err error) {
 		}
 		want := auditHash(prev, seq, ts, actor, action, target, details)
 		if hv >= 2 {
-			want, sealed = auditHashV2(prev, seq, ts, actor, action, target, details), true
+			want = auditHashV2(prev, seq, ts, actor, action, target, details)
 		}
 		if seq != expect || p != prev || want != h {
 			return false, seq, nil
@@ -626,12 +683,12 @@ func (s *Server) VerifyAudit() (ok bool, badSeq int64, err error) {
 	if err := rows.Err(); err != nil {
 		return false, 0, err
 	}
-	head, _ := s.setting("audit_head")
-	switch {
-	case head == "" && !sealed:
-		return true, 0, nil // a log written before sealing existed
-	case head != s.headSeal(expect-1, prev):
-		return false, expect, nil // newest entries deleted, or the head was forged
+	var head string
+	if err := q.QueryRow(`SELECT value FROM settings WHERE key = 'audit_head'`).Scan(&head); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, 0, err
+	}
+	if !hmac.Equal([]byte(head), []byte(s.headSeal(expect-1, prev))) {
+		return false, expect, nil // head missing or forged, or newest entries deleted
 	}
 	return true, 0, nil
 }

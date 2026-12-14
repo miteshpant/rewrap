@@ -991,3 +991,58 @@ func TestAuditKeyMustMatchTheLog(t *testing.T) {
 		t.Fatalf("malformed key: %v", err)
 	}
 }
+
+// Deleting the sealed head, with or without the newest entries, is
+// detected; a log from before sealing is adopted once, with an entry.
+func TestAuditHeadRequired(t *testing.T) {
+	h := newHarness(t)
+	if ok, _, err := h.s.VerifyAudit(); !ok || err != nil {
+		t.Fatalf("empty sealed log: ok=%v err=%v", ok, err)
+	}
+	h.s.Audit("alice", "x", "t", "")
+	h.s.DB().Exec(`DELETE FROM settings WHERE key = 'audit_head'`)
+	if ok, _, _ := h.s.VerifyAudit(); ok {
+		t.Fatal("a missing head went undetected")
+	}
+	h.s.DB().Exec(`DELETE FROM audit`)
+	if ok, _, _ := h.s.VerifyAudit(); ok {
+		t.Fatal("deleting the whole log and its head went undetected")
+	}
+
+	// A log written before sealing existed: unsealed rows, no head.
+	db, key := servertest.DB(t)
+	old, err := New(Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.DB().Exec(`DELETE FROM settings WHERE key = 'audit_head'`)
+	ts := time.Now().UTC().Format(time.RFC3339Nano)
+	hash := auditHash(zeroHash, 1, ts, "bob", "y", "", "")
+	old.DB().Exec(`INSERT INTO audit(seq, ts, actor, action, target, details, prev_hash, hash, hv) VALUES(1,?,?,?,?,?,?,?,1)`, ts, "bob", "y", "", "", zeroHash, hash)
+	old.Close()
+	re, err := New(Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer re.Close()
+	if ok, bad, err := re.VerifyAudit(); !ok || err != nil {
+		t.Fatalf("adopted log: ok=%v bad=%d err=%v", ok, bad, err)
+	}
+	var action string
+	re.DB().QueryRow(`SELECT action FROM audit ORDER BY seq DESC LIMIT 1`).Scan(&action)
+	if action != "audit.sealed" {
+		t.Fatalf("adoption not recorded: newest entry %q", action)
+	}
+}
+
+func TestCleanLocation(t *testing.T) {
+	for loc, want := range map[string]bool{
+		"/data": true, "/data/": true, "/": true, "s3://bucket": true, "s3://bucket/": true, "s3://bucket/a/b": true,
+		"/data/./x": false, "/data//x": false, "/data/x/..": false, "/data/x/.": false, "s3://bucket//a": false,
+		"s3://bucket/a/../b": false, "": false, "C:\\data": false,
+	} {
+		if got := cleanLocation(loc); got != want {
+			t.Errorf("cleanLocation(%q) = %v, want %v", loc, got, want)
+		}
+	}
+}
