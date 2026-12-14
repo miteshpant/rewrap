@@ -315,3 +315,44 @@ func TestSharedPlaces(t *testing.T) {
 		t.Fatalf("specific pattern: %+v %+v", p.Shared, p.Items[0])
 	}
 }
+
+// A plan limited to its top items counts and ranks exactly like the full
+// plan: only the item list is cut.
+func TestBuildSeqLimitsItemsOnly(t *testing.T) {
+	var results []*scan.Result
+	risks := []algo.Risk{algo.RiskNone, algo.RiskLow, algo.RiskMedium, algo.RiskHigh, algo.RiskCritical}
+	for r := 0; r < 4; r++ {
+		res := &scan.Result{Source: fmt.Sprintf("src%d", r)}
+		for i := 0; i < 250; i++ {
+			loc := fmt.Sprintf("s3://backups/payroll/%d/%d.gpg", r, i)
+			if i%3 == 0 {
+				loc = fmt.Sprintf("/srv/other/%d/%d.gpg", r, i)
+			}
+			rk := risks[(i*7+r)%len(risks)]
+			res.Findings = append(res.Findings, f(loc, rk, rk != algo.RiskNone, ""))
+		}
+		results = append(results, res)
+	}
+	ex := []Exception{{ID: "EX-1", Pattern: "/srv/other/1/", Reason: "decommissioning", Approver: "ciso@example.com", Expires: "2027-12-31"}}
+	full := Build(results, systems(), ex, now)
+	lim := BuildSeq(func(yield func(*scan.Result) bool) {
+		for _, r := range results {
+			if !yield(r) {
+				return
+			}
+		}
+	}, systems(), ex, now, BuildOptions{MaxItems: 37})
+	if !lim.ItemsLimited || lim.ItemsTotal != 1000 || len(lim.Items) != 37 || full.ItemsLimited || full.ItemsTotal != 1000 {
+		t.Fatalf("limited=%v total=%d items=%d; full limited=%v total=%d", lim.ItemsLimited, lim.ItemsTotal, len(lim.Items), full.ItemsLimited, full.ItemsTotal)
+	}
+	for i := range lim.Items {
+		if lim.Items[i].Finding.Location != full.Items[i].Finding.Location {
+			t.Fatalf("item %d: %s, want %s", i, lim.Items[i].Finding.Location, full.Items[i].Finding.Location)
+		}
+	}
+	a, _ := json.Marshal([]any{full.Totals, full.Systems, full.TopRisks, full.Unowned, full.Exceptions})
+	b, _ := json.Marshal([]any{lim.Totals, lim.Systems, lim.TopRisks, lim.Unowned, lim.Exceptions})
+	if !bytes.Equal(a, b) {
+		t.Fatalf("totals, systems or top risks differ:\n%s\n%s", a, b)
+	}
+}

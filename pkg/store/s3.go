@@ -160,32 +160,73 @@ type attrs struct {
 }
 
 // currentAttrs reads the attributes of an existing object (nil if none).
-func (s *S3) currentAttrs(ctx context.Context, key string) *attrs {
+// When they cannot be read, the object is not replaced: writing it with
+// the bucket's defaults would silently drop its encryption key, metadata,
+// lock or tags.
+func (s *S3) currentAttrs(ctx context.Context, key string) (*attrs, error) {
 	h, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(s.prefix + key)})
 	if err != nil {
-		return nil
+		var nf *types.NotFound
+		var ae interface{ ErrorCode() string }
+		if errors.As(err, &nf) || (errors.As(err, &ae) && (ae.ErrorCode() == "NotFound" || ae.ErrorCode() == "NoSuchKey")) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("cannot read the object's attributes, so it was not replaced: %w", err)
 	}
 	a := &attrs{contentType: h.ContentType, contentEncoding: h.ContentEncoding, contentDisposition: h.ContentDisposition,
 		contentLanguage: h.ContentLanguage, cacheControl: h.CacheControl, metadata: h.Metadata, storageClass: types.StorageClass(h.StorageClass),
 		sse: h.ServerSideEncryption, kmsKey: h.SSEKMSKeyId, bucketKey: h.BucketKeyEnabled,
 		lockMode: types.ObjectLockMode(h.ObjectLockMode), lockUntil: h.ObjectLockRetainUntilDate, legalHold: h.ObjectLockLegalHoldStatus}
-	if t, err := s.client.GetObjectTagging(ctx, &s3.GetObjectTaggingInput{Bucket: aws.String(s.bucket), Key: aws.String(s.prefix + key)}); err == nil && len(t.TagSet) > 0 {
+	t, err := s.client.GetObjectTagging(ctx, &s3.GetObjectTaggingInput{Bucket: aws.String(s.bucket), Key: aws.String(s.prefix + key)})
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the object's tags (s3:GetObjectTagging), so it was not replaced: %w", err)
+	}
+	if len(t.TagSet) > 0 {
 		v := url.Values{}
 		for _, tag := range t.TagSet {
 			v.Set(aws.ToString(tag.Key), aws.ToString(tag.Value))
 		}
 		a.tagging = aws.String(v.Encode())
 	}
-	return a
+	return a, nil
+}
+
+// createOnly, passed as ifMatch, writes only if the key is absent
+// (If-None-Match: *).
+const createOnly = "\x00create-only"
+
+// PutNew implements Exclusive.
+func (s *S3) PutNew(ctx context.Context, key string, r io.Reader, size int64) error {
+	err := s.put(ctx, key, r, size, createOnly)
+	if errors.Is(err, ErrChanged) {
+		return ErrExists
+	}
+	return err
+}
+
+// DeleteIf implements Exclusive with a conditional delete (If-Match).
+func (s *S3) DeleteIf(ctx context.Context, key, version string) error {
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(s.prefix + key), IfMatch: aws.String(version)})
+	return conditionErr(err)
 }
 
 func (s *S3) put(ctx context.Context, key string, r io.Reader, size int64, ifMatch string) error {
-	a := s.currentAttrs(ctx, key)
+	var a *attrs
+	if ifMatch != createOnly {
+		var err error
+		if a, err = s.currentAttrs(ctx, key); err != nil {
+			return err
+		}
+	}
 	if size > multipartThreshold {
 		return s.multipart(ctx, key, r, a, ifMatch)
 	}
 	in := &s3.PutObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(s.prefix + key), Body: r}
-	if ifMatch != "" {
+	switch ifMatch {
+	case "":
+	case createOnly:
+		in.IfNoneMatch = aws.String("*")
+	default:
 		in.IfMatch = aws.String(ifMatch)
 	}
 	if a != nil {
@@ -258,7 +299,11 @@ func (s *S3) multipart(ctx context.Context, key string, r io.Reader, a *attrs, i
 	}
 	done := &s3.CompleteMultipartUploadInput{Bucket: aws.String(s.bucket), Key: aws.String(s.prefix + key), UploadId: up.UploadId,
 		MultipartUpload: &types.CompletedMultipartUpload{Parts: parts}}
-	if ifMatch != "" {
+	switch ifMatch {
+	case "":
+	case createOnly:
+		done.IfNoneMatch = aws.String("*")
+	default:
 		done.IfMatch = aws.String(ifMatch)
 	}
 	if _, err := s.client.CompleteMultipartUpload(ctx, done); err != nil {

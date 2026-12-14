@@ -112,8 +112,13 @@ The agent assumes the server may be compromised.
   sealed with an HMAC key kept in a file outside the database;
   `GET /api/v1/audit/verify` detects edits, deletions anywhere in the chain
   including the newest entries, and a rewritten chain. Someone who can read
-  both the database and the key file can still rewrite everything: forward
-  the log to a SIEM (audit forwarding) to keep an external copy.
+  both the database and the key file can still rewrite everything, and
+  putting back an older copy of the whole database (a rollback) still
+  verifies: forward the log to a SIEM (audit forwarding) to keep an
+  external copy. A missing head is reported as tampering: every server
+  seals the log when it starts.
+- Backups carry an HMAC under the audit key, and a restore checks it and the
+  restored audit log before it commits anything; restores are audited.
 - Policy and planning files are validated strictly; uploads are size-limited.
 - Serve the control plane over TLS (`--tls-cert`) or behind a TLS proxy.
 
@@ -134,8 +139,27 @@ The agent assumes the server may be compromised.
 
 ## Known limitations
 
+- **Recipients can forge files for each other.** An RWP file's MAC is keyed
+  from its data key, so any recipient can write a new file every other
+  recipient accepts. RWP gives confidentiality, not proof of origin: sign
+  files when the author matters ([RWP spec](spec.md#authenticity)).
+- **Header-only rewrap cannot revoke, and can be rolled back.** It keeps the
+  data key, so a removed recipient can still read the file, and the old
+  header can be put back unnoticed. Migrations re-encrypt by default; use
+  header-only rewrap only where that is understood.
+- **Decryption streams.** Plaintext is written as chunks are authenticated;
+  a truncated or tampered file fails, but only after earlier chunks were
+  written. Migrations, and the CLI writing to a file, use a temporary file
+  kept only if decryption succeeds; decrypting to standard output streams,
+  so a pipeline must check the exit code before using the output.
+
 - **No external cryptographic audit yet.** The format and code have not been
   reviewed by an independent party. Until then, treat Rewrap as unaudited.
+  Our own [pre-audit review](pre-audit-review.md) lists what we found and
+  fixed before asking for one.
+- **The server chooses how agents migrate.** An administrator or operator
+  can ask an agent for a header-only rewrap, which keeps the data key (see
+  above). It is an explicit option, recorded in the audit log.
 - The local keyring stores private keys unencrypted (mode 0600). Use a KMS or
   HSM provider in production.
 - Post-quantum OpenPGP and age outputs follow new standards; not every reader

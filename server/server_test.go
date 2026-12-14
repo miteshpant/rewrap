@@ -8,9 +8,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -676,9 +679,14 @@ func TestInventoryUsesFindingsIndex(t *testing.T) {
 	if len(inv) != 0 {
 		t.Fatalf("old scan's findings still listed: %+v", inv)
 	}
+	// Only the newest scan of each source is indexed.
+	var n int
+	h.s.DB().QueryRow(`SELECT COUNT(*) FROM findings f JOIN scans s ON s.id = f.scan_id WHERE s.location = '/a'`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d findings of /a's older scan still indexed", n)
+	}
 	h.s.DB().Exec(`DELETE FROM scans WHERE location = '/b'`)
 	h.s.pruneFindings()
-	var n int
 	h.s.DB().QueryRow(`SELECT COUNT(*) FROM findings WHERE scan_id NOT IN (SELECT id FROM scans)`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("%d orphaned findings", n)
@@ -712,22 +720,68 @@ func TestFindingsIndexBackfill(t *testing.T) {
 
 // LatestResults decodes each scan once and reuses it while it stays the
 // latest for its source.
-func TestLatestResultsAreCached(t *testing.T) {
+// Heavy views are computed once per inventory: a new scan recomputes a
+// quick view at once, while a slow one is served from the cache (marked
+// stale) and recomputed in the background.
+func TestAnalyzeCachesPerInventory(t *testing.T) {
 	h := newHarness(t)
 	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskCritical), nil, 201)
-	r1, _, err := h.s.LatestResults()
-	if err != nil || len(r1) != 1 {
-		t.Fatal(r1, err)
+	var calls atomic.Int32
+	count := func(l *Latest) (any, error) {
+		calls.Add(1)
+		n := 0
+		for range l.Results() {
+			n++ // sources
+		}
+		return n, nil
 	}
-	h.s.DB().Exec(`UPDATE scans SET result = '{"findings": "not parsed"}'`)
-	r2, _, err := h.s.LatestResults()
-	if err != nil || len(r2) != 1 || r2[0] != r1[0] {
-		t.Fatalf("not served from cache: %v", err)
+	for i := 0; i < 3; i++ {
+		v, _, stale, err := h.s.Analyze("count", "k", count)
+		if err != nil || v.(int) != 1 || stale {
+			t.Fatal(v, stale, err)
+		}
 	}
-	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskHigh), nil, 201)
-	r3, _, err := h.s.LatestResults()
-	if err != nil || len(r3) != 1 || r3[0].Findings[0].Risk != algo.RiskHigh {
-		t.Fatalf("new scan not picked up: %+v %v", r3, err)
+	if calls.Load() != 1 {
+		t.Fatalf("computed %d times for one inventory", calls.Load())
+	}
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/b", algo.RiskHigh), nil, 201)
+	if v, _, stale, _ := h.s.Analyze("count", "k", count); v.(int) != 2 || stale {
+		t.Fatalf("a quick view must be fresh: %v stale=%v", v, stale)
+	}
+	if v, _, _, _ := h.s.Analyze("count", "other key", count); v.(int) != 2 || calls.Load() != 3 {
+		t.Fatalf("a new key recomputes: %v after %d calls", v, calls.Load())
+	}
+
+	// A slow view: the cached value is served while a new one is computed.
+	release := make(chan struct{})
+	slow := func(l *Latest) (any, error) {
+		if calls.Add(1) > 4 {
+			<-release
+		}
+		n := 0
+		for range l.Results() {
+			n++ // sources
+		}
+		return n, nil
+	}
+	h.s.Analyze("slow", "", slow)
+	h.s.analyses["slow"].took = time.Minute // as if it had taken long
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/c", algo.RiskHigh), nil, 201)
+	v, _, stale, err := h.s.Analyze("slow", "", slow)
+	if err != nil || v.(int) != 2 || !stale {
+		t.Fatalf("want the cached value, stale: %v %v %v", v, stale, err)
+	}
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v, _, stale, _ = h.s.Analyze("slow", "", slow)
+		if v.(int) == 3 && !stale {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("background recompute never landed: %v stale=%v", v, stale)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -856,5 +910,142 @@ func TestSealedSecrets(t *testing.T) {
 	}
 	if _, err := s.OpenSecret("tickets", "plain"); err == nil {
 		t.Fatal("opened a value that was never sealed")
+	}
+}
+
+// Uploads are stored a few at a time; one that waits too long is asked to
+// retry, and the agent API stays answerable meanwhile.
+func TestUploadsWaitTheirTurn(t *testing.T) {
+	db, key := servertest.DB(t)
+	s, err := New(Config{DBPath: db, AuditKeyFile: key, AdminToken: admin, UploadLimit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(func() { srv.Close(); s.Close() })
+	h := &harness{t, s, srv}
+	defer func(d time.Duration) { uploadWait = d }(uploadWait)
+	uploadWait = 50 * time.Millisecond
+
+	s.uploads <- struct{}{} // another upload is being stored
+	code, _ := h.do("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskHigh))
+	if code != 503 {
+		t.Fatalf("got %d while the only slot is taken, want 503", code)
+	}
+	h.json("GET", "/api/v1/overview", admin, nil, nil, 200)
+	<-s.uploads
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskHigh), nil, 201)
+}
+
+// Work that must happen once runs on one server at a time, however many
+// share the database.
+func TestClusterLock(t *testing.T) {
+	path, key := servertest.DB(t)
+	var ss []*Server
+	for i := 0; i < 2; i++ {
+		s, err := New(Config{DBPath: path, AuditKeyFile: key, AdminToken: admin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		ss = append(ss, s)
+	}
+	unlock, ok := ss[0].TryClusterLock("job")
+	if !ok {
+		t.Fatal("first lock refused")
+	}
+	if _, ok := ss[1].TryClusterLock("job"); ok {
+		t.Fatal("a second server took a held lock")
+	}
+	if u, ok := ss[1].TryClusterLock("other job"); !ok {
+		t.Fatal("locks of different names collide")
+	} else {
+		u()
+	}
+	unlock()
+	u, ok := ss[1].ClusterLock("job", time.Second)
+	if !ok {
+		t.Fatal("lock not free after unlock")
+	}
+	u()
+}
+
+// A server whose audit key is missing does not make a new one over an
+// existing log (it could never verify it), and a malformed key says how to
+// make a good one.
+func TestAuditKeyMustMatchTheLog(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "r.db")
+	s, err := New(Config{DBPath: db, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Audit("test", "x", "", "")
+	s.Close()
+	os.Rename(db+".audit-key", db+".moved")
+	if _, err := New(Config{DBPath: db, AdminToken: admin}); err == nil || !strings.Contains(err.Error(), "sealed with") {
+		t.Fatalf("started without its audit key: %v", err)
+	}
+	os.WriteFile(db+".audit-key", []byte("not hex\n"), 0o600)
+	if _, err := New(Config{DBPath: db, AdminToken: admin}); err == nil || !strings.Contains(err.Error(), "openssl rand -hex 32") {
+		t.Fatalf("malformed key: %v", err)
+	}
+}
+
+// Deleting the sealed head, with or without the newest entries, is
+// detected; a log from before sealing is adopted once, with an entry.
+func TestAuditHeadRequired(t *testing.T) {
+	h := newHarness(t)
+	if ok, _, err := h.s.VerifyAudit(); !ok || err != nil {
+		t.Fatalf("empty sealed log: ok=%v err=%v", ok, err)
+	}
+	h.s.Audit("alice", "x", "t", "")
+	h.s.DB().Exec(`DELETE FROM settings WHERE key = 'audit_head'`)
+	if ok, _, _ := h.s.VerifyAudit(); ok {
+		t.Fatal("a missing head went undetected")
+	}
+	h.s.DB().Exec(`DELETE FROM audit`)
+	if ok, _, _ := h.s.VerifyAudit(); ok {
+		t.Fatal("deleting the whole log and its head went undetected")
+	}
+
+	// A log written before sealing existed: unsealed rows, no head.
+	db, key := servertest.DB(t)
+	old, err := New(Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.DB().Exec(`DELETE FROM settings WHERE key = 'audit_head'`)
+	ts := time.Now().UTC().Format(time.RFC3339Nano)
+	hash := auditHash(zeroHash, 1, ts, "bob", "y", "", "")
+	old.DB().Exec(`INSERT INTO audit(seq, ts, actor, action, target, details, prev_hash, hash, hv) VALUES(1,?,?,?,?,?,?,?,1)`, ts, "bob", "y", "", "", zeroHash, hash)
+	old.Close()
+	re, err := New(Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer re.Close()
+	if ok, bad, err := re.VerifyAudit(); !ok || err != nil {
+		t.Fatalf("adopted log: ok=%v bad=%d err=%v", ok, bad, err)
+	}
+	var action string
+	re.DB().QueryRow(`SELECT action FROM audit ORDER BY seq DESC LIMIT 1`).Scan(&action)
+	if action != "audit.sealed" {
+		t.Fatalf("adoption not recorded: newest entry %q", action)
+	}
+}
+
+func TestCleanLocation(t *testing.T) {
+	for loc, want := range map[string]bool{
+		"/data": true, "/data/": true, "/": true, "s3://bucket": true, "s3://bucket/": true, "s3://bucket/a/b": true,
+		"/data/./x": false, "/data//x": false, "/data/x/..": false, "/data/x/.": false, "s3://bucket//a": false,
+		"s3://bucket/a/../b": false, "": false, "a\x00b": false,
+		// Windows: a backslash separates parts too.
+		`C:\data`: true, `C:\ProgramData\Rewrap\demo\`: true, `\\server\share\x`: true,
+		`C:\data\..\secret`: false, `C:\data\.\x`: false, `C:\data\\x`: false, `C:\data/..`: false,
+	} {
+		if got := cleanLocation(loc); got != want {
+			t.Errorf("cleanLocation(%q) = %v, want %v", loc, got, want)
+		}
 	}
 }

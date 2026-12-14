@@ -9,4 +9,6 @@ import (
 
 // openFlags opens without blocking: opening a FIFO for reading would
 // otherwise wait for a writer forever.
-const openFlags = os.O_RDONLY | syscall.O_NONBLOCK
+// O_NOFOLLOW: a symbolic link swapped in for a file is refused, not
+// followed.
+const openFlags = os.O_RDONLY | syscall.O_NONBLOCK | syscall.O_NOFOLLOW

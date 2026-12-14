@@ -9,10 +9,13 @@ package plan
 
 import (
 	"bytes"
+	"container/heap"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -30,10 +33,13 @@ var exposures = map[string]int{"": 10, "internal": 10, "backup": 15, "third-part
 // System is a group of assets with one owner, such as an application, a
 // backup set or a set of endpoints.
 type System struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Owner          string `json:"owner,omitempty"`
-	Team           string `json:"team,omitempty"`           // support group, for routing tickets
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Owner string `json:"owner,omitempty"`
+	Team  string `json:"team,omitempty"` // support group, for routing tickets
+	// BusinessUnit groups systems for access: a person can be limited to
+	// the systems of some business units.
+	BusinessUnit   string `json:"business_unit,omitempty"`
 	Classification string `json:"classification,omitempty"` // public, internal, confidential, restricted
 	SecrecyYears   int    `json:"secrecy_years,omitempty"`  // how long the data must stay secret; default from classification
 	Exposure       string `json:"exposure,omitempty"`       // internet, third-party, backup, internal
@@ -516,6 +522,12 @@ type SystemStatus struct {
 	// with another system that is accountable for them: not its own work,
 	// but it is not finished until they are fixed.
 	SharedAtRisk int `json:"shared_at_risk,omitempty"`
+	// Critical counts its findings at risk whose risk is critical.
+	Critical int `json:"critical"`
+	// ByRisk and QuantumVulnerable count all its findings, as a scan's
+	// summary does.
+	ByRisk            map[string]int `json:"by_risk,omitempty"`
+	QuantumVulnerable int            `json:"quantum_vulnerable"`
 }
 
 // Totals summarize the plan.
@@ -562,6 +574,18 @@ type Plan struct {
 	// Shared lists places several systems claim equally, with the one
 	// accountable for their findings at risk.
 	Shared []SharedPlace `json:"shared,omitempty"`
+	// ItemsTotal counts every item; Items lists them all unless
+	// ItemsLimited is set, when it lists the highest priority ones only.
+	ItemsTotal   int  `json:"items_total"`
+	ItemsLimited bool `json:"items_limited,omitempty"`
+}
+
+// BuildOptions tune BuildSeq.
+type BuildOptions struct {
+	// MaxItems keeps only the highest priority items (0: keep all). The
+	// totals, systems and top risks still count every finding, so a plan
+	// over millions of findings fits in memory.
+	MaxItems int
 }
 
 // SharedPlace is a place several systems claim equally.
@@ -612,6 +636,12 @@ func ready(f scan.Finding) bool { return f.Risk == algo.RiskNone && !f.QuantumVu
 
 // Build scores all findings and computes progress per system.
 func Build(results []*scan.Result, systems []System, exceptions []Exception, now time.Time, vendors ...Vendor) *Plan {
+	return BuildSeq(slices.Values(results), systems, exceptions, now, BuildOptions{}, vendors...)
+}
+
+// BuildSeq is Build over results read one at a time, so the caller need
+// not hold every scan in memory.
+func BuildSeq(results iter.Seq[*scan.Result], systems []System, exceptions []Exception, now time.Time, o BuildOptions, vendors ...Vendor) *Plan {
 	today := now.UTC().Format(dateLayout)
 	p := &Plan{Generated: now.UTC(), Systems: []SystemStatus{}, TopRisks: []Item{}, Items: []Item{}}
 	var active []Exception
@@ -635,7 +665,10 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 	shared := map[string]*SharedPlace{}
 	sharedSeen := map[string]bool{} // systems that share a scanned place
 
-	for _, r := range results {
+	kept := &itemHeap{}
+	top := &itemHeap{}
+	seq := 0
+	for r := range results {
 		for _, f := range r.Findings {
 			m := MatchAllOn(f.Location, r.Host, systems)
 			sys := m.System
@@ -645,6 +678,13 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 				it.System, it.Owner = sys.ID, sys.Owner
 				st = status[sys.ID]
 				st.Findings++
+				if st.ByRisk == nil {
+					st.ByRisk = map[string]int{}
+				}
+				st.ByRisk[f.Risk.String()]++
+				if f.QuantumVulnerable {
+					st.QuantumVulnerable++
+				}
 				for _, o := range m.Shared {
 					it.SharedWith = append(it.SharedWith, o.ID)
 					sharedSeen[o.ID] = true
@@ -696,6 +736,9 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 				}
 				if st != nil {
 					st.AtRisk++
+					if f.Risk == algo.RiskCritical {
+						st.Critical++
+					}
 					st.TopScore = max(st.TopScore, it.Priority.Score)
 					if sys.Owner != "" {
 						p.Totals.Owned++
@@ -709,8 +752,22 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 					gaps[k].Findings++
 				}
 			}
-			p.Items = append(p.Items, it)
+			seq++
+			p.ItemsTotal++
+			ranked := rankedItem{it, seq}
+			if o.MaxItems <= 0 {
+				p.Items = append(p.Items, it)
+			} else {
+				kept.keep(ranked, o.MaxItems)
+			}
+			if it.Exception == "" && !ready(f) {
+				top.keep(ranked, TopN)
+			}
 		}
+	}
+	if o.MaxItems > 0 {
+		p.Items = kept.sorted()
+		p.ItemsLimited = p.ItemsTotal > len(p.Items)
 	}
 	// Accepted risks stay in the denominator: accepting a risk is not
 	// migrating it.
@@ -779,15 +836,57 @@ func Build(results []*scan.Result, systems []System, exceptions []Exception, now
 		return a.TopScore > b.TopScore
 	})
 	sort.SliceStable(p.Items, func(i, j int) bool { return p.Items[i].Priority.Score > p.Items[j].Priority.Score })
-	for _, it := range p.Items {
-		if len(p.TopRisks) == TopN {
-			break
-		}
-		if it.Exception == "" && !ready(it.Finding) {
-			p.TopRisks = append(p.TopRisks, it)
-		}
-	}
+	p.TopRisks = append(p.TopRisks, top.sorted()...)
 	return p
+}
+
+// rankedItem orders items by score, then by the order they were found, as
+// a stable sort by score would.
+type rankedItem struct {
+	Item
+	seq int
+}
+
+func (a rankedItem) before(b rankedItem) bool {
+	if a.Priority.Score != b.Priority.Score {
+		return a.Priority.Score > b.Priority.Score
+	}
+	return a.seq < b.seq
+}
+
+// itemHeap keeps the best n items seen; its root is the worst kept.
+type itemHeap []rankedItem
+
+func (h itemHeap) Len() int           { return len(h) }
+func (h itemHeap) Less(i, j int) bool { return h[j].before(h[i]) }
+func (h itemHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *itemHeap) Push(x any)        { *h = append(*h, x.(rankedItem)) }
+func (h *itemHeap) Pop() any {
+	old := *h
+	x := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return x
+}
+
+func (h *itemHeap) keep(it rankedItem, n int) {
+	switch {
+	case h.Len() < n:
+		heap.Push(h, it)
+	case it.before((*h)[0]):
+		(*h)[0] = it
+		heap.Fix(h, 0)
+	}
+}
+
+// sorted returns the kept items, best first.
+func (h *itemHeap) sorted() []Item {
+	rs := append([]rankedItem(nil), *h...)
+	sort.Slice(rs, func(i, j int) bool { return rs[i].before(rs[j]) })
+	out := make([]Item, len(rs))
+	for i, r := range rs {
+		out[i] = r.Item
+	}
+	return out
 }
 
 func percent(n, d int) int {

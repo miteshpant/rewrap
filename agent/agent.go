@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -210,14 +211,17 @@ func (a *Agent) RunOnce(ctx context.Context) (bool, error) {
 	defer cancel()
 	stop := a.keepAlive(jobCtx, job.ID, cancel)
 	c := a.execute(jobCtx, job)
-	stop()
 	if jobCtx.Err() != nil && ctx.Err() == nil && c.Status != api.StatusDone {
 		c.Error = "cancelled by an operator: " + c.Error
 	}
 	if c.Status == api.StatusFailed {
 		a.Log.Warn("job failed", "id", job.ID, "err", c.Error)
 	}
-	return true, a.complete(ctx, job.ID, capCompletion(c))
+	// Heartbeats go on while the result is uploaded, so the job's lease
+	// holds if the server asks the agent to wait its turn.
+	err := a.complete(ctx, job.ID, capCompletion(c))
+	stop()
+	return true, err
 }
 
 // Upload caps: a scan lists at most MaxUploadFindings findings (highest
@@ -278,15 +282,23 @@ func (a *Agent) keepAlive(ctx context.Context, jobID string, cancel context.Canc
 // job does not hang in "running".
 func (a *Agent) complete(ctx context.Context, jobID string, c api.Completion) error {
 	var err error
+	busy := 0
 	for attempt := 0; attempt < 5; attempt++ {
 		if attempt > 0 {
 			time.Sleep(time.Duration(1<<attempt) * 200 * time.Millisecond)
 		}
-		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		err = a.call(cctx, "POST", "/api/v1/agent/jobs/"+jobID+"/complete", c, nil)
 		cancel()
 		if err == nil || strings.Contains(err.Error(), "409") || strings.Contains(err.Error(), "404") {
 			return err
+		}
+		// A busy server asks for a retry: wait and do not count it as a
+		// failure, for up to an hour.
+		if strings.Contains(err.Error(), "HTTP 503") && busy < 120 {
+			busy++
+			attempt--
+			time.Sleep(time.Duration(10+rand.IntN(20)) * time.Second)
 		}
 	}
 	return err

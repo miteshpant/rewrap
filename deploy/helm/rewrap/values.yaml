@@ -28,7 +28,7 @@ server:
 
   # Secret holding the key that seals the audit log. Required with
   # PostgreSQL; with SQLite it defaults to a file next to the database.
-  # Create it with: kubectl create secret generic rewrap-audit-key --from-file=audit-key=<(openssl rand 32)
+  # Create it with: kubectl create secret generic rewrap-audit-key --from-file=audit-key=<(openssl rand -hex 32)
   auditKey:
     secretName: ""
     key: audit-key

@@ -6,6 +6,8 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"iter"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -108,7 +110,13 @@ type MigrationSummary struct {
 
 // FederalMigrationPlan builds the plan from scan results and systems. now
 // is used for nothing but stability in tests; dates come from the memo.
-func FederalMigrationPlan(results []*scan.Result, systems []System, vendors []Vendor, _ time.Time) ([]MigrationRow, MigrationSummary) {
+func FederalMigrationPlan(results []*scan.Result, systems []System, vendors []Vendor, now time.Time) ([]MigrationRow, MigrationSummary) {
+	return FederalMigrationPlanSeq(slices.Values(results), systems, vendors, now)
+}
+
+// FederalMigrationPlanSeq is FederalMigrationPlan over results read one at
+// a time.
+func FederalMigrationPlanSeq(results iter.Seq[*scan.Result], systems []System, vendors []Vendor, _ time.Time) ([]MigrationRow, MigrationSummary) {
 	rows := map[string]*MigrationRow{}
 	sysByID := map[string]*System{}
 	for i := range systems {
@@ -119,7 +127,7 @@ func FederalMigrationPlan(results []*scan.Result, systems []System, vendors []Ve
 	config := map[string]bool{}    // with TLS 1.3 services: hybrid key exchange is a configuration change
 	manual := map[string]bool{}
 	noPlanVendors := map[string][]string{}
-	for _, r := range results {
+	for r := range results {
 		for _, f := range r.Findings {
 			sys := MatchOn(f.Location, r.Host, systems)
 			if sys == nil {

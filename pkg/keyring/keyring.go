@@ -137,6 +137,12 @@ func check(k Key) error {
 		if len(k.Public) != s.PublicKeySize() {
 			return fmt.Errorf("keyring: key %s has a bad public key", k.KID)
 		}
+		// A trial encapsulation checks the key the way encryption will use
+		// it (canonical X25519, a P-256 point on the curve, a valid ML-KEM
+		// key), so a key nobody could decrypt for is refused when added.
+		if _, _, err := s.Encapsulate(rand.Reader, k.Public); err != nil {
+			return fmt.Errorf("keyring: key %s has a bad public key: %v", k.KID, err)
+		}
 	} else if !IsSigning(k.Scheme) {
 		return fmt.Errorf("keyring: unknown scheme %q", k.Scheme)
 	}

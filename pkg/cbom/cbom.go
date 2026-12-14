@@ -255,3 +255,69 @@ func Write(w io.Writer, results ...*scan.Result) error {
 	enc.SetIndent("", "  ")
 	return enc.Encode(out)
 }
+
+// WriteFiles renders scans as a CycloneDX 1.6 BOM of file components only,
+// each carrying its cryptography in properties (algorithms, risk, whether
+// it is quantum-vulnerable, the lowest NIST quantum security level). It is
+// for tools that cannot read cryptographic-asset components: Dependency-
+// Track 4, for example, rejects a whole BOM that contains one.
+func WriteFiles(w io.Writer, results ...*scan.Result) error {
+	files := map[string]component{}
+	tool := struct{ name, version string }{"rewrap", "dev"}
+	ts := time.Now().UTC()
+	for _, r := range results {
+		if r.Version != "" {
+			tool.version = r.Version
+		}
+		if !r.Finished.IsZero() {
+			ts = r.Finished
+		}
+		for _, f := range r.Findings {
+			var names []string
+			level := -1
+			for _, a := range f.Algorithms {
+				names = append(names, a.Name)
+				if l := Level(a); level < 0 || l < level {
+					level = l
+				}
+			}
+			props := []property{
+				{"rewrap:format", f.Format},
+				{"rewrap:risk", f.Risk.String()},
+				{"rewrap:quantumVulnerable", fmt.Sprint(f.QuantumVulnerable)},
+				{"rewrap:algorithms", strings.Join(names, ", ")},
+			}
+			if level >= 0 {
+				props = append(props, property{"rewrap:nistQuantumSecurityLevel", fmt.Sprint(level)})
+			}
+			if f.Migrate != "" {
+				props = append(props, property{"rewrap:migrate", f.Migrate})
+			}
+			for _, k := range []string{"subject", "issuer", "not_after"} {
+				if v := f.Labels[k]; v != "" {
+					props = append(props, property{"rewrap:certificate:" + k, v})
+				}
+			}
+			if f.Advice != "" {
+				props = append(props, property{"rewrap:advice", f.Advice})
+			}
+			files["file:"+f.Location] = component{Type: "file", BOMRef: "file:" + f.Location, Name: f.Location, Description: f.Format, Properties: props}
+		}
+	}
+	out := bom{
+		BOMFormat: "CycloneDX", SpecVersion: "1.6", SerialNumber: uuid(), Version: 1,
+		Metadata: map[string]any{
+			"timestamp": ts.Format(time.RFC3339),
+			"tools":     map[string]any{"components": []map[string]string{{"type": "application", "name": tool.name, "version": tool.version}}},
+		},
+		Components:   []component{},
+		Dependencies: []dependency{},
+	}
+	for _, c := range files {
+		out.Components = append(out.Components, c)
+	}
+	sort.Slice(out.Components, func(i, j int) bool { return out.Components[i].BOMRef < out.Components[j].BOMRef })
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(out)
+}

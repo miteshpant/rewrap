@@ -6,7 +6,9 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"iter"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,6 +63,11 @@ type FederalSummary struct {
 
 // FederalInventory builds the inventory from scan results and systems.
 func FederalInventory(results []*scan.Result, systems []System, exceptions []Exception, vendors []Vendor) ([]FederalRow, FederalSummary) {
+	return FederalInventorySeq(slices.Values(results), systems, exceptions, vendors)
+}
+
+// FederalInventorySeq is FederalInventory over results read one at a time.
+func FederalInventorySeq(results iter.Seq[*scan.Result], systems []System, exceptions []Exception, vendors []Vendor) ([]FederalRow, FederalSummary) {
 	type key struct{ sys, alg, fn string }
 	rows := map[key]*FederalRow{}
 	var sum FederalSummary
@@ -68,7 +75,7 @@ func FederalInventory(results []*scan.Result, systems []System, exceptions []Exc
 	for _, s := range systems {
 		sysByID[s.ID] = s
 	}
-	for _, r := range results {
+	for r := range results {
 		for _, f := range r.Findings {
 			sys := MatchOn(f.Location, r.Host, systems)
 			sid, sname := "", ""

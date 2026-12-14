@@ -1,0 +1,19 @@
+id: 5b0d2f4e-6c1a-4e8f-9d3a-1f2e3c4d5a04
+name: Rewrap - migration started
+description: A Rewrap job that rewrites data (migrate) was queued.
+severity: Informational
+requiredDataConnectors: []
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Impact]
+query: |
+  RewrapAudit_CL
+  | where Action == "job.create" and Details startswith "migrate "
+  | project TimeGenerated, Actor, Target, Details
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: Actor

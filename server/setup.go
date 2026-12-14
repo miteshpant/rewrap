@@ -44,11 +44,36 @@ func (s *Server) setupStatus() (api.Setup, error) {
 	return st, nil
 }
 
-func (s *Server) getSetup(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+func (s *Server) getSetup(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
 	st, err := s.setupStatus()
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	sc, err := s.ScoperFor(p)
+	if err != nil {
+		writeErr(w, 403, err.Error())
+		return
+	}
+	if sc != nil {
+		// Organization-wide totals are not a scoped person's to see.
+		agents, err := s.visibleAgents(sc)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		st.Agents, st.AgentsOnline = len(agents), 0
+		for _, a := range agents {
+			if a.Online {
+				st.AgentsOnline++
+			}
+		}
+		scans, err := s.scopedScans(sc)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		st.Scans = len(scans)
 	}
 	writeJSON(w, 200, st)
 }

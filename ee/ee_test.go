@@ -609,3 +609,97 @@ func TestFederalInventoryRoute(t *testing.T) {
 		t.Fatal("export not audited")
 	}
 }
+
+// Splunk's HTTP Event Collector: one JSON event per entry, "Splunk" token.
+func TestAuditForwardSplunkHEC(t *testing.T) {
+	var events []map[string]any
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Splunk hec-token" || r.URL.Path != "/services/collector/event" {
+			w.WriteHeader(403)
+			return
+		}
+		dec := json.NewDecoder(r.Body)
+		for dec.More() {
+			var ev map[string]any
+			if err := dec.Decode(&ev); err != nil {
+				w.WriteHeader(400)
+				return
+			}
+			events = append(events, ev)
+		}
+		w.Write([]byte(`{"text":"Success","code":0}`))
+	}))
+	defer sink.Close()
+	t.Setenv("HEC_TOKEN", "hec-token")
+	s, hs := setup(t, Config{})
+	seedScan(t, hs)
+	f := &auditx.Forwarder{Server: s, Config: auditx.ForwardConfig{URL: sink.URL + "/services/collector/event", Format: "splunk-hec", TokenEnv: "HEC_TOKEN"}}
+	n, err := f.FlushOnce(context.Background())
+	if err != nil || n == 0 || len(events) != n {
+		t.Fatalf("sent %d (%v), Splunk got %d", n, err, len(events))
+	}
+	ev := events[0]
+	inner, _ := ev["event"].(map[string]any)
+	if ev["sourcetype"] != "rewrap:audit" || ev["time"] == nil || inner["action"] == nil || inner["hash"] == nil {
+		t.Errorf("event shape: %v", ev)
+	}
+}
+
+// Microsoft Sentinel through the Logs Ingestion API: a client-credentials
+// token, reused, and JSON arrays of rows in the custom table's columns.
+func TestAuditForwardAzureMonitor(t *testing.T) {
+	tokens, posts := 0, 0
+	var rows []map[string]any
+	az := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/tenant-1/oauth2/v2.0/token":
+			r.ParseForm()
+			if r.Form.Get("client_id") != "app-1" || r.Form.Get("client_secret") != "s3cret" || r.Form.Get("scope") != "https://monitor.azure.com//.default" || r.Form.Get("grant_type") != "client_credentials" {
+				w.WriteHeader(401)
+				return
+			}
+			tokens++
+			w.Write([]byte(`{"access_token":"az-token","expires_in":3600,"token_type":"Bearer"}`))
+		case strings.HasPrefix(r.URL.Path, "/dataCollectionRules/dcr-1/streams/Custom-RewrapAudit_CL"):
+			if r.Header.Get("Authorization") != "Bearer az-token" || r.URL.Query().Get("api-version") == "" {
+				w.WriteHeader(401)
+				return
+			}
+			var batch []map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
+				w.WriteHeader(400)
+				return
+			}
+			posts++
+			rows = append(rows, batch...)
+			w.WriteHeader(204)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer az.Close()
+	t.Setenv("AZ_SECRET", "s3cret")
+	s, hs := setup(t, Config{})
+	seedScan(t, hs)
+	cfg := auditx.ForwardConfig{URL: az.URL + "/dataCollectionRules/dcr-1/streams/Custom-RewrapAudit_CL?api-version=2023-01-01", Format: "azure-monitor",
+		AzureTenantID: "tenant-1", AzureClientID: "app-1", ClientSecretEnv: "AZ_SECRET", AzureAuthority: az.URL}
+	f := &auditx.Forwarder{Server: s, Config: cfg}
+	n, err := f.FlushOnce(context.Background())
+	if err != nil || n == 0 || len(rows) != n {
+		t.Fatalf("sent %d (%v), Azure got %d", n, err, len(rows))
+	}
+	if rows[0]["TimeGenerated"] == nil || rows[0]["Action"] == nil || rows[0]["Hash"] == nil {
+		t.Errorf("row shape: %v", rows[0])
+	}
+	s.Audit("tester", "manual.event", "", "")
+	if n, err := f.FlushOnce(context.Background()); n != 1 || err != nil || tokens != 1 || posts != 2 {
+		t.Errorf("second flush: %d %v; %d tokens, %d posts (the token is reused)", n, err, tokens, posts)
+	}
+	// Wrong credentials say what to check.
+	t.Setenv("AZ_SECRET", "wrong")
+	f2 := &auditx.Forwarder{Server: s, Config: cfg}
+	s.Audit("tester", "manual.event", "", "")
+	if _, err := f2.FlushOnce(context.Background()); err == nil || !strings.Contains(err.Error(), "client secret") {
+		t.Errorf("bad secret: %v", err)
+	}
+}

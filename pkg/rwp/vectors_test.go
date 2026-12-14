@@ -3,8 +3,11 @@ package rwp
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -150,5 +153,60 @@ func TestVectors(t *testing.T) {
 		if _, err := Decrypt(&bytes.Buffer{}, bytes.NewReader(c.Ciphertext), ids...); err == nil {
 			t.Errorf("%s: accepted", c.Name)
 		}
+	}
+}
+
+// The RWP v1 vectors are frozen: every release must read files written by
+// every earlier one (docs/compatibility.md). A change to the format is a
+// new format version with its own vectors, never an edit of these.
+func TestVectorsFrozen(t *testing.T) {
+	b, err := os.ReadFile(vectorFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(b)
+	if got := hex.EncodeToString(sum[:]); got != "03724ee32b86444420c8348438f991738ce9197389791c2a2495bd214cd30370" {
+		t.Fatalf("%s changed (sha256 %s): RWP v1 is frozen; add a new format version instead", vectorFile, got)
+	}
+}
+
+// A header two JSON readers could read differently is refused: keys that
+// differ only in case, or repeat.
+func TestHeaderDuplicateKeysRefused(t *testing.T) {
+	for _, js := range []string{
+		`{"v":1,"policy":"a","POLICY":"b"}`,
+		`{"v":1,"recipients":[{"type":"x","type":"y"}]}`,
+		`{"v":1,"meta":{"k":"1","K":"2"}}`,
+	} {
+		if err := uniqueKeys([]byte(js)); err == nil {
+			t.Errorf("accepted %s", js)
+		}
+	}
+	if err := uniqueKeys([]byte(`{"v":1,"recipients":[{"type":"x"},{"type":"y"}],"meta":{"a":"1","b":"2"}}`)); err != nil {
+		t.Errorf("a normal header refused: %v", err)
+	}
+}
+
+// A header may name at most MaxRecipients recipients and MaxMeta metadata
+// entries, so a hostile file cannot make a reader try thousands of unwraps.
+func TestHeaderLimits(t *testing.T) {
+	ok := func() *Header {
+		return &Header{Version: Version, AEAD: AEADAES256GCM, ChunkSize: MinChunkSize, Salt: make([]byte, saltSize), Recipients: make([]Recipient, 1)}
+	}
+	if err := validate(ok()); err != nil {
+		t.Fatalf("a valid header refused: %v", err)
+	}
+	h := ok()
+	h.Recipients = make([]Recipient, MaxRecipients+1)
+	if err := validate(h); err == nil {
+		t.Error("too many recipients accepted")
+	}
+	h = ok()
+	h.Meta = map[string]string{}
+	for i := 0; i <= MaxMeta; i++ {
+		h.Meta[fmt.Sprint(i)] = "x"
+	}
+	if err := validate(h); err == nil {
+		t.Error("too many metadata entries accepted")
 	}
 }

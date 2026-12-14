@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"iter"
 	"sort"
 	"strings"
 	"time"
@@ -67,6 +68,49 @@ type Input struct {
 	Findings []scan.Finding
 	Sources  []api.ScanSummary
 	Policies *policy.Set
+	// Counts, when set, replaces Findings: what Count found in one pass
+	// over findings that need not all be in memory.
+	Counts *Counts
+}
+
+// Counts is how many findings each check matched, with a few examples.
+type Counts struct {
+	Findings    int
+	Matched     map[string]Matched
+	RWPByPolicy map[string]Matched // RWP findings by policy name
+}
+
+// Matched is one check's count and first examples.
+type Matched struct {
+	N        int
+	Examples []string
+}
+
+// Count runs every check over findings in one pass.
+func Count(findings iter.Seq[scan.Finding]) *Counts {
+	c := &Counts{Matched: map[string]Matched{}, RWPByPolicy: map[string]Matched{}}
+	for f := range findings {
+		c.Findings++
+		if f.Format == scan.FormatRWP {
+			m := c.RWPByPolicy[f.Policy]
+			m.N++
+			if len(m.Examples) < 5 {
+				m.Examples = append(m.Examples, f.Location)
+			}
+			c.RWPByPolicy[f.Policy] = m
+		}
+		for _, ch := range checks {
+			if ch.p(f) {
+				m := c.Matched[ch.name]
+				m.N++
+				if len(m.Examples) < 5 {
+					m.Examples = append(m.Examples, f.Location)
+				}
+				c.Matched[ch.name] = m
+			}
+		}
+	}
+	return c
 }
 
 var packs = []Pack{
@@ -111,17 +155,66 @@ var (
 	expiredCert pred = func(f scan.Finding) bool {
 		return f.Labels["expired"] == "yes" || (f.Format == scan.FormatCertificate && strings.Contains(f.Detail, "expired"))
 	}
+	nonCNSAKem = anyAlgo(func(a algo.Info) bool {
+		if a.Kind != algo.Asymmetric || strings.HasPrefix(strings.ToLower(a.Name), "kms:") {
+			return false
+		}
+		return a.QuantumVulnerable || !strings.Contains(norm(a.Name), "MLKEM1024") || a.Name == kem.NameHybrid
+	})
+	nonAES256 = anyAlgo(func(a algo.Info) bool {
+		if a.Kind != algo.Symmetric || strings.HasPrefix(strings.ToLower(a.Name), "kms:") {
+			return false
+		}
+		return !strings.Contains(norm(a.Name), "AES256")
+	})
+	nonCNSASig = anyAlgo(func(a algo.Info) bool {
+		n := norm(a.Name)
+		return a.Kind == algo.Signature && !strings.Contains(n, "MLDSA87") && !strings.Contains(n, "LMS") && !strings.Contains(n, "XMSS")
+	})
+	weakHash       = anyAlgo(func(a algo.Info) bool { return a.Kind == algo.Hash && a.Risk >= algo.RiskHigh })
+	tlsWeak   pred = func(f scan.Finding) bool { return f.Format == "TLS endpoint" && f.Risk >= algo.RiskHigh }
+	isTLS     pred = func(f scan.Finding) bool { return f.Format == "TLS endpoint" }
+	lifecycle pred = func(f scan.Finding) bool { return expiredCert(f) || unencryptedKey(f) }
 )
+
+// Checks are the predicates findings are counted by.
+var (
+	cQvKeyEstablishment = check{"qvKeyEstablishment", qvKeyEstablishment}
+	cQvSignature        = check{"qvSignature", qvSignature}
+	cBroken             = check{"broken", broken}
+	cWeakHash           = check{"weakHash", weakHash}
+	cNonCNSAKem         = check{"nonCNSAKem", nonCNSAKem}
+	cNonAES256          = check{"nonAES256", nonAES256}
+	cNonCNSASig         = check{"nonCNSASig", nonCNSASig}
+	cBrokenStorage      = check{"brokenStorage", brokenStorage}
+	cUnencryptedKey     = check{"unencryptedKey", unencryptedKey}
+	cTlsWeak            = check{"tlsWeak", tlsWeak}
+	cQuantumVulnerable  = check{"quantumVulnerable", quantumVulnerable}
+	cLifecycle          = check{"lifecycle", lifecycle}
+	cIsTLS              = check{"isTLS", isTLS}
+)
+
+var checks = []check{cQvKeyEstablishment, cQvSignature, cBroken, cWeakHash, cNonCNSAKem, cNonAES256, cNonCNSASig, cBrokenStorage, cUnencryptedKey, cTlsWeak, cQuantumVulnerable, cLifecycle, cIsTLS}
 
 func norm(s string) string {
 	return strings.ToUpper(strings.NewReplacer("-", "", "_", "", " ", "").Replace(s))
 }
 
-func matching(in Input, p pred) (int, []string) {
+// check is a named predicate, so its matches can be counted in one pass.
+type check struct {
+	name string
+	p    pred
+}
+
+func matching(in Input, c check) (int, []string) {
+	if in.Counts != nil {
+		m := in.Counts.Matched[c.name]
+		return m.N, m.Examples
+	}
 	n := 0
 	var ex []string
 	for _, f := range in.Findings {
-		if p(f) {
+		if c.p(f) {
 			n++
 			if len(ex) < 5 {
 				ex = append(ex, f.Location)
@@ -132,7 +225,7 @@ func matching(in Input, p pred) (int, []string) {
 }
 
 // failIf builds a control that fails when any finding matches.
-func failIf(in Input, id, title, ref string, p pred, failMsg, passMsg string) Control {
+func failIf(in Input, id, title, ref string, p check, failMsg, passMsg string) Control {
 	n, ex := matching(in, p)
 	c := Control{ID: id, Title: title, Reference: ref, Count: n, Examples: ex, Status: StatusPass, Detail: passMsg}
 	if n > 0 {
@@ -228,7 +321,11 @@ func Evaluate(packID string, in Input) (*Report, error) {
 		cs = dora(in)
 	}
 	cs = qualify(cs, in.Sources)
-	r := &Report{Pack: *pk, Generated: time.Now().UTC(), Sources: len(in.Sources), Findings: len(in.Findings),
+	total := len(in.Findings)
+	if in.Counts != nil {
+		total = in.Counts.Findings
+	}
+	r := &Report{Pack: *pk, Generated: time.Now().UTC(), Sources: len(in.Sources), Findings: total,
 		Controls: cs, Summary: map[string]int{}, Disclaimer: Disclaimer}
 	for _, c := range cs {
 		r.Summary[c.Status]++
@@ -237,23 +334,39 @@ func Evaluate(packID string, in Input) (*Report, error) {
 }
 
 func nistPQC(in Input) []Control {
-	deprecated := func(f scan.Finding) bool {
+	deprecated := check{"deprecated", func(f scan.Finding) bool {
 		if f.Format != scan.FormatRWP {
 			return false
 		}
 		p, ok := in.Policies.Get(f.Policy)
 		return ok && p.Deprecated
+	}}
+	if in.Counts != nil {
+		// Counted by policy, since which policies are deprecated is known
+		// only now.
+		var m Matched
+		for name, c := range in.Counts.RWPByPolicy {
+			if p, ok := in.Policies.Get(name); ok && p.Deprecated {
+				m.N += c.N
+				for _, e := range c.Examples {
+					if len(m.Examples) < 5 {
+						m.Examples = append(m.Examples, e)
+					}
+				}
+			}
+		}
+		in.Counts.Matched["deprecated"] = m
 	}
 	return []Control{
 		inventoryControl(in, "PQC-1", "NIST IR 8547 §4 (inventory as the first transition step)", 365*24*time.Hour),
 		failIf(in, "PQC-2", "No quantum-vulnerable key establishment protects stored data", "NIST IR 8547 §4.1: RSA, ECDH and finite-field DH deprecated after 2030, disallowed after 2035",
-			qvKeyEstablishment, "%d objects rely on quantum-vulnerable key establishment (RSA, ECDH, X25519, ElGamal). Migrate to ML-KEM (FIPS 203) or a hybrid.",
+			cQvKeyEstablishment, "%d objects rely on quantum-vulnerable key establishment (RSA, ECDH, X25519, ElGamal). Migrate to ML-KEM (FIPS 203) or a hybrid.",
 			"No quantum-vulnerable key establishment found."),
 		failIf(in, "PQC-3", "No quantum-vulnerable signatures on long-lived artifacts", "NIST IR 8547 §4.2: RSA, ECDSA and EdDSA signatures deprecated after 2030, disallowed after 2035",
-			qvSignature, "%d certificates, keys or artifacts use quantum-vulnerable signatures. Plan ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).",
+			cQvSignature, "%d certificates, keys or artifacts use quantum-vulnerable signatures. Plan ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).",
 			"No quantum-vulnerable signatures found."),
 		failIf(in, "PQC-4", "No algorithms that are already broken or disallowed", "NIST SP 800-131A Rev. 2 (3DES, SHA-1, RSA < 2048, DSA)",
-			broken, "%d objects use algorithms that are broken or disallowed today (for example 3DES, RC4, MD5, ZipCrypto, RSA below 2048 bits).",
+			cBroken, "%d objects use algorithms that are broken or disallowed today (for example 3DES, RC4, MD5, ZipCrypto, RSA below 2048 bits).",
 			"No broken or disallowed algorithms found."),
 		failIf(in, "PQC-5", "No data remains under deprecated policies", "Organizational policy (crypto agility)",
 			deprecated, "%d RWP objects are still under a deprecated policy. Run a migrate job to the current policy (re-encrypts with a fresh data key).",
@@ -262,35 +375,18 @@ func nistPQC(in Input) []Control {
 }
 
 func cnsa(in Input) []Control {
-	nonCNSAKem := anyAlgo(func(a algo.Info) bool {
-		if a.Kind != algo.Asymmetric || strings.HasPrefix(strings.ToLower(a.Name), "kms:") {
-			return false
-		}
-		return a.QuantumVulnerable || !strings.Contains(norm(a.Name), "MLKEM1024") || a.Name == kem.NameHybrid
-	})
-	nonAES256 := anyAlgo(func(a algo.Info) bool {
-		if a.Kind != algo.Symmetric || strings.HasPrefix(strings.ToLower(a.Name), "kms:") {
-			return false
-		}
-		return !strings.Contains(norm(a.Name), "AES256")
-	})
-	nonCNSASig := anyAlgo(func(a algo.Info) bool {
-		n := norm(a.Name)
-		return a.Kind == algo.Signature && !strings.Contains(n, "MLDSA87") && !strings.Contains(n, "LMS") && !strings.Contains(n, "XMSS")
-	})
-	weakHash := anyAlgo(func(a algo.Info) bool { return a.Kind == algo.Hash && a.Risk >= algo.RiskHigh })
-	hash := failIf(in, "CNSA-4", "Hashing uses SHA-384 or SHA-512", "CNSA 2.0: SHA-384/512", weakHash,
+	hash := failIf(in, "CNSA-4", "Hashing uses SHA-384 or SHA-512", "CNSA 2.0: SHA-384/512", cWeakHash,
 		"%d objects use broken hashes (MD5, SHA-1).", "")
 	if hash.Status == StatusPass {
 		hash.Status, hash.Detail = StatusNA, "File scans cannot observe every hash choice; no broken hashes were found."
 	}
 	return []Control{
-		failIf(in, "CNSA-1", "Key establishment uses ML-KEM-1024", "CNSA 2.0: ML-KEM-1024 (FIPS 203)", nonCNSAKem,
+		failIf(in, "CNSA-1", "Key establishment uses ML-KEM-1024", "CNSA 2.0: ML-KEM-1024 (FIPS 203)", cNonCNSAKem,
 			"%d objects use key establishment other than ML-KEM-1024. Note: Rewrap's default hybrid (X25519 + ML-KEM-768) is post-quantum but does not meet CNSA 2.0, which requires ML-KEM-1024 for National Security Systems.",
 			"All key establishment found uses ML-KEM-1024."),
-		failIf(in, "CNSA-2", "Symmetric encryption uses AES-256", "CNSA 2.0: AES-256", nonAES256,
+		failIf(in, "CNSA-2", "Symmetric encryption uses AES-256", "CNSA 2.0: AES-256", cNonAES256,
 			"%d objects use symmetric encryption other than AES-256.", "All symmetric encryption found is AES-256."),
-		failIf(in, "CNSA-3", "Signatures use ML-DSA-87, LMS or XMSS", "CNSA 2.0: ML-DSA-87 (FIPS 204), LMS/XMSS for firmware", nonCNSASig,
+		failIf(in, "CNSA-3", "Signatures use ML-DSA-87, LMS or XMSS", "CNSA 2.0: ML-DSA-87 (FIPS 204), LMS/XMSS for firmware", cNonCNSASig,
 			"%d certificates or keys use signatures outside CNSA 2.0.", "All signatures found are CNSA 2.0 algorithms."),
 		hash,
 	}
@@ -299,16 +395,14 @@ func cnsa(in Input) []Control {
 func pci(in Input) []Control {
 	transit := Control{ID: "PCI-4.2.1", Title: "Strong cryptography protects cardholder data in transit", Reference: "PCI DSS v4.0 Req. 4.2.1", Status: StatusNA,
 		Detail: "Not assessed by file scans. Run TLS endpoint scans to cover this requirement."}
-	tlsWeak := func(f scan.Finding) bool { return f.Format == "TLS endpoint" && f.Risk >= algo.RiskHigh }
-	isTLS := func(f scan.Finding) bool { return f.Format == "TLS endpoint" }
-	if n, _ := matching(in, isTLS); n > 0 {
-		transit = failIf(in, transit.ID, transit.Title, transit.Reference, tlsWeak,
+	if n, _ := matching(in, cIsTLS); n > 0 {
+		transit = failIf(in, transit.ID, transit.Title, transit.Reference, cTlsWeak,
 			"%d TLS endpoints offer weak protocol versions or cipher suites.", fmt.Sprintf("%d TLS endpoints scanned; none weak.", n))
 	}
 	return []Control{
-		failIf(in, "PCI-3.5.1", "Stored data is rendered unreadable with strong cryptography", "PCI DSS v4.0 Req. 3.5.1", brokenStorage,
+		failIf(in, "PCI-3.5.1", "Stored data is rendered unreadable with strong cryptography", "PCI DSS v4.0 Req. 3.5.1", cBrokenStorage,
 			"%d objects are protected by weak symmetric cryptography (for example 3DES, RC4, ZipCrypto, ECB).", "No weak symmetric cryptography found in stored data."),
-		failIf(in, "PCI-3.6", "Cryptographic keys are protected", "PCI DSS v4.0 Req. 3.6.1", unencryptedKey,
+		failIf(in, "PCI-3.6", "Cryptographic keys are protected", "PCI DSS v4.0 Req. 3.6.1", cUnencryptedKey,
 			"%d private keys are stored unencrypted.", "No unencrypted private keys found."),
 		transit,
 		inventoryControl(in, "PCI-12.3.3", "PCI DSS v4.0 Req. 12.3.3: cipher suites and protocols documented and reviewed at least every 12 months", 365*24*time.Hour),
@@ -326,12 +420,11 @@ func dora(in Input) []Control {
 	default:
 		pol.Status, pol.Detail = StatusPass, fmt.Sprintf("Default policy %q (%s); %d policies defined.", def.Name, def.KEM, len(in.Policies.Policies))
 	}
-	lifecycle := func(f scan.Finding) bool { return expiredCert(f) || unencryptedKey(f) }
 	return []Control{
 		pol,
-		failIf(in, "DORA-6.2", "Cryptographic controls are updated for developments in cryptanalysis", "RTS (EU) 2024/1774 Art. 6(2)", quantumVulnerable,
+		failIf(in, "DORA-6.2", "Cryptographic controls are updated for developments in cryptanalysis", "RTS (EU) 2024/1774 Art. 6(2)", cQuantumVulnerable,
 			"%d objects still depend on quantum-vulnerable cryptography. Track the migration plan for these.", "No quantum-vulnerable cryptography found."),
-		failIf(in, "DORA-7", "Keys and certificates are managed over their whole lifecycle", "RTS (EU) 2024/1774 Art. 7", lifecycle,
+		failIf(in, "DORA-7", "Keys and certificates are managed over their whole lifecycle", "RTS (EU) 2024/1774 Art. 7", cLifecycle,
 			"%d expired certificates or unencrypted private keys found.", "No expired certificates or unencrypted private keys found."),
 		inventoryControl(in, "DORA-7.R", "RTS (EU) 2024/1774 Art. 7 (register of certificates and keys)", 365*24*time.Hour),
 	}

@@ -386,3 +386,26 @@ func TestImportPlatform(t *testing.T) {
 		t.Fatalf("re-import dropped the platform mark: %+v", merged.Systems)
 	}
 }
+
+func TestImportBusinessUnit(t *testing.T) {
+	csv := "Application,Owner,Business Unit,Host\nPayroll,pat@example.com,Finance,pay01\nWebsite,web@example.com,,web01\n"
+	im, err := Import([]byte(csv), ImportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	units := map[string]string{}
+	for _, s := range im.Systems {
+		units[s.Name] = s.BusinessUnit
+	}
+	if units["Payroll"] != "Finance" || units["Website"] != "" {
+		t.Fatalf("business units: %v (columns %v)", units, im.Columns)
+	}
+	// A unit set by hand survives an import without one.
+	c := &Config{Systems: []System{{ID: im.Systems[1].ID, Name: "Website", BusinessUnit: "Marketing", Patterns: []string{"host:web01"}}}}
+	m, _, _, _ := Merge(c, im.Systems, "import: cmdb.csv")
+	for _, s := range m.Systems {
+		if s.Name == "Website" && s.BusinessUnit != "Marketing" {
+			t.Errorf("hand-set unit lost: %q", s.BusinessUnit)
+		}
+	}
+}

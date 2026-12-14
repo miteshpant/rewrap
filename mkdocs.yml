@@ -56,12 +56,17 @@ nav:
   - Python and TypeScript SDKs: sdks.md
   - Key management (KMS): kms.md
   - Control plane: control-plane.md
+  - High availability and backups: high-availability.md
+  - Scale and performance: scale.md
+  - Tenants for service providers: msp.md
+  - Compatibility policy: compatibility.md
   - CI integration: ci.md
   - Integrations: integrations.md
   - Team features (SSO, compliance, audit): team-features.md
   - FIPS 140-3: fips.md
   - Threat model: threat-model.md
   - Independent review: audit.md
+  - Pre-audit review: pre-audit-review.md
   - Verify a release: verify.md
   - RWP format spec: spec.md
   - Live demo report: demo-report.html

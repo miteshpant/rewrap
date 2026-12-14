@@ -1,0 +1,137 @@
+{
+  "label": "restart",
+  "started": "2026-12-14T04:44:26.308492766Z",
+  "agents": 1000,
+  "objects": 0,
+  "rounds": 0,
+  "poll_interval": "15s",
+  "users": 10,
+  "machine": "linux/amd64, 4 CPUs (load generator)",
+  "ingest": null,
+  "calls": {
+    "agent claim": {
+      "count": 15987,
+      "errors": 0,
+      "p50_ms": 1.545,
+      "p95_ms": 20.838,
+      "p99_ms": 48,
+      "max_ms": 198.51
+    },
+    "agent heartbeat": {
+      "count": 16987,
+      "errors": 0,
+      "p50_ms": 2.732,
+      "p95_ms": 30.456,
+      "p99_ms": 55.301,
+      "max_ms": 157.669,
+      "mean_response_bytes": 16
+    },
+    "agents": {
+      "count": 143,
+      "errors": 0,
+      "p50_ms": 11.999,
+      "p95_ms": 19.217,
+      "p99_ms": 52.863,
+      "max_ms": 122.169,
+      "mean_response_bytes": 540507
+    },
+    "audit log": {
+      "count": 142,
+      "errors": 0,
+      "p50_ms": 4.437,
+      "p95_ms": 18.069,
+      "p99_ms": 38.371,
+      "max_ms": 86.928,
+      "mean_response_bytes": 266811
+    },
+    "compliance report": {
+      "count": 141,
+      "errors": 0,
+      "p50_ms": 11.823,
+      "p95_ms": 25.584,
+      "p99_ms": 29.781,
+      "max_ms": 31153.215,
+      "mean_response_bytes": 2820
+    },
+    "inventory (critical only)": {
+      "count": 144,
+      "errors": 0,
+      "p50_ms": 82.715,
+      "p95_ms": 183.578,
+      "p99_ms": 254.764,
+      "max_ms": 315.417,
+      "mean_response_bytes": 2090915
+    },
+    "inventory (first page)": {
+      "count": 143,
+      "errors": 0,
+      "p50_ms": 73.026,
+      "p95_ms": 197.958,
+      "p99_ms": 248.096,
+      "max_ms": 292.121,
+      "mean_response_bytes": 2090915
+    },
+    "inventory (search)": {
+      "count": 145,
+      "errors": 0,
+      "p50_ms": 668.04,
+      "p95_ms": 1536.858,
+      "p99_ms": 1657.408,
+      "max_ms": 1706.708,
+      "mean_response_bytes": 1927215
+    },
+    "jobs": {
+      "count": 144,
+      "errors": 0,
+      "p50_ms": 5.619,
+      "p95_ms": 20.544,
+      "p99_ms": 32.028,
+      "max_ms": 50.867,
+      "mean_response_bytes": 74940
+    },
+    "migration plan": {
+      "count": 141,
+      "errors": 0,
+      "p50_ms": 82.619,
+      "p95_ms": 243.333,
+      "p99_ms": 267.716,
+      "max_ms": 27485.245,
+      "mean_response_bytes": 3976498
+    },
+    "overview": {
+      "count": 142,
+      "errors": 0,
+      "p50_ms": 38.902,
+      "p95_ms": 72.137,
+      "p99_ms": 87.28,
+      "max_ms": 202.689,
+      "mean_response_bytes": 446451
+    },
+    "scans": {
+      "count": 146,
+      "errors": 0,
+      "p50_ms": 5.429,
+      "p95_ms": 35.775,
+      "p99_ms": 63.374,
+      "max_ms": 93.474,
+      "mean_response_bytes": 180451
+    },
+    "trends": {
+      "count": 140,
+      "errors": 0,
+      "p50_ms": 7.462,
+      "p95_ms": 63571.536,
+      "p99_ms": 69588.079,
+      "max_ms": 71762.475,
+      "mean_response_bytes": 211
+    }
+  },
+  "inventory": {
+    "sources": 1000,
+    "objects": 10000000,
+    "findings": 10000000,
+    "match": true
+  },
+  "server_peak_rss_mb": 161,
+  "errors": 0
+}

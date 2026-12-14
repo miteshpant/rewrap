@@ -2,6 +2,166 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## v0.7.0
+
+Rewrap is ready for large organizations and the people who run it for
+them. One server holds 10 million objects from 1,000 agents in 149 MB of
+memory, and it can be backed up, restored and run on several servers. Access
+can be limited to some applications or business units, accounts come from
+the identity provider through SCIM, and service providers can serve several
+customers from one server. Dependency-Track, CBOMkit, Splunk and Microsoft
+Sentinel work with tested examples, and a compatibility policy says what
+keeps working from one release to the next.
+
+### Upgrading from v0.6.0
+
+- Stop every server, back up the database (`rewrap-server backup` is new:
+  for this upgrade, copy the SQLite file or use `pg_dump`), upgrade, start.
+  The database is updated in place; CI upgrades a v0.6.0 database on
+  SQLite and PostgreSQL on every change.
+- The audit key file must hold the key in hex. If you created it with the
+  Helm chart's earlier instruction (`openssl rand 32`), the server could not
+  start with it; create one with `openssl rand -hex 32`.
+- A server whose audit key file is missing no longer makes a new key over an
+  existing audit log: point `--audit-key` at the original key.
+- Upload Rewrap's BOM to Dependency-Track with `--format cyclonedx-files`:
+  Dependency-Track 4 rejects BOMs with cryptographic-asset components.
+- Agents keep heartbeating while the server asks them to wait their turn to
+  upload; upgrade servers first, then agents (older agents still work).
+
+### Enterprise access
+
+- **Access limited to some applications.** A person or an identity-provider
+  group can be limited to some systems or business units (`access` grants,
+  or `PATCH /api/v1/ee/users/{id}` with a `scope`). They see only their
+  findings in the overview, inventory, scans, reports, plan, trends and
+  compliance reports; they can scan places that hold something of theirs
+  and plan or migrate only places wholly theirs. Every route refuses them
+  unless it filters by scope, so new features stay closed by default.
+  Limited people are at most operators. Systems gain `business_unit` (and a
+  Business unit column in the CMDB import).
+- **SCIM 2.0 provisioning.** Okta, Microsoft Entra ID and others create,
+  update, deactivate and delete accounts at `/scim/v2`; group memberships
+  decide role and scope. Losing every granted group, deactivation or
+  deletion disables the account and deletes its sessions and API tokens at
+  once. Single sign-on links to the provisioned account by email.
+- **Tenants for service providers.** `rewrap-server --tenants` serves several
+  organizations, each with its own database, audit key, admin token and
+  team configuration, chosen by hostname only. The MSP view
+  (`/msp/v1/tenants`) lists each tenant's numbers, never its data.
+  See docs/msp.md.
+
+### Ecosystem
+
+- **Dependency-Track:** a `cyclonedx-files` format (CLI and server reports)
+  lists files with their cryptography as properties; CI uploads it to a
+  running Dependency-Track 4.13.6.
+- **CBOMkit:** importing a CBOM now rates keys and certificates that refer to
+  their algorithms with CycloneDX 1.6's `relatedCryptographicAssets`, or only
+  by name and OID, as cbomkit-theia writes them. Before, they were rated
+  safe. CI runs a round trip with cbomkit-theia v1.3.0.
+- **Splunk and Microsoft Sentinel:** audit forwarding speaks Splunk's HTTP
+  Event Collector (`splunk-hec`) and the Azure Monitor Logs Ingestion API
+  (`azure-monitor`). `integrations/` has a Splunk app (dashboard, alerts) and
+  a Sentinel deployment template with analytics rules.
+- **Cloud marketplaces:** a listing kit in `deploy/marketplace`.
+
+### Compatibility
+
+- **docs/compatibility.md** says what keeps working across releases: RWP
+  files forever, the `/api/v1` routes and fields, agents one minor release
+  older, CLI commands, flags and exit codes, report formats, configuration,
+  databases and backups; and how anything is retired. CI enforces it:
+  recorded API and CLI surfaces, pinned RWP test vectors, and an upgrade
+  test from the latest release.
+
+### Scale and reliability
+
+- **Load-tested at 10 million objects and 1,000 agents.** `scripts/loadtest`
+  drives a server the way a large estate would: agents polling like
+  rewrap-agent, full scans uploaded and replaced, people using the web UI.
+  The results and how to reproduce them are in docs/scale.md, and a smaller
+  run is a CI gate on every change (no errors, bounded memory, agents never
+  wait).
+- **Bounded memory for heavy views.** The migration plan, compliance
+  reports, federal exports and trends read the latest scans one at a time
+  instead of holding every finding in memory. The plan lists its 5,000
+  highest-priority items (the CSV export 100,000), and still counts every
+  finding (`items_total`). Slow views are cached per inventory, served
+  while a fresh copy is computed, and refreshed in the background after new
+  scans arrive (`X-Rewrap-As-Of` says when a view was computed). The
+  organization-wide CBOM is refused above 1,000,000 findings, with the
+  per-source export to use instead.
+- **Uploads wait their turn.** The server stores a few scan uploads at a
+  time and asks agents to retry later when busy (503 with Retry-After), so
+  a burst of large scans no longer starves the rest of the API. Agents
+  keep heartbeating while they wait, and wait up to an hour. Findings are
+  written several hundred rows per statement.
+- **Faster hot paths.** Expired job leases are swept at most every few
+  seconds instead of on every agent poll, the findings index keeps each
+  source's newest scan only, the overview reads scan summaries in batches,
+  and inventory search uses a trigram index on PostgreSQL (when the pg_trgm
+  extension is available). `rewrap-server --keep-scans` sets how many scans
+  are kept per source.
+- **Backup and restore.** `rewrap-server backup` writes a consistent copy
+  of a running server's database, authenticated with the audit key; `rewrap-server restore`
+  restores it into a new SQLite or PostgreSQL database in one transaction
+  and checks the audit log. Backups move between SQLite and PostgreSQL. A
+  restore drill runs in CI on every change and before every release.
+- **High availability.** docs/high-availability.md covers several servers
+  on PostgreSQL behind a load balancer. Ticket sync and audit forwarding
+  now run on one server at a time (a PostgreSQL advisory lock), so they no
+  longer repeat per server. A failover test in CI stops each of two servers
+  in turn while a real agent scans: scans keep completing, every job runs
+  once, and the audit log stays valid.
+
+### Security
+
+An internal review against the independent review's scope found the
+issues below; each is fixed with a test. The
+[pre-audit review](docs/pre-audit-review.md) lists them in full. It was not
+an independent review.
+
+- **Access limited to some applications** could be widened: a location
+  written another way (`/srv/./payroll`) passed the checks, and the single
+  sign-on `default_role` gave scoped people organization-wide access. Both
+  are fixed. Scoped people also no longer see other applications' agent
+  sources, organization totals or broad jobs' counts, and can cancel only
+  their own jobs or jobs wholly on their applications.
+- **SCIM** takes over an account someone already has from single sign-on,
+  so deprovisioning reaches it; a sign-in no longer disables an account SCIM
+  manages.
+- **Audit log:** a missing sealed head is now tampering (every server seals
+  the log when it starts; an older unsealed log is adopted once, with an
+  entry saying so).
+- **Backups** are authenticated with the audit key, and a restore checks
+  that and the restored audit log before committing; restores are audited.
+  `rewrap-server backup` needs the audit key (`--audit-key`, or
+  `<db>.audit-key`).
+- **Migrations** no longer lose a write made while a file is replaced (an
+  atomic swap on Linux), never overwrite a file that appeared meanwhile,
+  delete an original only if unchanged, refuse symlinks, keep setuid,
+  setgid and sticky bits, and refuse to upgrade OpenPGP, age or CMS files
+  to fewer recipients unless `--allow-fewer-recipients` is given.
+- **RWP:** non-canonical X25519 keys and headers with duplicate JSON keys
+  are refused, and headers hold at most 1,024 recipients and 256 metadata
+  entries. The specification now explains authenticity and the limits of
+  header-only rewrap.
+- **Tenants** may not share a database, audit key, team configuration or
+  token however its path is written; a malformed database URL's error no
+  longer repeats its password.
+
+### Fixed
+
+- Two servers starting together on one PostgreSQL database could deadlock
+  while updating the schema or building the search index.
+- The Helm chart's and integration guide's command for creating the audit
+  key wrote raw bytes, which the server cannot read: it now uses
+  `openssl rand -hex 32`. A malformed key file now says how to make one.
+- A server whose audit key file is missing no longer creates a new key over
+  an existing audit log (which could never verify it); it refuses to start
+  and says why.
+
 ## v0.6.0
 
 Rewrap no longer stops at a report. It reaches the places teams said it

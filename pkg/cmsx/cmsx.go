@@ -282,9 +282,13 @@ func Parse(data []byte) (*Message, error) {
 	trim := bytes.TrimLeft(data, " \t\r\n")
 	switch {
 	case bytes.HasPrefix(trim, []byte("-----BEGIN ")):
-		b, _ := pem.Decode(trim)
+		b, rest := pem.Decode(trim)
 		if b == nil {
 			return nil, errors.New("cms: bad PEM")
+		}
+		if len(bytes.TrimSpace(rest)) > 0 {
+			// Re-encoding would keep only the first block.
+			return nil, errors.New("cms: the file holds more than the message (more PEM blocks or other text): not changed")
 		}
 		m.Encoding, m.header, der = PEM, b.Type, b.Bytes
 	case len(trim) > 0 && trim[0] != 0x30:

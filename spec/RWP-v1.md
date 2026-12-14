@@ -152,6 +152,30 @@ breaking a classical recipient key) can decrypt the rewrapped file as well.
 To protect against "harvest now, decrypt later" when older copies may exist,
 implementations SHOULD re-encrypt with a fresh DEK and salt instead.
 
+A rewrap also cannot revoke anyone: a removed recipient who unwrapped the DEK
+before keeps it, and can still read the rewrapped file and add themselves
+back to its header. Because the MAC and payload key depend only on the DEK
+and `salt`, the old header with its MAC is also a valid header for the new
+file: someone who can write to storage can put it back (for example, to
+restore a classical recipient) without readers noticing. To remove a
+recipient, re-encrypt.
+
+## Authenticity
+
+The header MAC is keyed from the DEK, so it authenticates a file against
+anyone who cannot unwrap the DEK. It does not authenticate the file among its
+recipients: any recipient can write a new header and payload that every other
+recipient accepts. RWP v1 provides confidentiality to its recipients, not
+proof of who wrote a file. When the origin matters, sign the file (Rewrap's
+hybrid signatures: `rewrap sign`).
+
+## Limits
+
+A reader SHOULD refuse a header whose JSON has two keys in one object that
+differ only in letter case or repeat, more than 1024 recipients, or more than
+256 `meta` entries. A writer MUST refuse an X25519 public key that is not in
+canonical form (top bit set, or not below 2^255 - 19).
+
 ## Compliance
 
 A file is compliant with a policy when its `policy` equals the policy name and

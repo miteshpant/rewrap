@@ -93,6 +93,31 @@ backups and previous object versions of data that must stay secret.
   S3 versioning enabled, the previous version is kept, and it is still
   protected only by the old key: see "Old copies" above.
 - Imports keep the original unless `--replace-original` is given.
+- A new file is created only if nothing is at its path yet (an existing
+  file is reported, "already exists: not overwritten"), and an original is
+  deleted only if it is unchanged. On Linux a replaced file is swapped in
+  atomically and swapped back if the original changed at that moment.
+  Symlinks are refused, and setuid, setgid and sticky bits are kept.
+- An OpenPGP, age or CMS file is not upgraded to fewer recipients than it
+  had (people would lose access): such files are reported unless you pass
+  `--allow-fewer-recipients`.
+
+### Limits
+
+- A crash during a migration can leave a temporary `.rewrap-*` file next
+  to the original; the original is untouched. Delete leftovers once no
+  migration is running.
+- A program holding a file open while it is replaced keeps reading the old
+  copy until it reopens it.
+- Extended attributes the migrating user may not set (some `security.*`
+  and `trusted.*` attributes, when not running as root) are not copied to
+  the new file, and this is not reported. Migrate as a user that may set
+  them if you rely on them.
+- OpenPGP: the content, inner file name and date are kept; armor header
+  lines (such as `Comment:`) and the text/binary flag of the old message
+  are not. CMS: the new message is built afresh, so the old message's
+  originator information and unprotected attributes are not carried over.
+  ZIP: the extra fields that describe the old encryption are replaced.
 
 ## Upgrading OpenPGP archives in place
 

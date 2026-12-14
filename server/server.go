@@ -48,8 +48,18 @@ type Config struct {
 	// KeepScans is how many scans are kept per source (default 100); older
 	// ones are deleted when a new one arrives.
 	KeepScans int
-	Logger    *slog.Logger  // default: discard
-	OnlineFor time.Duration // agents seen within this window are online (default 2m)
+	// AnalysisMaxStale is how old a cached heavy view (migration plan,
+	// compliance report) may be when it is served while a newer one is
+	// computed. Views that compute quickly are never served stale. Default
+	// 15 minutes.
+	AnalysisMaxStale time.Duration
+	// HeavyLimit is how many heavy computations run at once (default 2).
+	HeavyLimit int
+	// UploadLimit is how many scan uploads are stored at once (default 4);
+	// others wait their turn.
+	UploadLimit int
+	Logger      *slog.Logger  // default: discard
+	OnlineFor   time.Duration // agents seen within this window are online (default 2m)
 }
 
 // Server is the control plane.
@@ -68,8 +78,17 @@ type Server struct {
 	auths    []Authenticator
 	ext      []string // names of loaded extensions
 
-	cacheMu sync.Mutex
-	cache   map[string]*scan.Result // decoded latest scans, by scan ID
+	analyses   map[string]*analysis // cached results of heavy views, by name
+	analysisMu sync.Mutex
+	heavy      chan struct{} // limits heavy computations running at once
+	uploads    chan struct{} // limits uploads stored at once
+	sweptAt    atomic.Int64  // when job leases were last swept (unix nanoseconds)
+
+	scopes         ScopeResolver
+	patterns       []string
+	refreshPending atomic.Bool // a refresh of slow views is scheduled
+	warmers        []func()    // keep views fresh (OnRefresh)
+	closed         atomic.Bool
 }
 
 // Authenticator turns a request into a principal. It returns (nil, nil) when
@@ -136,10 +155,25 @@ func New(cfg Config) (*Server, error) {
 		db.Close()
 		return nil, fmt.Errorf("server: schema migration: %w", err)
 	}
-	s := &Server{cfg: cfg, db: db, log: cfg.Logger, mux: http.NewServeMux()}
-	if s.auditKey, err = loadAuditKey(cfg); err != nil {
+	if cfg.AnalysisMaxStale == 0 {
+		cfg.AnalysisMaxStale = 15 * time.Minute
+	}
+	if cfg.HeavyLimit <= 0 {
+		cfg.HeavyLimit = 2
+	}
+	if cfg.UploadLimit <= 0 {
+		cfg.UploadLimit = 4
+	}
+	s := &Server{cfg: cfg, db: db, log: cfg.Logger, mux: http.NewServeMux(), analyses: map[string]*analysis{}, heavy: make(chan struct{}, cfg.HeavyLimit), uploads: make(chan struct{}, cfg.UploadLimit)}
+	var entries int
+	db.QueryRow(`SELECT COUNT(*) FROM audit`).Scan(&entries)
+	if s.auditKey, err = loadAuditKey(cfg, entries); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if err := s.ensureAuditHead(entries); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("server: sealing the audit log: %w", err)
 	}
 	if err := s.bootstrapAdmin(); err != nil {
 		db.Close()
@@ -149,8 +183,18 @@ func New(cfg Config) (*Server, error) {
 		db.Close()
 		return nil, fmt.Errorf("server: indexing stored scans: %w", err)
 	}
+	if v, _ := s.setting("findings_index"); v != "latest" {
+		if err := s.pruneFindings(); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("server: tidying the findings index: %w", err)
+		}
+		s.setSetting("findings_index", "latest")
+	}
 	s.auths = []Authenticator{s.tokenAuth}
 	s.routes()
+	if db.pg {
+		go s.searchIndex()
+	}
 	return s, nil
 }
 
@@ -173,19 +217,56 @@ var migrations = []string{
 	`CREATE INDEX IF NOT EXISTS findings_scan ON findings(scan_id, risk)`,
 	`CREATE INDEX IF NOT EXISTS findings_order ON findings(risk DESC, location)`, // inventory order: stop after the limit
 	`ALTER TABLE scans ADD COLUMN indexed INTEGER NOT NULL DEFAULT 0`,
+	`CREATE INDEX IF NOT EXISTS jobs_lease ON jobs(status, lease_until)`, // sweeping expired leases
+	`ALTER TABLE scans ADD COLUMN host TEXT`,                             // the machine that ran the scan, for access limited to some systems
+}
+
+// searchIndex speeds up inventory search on PostgreSQL with a trigram
+// index, built without blocking writes. It needs the pg_trgm extension
+// (shipped with PostgreSQL, and offered by the major managed services);
+// without it, search still works by reading every finding.
+func (s *Server) searchIndex() {
+	// Under the schema lock, so servers starting together build it once and
+	// no migration changes the table meanwhile. The first build on a large
+	// inventory takes minutes; a server starting meanwhile waits for it.
+	s.db.WithSchemaLock(func(func(string) error) error { s.buildSearchIndex(); return nil })
+}
+
+func (s *Server) buildSearchIndex() {
+	if _, err := s.db.DB.Exec(`CREATE EXTENSION IF NOT EXISTS pg_trgm`); err != nil {
+		s.log.Info("inventory search without a trigram index: the pg_trgm extension is not available", "err", err)
+		return
+	}
+	// A build that was interrupted leaves an invalid index: drop it.
+	var valid sql.NullBool
+	s.db.DB.QueryRow(`SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'findings_search_trgm'`).Scan(&valid)
+	if valid.Valid && valid.Bool {
+		return
+	}
+	if valid.Valid {
+		s.db.DB.Exec(`DROP INDEX CONCURRENTLY IF EXISTS findings_search_trgm`)
+	}
+	if _, err := s.db.DB.Exec(`CREATE INDEX CONCURRENTLY IF NOT EXISTS findings_search_trgm ON findings USING gin (search gin_trgm_ops)`); err != nil {
+		s.log.Info("inventory search index not built", "err", err)
+	}
 }
 
 func migrateSchema(db *DB) error {
-	for _, m := range migrations {
-		if _, err := db.DB.Exec(db.ddl(m)); err != nil && !strings.Contains(err.Error(), "duplicate column") {
-			return err
+	return db.WithSchemaLock(func(exec func(string) error) error {
+		for _, m := range migrations {
+			if err := exec(db.ddl(m)); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+				return err
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // Close closes the database.
-func (s *Server) Close() error { return s.db.Close() }
+func (s *Server) Close() error {
+	s.closed.Store(true)
+	return s.db.Close()
+}
 
 // DB exposes the database to extensions.
 func (s *Server) DB() *DB { return s.db }
@@ -205,6 +286,7 @@ func (s *Server) Use(exts ...Extension) error {
 		}
 		s.ext = append(s.ext, e.Name())
 	}
+	s.scheduleRefresh() // compute the extensions' views before anyone asks
 	return nil
 }
 
@@ -325,6 +407,11 @@ type ctxHandler func(w http.ResponseWriter, r *http.Request, p *api.Principal)
 // Route registers an authenticated route. minRole is a user role, or
 // api.RoleAgent for agent-only routes.
 func (s *Server) Route(pattern, minRole string, h ctxHandler) {
+	s.route(pattern, minRole, false, h)
+}
+
+func (s *Server) route(pattern, minRole string, scoped bool, h ctxHandler) {
+	s.patterns = append(s.patterns, pattern)
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.authenticate(r)
 		if errors.Is(err, ErrForbidden) {
@@ -350,12 +437,32 @@ func (s *Server) Route(pattern, minRole string, h ctxHandler) {
 			writeErr(w, 403, "requires role "+minRole)
 			return
 		}
+		if p.Scope != nil {
+			if !scoped {
+				scopedRefused(w)
+				return
+			}
+			if api.RoleRank(p.Role) > api.RoleRank(api.MaxScopedRole) {
+				p.Role = api.MaxScopedRole // defence in depth: never a scoped admin
+				if api.RoleRank(p.Role) < api.RoleRank(minRole) {
+					writeErr(w, 403, "requires role "+minRole)
+					return
+				}
+			}
+		}
 		h(w, r, p)
 	})
 }
 
 // Handle registers an unauthenticated route (used by login flows).
-func (s *Server) Handle(pattern string, h http.Handler) { s.mux.Handle(pattern, h) }
+func (s *Server) Handle(pattern string, h http.Handler) {
+	s.patterns = append(s.patterns, pattern)
+	s.mux.Handle(pattern, h)
+}
+
+// Patterns lists the routes registered, as "METHOD /path" (the API surface
+// the compatibility tests record).
+func (s *Server) Patterns() []string { return append([]string(nil), s.patterns...) }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -399,13 +506,37 @@ func auditHashV2(prev string, seq int64, ts, actor, action, target, details stri
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func loadAuditKey(cfg Config) ([]byte, error) {
+// ReadAuditKey reads an existing audit key: from path, or <dbPath>.audit-key.
+func ReadAuditKey(path, dbPath string) ([]byte, error) {
+	if path == "" {
+		path = dbPath + ".audit-key"
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("audit key: %w", err)
+	}
+	k, err := hex.DecodeString(strings.TrimSpace(string(b)))
+	if err != nil || len(k) < 16 {
+		return nil, fmt.Errorf("audit key %s must hold the key in hex", path)
+	}
+	return k, nil
+}
+
+func loadAuditKey(cfg Config, existing int) ([]byte, error) {
 	path := cfg.AuditKeyFile
 	if path == "" {
 		path = cfg.DBPath + ".audit-key"
 	}
 	if b, err := os.ReadFile(path); err == nil {
-		return hex.DecodeString(strings.TrimSpace(string(b)))
+		k, err := hex.DecodeString(strings.TrimSpace(string(b)))
+		if err != nil || len(k) < 16 {
+			return nil, fmt.Errorf("server: audit key %s must hold the key in hex (create one with: openssl rand -hex 32)", path)
+		}
+		return k, nil
+	}
+	if existing > 0 {
+		// A new key could not verify the log sealed with the old one.
+		return nil, fmt.Errorf("server: audit key %s not found, but the audit log has %d entries: point --audit-key at the key it was sealed with (every server sharing a database needs the same key)", path, existing)
 	}
 	k := make([]byte, 32)
 	rand.Read(k)
@@ -413,6 +544,22 @@ func loadAuditKey(cfg Config) ([]byte, error) {
 		return nil, fmt.Errorf("server: audit key %s: %w", path, err)
 	}
 	return k, nil
+}
+
+// ensureAuditHead seals the audit log when it has no sealed head: an empty
+// log gets a sealed empty head, and a log written by a version before
+// sealing is adopted with an entry saying so (which a forwarded copy of the
+// log shows). From then on VerifyAudit treats a missing head as tampering.
+func (s *Server) ensureAuditHead(entries int) error {
+	head, err := s.setting("audit_head")
+	if err != nil || head != "" {
+		return err
+	}
+	if entries == 0 {
+		_, err := s.db.Exec(`INSERT INTO settings(key, value) VALUES('audit_head', ?) ON CONFLICT(key) DO NOTHING`, s.headSeal(0, zeroHash))
+		return err
+	}
+	return s.appendAudit("rewrap-server", "audit.sealed", "", fmt.Sprintf("sealing started; %d earlier entries adopted", entries))
 }
 
 // headSeal authenticates the newest audit entry with the audit key.
@@ -496,15 +643,27 @@ func (s *Server) appendAudit(actor, action, target, details string) error {
 // edits, deletions in the middle and deletions of the newest entries are
 // detected. Someone holding both the database and the audit key can still
 // rewrite history: forward the log to a SIEM to keep an external copy.
+//
+// A missing head fails: every server seals the log when it starts. A copy
+// of the whole database from earlier (a rollback) still verifies; only an
+// external copy of the log, such as a SIEM's, shows that.
 func (s *Server) VerifyAudit() (ok bool, badSeq int64, err error) {
-	rows, err := s.db.Query(`SELECT seq, ts, actor, action, COALESCE(target,''), COALESCE(details,''), prev_hash, hash, hv FROM audit ORDER BY seq`)
+	return s.verifyAudit(s.db)
+}
+
+type querier interface {
+	Query(q string, a ...any) (*sql.Rows, error)
+	QueryRow(q string, a ...any) *sql.Row
+}
+
+func (s *Server) verifyAudit(q querier) (ok bool, badSeq int64, err error) {
+	rows, err := q.Query(`SELECT seq, ts, actor, action, COALESCE(target,''), COALESCE(details,''), prev_hash, hash, hv FROM audit ORDER BY seq`)
 	if err != nil {
 		return false, 0, err
 	}
 	defer rows.Close()
 	prev := zeroHash
 	var expect int64 = 1
-	sealed := false
 	for rows.Next() {
 		var seq int64
 		var hv int
@@ -514,7 +673,7 @@ func (s *Server) VerifyAudit() (ok bool, badSeq int64, err error) {
 		}
 		want := auditHash(prev, seq, ts, actor, action, target, details)
 		if hv >= 2 {
-			want, sealed = auditHashV2(prev, seq, ts, actor, action, target, details), true
+			want = auditHashV2(prev, seq, ts, actor, action, target, details)
 		}
 		if seq != expect || p != prev || want != h {
 			return false, seq, nil
@@ -524,12 +683,12 @@ func (s *Server) VerifyAudit() (ok bool, badSeq int64, err error) {
 	if err := rows.Err(); err != nil {
 		return false, 0, err
 	}
-	head, _ := s.setting("audit_head")
-	switch {
-	case head == "" && !sealed:
-		return true, 0, nil // a log written before sealing existed
-	case head != s.headSeal(expect-1, prev):
-		return false, expect, nil // newest entries deleted, or the head was forged
+	var head string
+	if err := q.QueryRow(`SELECT value FROM settings WHERE key = 'audit_head'`).Scan(&head); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, 0, err
+	}
+	if !hmac.Equal([]byte(head), []byte(s.headSeal(expect-1, prev))) {
+		return false, expect, nil // head missing or forged, or newest entries deleted
 	}
 	return true, 0, nil
 }

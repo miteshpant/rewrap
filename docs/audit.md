@@ -21,13 +21,14 @@ handle keys and replace files. That is the scope below.
 | 1 | `spec/RWP-v1.md` | 164 lines | The RWP v1 file format: header, recipients, key wrapping, chunked AEAD |
 | 2 | `pkg/kem/kem.go` | 410 lines | Hybrid KEMs: X25519 + ML-KEM-768 and P-256 + ML-KEM-768, and their combiner |
 | 3 | `pkg/rwp/rwp.go`, `pkg/rwp/kemwrap.go` | 470 lines | The RWP implementation: header MAC, key derivation, chunk nonces, data-key wrapping, rewrap without re-encryption |
-| 4 | `pkg/migrate/migrate.go` | 731 lines | Migration engine: re-key, verify-before-replace, conditional replace, journal, metadata preservation |
-| 5 | `pkg/pgp/pgp.go`, `pkg/agex/agex.go` | 376 lines | In-place upgrades of OpenPGP and age files to their post-quantum forms, and the checks before replacing them |
-| 6 | `agent/agent.go` | 539 lines | The agent: the security boundary between the server and the data (allowlist, symlinks, downgrade refusal) |
+| 4 | `pkg/migrate/migrate.go` | 937 lines | Migration engine: re-key, verify-before-replace, conditional replace, journal, metadata preservation |
+| 5 | `pkg/pgp/pgp.go`, `pkg/agex/agex.go`, `pkg/cmsx/`, `pkg/zipx/` | 2,011 lines | In-place upgrades of OpenPGP, age, CMS (S/MIME) and ZIP files, and the checks before replacing them |
+| 6 | `agent/agent.go` | 739 lines | The agent: the security boundary between the server and the data (allowlist, symlinks, downgrade refusal) |
 | 7 | `pkg/sig/sig.go` | 298 lines | Hybrid signature envelopes (Ed25519 + ML-DSA-65) |
-| 8 | `server/` (authentication, roles, audit chain) | | Sessions and tokens, role checks, the hash-chained audit log and its sealed head |
+| 8 | `server/` (authentication, roles, audit chain, `backup.go`) | | Sessions and tokens, role checks, the hash-chained audit log and its sealed head, backup and restore |
+| 9 | Access control: `server/scope*.go`, `pkg/plan/scope.go`, `ee/access/`, `ee/scim/`, `server/tenants/` | 1,779 lines | Access limited to some applications (fail-closed routes), SCIM provisioning, tenant isolation |
 
-About 3,000 lines of Go for items 1 to 7. Every primitive is from the Go
+About 5,000 lines of Go for items 1 to 7. Every primitive is from the Go
 standard library or `golang.org/x/crypto`, and nothing is implemented from
 scratch. The review is of how they are composed.
 
@@ -71,6 +72,11 @@ and cloud KMS providers' own security.
    leak database credentials?
 9. **Audit chain.** Can an attacker with database access but not the
    sealing key rewrite history undetected?
+10. **Access limited to some applications.** Can a person limited to some
+    systems see or change anything outside them, through any route?
+11. **SCIM and tenants.** Can a provisioning client grant more than its
+    group mappings allow, or link a person to someone else's account? Can a
+    request reach another tenant?
 
 ## Materials
 
@@ -87,6 +93,10 @@ and cloud KMS providers' own security.
 - An internal adversarial review in 2026 led to the fixes listed under
   v0.2.0 in `CHANGELOG.md`, including re-key by default, the agent as the
   trust boundary, and the sealed audit head. It was not independent.
+- A second internal review before v0.7.0, against this scope, found and
+  fixed 23 issues: see the [pre-audit review](pre-audit-review.md) for each
+  finding, its fix and its test, and what we accepted. It was not
+  independent either.
 
 ## Getting started
 

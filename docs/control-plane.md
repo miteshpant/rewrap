@@ -92,6 +92,9 @@ PostgreSQL: the key that seals the audit log's head must live outside the
 database (give every server the same file, from your secret store). Job
 claims and audit appends are safe across servers (a job is claimed once;
 audit entries form one chain). The same tests run on both databases in CI.
+[High availability and backups](high-availability.md) covers running
+several servers, backing up and restoring; [Scale and
+performance](scale.md) has the load test and sizing.
 
 ## Install an agent as a service
 

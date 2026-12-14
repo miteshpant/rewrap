@@ -1,0 +1,167 @@
+{
+  "label": "full",
+  "started": "2026-12-14T04:27:39.773894066Z",
+  "agents": 1000,
+  "objects": 10000000,
+  "rounds": 2,
+  "poll_interval": "15s",
+  "users": 10,
+  "machine": "linux/amd64, 4 CPUs (load generator)",
+  "ingest": [
+    {
+      "seconds": 316.4,
+      "objects_per_second": 31601,
+      "after_last_scan_seconds": 1.4
+    },
+    {
+      "seconds": 315.7,
+      "objects_per_second": 31676,
+      "after_last_scan_seconds": 0.6
+    }
+  ],
+  "calls": {
+    "agent claim": {
+      "count": 43864,
+      "errors": 0,
+      "p50_ms": 3.853,
+      "p95_ms": 34.156,
+      "p99_ms": 69.806,
+      "max_ms": 813.779,
+      "mean_response_bytes": 13
+    },
+    "agent heartbeat": {
+      "count": 63814,
+      "errors": 0,
+      "p50_ms": 10.065,
+      "p95_ms": 76.458,
+      "p99_ms": 377.78,
+      "max_ms": 1567.748,
+      "mean_response_bytes": 16
+    },
+    "agent upload scan": {
+      "count": 2000,
+      "errors": 0,
+      "p50_ms": 1065.962,
+      "p95_ms": 3648.097,
+      "p99_ms": 4847.197,
+      "max_ms": 5839.296,
+      "mean_response_bytes": 18
+    },
+    "agents": {
+      "count": 173,
+      "errors": 0,
+      "p50_ms": 5.995,
+      "p95_ms": 12.948,
+      "p99_ms": 31.859,
+      "max_ms": 53.173,
+      "mean_response_bytes": 269794
+    },
+    "audit log": {
+      "count": 171,
+      "errors": 0,
+      "p50_ms": 4.546,
+      "p95_ms": 16.718,
+      "p99_ms": 26.318,
+      "max_ms": 36.141,
+      "mean_response_bytes": 274809
+    },
+    "compliance report": {
+      "count": 170,
+      "errors": 0,
+      "p50_ms": 12.204,
+      "p95_ms": 50743.839,
+      "p99_ms": 50863.424,
+      "max_ms": 66380.784,
+      "mean_response_bytes": 2820
+    },
+    "create job": {
+      "count": 2000,
+      "errors": 0,
+      "p50_ms": 157.052,
+      "p95_ms": 295.611,
+      "p99_ms": 345.125,
+      "max_ms": 563.168,
+      "mean_response_bytes": 248
+    },
+    "inventory (critical only)": {
+      "count": 173,
+      "errors": 0,
+      "p50_ms": 70.406,
+      "p95_ms": 149.66,
+      "p99_ms": 227.137,
+      "max_ms": 259.743,
+      "mean_response_bytes": 2090915
+    },
+    "inventory (first page)": {
+      "count": 172,
+      "errors": 0,
+      "p50_ms": 72.953,
+      "p95_ms": 238.387,
+      "p99_ms": 273.507,
+      "max_ms": 372.191,
+      "mean_response_bytes": 2090915
+    },
+    "inventory (search)": {
+      "count": 174,
+      "errors": 0,
+      "p50_ms": 787.165,
+      "p95_ms": 1912.566,
+      "p99_ms": 2825.563,
+      "max_ms": 5180.287,
+      "mean_response_bytes": 1927215
+    },
+    "jobs": {
+      "count": 176,
+      "errors": 0,
+      "p50_ms": 5.529,
+      "p95_ms": 27.173,
+      "p99_ms": 41.094,
+      "max_ms": 133.743,
+      "mean_response_bytes": 74940
+    },
+    "migration plan": {
+      "count": 170,
+      "errors": 0,
+      "p50_ms": 75.889,
+      "p95_ms": 215.642,
+      "p99_ms": 337.93,
+      "max_ms": 26409.898,
+      "mean_response_bytes": 3976498
+    },
+    "overview": {
+      "count": 171,
+      "errors": 0,
+      "p50_ms": 35.707,
+      "p95_ms": 106.602,
+      "p99_ms": 127.332,
+      "max_ms": 166.732,
+      "mean_response_bytes": 446451
+    },
+    "scans": {
+      "count": 175,
+      "errors": 0,
+      "p50_ms": 4.829,
+      "p95_ms": 18.429,
+      "p99_ms": 51.984,
+      "max_ms": 111.473,
+      "mean_response_bytes": 180451
+    },
+    "trends": {
+      "count": 172,
+      "errors": 0,
+      "p50_ms": 7.326,
+      "p95_ms": 41.416,
+      "p99_ms": 38601.181,
+      "max_ms": 40679.1,
+      "mean_response_bytes": 211
+    }
+  },
+  "inventory": {
+    "sources": 1000,
+    "objects": 10000000,
+    "findings": 10000000,
+    "match": true
+  },
+  "server_peak_rss_mb": 149,
+  "errors": 0
+}
