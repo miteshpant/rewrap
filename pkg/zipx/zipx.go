@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"math"
 )
 
 // Kinds of entry encryption.
@@ -177,31 +178,37 @@ func decryptEntry(f *zip.File, password []byte) ([]byte, uint16, error) {
 	return nil, 0, fmt.Errorf("zip: %s: %s is not supported", f.Name, Kind(f))
 }
 
-// inflate returns the uncompressed content, checking size and, when
-// given, CRC-32.
-func inflate(name string, data []byte, method uint16, size uint64, crc uint32, checkCRC bool) ([]byte, error) {
-	var out []byte
+// contentHash decompresses an entry as a stream and returns the SHA-256 of
+// its content, checking its size and, when asked, its CRC-32. Nothing is
+// held in memory but the compressed bytes: a small entry that declares and
+// inflates to gigabytes costs time, not memory (QA MIG-8), and inflating
+// past the declared size stops at once.
+func contentHash(name string, data []byte, method uint16, size uint64, crc uint32, checkCRC bool) ([32]byte, error) {
+	var r io.Reader
 	switch method {
 	case zip.Store:
-		out = data
+		r = bytes.NewReader(data)
 	case zip.Deflate:
 		fr := flate.NewReader(bytes.NewReader(data))
-		var err error
-		out, err = io.ReadAll(io.LimitReader(fr, int64(size)+1))
-		fr.Close()
-		if err != nil {
-			return nil, fmt.Errorf("zip: %s: %w", name, err)
-		}
+		defer fr.Close()
+		r = fr
 	default:
-		return nil, fmt.Errorf("zip: %s: compression method %d is not supported (only stored and deflated entries can be verified)", name, method)
+		return [32]byte{}, fmt.Errorf("zip: %s: compression method %d is not supported (only stored and deflated entries can be verified)", name, method)
 	}
-	if uint64(len(out)) != size {
-		return nil, fmt.Errorf("zip: %s: size differs (corrupt or wrong password)", name)
+	h, c := sha256.New(), crc32.NewIEEE()
+	n, err := io.Copy(io.MultiWriter(h, c), io.LimitReader(r, int64(min(size, math.MaxInt64-1))+1))
+	if err != nil {
+		return [32]byte{}, fmt.Errorf("zip: %s: %w", name, err)
 	}
-	if checkCRC && crc32.ChecksumIEEE(out) != crc {
-		return nil, fmt.Errorf("zip: %s: CRC differs (corrupt or wrong password)", name)
+	if uint64(n) != size {
+		return [32]byte{}, fmt.Errorf("zip: %s: size differs (corrupt or wrong password)", name)
 	}
-	return out, nil
+	if checkCRC && c.Sum32() != crc {
+		return [32]byte{}, fmt.Errorf("zip: %s: CRC differs (corrupt or wrong password)", name)
+	}
+	var sum [32]byte
+	h.Sum(sum[:0])
+	return sum, nil
 }
 
 // Upgrade writes a copy of the archive with every encrypted entry in
@@ -226,11 +233,11 @@ func Upgrade(dst io.Writer, src io.ReaderAt, size int64, oldPassword, newPasswor
 				if err != nil {
 					return nil, err
 				}
-				plain, err := inflate(f.Name, data, method, f.UncompressedSize64, f.CRC32, f.CRC32 != 0)
+				sum, err := contentHash(f.Name, data, method, f.UncompressedSize64, f.CRC32, f.CRC32 != 0)
 				if err != nil {
 					return nil, err
 				}
-				res.Contents[f.Name] = sha256.Sum256(plain)
+				res.Contents[f.Name] = sum
 				res.Before[f.Name] = kind
 				res.Kept++
 			} else {
@@ -245,7 +252,7 @@ func Upgrade(dst io.Writer, src io.ReaderAt, size int64, oldPassword, newPasswor
 		if err != nil {
 			return nil, err
 		}
-		plain, err := inflate(f.Name, data, method, f.UncompressedSize64, f.CRC32, kind == KindZipCrypto || f.CRC32 != 0)
+		sum, err := contentHash(f.Name, data, method, f.UncompressedSize64, f.CRC32, kind == KindZipCrypto || f.CRC32 != 0)
 		if err != nil {
 			if kind == KindZipCrypto {
 				// ZipCrypto checks the password with one byte: a wrong one
@@ -254,7 +261,7 @@ func Upgrade(dst io.Writer, src io.ReaderAt, size int64, oldPassword, newPasswor
 			}
 			return nil, err
 		}
-		res.Contents[f.Name] = sha256.Sum256(plain)
+		res.Contents[f.Name] = sum
 		res.Before[f.Name] = kind
 		sealed, err := aeSeal(data, newPassword)
 		if err != nil {
@@ -317,11 +324,11 @@ func Verify(src io.ReaderAt, size int64, password []byte, want map[string][32]by
 		if err != nil {
 			return err
 		}
-		plain, err := inflate(f.Name, data, method, f.UncompressedSize64, f.CRC32, f.CRC32 != 0)
+		sum, err := contentHash(f.Name, data, method, f.UncompressedSize64, f.CRC32, f.CRC32 != 0)
 		if err != nil {
 			return err
 		}
-		if w, ok := want[f.Name]; !ok || sha256.Sum256(plain) != w {
+		if w, ok := want[f.Name]; !ok || sum != w {
 			return fmt.Errorf("zip: %s: content differs after re-encryption", f.Name)
 		}
 		seen++

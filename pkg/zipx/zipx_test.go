@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/flate"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -215,5 +216,29 @@ func TestWrongPasswordPassingCheckByte(t *testing.T) {
 		if !errors.Is(err, ErrPassword) {
 			t.Fatalf("password %q: %v", pw, err)
 		}
+	}
+}
+
+// QA MIG-8: an entry is hashed as it inflates, and inflating more or less
+// than its declared size is refused.
+func TestContentHashStreamsAndChecksSize(t *testing.T) {
+	var buf bytes.Buffer
+	fw, _ := flate.NewWriter(&buf, flate.BestCompression)
+	const n = 64 << 20 // 64 MiB of zeros, ~64 KiB compressed
+	fw.Write(make([]byte, n))
+	fw.Close()
+	want := sha256.Sum256(make([]byte, n))
+	crc := crc32.ChecksumIEEE(make([]byte, n))
+	got, err := contentHash("z", buf.Bytes(), zip.Deflate, n, crc, true)
+	if err != nil || got != want {
+		t.Fatalf("hash %x, %v", got[:4], err)
+	}
+	for _, size := range []uint64{100, n - 1, n + 1} {
+		if _, err := contentHash("z", buf.Bytes(), zip.Deflate, size, crc, false); err == nil || !strings.Contains(err.Error(), "size differs") {
+			t.Errorf("declared %d: %v", size, err)
+		}
+	}
+	if _, err := contentHash("z", buf.Bytes(), zip.Deflate, n, crc+1, true); err == nil {
+		t.Error("a wrong CRC passed")
 	}
 }
