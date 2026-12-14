@@ -30,7 +30,7 @@ Check it:
 rewrap version
 ```
 
-You should see `rewrap v0.6.0` or later.
+You should see `rewrap v0.7.0` or later.
 
 ## 2. Make the demo folder
 
@@ -73,6 +73,18 @@ open report.html            # Linux: xdg-open report.html
 
 Show the summary, the ranked findings, and the advice on each.
 
+The same scan as a cryptographic bill of materials (CBOM) for other tools:
+
+```bash
+rewrap scan data --format cyclonedx -o cbom.json
+rewrap scan data --format cyclonedx-files -o bom-dependency-track.json
+```
+
+ *"CycloneDX 1.6, checked against the official schema. The first is the
+full CBOM, which CBOMkit reads. The second is for Dependency-Track 4, which
+does not accept cryptographic assets yet, so each file is a component with
+its risk as properties. Both are tested against the real tools."*
+
 ## 5. Fix it: preview, then upgrade
 
 ```bash
@@ -84,7 +96,9 @@ rewrap scan data
 You should see 5 objects upgraded, then the score rise.
 
  *"Every file is decrypted again and compared before the original is
-replaced. If anything fails, the original stays."*
+replaced. If anything fails, the original stays. It never overwrites a file
+that changed meanwhile, and it refuses to drop anyone who could read a file
+before."*
 
 ## 6. Source code, read like a programmer would
 
@@ -213,6 +227,18 @@ Show:
   migration plan.
 - **Trends**, **Compliance** and the **Audit log**.
 
+Talking points for a large company (configuration, not shown live):
+
+- **Access per application:** identity-provider groups can be limited to
+  some applications or business units, and see and fix only those.
+- **Accounts from SCIM:** Okta or Entra ID create and remove accounts;
+  someone who leaves loses access at once.
+- **Scale and backups:** one server held 10 million objects from 1,000
+  agents in 149 MB of memory; `rewrap-server backup` takes a signed backup
+  with the server running, and several servers can share PostgreSQL.
+- **Existing tools:** the audit log goes to Splunk or Microsoft Sentinel,
+  with ready-made dashboards and alert rules.
+
 Stop it afterwards:
 
 ```bash
@@ -233,14 +259,31 @@ docker rm -f demo-pg
 You should see "No TLS (plaintext postgres)", high risk. No database
 password is needed for this check.
 
-**A Kubernetes cluster** (only with a cluster they are happy to show):
+**A Kubernetes cluster** (only with a cluster they are happy to show).
+Rewrap uses the same kubeconfig as `kubectl` (`~/.kube/config`, or
+`$KUBECONFIG`), so first see which clusters this machine knows and which one
+is selected:
 
 ```bash
-rewrap k8s --context <context>
+kubectl config get-contexts
+kubectl config current-context
 ```
 
+The `NAME` column is the context; the selected one has a `*`. With no
+`--context`, Rewrap reads the selected one:
+
+```bash
+rewrap k8s
+```
+
+To read another, name it, for example `rewrap k8s --context prod-eks`.
+`kubectl get secrets -A` should work first: Rewrap needs read access to
+Secrets, Ingresses and, if installed, cert-manager and Istio resources.
+
 It reads Secrets, Ingress TLS, cert-manager Certificates and Istio policies,
-and never keeps a secret's value.
+and never keeps a secret's value. No cluster at hand? `kind create cluster`
+makes a local one in a minute (Docker needed), though it will have little
+to find.
 
 **Reissuing certificates** needs a real domain and an ACME CA, so explain
 rather than run it:

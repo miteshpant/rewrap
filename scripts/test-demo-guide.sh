@@ -22,6 +22,8 @@ ln -s "$src" kit
 out=$(rewrap scan data); has "$out" "OpenPGP message" "step 3"
 before=$(sed -n 's/^Exposure score: \([0-9]*\).*/\1/p' <<<"$out")
 rewrap scan data -o report.html >/dev/null; [ -s report.html ] || fail "step 4: no report"
+rewrap scan data --format cyclonedx -o cbom.json >/dev/null; grep -q '"cryptographic-asset"' cbom.json || fail "step 4: CBOM has no cryptographic assets"
+rewrap scan data --format cyclonedx-files -o bom-dependency-track.json >/dev/null; grep -q '"bomFormat": "CycloneDX"' bom-dependency-track.json || fail "step 4: no Dependency-Track BOM"
 rewrap plan data --keyring keys/keyring.json --pgp-key keys/pgp-private.asc >/dev/null
 out=$(rewrap migrate data --keyring keys/keyring.json --pgp-key keys/pgp-private.asc --yes); has "$out" "5 done" "step 5"
 after=$(rewrap scan data | sed -n 's/^Exposure score: \([0-9]*\).*/\1/p')
