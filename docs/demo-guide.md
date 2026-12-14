@@ -317,3 +317,8 @@ If you also ran step 13, delete `~/.rewrap/stack` after stopping it, and
   from the file browser.
 - **No internet for step 11:** skip it; everything else works offline.
 - **`rewrap up` fails:** check that Docker is running (`docker info`).
+- **`rewrap up` stops after "Registering the agent"** (fixed after v0.7.0):
+  an agent token from an earlier installation was kept. Delete it with
+  `rm ~/.rewrap/stack/config/agent-token` and run `rewrap up` again, or start
+  from scratch: `docker compose --project-directory ~/.rewrap/stack down -v`,
+  then `rm -rf ~/.rewrap/stack`.

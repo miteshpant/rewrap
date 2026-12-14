@@ -2,6 +2,19 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+### Fixed
+
+- `rewrap up` could wait forever for its agent ("waiting for the agent to
+  connect") when the installation's database had been deleted, for example
+  with `docker compose down -v`, but its saved agent token kept: the agent
+  started with a token the server no longer knew. The saved token is now
+  checked, and the agent registered again when the server rejects it.
+- `rewrap up` says when an existing installation runs an older image than
+  the `rewrap` command, and how to upgrade it (`--image`); it never upgrades
+  one unasked.
+
 ## v0.7.0
 
 Rewrap is ready for large organizations and the people who run it for
