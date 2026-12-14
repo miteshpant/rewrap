@@ -100,6 +100,6 @@ claims=$(psql "$db" -tAc "SELECT COUNT(*) FROM audit WHERE action = 'job.complet
 server a
 
 for p in 18501 18502; do
-  curl -fsS -H "Authorization: Bearer $REWRAP_ADMIN_TOKEN" "127.0.0.1:$p/api/v1/audit/verify" | grep -q '"valid":true' || fail "audit log does not verify on $p"
+  grep -q '"valid":true' <<<"$(curl -fsS -H "Authorization: Bearer $REWRAP_ADMIN_TOKEN" "127.0.0.1:$p/api/v1/audit/verify")" || fail "audit log does not verify on $p"
 done
 echo "high-availability test passed: scans kept completing with either server down, each job ran once, one valid audit log"

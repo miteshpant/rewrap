@@ -86,11 +86,11 @@ def keep(b, a, path="$"):
 keep(before, after)
 ' "$work/$2-before/$(echo "$v" | tr / _).json" || fail "$v changed across the upgrade ($2)"
   done
-  api 18602 GET /api/v1/audit/verify | grep -q '"valid":true' || fail "audit log invalid after the upgrade ($2)"
+  grep -q '"valid":true' <<<"$(api 18602 GET /api/v1/audit/verify)" || fail "audit log invalid after the upgrade ($2)"
   api 18602 POST /api/v1/scans/import '{"tool":"rewrap","source":"/srv/c","findings":[]}' >/dev/null || fail "no writes after the upgrade ($2)"
   curl -fsS -X POST -H "Authorization: Bearer $token" --data '{"version":"new","hostname":"edge","sources":["/data"]}' 127.0.0.1:18602/api/v1/agent/heartbeat >/dev/null \
     || fail "an agent registered before the upgrade was refused ($2)"
-  api 18602 GET /api/v1/audit/verify | grep -q '"valid":true' || fail "audit log invalid after new writes ($2)"
+  grep -q '"valid":true' <<<"$(api 18602 GET /api/v1/audit/verify)" || fail "audit log invalid after new writes ($2)"
   stop
   echo "upgrade from v$prev on $2: data served as before, audit log valid, writes accepted"
 }

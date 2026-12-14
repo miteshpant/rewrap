@@ -43,7 +43,7 @@ def strip(x):  # what depends on the clock, not on the data
     return x
 json.dump(strip(d), sys.stdout, sort_keys=True, indent=1)' >"$2/$(echo "$v" | tr / _).json"; done
 }
-verify_audit() { api "$1" GET /api/v1/audit/verify | grep -q '"valid":true' || fail "audit log on $1 does not verify"; }
+verify_audit() { grep -q '"valid":true' <<<"$(api "$1" GET /api/v1/audit/verify)" || fail "audit log on $1 does not verify"; }
 
 # A server with data in every table that matters.
 start 18301 "$work/a.db"

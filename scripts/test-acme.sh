@@ -39,8 +39,9 @@ echo "$before" | grep -q '"RSA-2048' || { echo "expected RSA-2048 before: $befor
 grep -q "RSA-2048, expiring .* -> ECDSA-P384" renew.txt
 ls site.crt.bak-* site.key.bak-* >/dev/null
 [ "$(stat -c %a site.key)" = 600 ]
-openssl x509 -in site.crt -noout -text | grep -q "DNS:shop.rewrap.test"
-openssl x509 -in site.crt -noout -text | grep -q "Pebble Intermediate"
+cert=$(openssl x509 -in site.crt -noout -text)
+grep -q "DNS:shop.rewrap.test" <<<"$cert"
+grep -q "Pebble Intermediate" <<<"$cert"
 # The new key matches the new certificate.
 [ "$(openssl x509 -in site.crt -noout -pubkey | sha256sum)" = "$(openssl pkey -in site.key -pubout | sha256sum)" ]
 # The leaf: the CA's own intermediate is RSA, so scan the site's certificate alone.

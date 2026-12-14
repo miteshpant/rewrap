@@ -41,7 +41,7 @@ for i in $(seq 30); do k apply -f "$work/cert.yaml" >/dev/null 2>&1 && break; sl
 k apply -f "$work/cert.yaml" >/dev/null
 k -n shop wait certificate/shop-tls --for=condition=Ready --timeout=120s >/dev/null
 keyinfo() { k -n shop get secret shop-tls -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -text | grep -E "Public-Key|NIST CURVE"; }
-keyinfo | grep -q "2048 bit" || fail "expected RSA-2048 before: $(keyinfo)"
+grep -q "2048 bit" <<<"$(keyinfo)" || fail "expected RSA-2048 before: $(keyinfo)"
 echo "ok: issued with RSA-2048"
 
 # The least a renewer needs.
@@ -97,7 +97,7 @@ kubeconfig_for rewrap-renewer
 PATH=/usr/bin:/bin "$rewrap" cert k8s-renew --kubeconfig "$work/rewrap-renewer.json" --namespace shop --name shop-tls \
   --algorithm ECDSA --size 384 --wait 120s | tee "$work/renew.txt"
 grep -q "from RSA-2048 to ECDSA-P384" "$work/renew.txt" || fail "unexpected output"
-keyinfo | grep -q "384 bit" || fail "expected P-384 after: $(keyinfo)"
+grep -q "384 bit" <<<"$(keyinfo)" || fail "expected P-384 after: $(keyinfo)"
 [ "$(k -n shop get certificate shop-tls -o jsonpath='{.spec.privateKey.rotationPolicy}')" = Always ] || fail "rotationPolicy not Always"
 k -n shop wait certificate/shop-tls --for=condition=Ready --timeout=60s >/dev/null
 echo "ok: reissued as ECDSA P-384 by the least-privileged service account"
