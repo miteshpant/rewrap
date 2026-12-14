@@ -129,3 +129,12 @@ func TestClassifierEdgeCases(t *testing.T) {
 		}
 	}
 }
+
+// QA SCAN-15: JWE's CBC-HMAC content encryption is authenticated.
+func TestJWECBCHMACIsAuthenticated(t *testing.T) {
+	for name, want := range map[string]Risk{"AES-128-CBC-HS256": RiskLow, "AES-256-CBC-HS512": RiskNone, "AES-192-CBC-HS384": RiskNone, "AES-256-CBC": RiskMedium} {
+		if got := Classify(name).Risk; got != want {
+			t.Errorf("%s: risk %v, want %v", name, got, want)
+		}
+	}
+}

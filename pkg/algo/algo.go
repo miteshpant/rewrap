@@ -215,7 +215,10 @@ func Classify(name string) Info {
 		switch {
 		case has("ECB"):
 			return set(Symmetric, false, RiskHigh, adviceECB)
-		case has("CBC", "CFB", "OFB", "CTR") && !has("HMAC"):
+		// JWE's AES-CBC-HMAC-SHA2 (A128CBC-HS256, A256CBC-HS512) is an
+		// authenticated, encrypt-then-MAC construction (RFC 7518 5.2)
+		// (QA SCAN-15).
+		case has("CBC", "CFB", "OFB", "CTR") && !has("HMAC", "CBCHS"):
 			return set(Symmetric, false, RiskMedium, adviceCBC)
 		}
 		if bits := firstNumber(n); bits == 128 {
