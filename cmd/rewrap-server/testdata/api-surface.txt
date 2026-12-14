@@ -110,6 +110,7 @@ json migrate.Item.output
 json migrate.Item.reason
 json migrate.Item.status
 json migrate.Item.target
+json migrate.Item.target_def
 json migrate.Item.time
 json migrate.Report.counts
 json migrate.Report.dry_run

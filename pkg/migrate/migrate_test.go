@@ -474,3 +474,41 @@ func TestRetiredKeyIsNotCompliant(t *testing.T) {
 		t.Fatalf("second run: %v", rep.Counts)
 	}
 }
+
+// QA MIG-10: a journal entry stops counting when the target policy is
+// redefined or a key is retired.
+func TestJournalFollowsPolicyDefinitionAndRetiredKeys(t *testing.T) {
+	root := t.TempDir()
+	kr, _ := keyring.Open(filepath.Join(t.TempDir(), "keyring.json"))
+	kr.Generate(kem.NameX25519, "legacy")
+	kr.Generate(kem.NameHybrid, "pq")
+	ps := policy.Builtin()
+	c := rewrap.New(kr, ps)
+	ct, _ := c.Encrypt([]byte("x"), "legacy-x25519")
+	os.WriteFile(filepath.Join(root, "a.rwp"), ct, 0o644)
+	st, _ := store.Open(context.Background(), root)
+	journal := filepath.Join(t.TempDir(), "j.jsonl")
+	run := func() string {
+		rep, err := Run(context.Background(), st, c, Options{Target: "pq-hybrid", Journal: journal})
+		if err != nil || len(rep.Items) != 1 {
+			t.Fatalf("%v %+v", err, rep)
+		}
+		return rep.Items[0].Reason
+	}
+	run()
+	if r := run(); r != "already migrated (journal)" {
+		t.Fatalf("unchanged rerun: %q", r)
+	}
+	kr.Rotate(kem.NameHybrid, "rotated")
+	if r := run(); r == "already migrated (journal)" {
+		t.Fatal("journal trusted after a key was retired")
+	}
+	for i := range ps.Policies {
+		if ps.Policies[i].Name == "pq-hybrid" {
+			ps.Policies[i].Description += " (redefined)"
+		}
+	}
+	if r := run(); r == "already migrated (journal)" {
+		t.Fatal("journal trusted after the policy was redefined")
+	}
+}

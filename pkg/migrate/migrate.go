@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -113,6 +114,10 @@ type Item struct {
 	// the target policy (Target) is the same.
 	ContentVersion string `json:"content_version,omitempty"`
 	Target         string `json:"target,omitempty"`
+	// TargetDef fingerprints what Target meant when the entry was written:
+	// the policy's definition and the keys retired by then. A journal entry
+	// counts only while it is the same (QA MIG-10).
+	TargetDef string `json:"target_def,omitempty"`
 
 	version    string // content version read before migrating (in-place replacement only if unchanged)
 	versionErr error
@@ -130,17 +135,37 @@ type Report struct {
 }
 
 type runner struct {
-	format  string // target policy format
-	st      store.Store
-	c       *rewrap.Client
-	o       Options
-	done    map[string]string // journal: key -> content version written by migration
-	mu      sync.Mutex
-	journal *os.File
-	rep     *Report
+	format    string // target policy format
+	st        store.Store
+	c         *rewrap.Client
+	o         Options
+	done      map[string]string // journal: key -> content version written by migration
+	mu        sync.Mutex
+	journal   *os.File
+	targetDef string // see Item.TargetDef
+	rep       *Report
 }
 
 // Run migrates every object in st that is below the target policy.
+// targetFingerprint hashes the target policy's definition and the KIDs
+// of the keyring's retired keys.
+func (r *runner) targetFingerprint() string {
+	p, _ := r.c.Policies.Get(r.o.Target)
+	h := sha256.New()
+	json.NewEncoder(h).Encode(p)
+	if r.c.Keys != nil {
+		var retired []string
+		for _, k := range r.c.Keys.Keys() {
+			if k.Status == keyring.StatusRetired {
+				retired = append(retired, k.KID)
+			}
+		}
+		sort.Strings(retired)
+		json.NewEncoder(h).Encode(retired)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:12])
+}
+
 // retiredKIDs lists the recipients of h wrapped to a key the keyring holds
 // as retired.
 func (r *runner) retiredKIDs(h *rwp.Header) []string {
@@ -269,13 +294,15 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 }
 
 func (r *runner) openJournal() error {
+	r.targetDef = r.targetFingerprint()
 	if b, err := os.ReadFile(r.o.Journal); err == nil {
 		sc := bufio.NewScanner(bytes.NewReader(b))
 		for sc.Scan() {
 			var it Item
-			// An entry counts only for the same target policy: a rerun to
-			// another policy checks every file again.
-			if json.Unmarshal(sc.Bytes(), &it) == nil && it.Status == StatusDone && it.ContentVersion != "" && it.Target == r.o.Target {
+			// An entry counts only for the same target policy, defined the
+			// same way and with the same keys retired: otherwise a rerun
+			// checks every file again (reading a header is cheap).
+			if json.Unmarshal(sc.Bytes(), &it) == nil && it.Status == StatusDone && it.ContentVersion != "" && it.Target == r.o.Target && it.TargetDef == r.targetDef {
 				r.done[it.Key] = it.ContentVersion
 			}
 		}
@@ -301,7 +328,7 @@ func (r *runner) record(it Item) {
 	r.rep.Items = append(r.rep.Items, it)
 	r.rep.Counts[it.Status]++
 	if r.journal != nil && !r.o.DryRun && it.Status == StatusDone {
-		it.Target = r.o.Target
+		it.Target, it.TargetDef = r.o.Target, r.targetDef
 		b, _ := json.Marshal(it)
 		r.journal.Write(append(b, '\n'))
 	}
