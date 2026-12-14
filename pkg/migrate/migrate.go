@@ -28,7 +28,6 @@ import (
 	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
-	"github.com/ProtonMail/go-crypto/openpgp/armor"
 
 	"filippo.io/age"
 
@@ -467,19 +466,11 @@ func (r *runner) importPGP(ctx context.Context, it Item) Item {
 		return fail(it, err)
 	}
 	defer src.Close()
-	br := bufio.NewReader(src)
-	var in io.Reader = br
-	if peek, _ := br.Peek(64); bytes.Contains(peek, []byte("-----BEGIN PGP")) {
-		blk, err := armor.Decode(br)
-		if err != nil {
-			return fail(it, err)
-		}
-		in = blk.Body
-	}
-	md, err := openpgp.ReadMessage(in, r.o.PGPKeys, nil, nil)
+	msg, err := pgp.OpenMessage(src, r.o.PGPKeys)
 	if err != nil {
 		return fail(it, fmt.Errorf("pgp: %w", err))
 	}
+	md := msg.Details
 	tmp, err := r.tempFile(it.Key)
 	if err != nil {
 		return fail(it, err)
@@ -492,6 +483,9 @@ func (r *runner) importPGP(ctx context.Context, it Item) Item {
 	}
 	if md.SignatureError != nil {
 		return fail(it, fmt.Errorf("pgp signature: %w", md.SignatureError))
+	}
+	if err := msg.Finish(); err != nil {
+		return fail(it, err)
 	}
 	if err := r.verify(tmp, h.Sum(nil)); err != nil {
 		return fail(it, fmt.Errorf("verification failed: %w", err))
@@ -626,13 +620,13 @@ func (r *runner) upgradePGP(ctx context.Context, it Item) Item {
 		return fail(it, err)
 	}
 	defer src.Close()
-	br := bufio.NewReader(src)
-	peek, _ := br.Peek(64)
-	armored := bytes.HasPrefix(bytes.TrimSpace(peek), []byte("-----BEGIN PGP"))
-	md, err := pgp.Decrypt(br, r.o.PGPKeys)
-	if err != nil {
+	msg, err := pgp.OpenMessage(src, r.o.PGPKeys)
+	if errors.Is(err, pgp.ErrNotOneMessage) {
+		return fail(it, err)
+	} else if err != nil {
 		return fail(it, fmt.Errorf("pgp: cannot decrypt with the keys given: %w", err))
 	}
+	md, armored := msg.Details, msg.Armored
 	had := len(md.EncryptedToKeyIds)
 	if md.IsSymmetricallyEncrypted {
 		had++
@@ -653,6 +647,9 @@ func (r *runner) upgradePGP(ctx context.Context, it Item) Item {
 	// Streams: decrypting and re-encrypting never hold the archive in memory.
 	if err := pgp.Encrypt(tmp, io.TeeReader(md.UnverifiedBody, h), r.o.PGPRecipients, opts); err != nil {
 		return fail(it, fmt.Errorf("pgp: %w", err)) // includes integrity failures of the original
+	}
+	if err := msg.Finish(); err != nil {
+		return fail(it, err)
 	}
 	var note string
 	if md.IsSigned {
