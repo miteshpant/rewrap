@@ -34,6 +34,7 @@ import (
 	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/agex"
 	"github.com/miteshpant/rewrap/pkg/cmsx"
+	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/pgp"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/rwp"
@@ -140,6 +141,21 @@ type runner struct {
 }
 
 // Run migrates every object in st that is below the target policy.
+// retiredKIDs lists the recipients of h wrapped to a key the keyring holds
+// as retired.
+func (r *runner) retiredKIDs(h *rwp.Header) []string {
+	if r.c.Keys == nil {
+		return nil
+	}
+	var out []string
+	for _, rc := range h.Recipients {
+		if k, ok := r.c.Keys.Get(rc.KID); ok && k.Status == keyring.StatusRetired {
+			out = append(out, rc.KID)
+		}
+	}
+	return out
+}
+
 func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Report, error) {
 	if o.Target == "" {
 		o.Target = c.Policies.Default
@@ -340,11 +356,18 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 			it.Status, it.Reason = StatusFailed, err.Error()
 			return it, true
 		}
-		if ok, _ := r.c.Policies.Compliant(h, r.o.Target); ok {
+		retired := r.retiredKIDs(h)
+		if ok, _ := r.c.Policies.Compliant(h, r.o.Target); ok && len(retired) == 0 {
 			it.Status, it.Reason, it.Action = StatusSkipped, "already compliant", ActionNone
 			return it, true
 		}
 		it.Action = ActionRekey
+		if len(retired) > 0 {
+			// A key is retired when it should no longer protect data, often
+			// because it may be exposed: files still wrapped to it are not
+			// compliant, whatever their policy says (QA MIG-9).
+			it.Reason = "wrapped to retired key " + strings.Join(retired, ", ")
+		}
 		if r.o.HeaderOnly {
 			it.Action = ActionRewrap
 			it.Reason = headerOnlyNote

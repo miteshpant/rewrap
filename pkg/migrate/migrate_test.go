@@ -440,3 +440,37 @@ func TestFilesystemMigrationAvoidsTmpdir(t *testing.T) {
 		return nil
 	})
 }
+
+// QA MIG-9: after a key is rotated, files still wrapped to the retired key
+// are rekeyed to the active one, not counted as compliant.
+func TestRetiredKeyIsNotCompliant(t *testing.T) {
+	root := t.TempDir()
+	kr, _ := keyring.Open(filepath.Join(t.TempDir(), "keyring.json"))
+	old, _ := kr.Generate(kem.NameHybrid, "pq")
+	c := rewrap.New(kr, policy.Builtin())
+	ct, err := c.Encrypt([]byte("payroll"), "pq-hybrid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(root, "f.rwp"), ct, 0o644)
+	active, err := kr.Rotate(kem.NameHybrid, "rotated")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := store.Open(context.Background(), root)
+	rep, err := Run(context.Background(), st, c, Options{Target: "pq-hybrid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Counts[StatusDone] != 1 || !strings.Contains(rep.Items[0].Reason, old.KID) {
+		t.Fatalf("counts %v, items %+v", rep.Counts, rep.Items)
+	}
+	h, err := rwp.ReadHeader(bytes.NewReader(read(t, &fixture{root: root}, "f.rwp")))
+	if err != nil || len(h.Recipients) != 1 || h.Recipients[0].KID != active.KID {
+		t.Fatalf("recipients %+v, %v", h, err)
+	}
+	rep, _ = Run(context.Background(), st, c, Options{Target: "pq-hybrid"})
+	if rep.Counts[StatusSkipped] != 1 {
+		t.Fatalf("second run: %v", rep.Counts)
+	}
+}
