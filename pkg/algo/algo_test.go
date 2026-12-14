@@ -138,3 +138,15 @@ func TestJWECBCHMACIsAuthenticated(t *testing.T) {
 		}
 	}
 }
+
+// QA SCAN-11: an algorithm hidden by encryption is not raised to critical
+// by the long-secrecy rule; a known key-exchange algorithm still is.
+func TestUnknownKindIsNotRaisedForSecrecy(t *testing.T) {
+	hidden := Info{Name: "private key (algorithm hidden by encryption)", Kind: Unknown, QuantumVulnerable: true, Risk: RiskHigh}
+	if r := hidden.RiskFor(25); r != RiskHigh {
+		t.Errorf("hidden key raised to %v", r)
+	}
+	if r := Classify("X25519").RiskFor(25); r != RiskCritical {
+		t.Errorf("X25519 for 25 years: %v", r)
+	}
+}

@@ -531,7 +531,7 @@ func detectPEM(name string, data []byte, o Options) *Finding {
 			// The key algorithm is hidden, but private keys in PEM files are
 			// RSA or elliptic-curve in practice: quantum-vulnerable until
 			// shown otherwise.
-			f.addInfo(algo.Info{Name: "private key (algorithm hidden by encryption)", Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskHigh,
+			f.addInfo(algo.Info{Name: "private key (algorithm hidden by encryption)", Kind: algo.Unknown, QuantumVulnerable: true, Risk: algo.RiskHigh,
 				Advice: "Encrypted private key: decrypt it once to inventory its algorithm; RSA and elliptic-curve keys are quantum-vulnerable."})
 			f.minRisk = max(f.minRisk, algo.RiskMedium)
 			if f.Advice == "" {
@@ -1328,7 +1328,7 @@ func detectPKCS12(name string, data []byte, _ Options) *Finding {
 	if bytes.Contains(data, oidShroudedKeyBag) || bytes.Contains(data, oidKeyBag) {
 		// As for encrypted PKCS#8: the key type is hidden by the password,
 		// but keys in PKCS#12 files are RSA or elliptic-curve in practice.
-		f.addInfo(algo.Info{Name: "private key (algorithm hidden by encryption)", Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskHigh,
+		f.addInfo(algo.Info{Name: "private key (algorithm hidden by encryption)", Kind: algo.Unknown, QuantumVulnerable: true, Risk: algo.RiskHigh,
 			Advice: "Encrypted private key: open the keystore once to inventory its algorithm; RSA and elliptic-curve keys are quantum-vulnerable."})
 	}
 	f.minRisk = algo.RiskMedium

@@ -83,7 +83,10 @@ type Info struct {
 func (i Info) RiskFor(secrecyYears int) Risk {
 	// Signatures protect integrity, not confidentiality: recorded data does
 	// not become readable when a signature scheme breaks.
-	if i.QuantumVulnerable && i.Kind != Signature && secrecyYears >= 10 && i.Risk < RiskCritical {
+	// An algorithm not known (an encrypted key hides its own) is not
+	// raised either: encrypting a key must not make it rate worse than
+	// the key in the clear (QA SCAN-11).
+	if i.QuantumVulnerable && i.Kind != Signature && i.Kind != Unknown && secrecyYears >= 10 && i.Risk < RiskCritical {
 		return RiskCritical
 	}
 	return i.Risk
