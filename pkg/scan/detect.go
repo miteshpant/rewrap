@@ -503,6 +503,14 @@ func detectPEM(name string, data []byte, o Options) *Finding {
 		case "CERTIFICATE", "TRUSTED CERTIFICATE":
 			c, err := x509.ParseCertificate(b.Bytes)
 			if err != nil {
+				// Go parses no certificate on a curve it does not support
+				// (secp256k1, brainpool): name it from its key instead of
+				// dropping it (QA SCAN-9).
+				if n := spkiAlgo(certSPKI(b.Bytes)); n != "" {
+					setFormat(FormatCertificate)
+					f.add(n)
+					f.note("certificate Go cannot parse; named from its public key")
+				}
 				continue
 			}
 			setFormat(FormatCertificate)
@@ -613,6 +621,41 @@ func keyName(k any, rawSPKI []byte) string {
 
 // spkiAlgo names the algorithm of a DER SubjectPublicKeyInfo that Go's
 // x509 package does not parse, or returns "".
+// ecCurves names elliptic curves by OID, those Go supports and the common
+// ones it does not.
+var ecCurves = map[string]string{
+	"1.2.840.10045.3.1.7":   "P-256",
+	"1.3.132.0.34":          "P-384",
+	"1.3.132.0.35":          "P-521",
+	"1.3.132.0.33":          "P-224",
+	"1.3.132.0.10":          "secp256k1",
+	"1.3.36.3.3.2.8.1.1.7":  "brainpoolP256r1",
+	"1.3.36.3.3.2.8.1.1.11": "brainpoolP384r1",
+	"1.3.36.3.3.2.8.1.1.13": "brainpoolP512r1",
+}
+
+// certSPKI returns the SubjectPublicKeyInfo of a DER certificate without
+// otherwise parsing it, or nil.
+func certSPKI(der []byte) []byte {
+	var cert struct {
+		TBS struct {
+			Version  int `asn1:"optional,explicit,default:0,tag:0"`
+			Serial   asn1.RawValue
+			SigAlg   asn1.RawValue
+			Issuer   asn1.RawValue
+			Validity asn1.RawValue
+			Subject  asn1.RawValue
+			SPKI     asn1.RawValue
+			Rest     []asn1.RawValue `asn1:"optional"`
+		}
+		Rest []asn1.RawValue `asn1:"optional"`
+	}
+	if _, err := asn1.Unmarshal(der, &cert); err != nil {
+		return nil
+	}
+	return cert.TBS.SPKI.FullBytes
+}
+
 func spkiAlgo(der []byte) string {
 	var spki struct {
 		Algorithm pkix.AlgorithmIdentifier
@@ -622,6 +665,15 @@ func spkiAlgo(der []byte) string {
 		return ""
 	}
 	oid := spki.Algorithm.Algorithm.String()
+	if oid == "1.2.840.10045.2.1" { // id-ecPublicKey: named by its curve
+		var curve asn1.ObjectIdentifier
+		if _, err := asn1.Unmarshal(spki.Algorithm.Parameters.FullBytes, &curve); err == nil {
+			if n := ecCurves[curve.String()]; n != "" {
+				return "ECDSA-" + n
+			}
+		}
+		return "ECDSA"
+	}
 	if oid == "1.2.840.113549.1.1.10" { // RSASSA-PSS: an RSA key, sized from its modulus
 		if k, err := x509.ParsePKCS1PublicKey(spki.Key.Bytes); err == nil {
 			return fmt.Sprintf("RSA-%d", k.N.BitLen())
@@ -1104,6 +1156,12 @@ func detectDERCert(_ string, data []byte, _ Options) *Finding {
 	}
 	c, err := x509.ParseCertificate(data[:n])
 	if err != nil {
+		if a := spkiAlgo(certSPKI(data[:n])); a != "" { // a curve Go does not support (QA SCAN-9)
+			f := &Finding{Format: FormatCertificate, Migrate: MigrateManual}
+			f.add(a)
+			f.note("certificate Go cannot parse; named from its public key")
+			return f
+		}
 		return nil
 	}
 	f := &Finding{Format: FormatCertificate, Migrate: MigrateManual}

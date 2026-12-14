@@ -594,3 +594,23 @@ func TestRefusedRWPHeaderIsReported(t *testing.T) {
 		t.Fatalf("risk %v, detail %q, advice %q", f.Risk, f.Detail, f.Advice)
 	}
 }
+
+// QA SCAN-9: certificates on curves Go does not parse are named from their
+// public key, in PEM and DER, not dropped.
+func TestCertificatesOnUnsupportedCurves(t *testing.T) {
+	for file, want := range map[string]string{
+		"secp256k1-cert.pem":       "ECDSA-secp256k1",
+		"secp256k1-cert.der":       "ECDSA-secp256k1",
+		"brainpoolP256r1-cert.pem": "ECDSA-brainpoolP256r1",
+		"brainpoolP256r1-cert.der": "ECDSA-brainpoolP256r1",
+	} {
+		data, err := os.ReadFile(filepath.Join("testdata", "curves", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := Detect(file, data, Options{})
+		if f == nil || f.Format != FormatCertificate || len(f.Algorithms) == 0 || f.Algorithms[0].Name != want || !f.QuantumVulnerable {
+			t.Errorf("%s: %+v", file, f)
+		}
+	}
+}
