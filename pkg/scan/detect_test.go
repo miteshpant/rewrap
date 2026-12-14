@@ -541,3 +541,40 @@ func TestCMSFromOpenSSL(t *testing.T) {
 		t.Errorf("ECDH enveloped data: risk %v, algorithms %+v", ecdh.Risk, ecdh.Algorithms)
 	}
 }
+
+// QA findings SCAN-1, SCAN-2, SCAN-14: post-quantum and other keys Go does
+// not parse are named from their SubjectPublicKeyInfo, never "<nil>" or a
+// Go type name, and rated by what they are.
+func TestKeysNamedFromSPKI(t *testing.T) {
+	want := map[string]struct {
+		algo string
+		qv   bool
+	}{
+		"mlkem768-cert.pem":                 {"ML-KEM-768", false},
+		"mlkem768-pub.pem":                  {"ML-KEM-768", false},
+		"mldsa65-cert.pem":                  {"ML-DSA-65", false},
+		"slhdsa128s-cert.pem":               {"SLH-DSA-SHA2-128s", false},
+		"composite-mldsa65-p256-cert.pem":   {"ML-DSA hybrid", false},
+		"composite-mlkem768-x25519-pub.pem": {"ML-KEM hybrid", false},
+		"ed448-cert.pem":                    {"Ed448", true},
+		"x25519-cert.pem":                   {"X25519", true},
+		"rsapss-key-cert.pem":               {"RSA-2048", true},
+	}
+	for name, w := range want {
+		b, err := os.ReadFile(filepath.Join("testdata", "pq", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := Detect(name, b, defaultOpts)
+		if f == nil {
+			t.Errorf("%s: not detected", name)
+			continue
+		}
+		if !hasAlgo(f, w.algo) || f.QuantumVulnerable != w.qv {
+			t.Errorf("%s: algorithms %+v, quantum_vulnerable %v; want %s, %v", name, f.Algorithms, f.QuantumVulnerable, w.algo, w.qv)
+		}
+		if !w.qv && f.Risk != algo.RiskNone {
+			t.Errorf("%s: post-quantum but rated %v", name, f.Risk)
+		}
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rsa"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/base64"
 	"encoding/binary"
@@ -521,7 +522,10 @@ func detectPEM(name string, data []byte, o Options) *Finding {
 		case "PUBLIC KEY":
 			if k, err := x509.ParsePKIXPublicKey(b.Bytes); err == nil {
 				setFormat(FormatPublicKey)
-				f.add(keyAlgo(k))
+				f.add(keyName(k, b.Bytes))
+			} else if n := spkiAlgo(b.Bytes); n != "" {
+				setFormat(FormatPublicKey)
+				f.add(n)
 			}
 		case "PKCS7", "CMS":
 			if c := detectCMS(name, b.Bytes, o); c != nil {
@@ -533,7 +537,7 @@ func detectPEM(name string, data []byte, o Options) *Finding {
 }
 
 func certInfo(f *Finding, c *x509.Certificate) {
-	f.add(keyAlgo(c.PublicKey))
+	f.add(keyName(c.PublicKey, c.RawSubjectPublicKeyInfo))
 	sig := c.SignatureAlgorithm.String()
 	switch {
 	case strings.Contains(sig, "MD5"):
@@ -551,6 +555,73 @@ func certInfo(f *Finding, c *x509.Certificate) {
 		f.note("certificate %s expired on %s", c.Subject.CommonName, c.NotAfter.UTC().Format("2006-01-02"))
 		f.minRisk = max(f.minRisk, algo.RiskMedium)
 	}
+}
+
+// spkiOIDs names public-key algorithms by their SubjectPublicKeyInfo OID,
+// for the ones Go's x509 package does not parse.
+var spkiOIDs = func() map[string]string {
+	m := map[string]string{
+		"2.16.840.1.101.3.4.4.1":  "ML-KEM-512",
+		"2.16.840.1.101.3.4.4.2":  "ML-KEM-768",
+		"2.16.840.1.101.3.4.4.3":  "ML-KEM-1024",
+		"2.16.840.1.101.3.4.3.17": "ML-DSA-44",
+		"2.16.840.1.101.3.4.3.18": "ML-DSA-65",
+		"2.16.840.1.101.3.4.3.19": "ML-DSA-87",
+		"1.3.101.110":             "X25519",
+		"1.3.101.111":             "X448",
+		"1.3.101.112":             "Ed25519",
+		"1.3.101.113":             "Ed448",
+		"1.2.840.10040.4.1":       "DSA",
+	}
+	// FIPS 205 SLH-DSA parameter sets, 2.16.840.1.101.3.4.3.20 to .31.
+	for i, n := range []string{"SHA2-128s", "SHA2-128f", "SHA2-192s", "SHA2-192f", "SHA2-256s", "SHA2-256f",
+		"SHAKE-128s", "SHAKE-128f", "SHAKE-192s", "SHAKE-192f", "SHAKE-256s", "SHAKE-256f"} {
+		m[fmt.Sprintf("2.16.840.1.101.3.4.3.%d", 20+i)] = "SLH-DSA-" + n
+	}
+	// IETF composite (post-quantum + classical) signatures and KEMs under
+	// id-pkix 1.3.6.1.5.5.7.6: named as hybrids, which they are.
+	for i := 37; i <= 54; i++ {
+		m[fmt.Sprintf("1.3.6.1.5.5.7.6.%d", i)] = "ML-DSA hybrid"
+	}
+	for i := 55; i <= 70; i++ {
+		m[fmt.Sprintf("1.3.6.1.5.5.7.6.%d", i)] = "ML-KEM hybrid"
+	}
+	return m
+}()
+
+// keyName names a parsed public key, falling back to its SubjectPublicKeyInfo
+// for keys Go leaves empty (ML-KEM, SLH-DSA, composites, Ed448, X25519,
+// RSA-PSS) or only names by Go type (ML-DSA), so no finding is named
+// "<nil>" or "*mldsa.PublicKey" (QA SCAN-1, SCAN-14).
+func keyName(k any, rawSPKI []byte) string {
+	name := keyAlgo(k)
+	if k != nil && !strings.HasPrefix(name, "*") && name != "<nil>" {
+		return name
+	}
+	if n := spkiAlgo(rawSPKI); n != "" {
+		return n
+	}
+	return "unrecognized public key algorithm"
+}
+
+// spkiAlgo names the algorithm of a DER SubjectPublicKeyInfo that Go's
+// x509 package does not parse, or returns "".
+func spkiAlgo(der []byte) string {
+	var spki struct {
+		Algorithm pkix.AlgorithmIdentifier
+		Key       asn1.BitString
+	}
+	if _, err := asn1.Unmarshal(der, &spki); err != nil {
+		return ""
+	}
+	oid := spki.Algorithm.Algorithm.String()
+	if oid == "1.2.840.113549.1.1.10" { // RSASSA-PSS: an RSA key, sized from its modulus
+		if k, err := x509.ParsePKCS1PublicKey(spki.Key.Bytes); err == nil {
+			return fmt.Sprintf("RSA-%d", k.N.BitLen())
+		}
+		return "RSA"
+	}
+	return spkiOIDs[oid]
 }
 
 func keyAlgo(k any) string {
