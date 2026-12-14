@@ -24,19 +24,23 @@ func fileVersion(fi os.FileInfo) (string, error) {
 // copyOwner gives tmp the owner and group of the original. Failing to do so
 // is an error: silently handing files to another user can lock applications
 // out of their data.
-func copyOwner(orig os.FileInfo, tmp string) error {
+//
+// It works on the open file (fstat, fchown), never on its name: the staging
+// folder may be writable by others, who could otherwise swap the name for a
+// link and have the owner of some other file changed.
+func copyOwner(orig os.FileInfo, tmp *os.File) error {
 	st, ok := orig.Sys().(*syscall.Stat_t)
 	if !ok {
 		return nil
 	}
-	cur, err := os.Stat(tmp)
+	cur, err := tmp.Stat()
 	if err != nil {
 		return err
 	}
 	if c, ok := cur.Sys().(*syscall.Stat_t); ok && c.Uid == st.Uid && c.Gid == st.Gid {
 		return nil
 	}
-	if err := os.Lchown(tmp, int(st.Uid), int(st.Gid)); err != nil {
+	if err := tmp.Chown(int(st.Uid), int(st.Gid)); err != nil {
 		return fmt.Errorf("store: cannot keep owner %d:%d of the original (run as its owner or as root): %w", st.Uid, st.Gid, err)
 	}
 	return nil

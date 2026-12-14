@@ -2,4 +2,6 @@
 
 package store
 
-func copyXattrs(src, dst string) error { return nil }
+import "os"
+
+func copyXattrs(src string, dst *os.File) error { return nil }

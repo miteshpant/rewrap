@@ -256,18 +256,23 @@ func (s *FS) PutIf(_ context.Context, key string, r io.Reader, _ int64, version 
 	mode := os.FileMode(0o644)
 	if statErr == nil {
 		mode = orig.Mode() & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
-		if err := copyOwner(orig, tmp.Name()); err != nil {
+		if err := copyOwner(orig, tmp); err != nil {
 			return err
 		}
-		if err := copyXattrs(p, tmp.Name()); err != nil {
+		if err := copyXattrs(p, tmp); err != nil {
 			return err
 		}
 	}
-	if err := os.Chmod(tmp.Name(), mode); err != nil {
+	// Through the descriptor: the name may have been swapped for a link.
+	if err := tmp.Chmod(mode); err != nil {
+		return err
+	}
+	staged, err := stillStaged(tmp)
+	if err != nil {
 		return err
 	}
 	if version != "" {
-		if err := replaceIf(tmp.Name(), p, version); err != nil {
+		if err := replaceIf(tmp.Name(), p, version, staged); err != nil {
 			return err
 		}
 		return syncDir(filepath.Dir(p))
@@ -275,12 +280,49 @@ func (s *FS) PutIf(_ context.Context, key string, r io.Reader, _ int64, version 
 	if err := os.Rename(tmp.Name(), p); err != nil {
 		return err
 	}
+	if err := landed(p, staged); err != nil {
+		return err
+	}
 	return syncDir(filepath.Dir(p))
+}
+
+// testHookStaged runs after a staging file is written, so tests can play
+// someone who swaps it.
+var testHookStaged func(name string)
+
+// ErrStagingReplaced reports that a staging file's name no longer pointed
+// at the file Rewrap wrote: someone who can write the folder replaced it.
+var ErrStagingReplaced = errors.New("store: the staging file was replaced by someone else while it was written; nothing was changed")
+
+// stillStaged checks that tmp's name still names the open file, and returns
+// that file's identity for the checks after the rename.
+func stillStaged(tmp *os.File) (os.FileInfo, error) {
+	mine, err := tmp.Stat()
+	if err != nil {
+		return nil, err
+	}
+	at, err := os.Lstat(tmp.Name())
+	if err != nil || !at.Mode().IsRegular() || !os.SameFile(mine, at) {
+		return nil, ErrStagingReplaced
+	}
+	return mine, nil
+}
+
+// landed checks that the file now at p is the one Rewrap wrote.
+func landed(p string, want os.FileInfo) error {
+	at, err := os.Lstat(p)
+	if err != nil {
+		return err
+	}
+	if !at.Mode().IsRegular() || !os.SameFile(want, at) {
+		return ErrStagingReplaced
+	}
+	return nil
 }
 
 // replaceIfPortable checks the version, then renames: a concurrent
 // writer's content wins unless it lands between the two.
-func replaceIfPortable(tmp, p, version string) error {
+func replaceIfPortable(tmp, p, version string, want os.FileInfo) error {
 	cur, err := os.Lstat(p)
 	if err != nil || !cur.Mode().IsRegular() {
 		return ErrChanged
@@ -288,7 +330,10 @@ func replaceIfPortable(tmp, p, version string) error {
 	if v, err := fileVersion(cur); err != nil || v != version {
 		return ErrChanged
 	}
-	return os.Rename(tmp, p)
+	if err := os.Rename(tmp, p); err != nil {
+		return err
+	}
+	return landed(p, want)
 }
 
 // renameNoReplacePortable renames through a hard link, which fails if the
@@ -324,10 +369,23 @@ func (s *FS) PutNew(_ context.Context, key string, r io.Reader, _ int64) error {
 	if err := tmp.Sync(); err != nil {
 		return err
 	}
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+	if testHookStaged != nil {
+		testHookStaged(tmp.Name())
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		return err
+	}
+	staged, err := stillStaged(tmp)
+	if err != nil {
 		return err
 	}
 	if err := renameNoReplace(tmp.Name(), p); err != nil {
+		return err
+	}
+	if err := landed(p, staged); err != nil {
+		// What landed is someone else's object (a link, most likely): take
+		// it away again, without following it.
+		os.Remove(p)
 		return err
 	}
 	return syncDir(filepath.Dir(p))
