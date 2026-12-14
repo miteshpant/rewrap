@@ -1,0 +1,322 @@
+json algo.Info.advice
+json algo.Info.kind
+json algo.Info.name
+json algo.Info.quantum_vulnerable
+json algo.Info.risk
+json api.Agent.can_migrate
+json api.Agent.created
+json api.Agent.hostname
+json api.Agent.id
+json api.Agent.last_seen
+json api.Agent.name
+json api.Agent.online
+json api.Agent.sources
+json api.Agent.version
+json api.AgentCreated.id
+json api.AgentCreated.name
+json api.AgentCreated.token
+json api.AuditEntry.action
+json api.AuditEntry.actor
+json api.AuditEntry.details
+json api.AuditEntry.hash
+json api.AuditEntry.seq
+json api.AuditEntry.target
+json api.AuditEntry.time
+json api.Completion.error
+json api.Completion.migration
+json api.Completion.scan
+json api.Completion.status
+json api.Heartbeat.can_migrate
+json api.Heartbeat.hostname
+json api.Heartbeat.running
+json api.Heartbeat.sources
+json api.Heartbeat.version
+json api.HeartbeatResponse.cancel
+json api.HeartbeatResponse.status
+json api.Job.agent_id
+json api.Job.agent_name
+json api.Job.counts
+json api.Job.created
+json api.Job.created_by
+json api.Job.error
+json api.Job.finished
+json api.Job.header_only
+json api.Job.id
+json api.Job.kind
+json api.Job.location
+json api.Job.policy
+json api.Job.scan_id
+json api.Job.secrecy_years
+json api.Job.started
+json api.Job.status
+json api.JobRequest.agent_id
+json api.JobRequest.header_only
+json api.JobRequest.kind
+json api.JobRequest.location
+json api.JobRequest.policy
+json api.JobRequest.secrecy_years
+json api.Overview.agents_online
+json api.Overview.agents_total
+json api.Overview.assessment
+json api.Overview.by_format
+json api.Overview.by_migrate
+json api.Overview.by_risk
+json api.Overview.errors
+json api.Overview.findings
+json api.Overview.jobs_active
+json api.Overview.latest
+json api.Overview.objects
+json api.Overview.progress
+json api.Overview.quantum_vulnerable
+json api.Overview.score
+json api.Overview.score_reason
+json api.Overview.sources
+json api.Overview.trend
+json api.Principal.email
+json api.Principal.id
+json api.Principal.name
+json api.Principal.role
+json api.Principal.scope
+json api.ScanSummary.agent_id
+json api.ScanSummary.agent_name
+json api.ScanSummary.assessment
+json api.ScanSummary.critical
+json api.ScanSummary.errors
+json api.ScanSummary.findings
+json api.ScanSummary.finished
+json api.ScanSummary.high
+json api.ScanSummary.id
+json api.ScanSummary.job_id
+json api.ScanSummary.location
+json api.ScanSummary.objects
+json api.ScanSummary.quantum_vulnerable
+json api.ScanSummary.score
+json api.Scope.business_units
+json api.Scope.systems
+json api.Setup.agents
+json api.Setup.agents_online
+json api.Setup.completed
+json api.Setup.org_name
+json api.Setup.scans
+json api.TrendPoint.location
+json api.TrendPoint.score
+json api.TrendPoint.time
+json migrate.Item.action
+json migrate.Item.content_version
+json migrate.Item.format
+json migrate.Item.key
+json migrate.Item.location
+json migrate.Item.output
+json migrate.Item.reason
+json migrate.Item.status
+json migrate.Item.time
+json migrate.Report.counts
+json migrate.Report.dry_run
+json migrate.Report.finished
+json migrate.Report.items
+json migrate.Report.started
+json migrate.Report.target
+json migrate.Report.warnings
+json plan.Config.exceptions
+json plan.Config.organization
+json plan.Config.systems
+json plan.Config.vendors
+json plan.Exception.approver
+json plan.Exception.expires
+json plan.Exception.id
+json plan.Exception.pattern
+json plan.Exception.reason
+json plan.Exception.ticket
+json plan.Factor.name
+json plan.Factor.points
+json plan.Factor.why
+json plan.Gap.example
+json plan.Gap.findings
+json plan.Gap.where
+json plan.Item.exception
+json plan.Item.finding
+json plan.Item.owner
+json plan.Item.priority
+json plan.Item.shared_with
+json plan.Item.system
+json plan.Item.vendor
+json plan.Plan.exceptions
+json plan.Plan.expired_exceptions
+json plan.Plan.generated
+json plan.Plan.items
+json plan.Plan.items_limited
+json plan.Plan.items_total
+json plan.Plan.organization
+json plan.Plan.shared
+json plan.Plan.systems
+json plan.Plan.top_risks
+json plan.Plan.totals
+json plan.Plan.trend
+json plan.Plan.unowned
+json plan.Plan.vendors
+json plan.Priority.factors
+json plan.Priority.score
+json plan.SharedPlace.accountable
+json plan.SharedPlace.at_risk
+json plan.SharedPlace.decided
+json plan.SharedPlace.example
+json plan.SharedPlace.owner
+json plan.SharedPlace.systems
+json plan.SharedPlace.where
+json plan.System.business_unit
+json plan.System.classification
+json plan.System.exposure
+json plan.System.fips199
+json plan.System.fisma_id
+json plan.System.hosting
+json plan.System.hva
+json plan.System.id
+json plan.System.name
+json plan.System.notes
+json plan.System.os
+json plan.System.owner
+json plan.System.patterns
+json plan.System.platform
+json plan.System.pqc_support
+json plan.System.secrecy_years
+json plan.System.source
+json plan.System.target_date
+json plan.System.team
+json plan.SystemStatus.at_risk
+json plan.SystemStatus.by_risk
+json plan.SystemStatus.critical
+json plan.SystemStatus.excepted
+json plan.SystemStatus.findings
+json plan.SystemStatus.no_evidence
+json plan.SystemStatus.overdue
+json plan.SystemStatus.progress
+json plan.SystemStatus.quantum_vulnerable
+json plan.SystemStatus.ready
+json plan.SystemStatus.shared_at_risk
+json plan.SystemStatus.system
+json plan.SystemStatus.top_score
+json plan.Totals.at_risk
+json plan.Totals.excepted
+json plan.Totals.findings
+json plan.Totals.no_evidence
+json plan.Totals.overdue_systems
+json plan.Totals.owned
+json plan.Totals.owner_coverage
+json plan.Totals.progress
+json plan.Totals.ready
+json plan.Totals.unassigned
+json plan.Totals.vendors_without_plan
+json plan.TrendPoint.at_risk
+json plan.TrendPoint.date
+json plan.Vendor.contact
+json plan.Vendor.due_date
+json plan.Vendor.evidence
+json plan.Vendor.id
+json plan.Vendor.last_reviewed
+json plan.Vendor.name
+json plan.Vendor.patterns
+json plan.Vendor.products
+json plan.Vendor.roadmap
+json plan.Vendor.status
+json plan.VendorStatus.at_risk
+json plan.VendorStatus.findings
+json plan.VendorStatus.mismatch
+json plan.VendorStatus.no_plan
+json plan.VendorStatus.overdue
+json plan.VendorStatus.stale
+json plan.VendorStatus.vendor
+json scan.Finding.advice
+json scan.Finding.algorithms
+json scan.Finding.detail
+json scan.Finding.format
+json scan.Finding.kids
+json scan.Finding.labels
+json scan.Finding.line
+json scan.Finding.location
+json scan.Finding.migrate
+json scan.Finding.policy
+json scan.Finding.quantum_vulnerable
+json scan.Finding.risk
+json scan.Finding.size
+json scan.Result.assessment
+json scan.Result.errors
+json scan.Result.findings
+json scan.Result.finished
+json scan.Result.host
+json scan.Result.score
+json scan.Result.secrecy_years
+json scan.Result.source
+json scan.Result.started
+json scan.Result.summary
+json scan.Result.tool
+json scan.Result.truncated
+json scan.Result.version
+json scan.Summary.by_format
+json scan.Summary.by_migrate
+json scan.Summary.by_risk
+json scan.Summary.by_storage_sse
+json scan.Summary.bytes
+json scan.Summary.errors
+json scan.Summary.findings
+json scan.Summary.objects
+json scan.Summary.quantum_vulnerable
+route DELETE /api/v1/agents/{id}
+route DELETE /api/v1/ee/tickets/settings
+route DELETE /api/v1/ee/tokens/{id}
+route DELETE /scim/v2/Groups/{id}
+route DELETE /scim/v2/Users/{id}
+route GET /api/v1/agent/policies
+route GET /api/v1/agents
+route GET /api/v1/audit
+route GET /api/v1/audit/verify
+route GET /api/v1/ee/audit/export
+route GET /api/v1/ee/cbom
+route GET /api/v1/ee/compliance
+route GET /api/v1/ee/compliance/{pack}
+route GET /api/v1/ee/plan
+route GET /api/v1/ee/plan/config
+route GET /api/v1/ee/tickets
+route GET /api/v1/ee/tickets/settings
+route GET /api/v1/ee/tokens
+route GET /api/v1/ee/trends
+route GET /api/v1/ee/users
+route GET /api/v1/inventory
+route GET /api/v1/jobs
+route GET /api/v1/me
+route GET /api/v1/overview
+route GET /api/v1/policies
+route GET /api/v1/scans
+route GET /api/v1/scans/{id}
+route GET /api/v1/scans/{id}/report
+route GET /api/v1/setup
+route GET /scim/v2/Groups
+route GET /scim/v2/Groups/{id}
+route GET /scim/v2/ResourceTypes
+route GET /scim/v2/Schemas
+route GET /scim/v2/ServiceProviderConfig
+route GET /scim/v2/Users
+route GET /scim/v2/Users/{id}
+route PATCH /api/v1/ee/users/{id}
+route PATCH /scim/v2/Groups/{id}
+route PATCH /scim/v2/Users/{id}
+route POST /api/v1/agent/heartbeat
+route POST /api/v1/agent/jobs/claim
+route POST /api/v1/agent/jobs/{id}/complete
+route POST /api/v1/agents
+route POST /api/v1/ee/plan/cbom
+route POST /api/v1/ee/plan/owners
+route POST /api/v1/ee/tickets/sync
+route POST /api/v1/ee/tickets/test
+route POST /api/v1/ee/tokens
+route POST /api/v1/jobs
+route POST /api/v1/jobs/{id}/cancel
+route POST /api/v1/scans/import
+route POST /auth/logout
+route POST /scim/v2/Groups
+route POST /scim/v2/Users
+route PUT /api/v1/ee/plan/config
+route PUT /api/v1/ee/tickets/settings
+route PUT /api/v1/policies
+route PUT /api/v1/setup
+route PUT /scim/v2/Groups/{id}
+route PUT /scim/v2/Users/{id}

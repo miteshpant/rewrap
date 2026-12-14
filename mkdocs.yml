@@ -59,6 +59,7 @@ nav:
   - High availability and backups: high-availability.md
   - Scale and performance: scale.md
   - Tenants for service providers: msp.md
+  - Compatibility policy: compatibility.md
   - CI integration: ci.md
   - Integrations: integrations.md
   - Team features (SSO, compliance, audit): team-features.md

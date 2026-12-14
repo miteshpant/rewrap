@@ -1,0 +1,251 @@
+rewrap age
+rewrap age keygen -classical
+rewrap age keygen -o
+rewrap aws
+rewrap aws -fail-on
+rewrap aws -format
+rewrap aws -o
+rewrap aws -region
+rewrap aws -secrecy-years
+rewrap azure
+rewrap azure -fail-on
+rewrap azure -format
+rewrap azure -o
+rewrap azure -secrecy-years
+rewrap azure -subscription
+rewrap azure -vault
+rewrap board
+rewrap board -config
+rewrap board -format
+rewrap board -o
+rewrap board -org
+rewrap cert
+rewrap cert acm-request -domain
+rewrap cert acm-request -key-type
+rewrap cert acm-request -region
+rewrap cert k8s-renew -algorithm
+rewrap cert k8s-renew -context
+rewrap cert k8s-renew -in-cluster
+rewrap cert k8s-renew -kubeconfig
+rewrap cert k8s-renew -name
+rewrap cert k8s-renew -namespace
+rewrap cert k8s-renew -size
+rewrap cert k8s-renew -wait
+rewrap cert renew -account-key
+rewrap cert renew -acm-arn
+rewrap cert renew -acme-ca
+rewrap cert renew -acme-directory
+rewrap cert renew -cert
+rewrap cert renew -domain
+rewrap cert renew -eab-hmac-file
+rewrap cert renew -eab-kid
+rewrap cert renew -email
+rewrap cert renew -http-listen
+rewrap cert renew -key
+rewrap cert renew -key-type
+rewrap cert renew -region
+rewrap cert renew -timeout
+rewrap cert renew -webroot
+rewrap cms
+rewrap cms keygen -kem
+rewrap cms keygen -o
+rewrap decrypt
+rewrap decrypt -keyring
+rewrap decrypt -kms-config
+rewrap decrypt -o
+rewrap decrypt -policies
+rewrap demo
+rewrap demo -upload
+rewrap encrypt
+rewrap encrypt -keyring
+rewrap encrypt -kms-config
+rewrap encrypt -o
+rewrap encrypt -p
+rewrap encrypt -policies
+rewrap gcp
+rewrap gcp -fail-on
+rewrap gcp -format
+rewrap gcp -location
+rewrap gcp -o
+rewrap gcp -project
+rewrap gcp -secrecy-years
+rewrap import-cbom
+rewrap import-cbom -format
+rewrap import-cbom -o
+rewrap import-cbom -vendor
+rewrap index
+rewrap index -history
+rewrap index -list
+rewrap index -max
+rewrap index -optout
+rewrap index -out
+rewrap index -previous
+rewrap index -timeout
+rewrap index -workers
+rewrap inspect
+rewrap k8s
+rewrap k8s -context
+rewrap k8s -fail-on
+rewrap k8s -format
+rewrap k8s -in-cluster
+rewrap k8s -kubeconfig
+rewrap k8s -namespace
+rewrap k8s -o
+rewrap k8s -secrecy-years
+rewrap keygen
+rewrap keygen -keyring
+rewrap keygen -kms-config
+rewrap keygen -label
+rewrap keygen -policies
+rewrap keygen -rotate
+rewrap keygen -scheme
+rewrap keys
+rewrap keys -keyring
+rewrap keys -kms-config
+rewrap keys -policies
+rewrap libs
+rewrap libs -fail-on
+rewrap libs -format
+rewrap libs -matrix
+rewrap libs -o
+rewrap migrate
+rewrap migrate -age-identity
+rewrap migrate -age-recipient
+rewrap migrate -cms-key
+rewrap migrate -cms-recipient
+rewrap migrate -dry-run
+rewrap migrate -header-only
+rewrap migrate -journal
+rewrap migrate -json
+rewrap migrate -keep-original
+rewrap migrate -keyring
+rewrap migrate -kms-config
+rewrap migrate -pgp-key
+rewrap migrate -pgp-recipient
+rewrap migrate -policies
+rewrap migrate -policy
+rewrap migrate -replace-original
+rewrap migrate -workers
+rewrap migrate -yes
+rewrap migrate -zip-new-password-file
+rewrap migrate -zip-password-file
+rewrap misuse
+rewrap misuse -fail-on
+rewrap misuse -fix
+rewrap misuse -format
+rewrap misuse -include-tests
+rewrap misuse -o
+rewrap misuse -rules
+rewrap owners
+rewrap owners check -min-coverage
+rewrap owners check -plan
+rewrap owners import -app
+rewrap owners import -assets
+rewrap owners import -dry-run
+rewrap owners import -owner
+rewrap owners import -plan
+rewrap owners import -source
+rewrap owners import -team
+rewrap pgp
+rewrap pgp keygen -email
+rewrap pgp keygen -name
+rewrap pgp keygen -o
+rewrap pgp keygen -public
+rewrap plan
+rewrap plan -age-identity
+rewrap plan -age-recipient
+rewrap plan -cms-key
+rewrap plan -cms-recipient
+rewrap plan -dry-run
+rewrap plan -header-only
+rewrap plan -journal
+rewrap plan -json
+rewrap plan -keep-original
+rewrap plan -keyring
+rewrap plan -kms-config
+rewrap plan -pgp-key
+rewrap plan -pgp-recipient
+rewrap plan -policies
+rewrap plan -policy
+rewrap plan -replace-original
+rewrap plan -workers
+rewrap plan -yes
+rewrap plan -zip-new-password-file
+rewrap plan -zip-password-file
+rewrap policies
+rewrap policies -keyring
+rewrap policies -kms-config
+rewrap policies -policies
+rewrap pqcheck
+rewrap pqcheck -json
+rewrap remediate
+rewrap remediate -json
+rewrap report
+rewrap report -format
+rewrap report -o
+rewrap scan
+rewrap scan -fail-on
+rewrap scan -format
+rewrap scan -host
+rewrap scan -keyring
+rewrap scan -kms-config
+rewrap scan -max-objects
+rewrap scan -min-risk
+rewrap scan -no-code
+rewrap scan -o
+rewrap scan -policies
+rewrap scan -secrecy-years
+rewrap scan -shallow
+rewrap scan -target
+rewrap scan -targets
+rewrap scan -workers
+rewrap sign
+rewrap sign -anchor
+rewrap sign -key
+rewrap sign -keyring
+rewrap sign -kms-config
+rewrap sign -o
+rewrap sign -policies
+rewrap tickets
+rewrap tickets sync -apply
+rewrap tickets sync -default-group
+rewrap tickets sync -issue-type
+rewrap tickets sync -jira
+rewrap tickets sync -max-new
+rewrap tickets sync -plan
+rewrap tickets sync -project
+rewrap tickets sync -report-url
+rewrap tickets sync -servicenow
+rewrap tickets sync -state
+rewrap tickets sync -table
+rewrap tickets sync -unassigned
+rewrap traffic
+rewrap traffic -fail-on
+rewrap traffic -format
+rewrap traffic -o
+rewrap traffic -secrecy-years
+rewrap up
+rewrap up -dir
+rewrap up -image
+rewrap up -no-scan
+rewrap up -no-start
+rewrap up -port
+rewrap up -scan
+rewrap up -wait
+rewrap verify
+rewrap verify -embedded-key
+rewrap verify -keyring
+rewrap verify -kms-config
+rewrap verify -policies
+rewrap verify -require-pq
+rewrap version
+rewrap version -verify
+rewrap windows
+rewrap windows -ad
+rewrap windows -fail-on
+rewrap windows -format
+rewrap windows -no-stores
+rewrap windows -o
+rewrap windows -secrecy-years
+rewrap windows -store
+rewrap windows -templates

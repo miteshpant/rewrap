@@ -3,6 +3,8 @@ package rwp
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"os"
@@ -150,5 +152,19 @@ func TestVectors(t *testing.T) {
 		if _, err := Decrypt(&bytes.Buffer{}, bytes.NewReader(c.Ciphertext), ids...); err == nil {
 			t.Errorf("%s: accepted", c.Name)
 		}
+	}
+}
+
+// The RWP v1 vectors are frozen: every release must read files written by
+// every earlier one (docs/compatibility.md). A change to the format is a
+// new format version with its own vectors, never an edit of these.
+func TestVectorsFrozen(t *testing.T) {
+	b, err := os.ReadFile(vectorFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(b)
+	if got := hex.EncodeToString(sum[:]); got != "03724ee32b86444420c8348438f991738ce9197389791c2a2495bd214cd30370" {
+		t.Fatalf("%s changed (sha256 %s): RWP v1 is frozen; add a new format version instead", vectorFile, got)
 	}
 }

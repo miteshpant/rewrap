@@ -391,6 +391,30 @@ jobs:
           go build -o "$RUNNER_TEMP/bin/" ./cmd/rewrap ./cmd/rewrap-server ./cmd/rewrap-agent
           scripts/test-ha.sh "$RUNNER_TEMP/bin"
 
+  upgrade:
+    # A database written by the latest release keeps working under this
+    # build, on SQLite and PostgreSQL (docs/compatibility.md).
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: rewrap
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U rewrap" --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Upgrade from the latest release
+        env:
+          REWRAP_TEST_POSTGRES: postgres://rewrap@127.0.0.1:5432/postgres
+        run: |
+          go build -o "$RUNNER_TEMP/rewrap-server" ./cmd/rewrap-server
+          scripts/test-upgrade.sh "$RUNNER_TEMP/rewrap-server"
+
   ecosystem:
     # Tested examples for the tools buyers already run: a CBOM round trip
     # with CBOMkit's scanner, and an upload to a real Dependency-Track.

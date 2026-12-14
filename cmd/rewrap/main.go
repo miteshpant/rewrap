@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
@@ -258,8 +259,14 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 func newFlags(e *env, name string) *flag.FlagSet {
 	fs := flag.NewFlagSet("rewrap "+name, flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
+	if flagSets != nil {
+		flagSets.Store(name, fs) // for the compatibility test
+	}
 	return fs
 }
+
+// flagSets records every command's flags when set (tests only).
+var flagSets *sync.Map
 
 type common struct{ keyring, policies, kms *string }
 

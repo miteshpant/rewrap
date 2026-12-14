@@ -85,6 +85,7 @@ type Server struct {
 	sweptAt    atomic.Int64  // when job leases were last swept (unix nanoseconds)
 
 	scopes         ScopeResolver
+	patterns       []string
 	refreshPending atomic.Bool // a refresh of slow views is scheduled
 	warmers        []func()    // keep views fresh (OnRefresh)
 	closed         atomic.Bool
@@ -397,6 +398,7 @@ func (s *Server) Route(pattern, minRole string, h ctxHandler) {
 }
 
 func (s *Server) route(pattern, minRole string, scoped bool, h ctxHandler) {
+	s.patterns = append(s.patterns, pattern)
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.authenticate(r)
 		if errors.Is(err, ErrForbidden) {
@@ -440,7 +442,14 @@ func (s *Server) route(pattern, minRole string, scoped bool, h ctxHandler) {
 }
 
 // Handle registers an unauthenticated route (used by login flows).
-func (s *Server) Handle(pattern string, h http.Handler) { s.mux.Handle(pattern, h) }
+func (s *Server) Handle(pattern string, h http.Handler) {
+	s.patterns = append(s.patterns, pattern)
+	s.mux.Handle(pattern, h)
+}
+
+// Patterns lists the routes registered, as "METHOD /path" (the API surface
+// the compatibility tests record).
+func (s *Server) Patterns() []string { return append([]string(nil), s.patterns...) }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
