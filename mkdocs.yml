@@ -56,6 +56,8 @@ nav:
   - Python and TypeScript SDKs: sdks.md
   - Key management (KMS): kms.md
   - Control plane: control-plane.md
+  - High availability and backups: high-availability.md
+  - Scale and performance: scale.md
   - CI integration: ci.md
   - Integrations: integrations.md
   - Team features (SSO, compliance, audit): team-features.md

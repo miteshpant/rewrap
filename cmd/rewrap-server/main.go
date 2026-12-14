@@ -35,6 +35,24 @@ func envInt(key string, def int) int {
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		var run func([]string) error
+		switch os.Args[1] {
+		case "backup":
+			run = backupCmd
+		case "restore":
+			run = restoreCmd
+		}
+		if run != nil {
+			if err := run(os.Args[2:]); err != nil {
+				if !errors.Is(err, flag.ErrHelp) {
+					fmt.Fprintln(os.Stderr, "rewrap-server:", err)
+				}
+				os.Exit(1)
+			}
+			return
+		}
+	}
 	addr := flag.String("addr", env("REWRAP_ADDR", ":8080"), "listen address")
 	db := flag.String("db", env("REWRAP_DB", "rewrap.db"), "SQLite database file, or a postgres:// URL (password from PGPASSWORD or ~/.pgpass)")
 	auditKey := flag.String("audit-key", os.Getenv("REWRAP_AUDIT_KEY_FILE"), "file holding the audit log key (default: <db>.audit-key; required with PostgreSQL)")

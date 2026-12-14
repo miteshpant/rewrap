@@ -433,7 +433,34 @@ func (s *Server) claimJob(w http.ResponseWriter, _ *http.Request, p *api.Princip
 	writeJSON(w, 200, j)
 }
 
+// uploadWait is how long an upload waits for its turn before the server
+// asks the agent to retry later.
+var uploadWait = 30 * time.Second
+
+// uploadSlot waits for a turn to store an upload, so a burst of large scans
+// arriving together is stored a few at a time: memory stays bounded and
+// the database keeps connections for everything else. It answers 503 with
+// Retry-After when the wait is too long; agents retry.
+func (s *Server) uploadSlot(w http.ResponseWriter, r *http.Request) (release func(), ok bool) {
+	t := time.NewTimer(uploadWait)
+	defer t.Stop()
+	select {
+	case s.uploads <- struct{}{}:
+		return func() { <-s.uploads }, true
+	case <-t.C:
+	case <-r.Context().Done():
+	}
+	w.Header().Set("Retry-After", fmt.Sprint(5+time.Now().UnixNano()%20))
+	writeErr(w, http.StatusServiceUnavailable, "the server is storing other uploads; retry shortly")
+	return nil, false
+}
+
 func (s *Server) completeJob(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	release, ok := s.uploadSlot(w, r)
+	if !ok {
+		return
+	}
+	defer release()
 	id := r.PathValue("id")
 	var c api.Completion
 	if err := readJSON(r, &c, 128<<20); err != nil { // agents cap uploads well below this
@@ -518,6 +545,11 @@ func (s *Server) ImportScan(actor string, res *scan.Result) (string, error) {
 }
 
 func (s *Server) importScan(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	release, ok := s.uploadSlot(w, r)
+	if !ok {
+		return
+	}
+	defer release()
 	var res scan.Result
 	if err := readJSON(r, &res, 64<<20); err != nil {
 		writeErr(w, 400, "invalid scan: "+err.Error())
@@ -620,27 +652,31 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	return id, nil
 }
 
-// indexFindings writes one findings row per finding of a scan.
+// indexFindings writes one findings row per finding of a scan, a few
+// hundred rows per statement.
 func indexFindings(tx *Tx, scanID string, fs []scan.Finding) error {
-	st, err := tx.Prepare(`INSERT INTO findings(scan_id, risk, qv, format, location, search, data) VALUES(?,?,?,?,?,?,?)`)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-	for _, f := range fs {
-		data, err := json.Marshal(f)
-		if err != nil {
-			return err
+	const per = 250 // rows per INSERT: 7 parameters each, well under every limit
+	for start := 0; start < len(fs); start += per {
+		chunk := fs[start:min(start+per, len(fs))]
+		args := make([]any, 0, len(chunk)*7)
+		for _, f := range chunk {
+			data, err := json.Marshal(f)
+			if err != nil {
+				return err
+			}
+			hay := f.Location + " " + f.Format + " " + f.Detail
+			for _, a := range f.Algorithms {
+				hay += " " + a.Name
+			}
+			qv := 0
+			if f.QuantumVulnerable {
+				qv = 1
+			}
+			args = append(args, scanID, int(f.Risk), qv, f.Format, f.Location, strings.ToLower(hay), string(data))
 		}
-		hay := f.Location + " " + f.Format + " " + f.Detail
-		for _, a := range f.Algorithms {
-			hay += " " + a.Name
-		}
-		qv := 0
-		if f.QuantumVulnerable {
-			qv = 1
-		}
-		if _, err := st.Exec(scanID, int(f.Risk), qv, f.Format, f.Location, strings.ToLower(hay), string(data)); err != nil {
+		q := `INSERT INTO findings(scan_id, risk, qv, format, location, search, data) VALUES ` +
+			strings.TrimSuffix(strings.Repeat(`(?,?,?,?,?,?,?),`, len(chunk)), ",")
+		if _, err := tx.Exec(q, args...); err != nil {
 			return err
 		}
 	}

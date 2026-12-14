@@ -57,6 +57,12 @@ func (x *Extension) Register(s *server.Server) error {
 	s.Route("PUT /api/v1/ee/tickets/settings", api.RoleAdmin, x.putTicketsSettings)
 	s.Route("DELETE /api/v1/ee/tickets/settings", api.RoleAdmin, x.deleteTicketsSettings)
 	s.Route("POST /api/v1/ee/tickets/test", api.RoleAdmin, x.testTickets)
+	s.OnRefresh(func() {
+		if c, err := x.config(); err == nil {
+			x.planView(c, x.Now())
+		}
+		x.s.Heavy(func() { x.BuildTrends(90) })
+	})
 	return x.autoSync()
 }
 
@@ -253,9 +259,7 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 		plan.CSV(w, pl)
 		return
 	}
-	v, at, stale, err := x.s.Analyze("plan", key, func(l *server.Latest) (any, error) {
-		return plan.BuildSeq(l.Results(), c.Systems, c.Exceptions, now, plan.BuildOptions{MaxItems: PlanItems}, c.Vendors...), nil
-	})
+	v, at, stale, err := x.planView(c, now)
 	if err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
@@ -277,6 +281,13 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 		return
 	}
 	server.WriteJSON(w, 200, &pl)
+}
+
+// planView is the migration plan, cached per inventory and configuration.
+func (x *Extension) planView(c *plan.Config, now time.Time) (any, time.Time, bool, error) {
+	return x.s.Analyze("plan", configKey(c, now), func(l *server.Latest) (any, error) {
+		return plan.BuildSeq(l.Results(), c.Systems, c.Exceptions, now, plan.BuildOptions{MaxItems: PlanItems}, c.Vendors...), nil
+	})
 }
 
 // federal serves the federal inventory and migration plan, and their

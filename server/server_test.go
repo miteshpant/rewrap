@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -908,5 +910,84 @@ func TestSealedSecrets(t *testing.T) {
 	}
 	if _, err := s.OpenSecret("tickets", "plain"); err == nil {
 		t.Fatal("opened a value that was never sealed")
+	}
+}
+
+// Uploads are stored a few at a time; one that waits too long is asked to
+// retry, and the agent API stays answerable meanwhile.
+func TestUploadsWaitTheirTurn(t *testing.T) {
+	db, key := servertest.DB(t)
+	s, err := New(Config{DBPath: db, AuditKeyFile: key, AdminToken: admin, UploadLimit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(func() { srv.Close(); s.Close() })
+	h := &harness{t, s, srv}
+	defer func(d time.Duration) { uploadWait = d }(uploadWait)
+	uploadWait = 50 * time.Millisecond
+
+	s.uploads <- struct{}{} // another upload is being stored
+	code, _ := h.do("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskHigh))
+	if code != 503 {
+		t.Fatalf("got %d while the only slot is taken, want 503", code)
+	}
+	h.json("GET", "/api/v1/overview", admin, nil, nil, 200)
+	<-s.uploads
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskHigh), nil, 201)
+}
+
+// Work that must happen once runs on one server at a time, however many
+// share the database.
+func TestClusterLock(t *testing.T) {
+	path, key := servertest.DB(t)
+	var ss []*Server
+	for i := 0; i < 2; i++ {
+		s, err := New(Config{DBPath: path, AuditKeyFile: key, AdminToken: admin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		ss = append(ss, s)
+	}
+	unlock, ok := ss[0].TryClusterLock("job")
+	if !ok {
+		t.Fatal("first lock refused")
+	}
+	if _, ok := ss[1].TryClusterLock("job"); ok {
+		t.Fatal("a second server took a held lock")
+	}
+	if u, ok := ss[1].TryClusterLock("other job"); !ok {
+		t.Fatal("locks of different names collide")
+	} else {
+		u()
+	}
+	unlock()
+	u, ok := ss[1].ClusterLock("job", time.Second)
+	if !ok {
+		t.Fatal("lock not free after unlock")
+	}
+	u()
+}
+
+// A server whose audit key is missing does not make a new one over an
+// existing log (it could never verify it), and a malformed key says how to
+// make a good one.
+func TestAuditKeyMustMatchTheLog(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "r.db")
+	s, err := New(Config{DBPath: db, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Audit("test", "x", "", "")
+	s.Close()
+	os.Rename(db+".audit-key", db+".moved")
+	if _, err := New(Config{DBPath: db, AdminToken: admin}); err == nil || !strings.Contains(err.Error(), "sealed with") {
+		t.Fatalf("started without its audit key: %v", err)
+	}
+	os.WriteFile(db+".audit-key", []byte("not hex\n"), 0o600)
+	if _, err := New(Config{DBPath: db, AdminToken: admin}); err == nil || !strings.Contains(err.Error(), "openssl rand -hex 32") {
+		t.Fatalf("malformed key: %v", err)
 	}
 }

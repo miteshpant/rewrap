@@ -128,8 +128,13 @@ func (f *Forwarder) Register(s *server.Server) error {
 	}
 	go func() {
 		for {
-			if _, err := f.FlushOnce(context.Background()); err != nil {
-				fmt.Fprintln(os.Stderr, "audit forward:", err)
+			// One server forwards at a time, so the collector gets each
+			// entry once however many servers share the database.
+			if unlock, ok := s.TryClusterLock("audit-forward"); ok {
+				if _, err := f.FlushOnce(context.Background()); err != nil {
+					fmt.Fprintln(os.Stderr, "audit forward:", err)
+				}
+				unlock()
 			}
 			time.Sleep(interval)
 		}

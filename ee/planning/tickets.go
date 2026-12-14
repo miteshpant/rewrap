@@ -132,6 +132,13 @@ var syncMu sync.Mutex // one sync at a time
 func (x *Extension) SyncTickets(ctx context.Context, by string, dryRun bool) (*TicketRun, error) {
 	syncMu.Lock()
 	defer syncMu.Unlock()
+	// One sync at a time across servers sharing the database, so no ticket
+	// is created twice.
+	unlock, ok := x.s.ClusterLock("tickets-sync", 2*time.Minute)
+	if !ok {
+		return nil, errors.New("another server is syncing tickets; try again in a few minutes")
+	}
+	defer unlock()
 	run := &TicketRun{Time: x.Now().UTC(), By: by, DryRun: dryRun, Actions: []tickets.Action{}}
 	tc, cr, _, err := x.effectiveTickets()
 	if err != nil {
@@ -231,6 +238,10 @@ func (x *Extension) ticketsSync(w http.ResponseWriter, r *http.Request, p *api.P
 
 // autoSync checks once a minute whether a sync is due under the current
 // configuration (from the file or the browser) and runs it.
+// ticketAutoKey holds when tickets were last synced automatically, by any
+// server.
+const ticketAutoKey = "ee_tickets_auto_last"
+
 func (x *Extension) autoSync() error {
 	if x.Tickets != nil && x.Tickets.AutoSync != "" {
 		// A file configuration is checked at start, as before.
@@ -254,10 +265,25 @@ func (x *Extension) autoSync() error {
 			if err != nil || time.Since(last) < d {
 				continue
 			}
+			// Servers sharing the database take turns: the last run's time
+			// is shared, and only one server runs a sync.
+			unlock, ok := x.s.TryClusterLock("tickets-auto-sync")
+			if !ok {
+				continue
+			}
+			if v, _ := x.s.Setting(ticketAutoKey); v != "" {
+				if t, err := time.Parse(time.RFC3339Nano, v); err == nil && time.Since(t) < d {
+					last = t
+					unlock()
+					continue
+				}
+			}
 			last = time.Now()
+			x.s.SetSetting(ticketAutoKey, last.UTC().Format(time.RFC3339Nano))
 			ctx, cancel := context.WithTimeout(context.Background(), d)
 			x.SyncTickets(ctx, "auto-sync", false)
 			cancel()
+			unlock()
 		}
 	}()
 	return nil

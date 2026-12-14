@@ -118,6 +118,21 @@ Measured on v0.4.0 (December 2026), 4-CPU Linux machine, with
 | Ordinary files wrongly flagged | 0 of 99,500 |
 | Download, sample data and first report | 3.5 seconds (scripted) |
 
+At team scale, one server on PostgreSQL was load-tested with 1,000 agents
+and 10 million objects, scanned twice, while 10 people used the web UI
+([full results and how to rerun it](docs/scale.md)):
+
+| Test | Result |
+| --- | --- |
+| Objects in the inventory | 10,000,000 from 1,000 agents, all accounted for, 0 errors |
+| Server memory | 149 MB at peak |
+| Agent asks for work (99th percentile) | 70 ms |
+| Overview, inventory page, migration plan (median) | 36 ms, 73 ms, 76 ms |
+| Backup of that database, server running | 53 seconds; restore with checks, under 10 minutes |
+
+A smaller version runs in CI on every change, with a restore drill and a
+failover test of two servers ([High availability and backups](docs/high-availability.md)).
+
 There is also a [detection benchmark](docs/benchmark.md) across nine file and
 protocol categories, checked on every change. These numbers are updated at
 each [roadmap](docs/roadmap.md) milestone.

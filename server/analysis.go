@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"iter"
+	"runtime"
 	"sync"
 	"time"
 
@@ -39,20 +40,47 @@ func (s *Server) Latest() (*Latest, error) {
 	return &Latest{Sources: sums, ids: ids, s: s, Version: hex.EncodeToString(h.Sum(nil))[:16]}, nil
 }
 
-// Results yields each source's newest scan, decoded one at a time. The
-// caller must not keep them. A read error stops the sequence and is kept in
-// Err.
+// Results yields each source's newest scan, in order. A few are read and
+// decoded ahead in parallel (half the CPUs), so at most that many are in
+// memory at once. The caller must not keep them. A read error stops the
+// sequence and is kept in Err.
 func (l *Latest) Results() iter.Seq[*scan.Result] {
 	return func(yield func(*scan.Result) bool) {
-		for _, id := range l.ids {
-			r, err := l.s.loadScan(id)
-			if err != nil {
+		type loaded struct {
+			r   *scan.Result
+			err error
+		}
+		ahead := max(1, runtime.GOMAXPROCS(0)/2)
+		slots := make([]chan loaded, len(l.ids))
+		for i := range slots {
+			slots[i] = make(chan loaded, 1)
+		}
+		turn := make(chan struct{}, ahead)
+		stop := make(chan struct{})
+		defer close(stop)
+		go func() {
+			for i, id := range l.ids {
+				select {
+				case turn <- struct{}{}:
+				case <-stop:
+					return
+				}
+				go func() {
+					r, err := l.s.loadScan(id)
+					slots[i] <- loaded{r, err}
+				}()
+			}
+		}()
+		for i := range l.ids {
+			x := <-slots[i]
+			<-turn
+			if x.err != nil {
 				if l.Err == nil {
-					l.Err = err
+					l.Err = x.err
 				}
 				return
 			}
-			if !yield(r) {
+			if !yield(x.r) {
 				return
 			}
 		}
@@ -99,6 +127,16 @@ type analysis struct {
 // so a burst of uploads causes one refresh, not one per upload.
 const refreshDelay = 10 * time.Second
 
+// OnRefresh registers work that keeps a view fresh (an extension computing
+// its migration plan, for example). It runs in the background shortly after
+// the server starts and after new scans arrive, so the first person to
+// open a view after a restart does not wait for it to be computed.
+func (s *Server) OnRefresh(f func()) {
+	s.analysisMu.Lock()
+	s.warmers = append(s.warmers, f)
+	s.analysisMu.Unlock()
+}
+
 // scheduleRefresh recomputes slow cached views in the background shortly
 // after the inventory changes, so people rarely wait for them.
 func (s *Server) scheduleRefresh() {
@@ -119,7 +157,11 @@ func (s *Server) scheduleRefresh() {
 		for _, a := range s.analyses {
 			as = append(as, a)
 		}
+		warmers := append([]func(){}, s.warmers...)
 		s.analysisMu.Unlock()
+		for _, w := range warmers {
+			go w()
+		}
 		for _, a := range as {
 			a.mu.Lock()
 			full := a.base + "\x00" + l.Version

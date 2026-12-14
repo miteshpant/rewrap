@@ -341,6 +341,87 @@ jobs:
           go test -race ./server/... ./agent/...
           go test ./ee/...
 
+  backup-restore:
+    # The backup and restore drill: a running server backed up, restored
+    # into SQLite and PostgreSQL, served again and compared; damaged
+    # backups and a wrong audit key refused.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: rewrap
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U rewrap" --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Backup and restore drill
+        env:
+          REWRAP_TEST_POSTGRES: postgres://rewrap@127.0.0.1:5432/postgres
+        run: |
+          go build -o "$RUNNER_TEMP/rewrap-server" ./cmd/rewrap-server
+          scripts/test-backup-restore.sh "$RUNNER_TEMP/rewrap-server"
+
+  high-availability:
+    # Two servers sharing PostgreSQL behind a health-checking load balancer,
+    # with a real agent: either server can stop and scans keep completing,
+    # each job runs once, and the shared audit log stays valid.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: rewrap
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U rewrap" --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Failover test
+        env:
+          REWRAP_TEST_POSTGRES: postgres://rewrap@127.0.0.1:5432/postgres
+        run: |
+          go build -o "$RUNNER_TEMP/bin/" ./cmd/rewrap ./cmd/rewrap-server ./cmd/rewrap-agent
+          scripts/test-ha.sh "$RUNNER_TEMP/bin"
+
+  load:
+    # A small load test as a regression gate (docs/scale.md has the full
+    # 10-million-object run): no errors, bounded memory, agents never wait.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: rewrap
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U rewrap" --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Load test
+        env:
+          REWRAP_TEST_POSTGRES: postgres://rewrap@127.0.0.1:5432/postgres
+          LOAD_RESULTS: ${{ runner.temp }}/load-results.json
+        run: |
+          go build -o "$RUNNER_TEMP/rewrap-server" ./cmd/rewrap-server
+          scripts/test-load.sh "$RUNNER_TEMP/rewrap-server"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: load-results
+          path: ${{ runner.temp }}/load-results.json
+          if-no-files-found: ignore
+
   fips:
     runs-on: ubuntu-latest
     steps:

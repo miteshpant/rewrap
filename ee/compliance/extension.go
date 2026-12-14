@@ -24,6 +24,7 @@ func (x *Extension) Register(s *server.Server) error {
 	})
 	s.Route("GET /api/v1/ee/compliance/{pack}", api.RoleViewer, x.report)
 	s.Route("GET /api/v1/ee/cbom", api.RoleViewer, x.cbom)
+	s.OnRefresh(func() { x.input() })
 	return nil
 }
 

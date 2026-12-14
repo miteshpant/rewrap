@@ -2,6 +2,57 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+### Scale and reliability
+
+- **Load-tested at 10 million objects and 1,000 agents.** `scripts/loadtest`
+  drives a server the way a large estate would: agents polling like
+  rewrap-agent, full scans uploaded and replaced, people using the web UI.
+  The results and how to reproduce them are in docs/scale.md, and a smaller
+  run is a CI gate on every change (no errors, bounded memory, agents never
+  wait).
+- **Bounded memory for heavy views.** The migration plan, compliance
+  reports, federal exports and trends read the latest scans one at a time
+  instead of holding every finding in memory. The plan lists its 5,000
+  highest-priority items (the CSV export 100,000), and still counts every
+  finding (`items_total`). Slow views are cached per inventory, served
+  while a fresh copy is computed, and refreshed in the background after new
+  scans arrive (`X-Rewrap-As-Of` says when a view was computed). The
+  organization-wide CBOM is refused above 1,000,000 findings, with the
+  per-source export to use instead.
+- **Uploads wait their turn.** The server stores a few scan uploads at a
+  time and asks agents to retry later when busy (503 with Retry-After), so
+  a burst of large scans no longer starves the rest of the API. Agents
+  keep heartbeating while they wait, and wait up to an hour. Findings are
+  written several hundred rows per statement.
+- **Faster hot paths.** Expired job leases are swept at most every few
+  seconds instead of on every agent poll, the findings index keeps each
+  source's newest scan only, the overview reads scan summaries in batches,
+  and inventory search uses a trigram index on PostgreSQL (when the pg_trgm
+  extension is available). `rewrap-server --keep-scans` sets how many scans
+  are kept per source.
+- **Backup and restore.** `rewrap-server backup` writes a consistent,
+  checksummed copy of a running server's database; `rewrap-server restore`
+  restores it into a new SQLite or PostgreSQL database in one transaction
+  and checks the audit log. Backups move between SQLite and PostgreSQL. A
+  restore drill runs in CI on every change and before every release.
+- **High availability.** docs/high-availability.md covers several servers
+  on PostgreSQL behind a load balancer. Ticket sync and audit forwarding
+  now run on one server at a time (a PostgreSQL advisory lock), so they no
+  longer repeat per server. A failover test in CI stops each of two servers
+  in turn while a real agent scans: scans keep completing, every job runs
+  once, and the audit log stays valid.
+
+### Fixed
+
+- The Helm chart's and integration guide's command for creating the audit
+  key wrote raw bytes, which the server cannot read: it now uses
+  `openssl rand -hex 32`. A malformed key file now says how to make one.
+- A server whose audit key file is missing no longer creates a new key over
+  an existing audit log (which could never verify it); it refuses to start
+  and says why.
+
 ## v0.6.0
 
 Rewrap no longer stops at a report. It reaches the places teams said it

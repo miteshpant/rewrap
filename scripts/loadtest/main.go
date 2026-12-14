@@ -39,6 +39,8 @@ type config struct {
 	poll, spread, steady      time.Duration
 	users, serverPID          int
 	uploads                   int
+	maxMem                    int
+	maxAgentP99               float64
 }
 
 func main() {
@@ -56,6 +58,8 @@ func main() {
 	flag.IntVar(&c.serverPID, "server-pid", 0, "the server's process ID, to sample its memory (same machine)")
 	flag.StringVar(&c.out, "out", "", "write the results as JSON to this file")
 	flag.StringVar(&c.label, "label", "", "a name for this run, kept in the results")
+	flag.IntVar(&c.maxMem, "max-mem-mb", 0, "fail if the server's peak memory exceeds this (with -server-pid)")
+	flag.Float64Var(&c.maxAgentP99, "max-agent-p99-ms", 0, "fail if agent heartbeats or claims are slower than this at the 99th percentile")
 	flag.Parse()
 	if c.token == "" {
 		fail("an admin token is required (-token or REWRAP_ADMIN_TOKEN)")
@@ -71,7 +75,23 @@ func main() {
 		}
 	}
 	printResults(res)
+	var failed []string
 	if res.Errors > 0 {
+		failed = append(failed, fmt.Sprintf("%d errors", res.Errors))
+	}
+	if !res.Inventory.Match {
+		failed = append(failed, "the inventory does not hold every uploaded object")
+	}
+	if c.maxMem > 0 && res.ServerMemMB > c.maxMem {
+		failed = append(failed, fmt.Sprintf("server peak memory %d MB > %d MB", res.ServerMemMB, c.maxMem))
+	}
+	for _, n := range []string{"agent heartbeat", "agent claim"} {
+		if s := res.Calls[n]; c.maxAgentP99 > 0 && s != nil && s.P99 > c.maxAgentP99 {
+			failed = append(failed, fmt.Sprintf("%s p99 %.0f ms > %.0f ms", n, s.P99, c.maxAgentP99))
+		}
+	}
+	if len(failed) > 0 {
+		fmt.Println("\nFAIL:", strings.Join(failed, "; "))
 		os.Exit(1)
 	}
 }
@@ -122,6 +142,7 @@ type Series struct {
 	samples   []time.Duration
 	Count     int     `json:"count"`
 	Errors    int     `json:"errors"`
+	Busy      int     `json:"busy_retries,omitempty"` // 503 answers asking to retry later
 	P50       float64 `json:"p50_ms"`
 	P95       float64 `json:"p95_ms"`
 	P99       float64 `json:"p99_ms"`
@@ -222,6 +243,15 @@ func (t *tester) call(ctx context.Context, name, method, path, token string, in,
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	d := time.Since(start)
+	if resp.StatusCode == http.StatusServiceUnavailable && err == nil {
+		if name != "" {
+			sr := t.series(name)
+			sr.mu.Lock()
+			sr.Busy++
+			sr.mu.Unlock()
+		}
+		return resp.StatusCode, errBusy
+	}
 	bad := err != nil || resp.StatusCode >= 300
 	if name != "" {
 		t.series(name).add(d, len(raw), bad)
@@ -238,6 +268,9 @@ func (t *tester) call(ctx context.Context, name, method, path, token string, in,
 	}
 	return resp.StatusCode, nil
 }
+
+// errBusy is the server asking to retry later (503).
+var errBusy = fmt.Errorf("server busy")
 
 type agent struct {
 	id, name, token, source string
@@ -386,13 +419,22 @@ func (t *tester) poll(ctx context.Context, a *agent, done chan<- jobDone) {
 		}
 		t.keepAlive(ctx, a, job.ID, wait)
 		scans++
-		result := synthScan(a, scans)
 		scanned := time.Now()
 		if t.uploads != nil {
 			t.uploads <- struct{}{}
 		}
-		_, err := t.call(ctx, "agent upload scan", "POST", "/api/v1/agent/jobs/"+job.ID+"/complete", a.token,
-			api.Completion{Status: api.StatusDone, Scan: result}, nil)
+		var err error
+		for {
+			// Made for each attempt, so agents waiting their turn hold no
+			// scan in the load generator's memory.
+			_, err = t.call(ctx, "agent upload scan", "POST", "/api/v1/agent/jobs/"+job.ID+"/complete", a.token,
+				api.Completion{Status: api.StatusDone, Scan: synthScan(a, scans)}, nil)
+			if err != errBusy || ctx.Err() != nil {
+				break
+			}
+			// Like rewrap-agent: wait, heartbeating, and try again.
+			t.keepAlive(ctx, a, job.ID, time.Duration(10+rand.IntN(20))*time.Second)
+		}
 		if t.uploads != nil {
 			<-t.uploads
 		}
@@ -603,10 +645,10 @@ func printResults(r *Results) {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	fmt.Printf("\n%-28s %8s %7s %9s %9s %9s %9s\n", "Call", "count", "errors", "p50 ms", "p95 ms", "p99 ms", "max ms")
+	fmt.Printf("\n%-28s %8s %7s %6s %9s %9s %9s %9s\n", "Call", "count", "errors", "busy", "p50 ms", "p95 ms", "p99 ms", "max ms")
 	for _, n := range names {
 		s := r.Calls[n]
-		fmt.Printf("%-28s %8d %7d %9.1f %9.1f %9.1f %9.1f\n", n, s.Count, s.Errors, s.P50, s.P95, s.P99, s.Max)
+		fmt.Printf("%-28s %8d %7d %6d %9.1f %9.1f %9.1f %9.1f\n", n, s.Count, s.Errors, s.Busy, s.P50, s.P95, s.P99, s.Max)
 	}
 	fmt.Printf("\nErrors: %d\n", r.Errors)
 	for _, e := range r.ErrorSamples {

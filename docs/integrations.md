@@ -125,7 +125,7 @@ server:
     url: postgres://rewrap@db.internal:5432/rewrap?sslmode=verify-full
     passwordSecret: {name: rewrap-db, key: password}
   auditKey:
-    secretName: rewrap-audit-key   # kubectl create secret generic rewrap-audit-key --from-file=audit-key=<(openssl rand 32)
+    secretName: rewrap-audit-key   # kubectl create secret generic rewrap-audit-key --from-file=audit-key=<(openssl rand -hex 32)
   ingress:
     enabled: true
     hosts: [{host: rewrap.example.com, paths: [{path: /, pathType: Prefix}]}]

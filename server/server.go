@@ -55,8 +55,11 @@ type Config struct {
 	AnalysisMaxStale time.Duration
 	// HeavyLimit is how many heavy computations run at once (default 2).
 	HeavyLimit int
-	Logger     *slog.Logger  // default: discard
-	OnlineFor  time.Duration // agents seen within this window are online (default 2m)
+	// UploadLimit is how many scan uploads are stored at once (default 4);
+	// others wait their turn.
+	UploadLimit int
+	Logger      *slog.Logger  // default: discard
+	OnlineFor   time.Duration // agents seen within this window are online (default 2m)
 }
 
 // Server is the control plane.
@@ -78,9 +81,11 @@ type Server struct {
 	analyses   map[string]*analysis // cached results of heavy views, by name
 	analysisMu sync.Mutex
 	heavy      chan struct{} // limits heavy computations running at once
+	uploads    chan struct{} // limits uploads stored at once
 	sweptAt    atomic.Int64  // when job leases were last swept (unix nanoseconds)
 
 	refreshPending atomic.Bool // a refresh of slow views is scheduled
+	warmers        []func()    // keep views fresh (OnRefresh)
 	closed         atomic.Bool
 }
 
@@ -154,8 +159,13 @@ func New(cfg Config) (*Server, error) {
 	if cfg.HeavyLimit <= 0 {
 		cfg.HeavyLimit = 2
 	}
-	s := &Server{cfg: cfg, db: db, log: cfg.Logger, mux: http.NewServeMux(), analyses: map[string]*analysis{}, heavy: make(chan struct{}, cfg.HeavyLimit)}
-	if s.auditKey, err = loadAuditKey(cfg); err != nil {
+	if cfg.UploadLimit <= 0 {
+		cfg.UploadLimit = 4
+	}
+	s := &Server{cfg: cfg, db: db, log: cfg.Logger, mux: http.NewServeMux(), analyses: map[string]*analysis{}, heavy: make(chan struct{}, cfg.HeavyLimit), uploads: make(chan struct{}, cfg.UploadLimit)}
+	var entries int
+	db.QueryRow(`SELECT COUNT(*) FROM audit`).Scan(&entries)
+	if s.auditKey, err = loadAuditKey(cfg, entries); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -260,6 +270,7 @@ func (s *Server) Use(exts ...Extension) error {
 		}
 		s.ext = append(s.ext, e.Name())
 	}
+	s.scheduleRefresh() // compute the extensions' views before anyone asks
 	return nil
 }
 
@@ -454,13 +465,21 @@ func auditHashV2(prev string, seq int64, ts, actor, action, target, details stri
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func loadAuditKey(cfg Config) ([]byte, error) {
+func loadAuditKey(cfg Config, existing int) ([]byte, error) {
 	path := cfg.AuditKeyFile
 	if path == "" {
 		path = cfg.DBPath + ".audit-key"
 	}
 	if b, err := os.ReadFile(path); err == nil {
-		return hex.DecodeString(strings.TrimSpace(string(b)))
+		k, err := hex.DecodeString(strings.TrimSpace(string(b)))
+		if err != nil || len(k) < 16 {
+			return nil, fmt.Errorf("server: audit key %s must hold the key in hex (create one with: openssl rand -hex 32)", path)
+		}
+		return k, nil
+	}
+	if existing > 0 {
+		// A new key could not verify the log sealed with the old one.
+		return nil, fmt.Errorf("server: audit key %s not found, but the audit log has %d entries: point --audit-key at the key it was sealed with (every server sharing a database needs the same key)", path, existing)
 	}
 	k := make([]byte, 32)
 	rand.Read(k)
