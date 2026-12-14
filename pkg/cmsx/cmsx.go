@@ -807,12 +807,23 @@ func (m *Message) decryptContent(eci encryptedContentInfo, cek []byte) ([]byte, 
 		if err != nil {
 			return nil, err
 		}
-		g, err := cipher.NewGCMWithNonceSize(b, len(p.Nonce))
-		if p.ICVLen != 16 && err == nil {
+		// Go builds a GCM with a non-standard nonce or a short tag, not both.
+		// Choosing one and opening with the other panicked (QA CRYPTO-2): a
+		// message with both is refused instead.
+		var g cipher.AEAD
+		switch {
+		case len(p.Nonce) == 12:
 			g, err = cipher.NewGCMWithTagSize(b, p.ICVLen)
+		case p.ICVLen == 16:
+			g, err = cipher.NewGCMWithNonceSize(b, len(p.Nonce))
+		default:
+			err = fmt.Errorf("cms: AES-GCM with a %d-byte nonce and a %d-byte tag is not supported", len(p.Nonce), p.ICVLen)
 		}
 		if err != nil {
 			return nil, err
+		}
+		if g.NonceSize() != len(p.Nonce) {
+			return nil, fmt.Errorf("cms: AES-GCM nonce of %d bytes", len(p.Nonce))
 		}
 		var aad []byte
 		if len(m.aenv.AuthAttrs.FullBytes) > 0 {
