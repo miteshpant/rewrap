@@ -37,6 +37,7 @@ nav:
   - Federal inventory (OMB M-23-02): federal-inventory.md
   - Roadmap: roadmap.md
   - Roadmap to v0.4 (done): roadmap-v0.md
+  - Live demo guide: demo-guide.md
   - Scanning: scanning.md
   - Kubernetes: kubernetes.md
   - Network logs (passive): traffic.md

@@ -132,6 +132,19 @@ jobs:
           go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap
           scripts/test-acme.sh "$RUNNER_TEMP/rewrap" "$RUNNER_TEMP/pebble"
 
+  demo-guide:
+    # docs/demo-guide.md is the script for live demos: run its offline steps
+    # as written, so a release never ships a guide that no longer works.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - run: |
+          go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap
+          scripts/test-demo-guide.sh "$RUNNER_TEMP/rewrap"
+
   tool-made-corpus:
     # The benchmark corpus plus samples made by openssl, ssh-keygen,
     # keytool, gpg and zip on a stock runner: Rewrap must keep at least 95%
