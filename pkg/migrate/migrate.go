@@ -152,27 +152,40 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 		if len(o.PGPRecipients) == 0 {
 			return nil, fmt.Errorf("migrate: policy %q upgrades OpenPGP messages: pass the post-quantum public key with --pgp-recipient", o.Target)
 		}
+		seen := map[string]bool{}
 		for _, e := range o.PGPRecipients {
 			if !pgp.IsPostQuantumKey(e) {
 				return nil, fmt.Errorf("migrate: --pgp-recipient key %X is not post-quantum (create one with `rewrap pgp keygen`)", e.PrimaryKey.Fingerprint)
+			}
+			if err := once(seen, fmt.Sprintf("%X", e.PrimaryKey.Fingerprint), "--pgp-recipient"); err != nil {
+				return nil, err
 			}
 		}
 	} else if target.EffectiveFormat() == policy.FormatAge {
 		if len(o.AgeRecipients) == 0 {
 			return nil, fmt.Errorf("migrate: policy %q upgrades age files: pass the post-quantum recipient with --age-recipient", o.Target)
 		}
+		seen := map[string]bool{}
 		for _, rc := range o.AgeRecipients {
-			if _, ok := rc.(*age.HybridRecipient); !ok {
+			hr, ok := rc.(*age.HybridRecipient)
+			if !ok {
 				return nil, fmt.Errorf("migrate: --age-recipient must be post-quantum (age1pq1…)")
+			}
+			if err := once(seen, hr.String(), "--age-recipient"); err != nil {
+				return nil, err
 			}
 		}
 	} else if target.EffectiveFormat() == policy.FormatCMS {
 		if len(o.CMSRecipients) == 0 {
 			return nil, fmt.Errorf("migrate: policy %q upgrades CMS messages: pass the ML-KEM public key or certificate (--cms-recipient; cms_recipients on an agent)", o.Target)
 		}
+		seen := map[string]bool{}
 		for _, rc := range o.CMSRecipients {
 			if rc.Name() != target.KEM {
 				return nil, fmt.Errorf("migrate: policy %q needs %s recipients, --cms-recipient is %s", o.Target, target.KEM, rc.Name())
+			}
+			if err := once(seen, rc.ID(), "--cms-recipient"); err != nil {
+				return nil, err
 			}
 		}
 	} else if target.EffectiveFormat() == policy.FormatZip {
@@ -634,6 +647,7 @@ func (r *runner) upgradePGP(ctx context.Context, it Item) Item {
 	if msg := r.fewerRecipients(had, len(r.o.PGPRecipients), "--pgp-recipient"); msg != "" {
 		return fail(it, errors.New(msg))
 	}
+	added := moreRecipients(had, len(r.o.PGPRecipients))
 	tmp, err := r.tempFile(it.Key)
 	if err != nil {
 		return fail(it, err)
@@ -665,8 +679,38 @@ func (r *runner) upgradePGP(ctx context.Context, it Item) Item {
 	if err := r.replace(ctx, it, dest, tmp); err != nil {
 		return fail(it, err)
 	}
-	it.Status, it.Output, it.Reason = StatusDone, r.st.URL(dest), note
+	it.Status, it.Output, it.Reason = StatusDone, r.st.URL(dest), joinNotes(note, added)
 	return it
+}
+
+func joinNotes(notes ...string) string {
+	var out []string
+	for _, n := range notes {
+		if n != "" {
+			out = append(out, n)
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+// once refuses a recipient named twice: counted twice, it would make up for
+// a recipient of the original that is not carried over (QA MIG-3).
+func once(seen map[string]bool, id, flag string) error {
+	if seen[id] {
+		return fmt.Errorf("migrate: the same key is given twice with %s: name one post-quantum key per recipient of the originals", flag)
+	}
+	seen[id] = true
+	return nil
+}
+
+// moreRecipients notes when a file becomes readable by more keys than
+// before: every file gets all the recipients given, so a file for one team
+// can gain another team's key. Empty when the count does not grow.
+func moreRecipients(had, will int) string {
+	if will <= had {
+		return ""
+	}
+	return fmt.Sprintf("now readable by %d keys, the original by %d: check that every recipient given should read this file", will, had)
 }
 
 // fewerRecipients explains why an upgrade that would drop recipients is
@@ -760,10 +804,13 @@ func (r *runner) upgradeAge(ctx context.Context, it Item) Item {
 	br := bufio.NewReader(src)
 	peek, _ := br.Peek(64)
 	armored := agex.IsArmored(peek)
+	var added string
 	if head, _, err := r.st.ReadHead(ctx, it.Key, 1<<20); err == nil {
-		if msg := r.fewerRecipients(agex.RecipientCount(head), len(r.o.AgeRecipients), "--age-recipient"); msg != "" {
+		had := agex.RecipientCount(head)
+		if msg := r.fewerRecipients(had, len(r.o.AgeRecipients), "--age-recipient"); msg != "" {
 			return fail(it, errors.New(msg))
 		}
+		added = moreRecipients(had, len(r.o.AgeRecipients))
 	}
 	plain, err := agex.Decrypt(br, r.o.AgeIdentities)
 	if err != nil {
@@ -803,6 +850,7 @@ func (r *runner) upgradeAge(ctx context.Context, it Item) Item {
 		return fail(it, err)
 	}
 	it.Status, it.Output = StatusDone, r.st.URL(dest)
+	it.Reason = joinNotes(it.Reason, added)
 	return it
 }
 
@@ -859,6 +907,7 @@ func (r *runner) upgradeCMS(ctx context.Context, it Item) Item {
 		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "already ML-KEM ("+strings.Join(m.Recipients(), ", ")+")"
 		return it
 	}
+	added := moreRecipients(len(m.Recipients()), len(r.o.CMSRecipients))
 	if msg := r.fewerRecipients(len(m.Recipients()), len(r.o.CMSRecipients), "--cms-recipient"); msg != "" {
 		return fail(it, errors.New(msg))
 	}
@@ -890,7 +939,7 @@ func (r *runner) upgradeCMS(ctx context.Context, it Item) Item {
 		return fail(it, err)
 	}
 	it.Status, it.Output = StatusDone, r.st.URL(dest)
-	it.Reason = "was " + strings.Join(m.Recipients(), ", ")
+	it.Reason = joinNotes("was "+strings.Join(m.Recipients(), ", "), added)
 	return it
 }
 

@@ -354,6 +354,18 @@ type Recipient struct {
 	rid   asn1.RawValue
 }
 
+// ID identifies the recipient's key: two recipients with the same ID are
+// the same key.
+func (r Recipient) ID() string {
+	if r.k1024 != nil {
+		return fmt.Sprintf("%x", r.k1024.Bytes())
+	}
+	if r.k768 != nil {
+		return fmt.Sprintf("%x", r.k768.Bytes())
+	}
+	return ""
+}
+
 // Name is ML-KEM-768 or ML-KEM-1024.
 func (r Recipient) Name() string {
 	if r.k1024 != nil {

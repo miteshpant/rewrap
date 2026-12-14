@@ -100,7 +100,12 @@ backups and previous object versions of data that must stay secret.
   Symlinks are refused, and setuid, setgid and sticky bits are kept.
 - An OpenPGP, age or CMS file is not upgraded to fewer recipients than it
   had (people would lose access): such files are reported unless you pass
-  `--allow-fewer-recipients`.
+  `--allow-fewer-recipients`. The same key given twice is refused. Every
+  file gets all the recipients you give, so migrate files with different
+  audiences in separate runs: a file that becomes readable by more keys
+  than before says so in the report ("now readable by 2 keys, the original
+  by 1"). Rewrap counts recipients; it cannot tell which new key stands for
+  which old one.
 
 ### Limits
 

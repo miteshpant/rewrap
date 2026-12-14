@@ -1460,7 +1460,9 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	for _, it := range rep.Items {
 		note := it.Reason
 		if it.Output != "" && it.Output != it.Location {
-			note = "-> " + it.Output
+			// Keep the reason: it can be a warning (signature dropped,
+			// original kept, recipients added) that must not be hidden.
+			note = strings.TrimSuffix("-> "+it.Output+"; "+it.Reason, "; ")
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Status, it.Action, it.Location, note)
 	}

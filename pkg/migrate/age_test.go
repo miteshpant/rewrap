@@ -151,3 +151,33 @@ func TestUpgradeKeepsEveryRecipient(t *testing.T) {
 		}
 	}
 }
+
+// QA finding MIG-3: the same key named twice must not make up for a
+// recipient that is not carried over, and a file that gains recipients is
+// reported, not widened silently.
+func TestRecipientsAreNotDoubledOrWidenedSilently(t *testing.T) {
+	f := setupAge(t)
+	o := f.opts()
+	o.AgeRecipients = append(o.AgeRecipients, o.AgeRecipients[0])
+	if _, err := Run(context.Background(), f.st, f.client, o); err == nil || !strings.Contains(err.Error(), "twice") {
+		t.Fatalf("the same recipient twice was accepted: %v", err)
+	}
+
+	second, _ := age.GenerateHybridIdentity()
+	o = f.opts()
+	o.AgeRecipients = append(o.AgeRecipients, second.Recipient())
+	o.AllowFewerRecipients = false
+	rep, err := Run(context.Background(), f.st, f.client, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var widened int
+	for _, it := range rep.Items {
+		if it.Status == StatusDone && strings.Contains(it.Reason, "now readable by 2 keys, the original by 1") {
+			widened++
+		}
+	}
+	if widened == 0 {
+		t.Fatalf("no file reported as gaining a recipient: %+v", rep.Items)
+	}
+}
