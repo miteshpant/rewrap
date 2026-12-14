@@ -516,6 +516,12 @@ func detectPEM(name string, data []byte, o Options) *Finding {
 			setFormat(FormatCertificate)
 			certInfo(f, c)
 		case "RSA PRIVATE KEY", "EC PRIVATE KEY", "DSA PRIVATE KEY", "PRIVATE KEY":
+			// A body that is not a DER structure (a placeholder such as
+			// REDACTED in documentation) is no key (QA SCAN-6); legacy
+			// encrypted PEM bodies are ciphertext and stay.
+			if !strings.Contains(b.Headers["Proc-Type"], "ENCRYPTED") && !isDERSequence(b.Bytes) {
+				continue
+			}
 			setFormat(FormatPrivateKey)
 			privateKeyInfo(f, b)
 		case "ENCRYPTED PRIVATE KEY":
@@ -549,6 +555,13 @@ func detectPEM(name string, data []byte, o Options) *Finding {
 		}
 	}
 	return f
+}
+
+// isDERSequence reports whether b is exactly one ASN.1 SEQUENCE.
+func isDERSequence(b []byte) bool {
+	var v asn1.RawValue
+	rest, err := asn1.Unmarshal(b, &v)
+	return err == nil && len(rest) == 0 && v.Class == asn1.ClassUniversal && v.Tag == asn1.TagSequence
 }
 
 func certInfo(f *Finding, c *x509.Certificate) {

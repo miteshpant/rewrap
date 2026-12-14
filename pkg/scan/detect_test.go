@@ -662,3 +662,14 @@ func TestPrivateKeysGoDoesNotParse(t *testing.T) {
 		}
 	}
 }
+
+// QA SCAN-6: a private-key PEM block whose body is no DER structure (a
+// documentation placeholder) is not a key.
+func TestPlaceholderPEMIsNotAKey(t *testing.T) {
+	for _, body := range []string{"REDACTED", "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX", "..."} {
+		doc := "Put your key here:\n\n```\n-----BEGIN PRIVATE KEY-----\n" + body + "\n-----END PRIVATE KEY-----\n```\n"
+		if f := Detect("README.md", []byte(doc), Options{}); f != nil && len(f.Algorithms)+len(f.details) > 0 {
+			t.Errorf("%q: %+v", body, f)
+		}
+	}
+}
