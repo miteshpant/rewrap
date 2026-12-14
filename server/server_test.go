@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -676,9 +677,14 @@ func TestInventoryUsesFindingsIndex(t *testing.T) {
 	if len(inv) != 0 {
 		t.Fatalf("old scan's findings still listed: %+v", inv)
 	}
+	// Only the newest scan of each source is indexed.
+	var n int
+	h.s.DB().QueryRow(`SELECT COUNT(*) FROM findings f JOIN scans s ON s.id = f.scan_id WHERE s.location = '/a'`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d findings of /a's older scan still indexed", n)
+	}
 	h.s.DB().Exec(`DELETE FROM scans WHERE location = '/b'`)
 	h.s.pruneFindings()
-	var n int
 	h.s.DB().QueryRow(`SELECT COUNT(*) FROM findings WHERE scan_id NOT IN (SELECT id FROM scans)`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("%d orphaned findings", n)
@@ -712,22 +718,68 @@ func TestFindingsIndexBackfill(t *testing.T) {
 
 // LatestResults decodes each scan once and reuses it while it stays the
 // latest for its source.
-func TestLatestResultsAreCached(t *testing.T) {
+// Heavy views are computed once per inventory: a new scan recomputes a
+// quick view at once, while a slow one is served from the cache (marked
+// stale) and recomputed in the background.
+func TestAnalyzeCachesPerInventory(t *testing.T) {
 	h := newHarness(t)
 	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskCritical), nil, 201)
-	r1, _, err := h.s.LatestResults()
-	if err != nil || len(r1) != 1 {
-		t.Fatal(r1, err)
+	var calls atomic.Int32
+	count := func(l *Latest) (any, error) {
+		calls.Add(1)
+		n := 0
+		for range l.Results() {
+			n++ // sources
+		}
+		return n, nil
 	}
-	h.s.DB().Exec(`UPDATE scans SET result = '{"findings": "not parsed"}'`)
-	r2, _, err := h.s.LatestResults()
-	if err != nil || len(r2) != 1 || r2[0] != r1[0] {
-		t.Fatalf("not served from cache: %v", err)
+	for i := 0; i < 3; i++ {
+		v, _, stale, err := h.s.Analyze("count", "k", count)
+		if err != nil || v.(int) != 1 || stale {
+			t.Fatal(v, stale, err)
+		}
 	}
-	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/a", algo.RiskHigh), nil, 201)
-	r3, _, err := h.s.LatestResults()
-	if err != nil || len(r3) != 1 || r3[0].Findings[0].Risk != algo.RiskHigh {
-		t.Fatalf("new scan not picked up: %+v %v", r3, err)
+	if calls.Load() != 1 {
+		t.Fatalf("computed %d times for one inventory", calls.Load())
+	}
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/b", algo.RiskHigh), nil, 201)
+	if v, _, stale, _ := h.s.Analyze("count", "k", count); v.(int) != 2 || stale {
+		t.Fatalf("a quick view must be fresh: %v stale=%v", v, stale)
+	}
+	if v, _, _, _ := h.s.Analyze("count", "other key", count); v.(int) != 2 || calls.Load() != 3 {
+		t.Fatalf("a new key recomputes: %v after %d calls", v, calls.Load())
+	}
+
+	// A slow view: the cached value is served while a new one is computed.
+	release := make(chan struct{})
+	slow := func(l *Latest) (any, error) {
+		if calls.Add(1) > 4 {
+			<-release
+		}
+		n := 0
+		for range l.Results() {
+			n++ // sources
+		}
+		return n, nil
+	}
+	h.s.Analyze("slow", "", slow)
+	h.s.analyses["slow"].took = time.Minute // as if it had taken long
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/c", algo.RiskHigh), nil, 201)
+	v, _, stale, err := h.s.Analyze("slow", "", slow)
+	if err != nil || v.(int) != 2 || !stale {
+		t.Fatalf("want the cached value, stale: %v %v %v", v, stale, err)
+	}
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v, _, stale, _ = h.s.Analyze("slow", "", slow)
+		if v.(int) == 3 && !stale {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("background recompute never landed: %v stale=%v", v, stale)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

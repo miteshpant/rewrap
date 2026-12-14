@@ -1,6 +1,7 @@
 package compliance
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/miteshpant/rewrap/pkg/cbom"
@@ -26,24 +27,49 @@ func (x *Extension) Register(s *server.Server) error {
 	return nil
 }
 
-func (x *Extension) input() (Input, []*scan.Result, error) {
-	results, sums, err := x.s.LatestResults()
-	if err != nil {
-		return Input{}, nil, err
-	}
+// CBOMLimit is the most findings an organization-wide CBOM lists: it has a
+// component per file, so beyond this export each source's CBOM instead
+// (the scan's report, format=cyclonedx).
+const CBOMLimit = 1_000_000
+
+// input counts the latest findings by every check, cached until the
+// inventory changes.
+func (x *Extension) input() (Input, error) {
 	ps, err := x.s.Policies()
 	if err != nil {
-		return Input{}, nil, err
+		return Input{}, err
 	}
-	in := Input{Sources: sums, Policies: ps}
-	for _, r := range results {
-		in.Findings = append(in.Findings, r.Findings...)
+	v, _, _, err := x.s.Analyze("compliance", "", func(l *server.Latest) (any, error) {
+		c := Count(func(yield func(scan.Finding) bool) {
+			for r := range l.Results() {
+				for _, f := range r.Findings {
+					if !yield(f) {
+						return
+					}
+				}
+			}
+		})
+		return &counted{c, l.Sources}, nil
+	})
+	if err != nil {
+		return Input{}, err
 	}
-	return in, results, nil
+	c := v.(*counted)
+	// A copy: evaluation adds the policy-dependent count.
+	counts := &Counts{Findings: c.counts.Findings, Matched: map[string]Matched{}, RWPByPolicy: c.counts.RWPByPolicy}
+	for k, m := range c.counts.Matched {
+		counts.Matched[k] = m
+	}
+	return Input{Sources: c.sources, Policies: ps, Counts: counts}, nil
+}
+
+type counted struct {
+	counts  *Counts
+	sources []api.ScanSummary
 }
 
 func (x *Extension) report(w http.ResponseWriter, r *http.Request, p *api.Principal) {
-	in, _, err := x.input()
+	in, err := x.input()
 	if err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
@@ -63,9 +89,27 @@ func (x *Extension) report(w http.ResponseWriter, r *http.Request, p *api.Princi
 }
 
 func (x *Extension) cbom(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
-	_, results, err := x.input()
+	l, err := x.s.Latest()
 	if err != nil {
 		server.WriteError(w, 500, err.Error())
+		return
+	}
+	n := 0
+	for _, s := range l.Sources {
+		n += s.Findings
+	}
+	if n > CBOMLimit {
+		server.WriteError(w, 413, fmt.Sprintf("the inventory has %d findings: an organization-wide CBOM lists one component per file, so export each source's CBOM instead (GET /api/v1/scans/{id}/report?format=cyclonedx)", n))
+		return
+	}
+	var results []*scan.Result
+	x.s.Heavy(func() {
+		for r := range l.Results() {
+			results = append(results, r)
+		}
+	})
+	if l.Err != nil {
+		server.WriteError(w, 500, l.Err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.cyclonedx+json")

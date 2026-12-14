@@ -103,11 +103,13 @@ func (x *Extension) BuildTrends(days int) (*Trends, error) {
 		sysIdx[s.ID] = len(t.Systems)
 		t.Systems = append(t.Systems, SystemTrend{ID: s.ID, Name: s.Name, Owner: s.Owner, Points: []SystemPoint{}})
 	}
+	var prevEx string
 	latest := map[string]string{} // source → scan id
-	loaded := map[string]*scan.Result{}
+	cfg := configKey(c, time.Time{})
 	i := 0
 	var prev *TrendPoint
 	var prevSys map[string]SystemPoint
+	used := map[string]bool{}
 	for d := now.AddDate(0, 0, -(days - 1)); !d.After(now); d = d.AddDate(0, 0, 1) {
 		day := d.Format(dateLayout)
 		changed := prev == nil
@@ -118,7 +120,9 @@ func (x *Extension) BuildTrends(days int) (*Trends, error) {
 		if len(latest) == 0 {
 			continue // no scans yet
 		}
-		if !changed {
+		active := activeExceptions(c.Exceptions, day)
+		exKey := exceptionsKey(active)
+		if !changed && exKey == prevEx {
 			// Carry the last day forward: nothing was rescanned.
 			p := *prev
 			p.Date = day
@@ -129,46 +133,35 @@ func (x *Extension) BuildTrends(days int) (*Trends, error) {
 			}
 			continue
 		}
-		var results []*scan.Result
+		prevEx = exKey
+		// Each source's contribution is computed once per scan and kept, so
+		// the history is replayed from small counts, not from the scans.
+		sum := tally{sys: map[string]*sysTally{}, byRisk: map[string]int{}}
 		for _, id := range latest {
-			r := loaded[id]
-			if r == nil {
-				if r, err = x.s.ScanResult(id); err != nil {
-					return nil, err
-				}
-				loaded[id] = r
+			k := id + "|" + cfg + "|" + exKey
+			used[k] = true
+			tl, err := x.tally(k, id, c, active, d)
+			if err != nil {
+				return nil, err
 			}
-			results = append(results, r)
+			sum.add(tl)
 		}
-		sort.Slice(results, func(a, b int) bool { return results[a].Source < results[b].Source })
-		pl := plan.Build(results, c.Systems, c.Exceptions, d)
-		sum := scan.Summary{ByRisk: map[string]int{}}
-		for _, r := range results {
-			for k, v := range r.Summary.ByRisk {
-				sum.ByRisk[k] += v
-			}
-			sum.QuantumVulnerable += r.Summary.QuantumVulnerable
-		}
-		p := TrendPoint{Date: day, Score: scan.Score(sum), Progress: pl.Totals.Progress, AtRisk: pl.Totals.AtRisk, Critical: sum.ByRisk[algo.RiskCritical.String()],
-			QuantumVulnerable: sum.QuantumVulnerable, Owned: pl.Totals.Owned, Sources: len(results)}
+		p := TrendPoint{Date: day, Score: scan.Score(scan.Summary{ByRisk: sum.byRisk}), Progress: percent(sum.ready, sum.ready+sum.atRisk+sum.excepted),
+			AtRisk: sum.atRisk, Critical: sum.byRisk[algo.RiskCritical.String()], QuantumVulnerable: sum.qv, Owned: sum.owned, Sources: len(latest)}
 		t.Points = append(t.Points, p)
 		prev = &p
-		crit := map[string]int{}
-		for _, it := range pl.Items {
-			if it.System != "" && it.Exception == "" && it.Finding.Risk == algo.RiskCritical {
-				crit[it.System]++
-			}
-		}
 		prevSys = map[string]SystemPoint{}
-		for _, st := range pl.Systems {
-			if st.NoEvidence {
+		for _, sys := range c.Systems {
+			st := sum.sys[sys.ID]
+			if st == nil || (st.findings == 0 && !st.sharedSeen) {
 				continue // not scanned yet: no point, rather than a false zero
 			}
-			sp := SystemPoint{Date: day, AtRisk: st.AtRisk, Critical: crit[st.System.ID]}
-			prevSys[st.System.ID] = sp
-			t.Systems[sysIdx[st.System.ID]].Points = append(t.Systems[sysIdx[st.System.ID]].Points, sp)
+			sp := SystemPoint{Date: day, AtRisk: st.atRisk, Critical: st.critical}
+			prevSys[sys.ID] = sp
+			t.Systems[sysIdx[sys.ID]].Points = append(t.Systems[sysIdx[sys.ID]].Points, sp)
 		}
 	}
+	x.forgetTallies(used)
 	for k := range t.Systems {
 		s := &t.Systems[k]
 		if n := len(s.Points); n > 0 {
@@ -196,7 +189,9 @@ func (x *Extension) trends(w http.ResponseWriter, r *http.Request, p *api.Princi
 		}
 		days = n
 	}
-	t, err := x.BuildTrends(days)
+	var t *Trends
+	var err error
+	x.s.Heavy(func() { t, err = x.BuildTrends(days) })
 	if err != nil {
 		server.WriteError(w, 400, err.Error())
 		return
@@ -229,4 +224,110 @@ func safeCell(s string) string {
 		return "'" + s
 	}
 	return s
+}
+
+// tally is what one scan contributes to a day of the trend.
+type tally struct {
+	atRisk, ready, excepted, owned, qv int
+	byRisk                             map[string]int
+	sys                                map[string]*sysTally
+}
+
+type sysTally struct {
+	findings, atRisk, critical int
+	sharedSeen                 bool
+}
+
+func (t *tally) add(o *tally) {
+	t.atRisk += o.atRisk
+	t.ready += o.ready
+	t.excepted += o.excepted
+	t.owned += o.owned
+	t.qv += o.qv
+	for k, v := range o.byRisk {
+		t.byRisk[k] += v
+	}
+	for id, s := range o.sys {
+		d := t.sys[id]
+		if d == nil {
+			d = &sysTally{}
+			t.sys[id] = d
+		}
+		d.findings += s.findings
+		d.atRisk += s.atRisk
+		d.critical += s.critical
+		d.sharedSeen = d.sharedSeen || s.sharedSeen
+	}
+}
+
+// tally returns (and keeps) one scan's contribution under the given
+// applications and exceptions.
+func (x *Extension) tally(key, scanID string, c *plan.Config, active []plan.Exception, d time.Time) (*tally, error) {
+	x.tallyMu.Lock()
+	tl := x.tallies[key]
+	x.tallyMu.Unlock()
+	if tl != nil {
+		return tl, nil
+	}
+	r, err := x.s.ScanResult(scanID)
+	if err != nil {
+		return nil, err
+	}
+	pl := plan.BuildSeq(func(yield func(*scan.Result) bool) { yield(r) }, c.Systems, active, d, plan.BuildOptions{MaxItems: 1})
+	tl = &tally{atRisk: pl.Totals.AtRisk, ready: pl.Totals.Ready, excepted: pl.Totals.Excepted, owned: pl.Totals.Owned,
+		qv: r.Summary.QuantumVulnerable, byRisk: map[string]int{}, sys: map[string]*sysTally{}}
+	for k, v := range r.Summary.ByRisk {
+		tl.byRisk[k] = v
+	}
+	for _, st := range pl.Systems {
+		if st.Findings > 0 || !st.NoEvidence {
+			tl.sys[st.System.ID] = &sysTally{findings: st.Findings, atRisk: st.AtRisk, critical: st.Critical, sharedSeen: !st.NoEvidence && st.Findings == 0}
+		}
+	}
+	x.tallyMu.Lock()
+	if x.tallies == nil {
+		x.tallies = map[string]*tally{}
+	}
+	x.tallies[key] = tl
+	x.tallyMu.Unlock()
+	return tl, nil
+}
+
+// forgetTallies drops contributions the last replay did not use (scans
+// deleted, or computed under an older configuration).
+func (x *Extension) forgetTallies(used map[string]bool) {
+	x.tallyMu.Lock()
+	defer x.tallyMu.Unlock()
+	for k := range x.tallies {
+		if !used[k] {
+			delete(x.tallies, k)
+		}
+	}
+}
+
+// activeExceptions are those not yet expired on day.
+func activeExceptions(es []plan.Exception, day string) []plan.Exception {
+	var out []plan.Exception
+	for _, e := range es {
+		if e.Expires >= day {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func exceptionsKey(es []plan.Exception) string {
+	var b []byte
+	for _, e := range es {
+		b = append(b, e.ID...)
+		b = append(b, 0)
+	}
+	return string(b)
+}
+
+func percent(n, d int) int {
+	if d == 0 {
+		return 0
+	}
+	return n * 100 / d
 }

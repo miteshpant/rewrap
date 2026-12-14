@@ -48,8 +48,15 @@ type Config struct {
 	// KeepScans is how many scans are kept per source (default 100); older
 	// ones are deleted when a new one arrives.
 	KeepScans int
-	Logger    *slog.Logger  // default: discard
-	OnlineFor time.Duration // agents seen within this window are online (default 2m)
+	// AnalysisMaxStale is how old a cached heavy view (migration plan,
+	// compliance report) may be when it is served while a newer one is
+	// computed. Views that compute quickly are never served stale. Default
+	// 15 minutes.
+	AnalysisMaxStale time.Duration
+	// HeavyLimit is how many heavy computations run at once (default 2).
+	HeavyLimit int
+	Logger     *slog.Logger  // default: discard
+	OnlineFor  time.Duration // agents seen within this window are online (default 2m)
 }
 
 // Server is the control plane.
@@ -68,8 +75,13 @@ type Server struct {
 	auths    []Authenticator
 	ext      []string // names of loaded extensions
 
-	cacheMu sync.Mutex
-	cache   map[string]*scan.Result // decoded latest scans, by scan ID
+	analyses   map[string]*analysis // cached results of heavy views, by name
+	analysisMu sync.Mutex
+	heavy      chan struct{} // limits heavy computations running at once
+	sweptAt    atomic.Int64  // when job leases were last swept (unix nanoseconds)
+
+	refreshPending atomic.Bool // a refresh of slow views is scheduled
+	closed         atomic.Bool
 }
 
 // Authenticator turns a request into a principal. It returns (nil, nil) when
@@ -136,7 +148,13 @@ func New(cfg Config) (*Server, error) {
 		db.Close()
 		return nil, fmt.Errorf("server: schema migration: %w", err)
 	}
-	s := &Server{cfg: cfg, db: db, log: cfg.Logger, mux: http.NewServeMux()}
+	if cfg.AnalysisMaxStale == 0 {
+		cfg.AnalysisMaxStale = 15 * time.Minute
+	}
+	if cfg.HeavyLimit <= 0 {
+		cfg.HeavyLimit = 2
+	}
+	s := &Server{cfg: cfg, db: db, log: cfg.Logger, mux: http.NewServeMux(), analyses: map[string]*analysis{}, heavy: make(chan struct{}, cfg.HeavyLimit)}
 	if s.auditKey, err = loadAuditKey(cfg); err != nil {
 		db.Close()
 		return nil, err
@@ -149,8 +167,18 @@ func New(cfg Config) (*Server, error) {
 		db.Close()
 		return nil, fmt.Errorf("server: indexing stored scans: %w", err)
 	}
+	if v, _ := s.setting("findings_index"); v != "latest" {
+		if err := s.pruneFindings(); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("server: tidying the findings index: %w", err)
+		}
+		s.setSetting("findings_index", "latest")
+	}
 	s.auths = []Authenticator{s.tokenAuth}
 	s.routes()
+	if db.pg {
+		go s.searchIndex()
+	}
 	return s, nil
 }
 
@@ -173,6 +201,30 @@ var migrations = []string{
 	`CREATE INDEX IF NOT EXISTS findings_scan ON findings(scan_id, risk)`,
 	`CREATE INDEX IF NOT EXISTS findings_order ON findings(risk DESC, location)`, // inventory order: stop after the limit
 	`ALTER TABLE scans ADD COLUMN indexed INTEGER NOT NULL DEFAULT 0`,
+	`CREATE INDEX IF NOT EXISTS jobs_lease ON jobs(status, lease_until)`, // sweeping expired leases
+}
+
+// searchIndex speeds up inventory search on PostgreSQL with a trigram
+// index, built without blocking writes. It needs the pg_trgm extension
+// (shipped with PostgreSQL, and offered by the major managed services);
+// without it, search still works by reading every finding.
+func (s *Server) searchIndex() {
+	if _, err := s.db.DB.Exec(`CREATE EXTENSION IF NOT EXISTS pg_trgm`); err != nil {
+		s.log.Info("inventory search without a trigram index: the pg_trgm extension is not available", "err", err)
+		return
+	}
+	// A build that was interrupted leaves an invalid index: drop it.
+	var valid sql.NullBool
+	s.db.DB.QueryRow(`SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'findings_search_trgm'`).Scan(&valid)
+	if valid.Valid && valid.Bool {
+		return
+	}
+	if valid.Valid {
+		s.db.DB.Exec(`DROP INDEX CONCURRENTLY IF EXISTS findings_search_trgm`)
+	}
+	if _, err := s.db.DB.Exec(`CREATE INDEX CONCURRENTLY IF NOT EXISTS findings_search_trgm ON findings USING gin (search gin_trgm_ops)`); err != nil {
+		s.log.Info("inventory search index not built", "err", err)
+	}
 }
 
 func migrateSchema(db *DB) error {
@@ -185,7 +237,10 @@ func migrateSchema(db *DB) error {
 }
 
 // Close closes the database.
-func (s *Server) Close() error { return s.db.Close() }
+func (s *Server) Close() error {
+	s.closed.Store(true)
+	return s.db.Close()
+}
 
 // DB exposes the database to extensions.
 func (s *Server) DB() *DB { return s.db }

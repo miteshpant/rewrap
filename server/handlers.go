@@ -246,7 +246,7 @@ func (s *Server) job(id string) (api.Job, error) {
 }
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
-	s.SweepJobs(time.Now())
+	s.sweepIfDue()
 	rows, err := s.db.Query(`SELECT ` + jobCols + ` FROM jobs j LEFT JOIN agents a ON a.id = j.agent_id ORDER BY j.created DESC LIMIT 200`)
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -379,8 +379,21 @@ func (s *Server) SweepJobs(at time.Time) {
 	s.db.Exec(`UPDATE jobs SET status = ?, started = NULL, lease_until = NULL WHERE status = ? AND lease_until < ?`, api.StatusQueued, api.StatusRunning, cut)
 }
 
+// sweepEvery is how often requests sweep expired job leases: at most once
+// in this interval per server, however many agents poll.
+const sweepEvery = 5 * time.Second
+
+func (s *Server) sweepIfDue() {
+	now := time.Now()
+	last := s.sweptAt.Load()
+	if now.UnixNano()-last < int64(sweepEvery) || !s.sweptAt.CompareAndSwap(last, now.UnixNano()) {
+		return
+	}
+	s.SweepJobs(now)
+}
+
 func (s *Server) claimJob(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
-	s.SweepJobs(time.Now())
+	s.sweepIfDue()
 	tx, err := s.db.Begin()
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -594,13 +607,16 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
+	// The findings index holds the newest scan of each source only: the
+	// inventory is built from those, and older scans keep their full result.
+	s.db.Exec(`DELETE FROM findings WHERE scan_id IN (SELECT id FROM scans WHERE agent_id = ? AND location = ? AND id <> ?)`, j.AgentID, j.Location, id)
 	keep := s.cfg.KeepScans
 	if keep <= 0 {
 		keep = 100
 	}
 	s.db.Exec(`DELETE FROM scans WHERE agent_id = ? AND location = ? AND id NOT IN
 		(SELECT id FROM scans WHERE agent_id = ? AND location = ? ORDER BY finished DESC LIMIT ?)`, j.AgentID, j.Location, j.AgentID, j.Location, keep)
-	s.pruneFindings()
+	s.scheduleRefresh()
 	return id, nil
 }
 
@@ -631,9 +647,12 @@ func indexFindings(tx *Tx, scanID string, fs []scan.Finding) error {
 	return nil
 }
 
-// pruneFindings deletes index rows of scans that no longer exist.
-func (s *Server) pruneFindings() {
-	s.db.Exec(`DELETE FROM findings WHERE scan_id NOT IN (SELECT id FROM scans)`)
+// pruneFindings deletes index rows of scans that no longer exist or are
+// no longer their source's newest. Storing a scan keeps the index that way;
+// this tidies databases written by earlier versions, once.
+func (s *Server) pruneFindings() error {
+	_, err := s.db.Exec(`DELETE FROM findings WHERE scan_id NOT IN (SELECT s.id FROM scans s WHERE ` + latestCond + `)`)
+	return err
 }
 
 // backfillFindings indexes scans stored before the findings index existed.
@@ -733,6 +752,48 @@ func (s *Server) loadSummary(id string) (scan.Summary, error) {
 	return res.Summary, nil
 }
 
+// loadSummaries reads the summaries of many scans in a few queries.
+func (s *Server) loadSummaries(ids []string) (map[string]scan.Summary, error) {
+	out := make(map[string]scan.Summary, len(ids))
+	for start := 0; start < len(ids); start += 500 {
+		chunk := ids[start:min(start+500, len(ids))]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		rows, err := s.db.Query(`SELECT id, summary FROM scans WHERE id IN (?`+strings.Repeat(`,?`, len(chunk)-1)+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			var raw sql.NullString
+			if err := rows.Scan(&id, &raw); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			var sm scan.Summary
+			if raw.Valid && raw.String != "" && json.Unmarshal([]byte(raw.String), &sm) == nil {
+				out[id] = sm
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	for _, id := range ids {
+		if _, ok := out[id]; !ok { // stored before the summary column existed
+			sm, err := s.loadSummary(id)
+			if err != nil {
+				return nil, err
+			}
+			out[id] = sm
+		}
+	}
+	return out, nil
+}
+
 func (s *Server) getScan(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
 	res, err := s.loadScan(r.PathValue("id"))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -807,7 +868,7 @@ func (s *Server) latestScans() ([]api.ScanSummary, []string, error) {
 }
 
 func (s *Server) overview(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
-	s.SweepJobs(time.Now())
+	s.sweepIfDue()
 	latest, ids, err := s.latestScans()
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -824,12 +885,13 @@ func (s *Server) overview(w http.ResponseWriter, _ *http.Request, _ *api.Princip
 		assessments[x.Assessment]++
 		ov.Errors += x.Errors
 	}
+	sums, err := s.loadSummaries(ids)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
 	for _, id := range ids {
-		sm, err := s.loadSummary(id)
-		if err != nil {
-			writeErr(w, 500, err.Error())
-			return
-		}
+		sm := sums[id]
 		ov.Sources++
 		ov.Objects += sm.Objects
 		ov.Findings += sm.Findings
@@ -994,31 +1056,4 @@ func (s *Server) listAudit(w http.ResponseWriter, _ *http.Request, _ *api.Princi
 		out = append(out, e)
 	}
 	writeJSON(w, 200, out)
-}
-
-// LatestResults returns the newest scan of every (agent, location), for
-// extensions such as compliance reports and organization-wide CBOMs.
-func (s *Server) LatestResults() ([]*scan.Result, []api.ScanSummary, error) {
-	sums, ids, err := s.latestScans()
-	if err != nil {
-		return nil, nil, err
-	}
-	// Each scan is decoded once and reused while it stays the latest for its
-	// source; stored results never change. Callers must not modify them.
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
-	next := make(map[string]*scan.Result, len(ids))
-	var out []*scan.Result
-	for _, id := range ids {
-		r := s.cache[id]
-		if r == nil {
-			if r, err = s.loadScan(id); err != nil {
-				return nil, nil, err
-			}
-		}
-		next[id] = r
-		out = append(out, r)
-	}
-	s.cache = next
-	return out, sums, nil
 }

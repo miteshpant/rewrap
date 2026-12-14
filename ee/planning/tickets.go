@@ -145,11 +145,20 @@ func (x *Extension) SyncTickets(ctx context.Context, by string, dryRun bool) (*T
 	if err != nil {
 		return nil, err
 	}
-	results, _, err := x.s.LatestResults()
+	// Tickets list and fingerprint every finding at risk, so the plan keeps
+	// all its items; the scans are still read one at a time.
+	var pl *plan.Plan
+	x.s.Heavy(func() {
+		var l *server.Latest
+		if l, err = x.s.Latest(); err != nil {
+			return
+		}
+		pl = plan.BuildSeq(l.Results(), c.Systems, c.Exceptions, x.Now(), plan.BuildOptions{}, c.Vendors...)
+		err = l.Err
+	})
 	if err != nil {
 		return nil, err
 	}
-	pl := plan.Build(results, c.Systems, c.Exceptions, x.Now(), c.Vendors...)
 	st := tickets.State{}
 	if v, _ := x.s.Setting(ticketStateKey); v != "" {
 		json.Unmarshal([]byte(v), &st)

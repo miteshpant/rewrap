@@ -199,3 +199,37 @@ func TestPCIUsesTypedEvidence(t *testing.T) {
 		t.Fatalf("an expired certificate on a TLS endpoint is not reported: %+v", c)
 	}
 }
+
+// Counting in one pass gives the same report as evaluating the findings.
+func TestCountsMatchFindings(t *testing.T) {
+	key := finding("/data/id_rsa", scan.FormatPrivateKey, "RSA-2048")
+	key.Labels = map[string]string{"key_unencrypted": "yes"}
+	cert := finding("/data/old.crt", scan.FormatCertificate, "RSA-1024")
+	cert.Labels = map[string]string{"expired": "yes"}
+	old := finding("/data/a.rwp", scan.FormatRWP, "X25519", "AES-256-GCM")
+	old.Policy = "legacy-x25519"
+	fs := []scan.Finding{key, cert, old,
+		finding("/data/b.rwp", scan.FormatRWP, "X25519MLKEM768", "AES-128-GCM"),
+		finding("tls://shop:443", "TLS endpoint", "RSA", "3DES"),
+		finding("/data/c.zip", "ZIP archive", "ZipCrypto"),
+		finding("/data/d.pgp", "OpenPGP message", "RSA-3072", "SHA-1")}
+	for _, pk := range Packs() {
+		want, _ := Evaluate(pk.ID, input(fs...))
+		in := input()
+		in.Counts = Count(func(yield func(scan.Finding) bool) {
+			for _, f := range fs {
+				if !yield(f) {
+					return
+				}
+			}
+		})
+		got, _ := Evaluate(pk.ID, in)
+		want.Generated, got.Generated = time.Time{}, time.Time{}
+		var a, b bytes.Buffer
+		HTML(&a, want)
+		HTML(&b, got)
+		if a.String() != b.String() || got.Findings != len(fs) {
+			t.Errorf("%s: counted report differs", pk.ID)
+		}
+	}
+}
