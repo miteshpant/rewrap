@@ -391,6 +391,24 @@ jobs:
           go build -o "$RUNNER_TEMP/bin/" ./cmd/rewrap ./cmd/rewrap-server ./cmd/rewrap-agent
           scripts/test-ha.sh "$RUNNER_TEMP/bin"
 
+  ecosystem:
+    # Tested examples for the tools buyers already run: a CBOM round trip
+    # with CBOMkit's scanner, and an upload to a real Dependency-Track.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap
+      - name: CBOMkit round trip
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/cbomkit/cbomkit-theia@v1.3.0
+          PATH="$RUNNER_TEMP/bin:$PATH" scripts/test-cbomkit.sh "$RUNNER_TEMP/rewrap"
+      - name: Dependency-Track
+        run: scripts/test-dependency-track.sh "$RUNNER_TEMP/rewrap"
+
   load:
     # A small load test as a regression gate (docs/scale.md has the full
     # 10-million-object run): no errors, bounded memory, agents never wait.

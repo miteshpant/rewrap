@@ -60,11 +60,16 @@ path. Not tested in CI: a real GitLab runner.
 
 ## Dependency-Track
 
-[Dependency-Track](https://dependencytrack.org) accepts CycloneDX documents.
-Upload Rewrap's CBOM to a project:
+[Dependency-Track](https://dependencytrack.org) 4 cannot read CycloneDX
+cryptographic-asset components: it rejects a whole BOM that contains one
+(`No enum constant Classifier.CRYPTOGRAPHIC_ASSET`). Send it the
+`cyclonedx-files` variant instead: one component per file with
+cryptography, each carrying its algorithms, risk, whether it is
+quantum-vulnerable and its lowest NIST quantum security level as
+properties (group `rewrap`).
 
 ```bash
-rewrap scan /srv/app --format cyclonedx -o rewrap.cdx.json
+rewrap scan /srv/app --format cyclonedx-files -o rewrap.cdx.json
 
 curl -fsS -X POST "https://dtrack.example.com/api/v1/bom" \
   -H "X-Api-Key: $DTRACK_API_KEY" \
@@ -73,14 +78,15 @@ curl -fsS -X POST "https://dtrack.example.com/api/v1/bom" \
 ```
 
 The API key needs the `BOM_UPLOAD` permission (and `PROJECT_CREATION_UPLOAD`
-for `autoCreate`). How cryptographic assets are shown depends on your
-Dependency-Track version: CycloneDX 1.6 cryptographic-asset components need a
-version that supports 1.6.
+for `autoCreate`). In Dependency-Track each file shows as a component with
+its `rewrap` properties; filter or report on them with Dependency-Track's
+API. The control plane serves the same variant for any scan:
+`GET /api/v1/scans/{id}/report?format=cyclonedx-files`.
 
-**Tested:** Rewrap's CBOMs (demo data, this repository's source, and
-re-exported third-party CBOMs) validate against the official CycloneDX 1.6
-JSON schema with the CycloneDX project's own validator. Not tested in CI:
-an upload to a running Dependency-Track server.
+**Tested in CI** (`scripts/test-dependency-track.sh`): Rewrap's BOM of the
+demo data is uploaded to a running Dependency-Track 4.13.6, every file
+arrives as a component, and an OpenPGP file carries `rewrap:risk=critical`,
+`rewrap:quantumVulnerable=true` and its algorithm.
 
 ## CBOMkit and other CBOM tools
 
@@ -90,16 +96,62 @@ CBOM tools.
 
 - **Into Rewrap:** `rewrap import-cbom --vendor <name> cbom.json -o scan.json`
   turns another tool's CBOM into Rewrap findings, rated like Rewrap's own.
-  Then use `rewrap report`, the [control plane](control-plane.md) or
+  Keys and certificates are rated through the algorithms they refer to
+  (`algorithmRef`, `signatureAlgorithmRef`, or CycloneDX 1.6's
+  `relatedCryptographicAssets`), else by name or OID. Then use
+  `rewrap report`, the [control plane](control-plane.md) or
   [planning](planning.md) as for any scan.
 - **Out of Rewrap:** `rewrap scan <location> --format cyclonedx` writes a
   CBOM that any CycloneDX 1.6 consumer can read.
 
-**Tested:** the five CBOM examples published by the CycloneDX project import
-with the right verdicts. For example, RSA, ECDH and X25519 are
-quantum-vulnerable, and ML-KEM and AES are not. Re-exported, they validate
-against the 1.6 schema. Not tested in CI: a round trip through CBOMkit
-itself.
+**Tested in CI** (`scripts/test-cbomkit.sh`): CBOMkit's scanner,
+cbomkit-theia v1.3.0, scans RSA, ECDSA and Ed25519 keys and a certificate
+made by openssl; Rewrap imports its CBOM and rates every key and the
+certificate quantum-vulnerable, and Rewrap's own CBOM of the same files
+names the same algorithms. The five CBOM examples published by the
+CycloneDX project also import with the right verdicts, and every CBOM
+Rewrap writes validates against the 1.6 schema. Not tested: the CBOMkit
+web service.
+
+## SIEM: Splunk and Microsoft Sentinel
+
+The control plane forwards its audit log (sign-ins, access changes,
+policies, jobs, migrations) to your SIEM as it happens, with ready-made
+dashboards and alerts.
+
+**Splunk.** Create an HTTP Event Collector token, install the app in
+[`integrations/splunk/rewrap`](https://github.com/miteshpant/rewrap/tree/main/integrations/splunk/rewrap)
+(sourcetype `rewrap:audit`, a "Rewrap: who did what" dashboard and four
+alerts), and add to the team configuration:
+
+```json
+"audit_forward": {"url": "https://splunk.example.com:8088/services/collector/event", "format": "splunk-hec", "token_env": "SPLUNK_HEC_TOKEN"}
+```
+
+**Microsoft Sentinel.** Deploy
+[`integrations/sentinel/azuredeploy.json`](https://github.com/miteshpant/rewrap/tree/main/integrations/sentinel)
+to the Sentinel workspace's resource group: it creates the
+`RewrapAudit_CL` table, a data collection endpoint and rule, and outputs
+the ingestion URL. Give an app registration the *Monitoring Metrics
+Publisher* role on the rule, import the analytics rules in
+`integrations/sentinel/analytics/`, and configure:
+
+```json
+"audit_forward": {"url": "<ingestionUrl from the deployment>", "format": "azure-monitor",
+  "azure_tenant_id": "<tenant>", "azure_client_id": "<app>", "client_secret_env": "AZURE_CLIENT_SECRET"}
+```
+
+Other collectors take `jsonl` or `cef` lines over HTTPS (`format`, with a
+bearer token in `token_env`). One server forwards at a time when several
+share a database, and an entry is sent again only if the collector did not
+accept it.
+
+**Tested in CI:** the Splunk HEC and Azure Monitor protocols against
+stand-ins that check what those services require (HEC's event envelope and
+`Splunk` token; Azure's client-credentials sign-in, token reuse and JSON
+rows), and that the Splunk app and Sentinel rules search only for actions
+the server records and that the Sentinel table's columns match the rows
+sent. Not tested in CI: a live Splunk or Sentinel workspace.
 
 ## Kubernetes (Helm)
 

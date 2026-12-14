@@ -29,10 +29,12 @@ func Write(w io.Writer, format string, r *scan.Result) error {
 		return CSV(w, r)
 	case "cyclonedx", "cbom":
 		return cbom.Write(w, r)
+	case "cyclonedx-files":
+		return cbom.WriteFiles(w, r)
 	case "markdown", "md":
 		return Markdown(w, r)
 	}
-	return fmt.Errorf("report: unknown format %q (json, html, sarif, csv, cyclonedx, markdown)", format)
+	return fmt.Errorf("report: unknown format %q (json, html, sarif, csv, cyclonedx, cyclonedx-files, markdown)", format)
 }
 
 // FormatForPath picks a format from a file extension (default json).

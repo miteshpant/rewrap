@@ -910,15 +910,15 @@ func (s *Server) scanReport(w http.ResponseWriter, r *http.Request, p *api.Princ
 	if format == "" {
 		format = "html"
 	}
-	types := map[string]string{"html": "text/html; charset=utf-8", "json": "application/json", "sarif": "application/sarif+json", "csv": "text/csv", "cyclonedx": "application/vnd.cyclonedx+json"}
+	types := map[string]string{"html": "text/html; charset=utf-8", "json": "application/json", "sarif": "application/sarif+json", "csv": "text/csv", "cyclonedx": "application/vnd.cyclonedx+json", "cyclonedx-files": "application/vnd.cyclonedx+json"}
 	ct, ok := types[format]
 	if !ok {
-		writeErr(w, 400, "format must be html, json, sarif, csv or cyclonedx")
+		writeErr(w, 400, "format must be html, json, sarif, csv, cyclonedx or cyclonedx-files")
 		return
 	}
 	w.Header().Set("Content-Type", ct)
 	if format != "html" {
-		ext := map[string]string{"cyclonedx": "cdx.json"}[format]
+		ext := map[string]string{"cyclonedx": "cdx.json", "cyclonedx-files": "cdx.json"}[format]
 		if ext == "" {
 			ext = format
 		}

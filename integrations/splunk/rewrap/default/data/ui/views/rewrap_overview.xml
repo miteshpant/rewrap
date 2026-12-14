@@ -1,0 +1,36 @@
+<dashboard version="1.1">
+  <label>Rewrap: who did what</label>
+  <description>Audit events from rewrap-server: sign-ins, access, policies, jobs and migrations.</description>
+  <row>
+    <panel>
+      <title>Events by action</title>
+      <chart>
+        <search><query>sourcetype="rewrap:audit" | timechart count by action</query><earliest>-7d</earliest><latest>now</latest></search>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>Most active people and agents</title>
+      <table>
+        <search><query>sourcetype="rewrap:audit" | stats count by actor | sort -count | head 10</query><earliest>-7d</earliest><latest>now</latest></search>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Access and policy changes</title>
+      <table>
+        <search><query>sourcetype="rewrap:audit" (action="user.*" OR action="policies.update" OR action="auth.denied") | table _time actor action target details</query><earliest>-30d</earliest><latest>now</latest></search>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Migrations</title>
+      <table>
+        <search><query>sourcetype="rewrap:audit" (action="job.create" details="migrate *") OR (action="job.complete" details="*done*") | table _time actor action target details</query><earliest>-30d</earliest><latest>now</latest></search>
+      </table>
+    </panel>
+  </row>
+</dashboard>

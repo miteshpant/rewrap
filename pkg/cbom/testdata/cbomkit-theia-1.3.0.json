@@ -1,0 +1,265 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "bom-ref": "86bba4f8-69dc-47f6-b816-ec1a94762a00",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "format": "PEM",
+          "type": "private-key"
+        }
+      },
+      "description": "Curve: P-256;Identified a Private Key, which may compromise cryptographic security and sensitive data encryption.",
+      "evidence": {
+        "occurrences": [
+          {
+            "line": 0,
+            "location": "ec.key"
+          }
+        ]
+      },
+      "name": "ECDSA",
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "aa2510a9-19c3-40a6-958a-6c2108ee869c",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "oid": "1.2.840.10045.2.1",
+        "relatedCryptoMaterialProperties": {
+          "format": "DER",
+          "type": "public-key",
+          "value": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUSgDzWbBbqPYHRuSKzjuUKKkboaJuzNovq/vLnSUBybx0uTVRfHIIfZRbZP67Cnb/bbtWwBHnVc+Xvc57zo9vA=="
+        }
+      },
+      "description": "Identified a Private Key, which may compromise cryptographic security and sensitive data encryption.",
+      "evidence": {
+        "occurrences": [
+          {
+            "line": 0,
+            "location": "ec.key"
+          }
+        ]
+      },
+      "name": "ECDSA",
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "54992a24-f38b-4170-9012-cce51719d5ed",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "oid": "1.2.840.113549.1.1.1",
+        "relatedCryptoMaterialProperties": {
+          "format": "PEM",
+          "size": 2048,
+          "type": "private-key"
+        }
+      },
+      "description": "Identified a Private Key, which may compromise cryptographic security and sensitive data encryption.",
+      "evidence": {
+        "occurrences": [
+          {
+            "line": 0,
+            "location": "server.key"
+          }
+        ]
+      },
+      "name": "RSA-2048",
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "d1d5b43b-fc68-4827-bf27-b8625ce2a43b",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "primitive": "signature"
+        },
+        "assetType": "algorithm",
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "server.crt"
+          }
+        ]
+      },
+      "name": "RSA",
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "0ea5cbdf-b9c6-40d1-8f1e-a0bec3fd4dcc",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "algorithmFamily": "SHA-2",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256",
+          "primitive": "hash"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "server.crt"
+          }
+        ]
+      },
+      "name": "SHA-256",
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "bb48e592-7281-46f9-88c5-417bdfcd63e7",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "algorithmFamily": "RSASSA-PKCS1",
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "padding": "pkcs1v15",
+          "primitive": "signature"
+        },
+        "assetType": "algorithm",
+        "oid": "1.2.840.113549.1.1.11"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "server.crt"
+          }
+        ]
+      },
+      "name": "RSA-PKCS1-1.5-SHA-256",
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "9a8872f4-ae1f-4860-b4fe-b983dd477cbb",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "encapsulate",
+            "decapsulate",
+            "sign"
+          ],
+          "parameterSetIdentifier": "2048",
+          "primitive": "pke"
+        },
+        "assetType": "algorithm",
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "server.crt"
+          }
+        ]
+      },
+      "name": "RSA-2048",
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "120dbcbc-eb71-4522-8cfc-14118911560b",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "oid": "1.2.840.113549.1.1.1",
+        "relatedCryptoMaterialProperties": {
+          "format": "DER",
+          "relatedCryptographicAssets": [
+            {
+              "ref": "9a8872f4-ae1f-4860-b4fe-b983dd477cbb",
+              "type": "algorithm"
+            }
+          ],
+          "size": 2048,
+          "type": "public-key",
+          "value": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt8Z6XIuQ58zJ5JQ+1iKYiDETlJ3lXluRVEsdN5scRzVhVOtWjZJy/bqsQaWbGAkJb4Zs0ne144IZtvzqJVyGGWzodbUUHy0z/rVZgVRFfrWhVrVcNrTD5PVn2AY0wYbcBFdypDPnTUvKur4TyaQFr53uLHKAICNaP8oXUR0GwKIckS5SvkkcFdCOPRevLgX6pV/yobUxglWYcTLAhYO89l8WVSzxcjfWgIbw0kgDaIXzwn0kCiG/4yq8soQowa+iL7p3dUIMaY2ceUoZsLkTF7xyaZkk2qD1SMFrT+Vtfxrejplv0NEZSPGD70XsegGazAxZKmv35ykoWLAqpJK9dQIDAQAB"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "server.crt"
+          }
+        ]
+      },
+      "name": "RSA-2048",
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "86b58d3c-bea1-42ed-99f0-2fdcb3b10c5c",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "certificateFileExtension": "crt",
+          "certificateFormat": "X.509",
+          "issuerName": "shop.example.com",
+          "notValidAfter": "2027-01-13T12:54:34Z",
+          "notValidBefore": "2026-12-14T12:54:34Z",
+          "relatedCryptographicAssets": [
+            {
+              "ref": "bb48e592-7281-46f9-88c5-417bdfcd63e7",
+              "type": "algorithm"
+            },
+            {
+              "ref": "120dbcbc-eb71-4522-8cfc-14118911560b",
+              "type": "publicKey"
+            }
+          ],
+          "subjectName": "shop.example.com"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "server.crt"
+          }
+        ]
+      },
+      "name": "shop.example.com",
+      "type": "cryptographic-asset"
+    }
+  ],
+  "dependencies": [
+    {
+      "dependsOn": [
+        "d1d5b43b-fc68-4827-bf27-b8625ce2a43b",
+        "0ea5cbdf-b9c6-40d1-8f1e-a0bec3fd4dcc"
+      ],
+      "ref": "bb48e592-7281-46f9-88c5-417bdfcd63e7"
+    }
+  ],
+  "metadata": {
+    "timestamp": "2026-12-14T12:54:34Z",
+    "tools": {
+      "services": [
+        {
+          "name": "cbomkit-theia",
+          "provider": {
+            "name": "PQCA"
+          },
+          "services": [
+            {
+              "name": "Secret Detection Plugin"
+            },
+            {
+              "name": "OpenSSL Config Plugin"
+            },
+            {
+              "name": "Certificate File Plugin"
+            }
+          ],
+          "version": "edge"
+        }
+      ]
+    }
+  },
+  "serialNumber": "urn:uuid:48272499-8413-47f5-976e-98108b40e5db",
+  "specVersion": "1.7",
+  "version": 1
+}

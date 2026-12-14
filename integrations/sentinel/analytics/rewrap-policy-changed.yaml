@@ -1,0 +1,19 @@
+id: 5b0d2f4e-6c1a-4e8f-9d3a-1f2e3c4d5a03
+name: Rewrap - encryption policy changed
+description: The policies Rewrap migrations use changed. A change to a classical (not post-quantum) default is worth a look.
+severity: Medium
+requiredDataConnectors: []
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [DefenseEvasion]
+query: |
+  RewrapAudit_CL
+  | where Action == "policies.update"
+  | project TimeGenerated, Actor, Details
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: Actor

@@ -1,0 +1,19 @@
+id: 5b0d2f4e-6c1a-4e8f-9d3a-1f2e3c4d5a02
+name: Rewrap - access changed
+description: A person's role or applications changed in Rewrap, by an administrator or the identity provider (SCIM).
+severity: Medium
+requiredDataConnectors: []
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [PrivilegeEscalation, Persistence]
+query: |
+  RewrapAudit_CL
+  | where Action in ("user.update", "user.access", "user.deprovision")
+  | project TimeGenerated, Actor, Action, Target, Details
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: Actor

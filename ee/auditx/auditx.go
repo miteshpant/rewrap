@@ -13,9 +13,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/miteshpant/rewrap"
@@ -94,10 +96,21 @@ func (x *Export) Register(s *server.Server) error {
 
 // ForwardConfig configures continuous forwarding.
 type ForwardConfig struct {
-	URL      string `json:"url"`
-	Format   string `json:"format,omitempty"`    // jsonl (default) or cef
+	URL string `json:"url"`
+	// Format is jsonl (default) or cef for a generic collector,
+	// splunk-hec for Splunk's HTTP Event Collector, or azure-monitor for
+	// Microsoft Sentinel through the Azure Monitor Logs Ingestion API.
+	Format   string `json:"format,omitempty"`
 	Interval string `json:"interval,omitempty"`  // default 30s
-	TokenEnv string `json:"token_env,omitempty"` // bearer token for the collector, read from this env var
+	TokenEnv string `json:"token_env,omitempty"` // the collector's token (a Splunk HEC token for splunk-hec), read from this env var
+	// Azure (format azure-monitor): an app registration allowed to send to
+	// the data collection rule; its secret comes from ClientSecretEnv.
+	AzureTenantID   string `json:"azure_tenant_id,omitempty"`
+	AzureClientID   string `json:"azure_client_id,omitempty"`
+	ClientSecretEnv string `json:"client_secret_env,omitempty"`
+	// AzureAuthority is the sign-in endpoint (default
+	// https://login.microsoftonline.com; another for government clouds).
+	AzureAuthority string `json:"azure_authority,omitempty"`
 }
 
 const cursorKey = "ee_audit_forward_seq"
@@ -107,6 +120,10 @@ type Forwarder struct {
 	Server *server.Server
 	Config ForwardConfig
 	Client *http.Client
+
+	tokMu  sync.Mutex
+	tok    string
+	tokExp time.Time
 }
 
 // Name implements server.Extension.
@@ -117,6 +134,15 @@ func (f *Forwarder) Register(s *server.Server) error {
 	f.Server = s
 	if f.Config.URL == "" {
 		return fmt.Errorf("audit_forward: url is required")
+	}
+	switch f.Config.Format {
+	case "", "jsonl", "cef", "splunk-hec":
+	case "azure-monitor":
+		if f.Config.AzureTenantID == "" || f.Config.AzureClientID == "" || f.Config.ClientSecretEnv == "" {
+			return fmt.Errorf("audit_forward: azure-monitor needs azure_tenant_id, azure_client_id and client_secret_env")
+		}
+	default:
+		return fmt.Errorf("audit_forward: format %q: use jsonl, cef, splunk-hec or azure-monitor", f.Config.Format)
 	}
 	interval := 30 * time.Second
 	if f.Config.Interval != "" {
@@ -154,29 +180,129 @@ func (f *Forwarder) FlushOnce(ctx context.Context) (int, error) {
 	if err != nil || len(entries) == 0 {
 		return 0, err
 	}
-	var body bytes.Buffer
-	if err := Write(&body, f.Config.Format, entries); err != nil {
-		return 0, err
-	}
-	req, err := http.NewRequestWithContext(ctx, "POST", f.Config.URL, &body)
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Content-Type", "text/plain")
-	if f.Config.TokenEnv != "" {
-		req.Header.Set("Authorization", "Bearer "+os.Getenv(f.Config.TokenEnv))
-	}
 	client := f.Client
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
+	// Azure accepts at most 1 MB a call: send in batches.
+	per := len(entries)
+	if f.Config.Format == "azure-monitor" {
+		per = 500
+	}
+	for start := 0; start < len(entries); start += per {
+		batch := entries[start:min(start+per, len(entries))]
+		req, err := f.request(ctx, client, batch)
+		if err != nil {
+			return start, err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return start, err
+		}
+		io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		resp.Body.Close()
+		if resp.StatusCode/100 != 2 {
+			return start, fmt.Errorf("collector returned HTTP %d", resp.StatusCode)
+		}
+		if err := f.Server.SetSetting(cursorKey, strconv.FormatInt(batch[len(batch)-1].Seq, 10)); err != nil {
+			return start + len(batch), err
+		}
+	}
+	return len(entries), nil
+}
+
+// request builds the collector request for a batch, in the format's
+// protocol.
+func (f *Forwarder) request(ctx context.Context, client *http.Client, entries []api.AuditEntry) (*http.Request, error) {
+	var body bytes.Buffer
+	contentType, auth := "text/plain", ""
+	switch f.Config.Format {
+	case "splunk-hec":
+		// One event object per entry, concatenated, as HEC's /event
+		// endpoint takes them.
+		for _, e := range entries {
+			b, err := json.Marshal(map[string]any{"time": float64(e.Time.UnixMilli()) / 1000, "host": "rewrap", "source": "rewrap",
+				"sourcetype": "rewrap:audit", "event": e})
+			if err != nil {
+				return nil, err
+			}
+			body.Write(b)
+			body.WriteByte('\n')
+		}
+		contentType = "application/json"
+		if f.Config.TokenEnv != "" {
+			auth = "Splunk " + os.Getenv(f.Config.TokenEnv)
+		}
+	case "azure-monitor":
+		rows := make([]map[string]any, 0, len(entries))
+		for _, e := range entries {
+			rows = append(rows, AzureRow(e))
+		}
+		if err := json.NewEncoder(&body).Encode(rows); err != nil {
+			return nil, err
+		}
+		tok, err := f.azureToken(ctx, client)
+		if err != nil {
+			return nil, err
+		}
+		contentType, auth = "application/json", "Bearer "+tok
+	default:
+		if err := Write(&body, f.Config.Format, entries); err != nil {
+			return nil, err
+		}
+		if f.Config.TokenEnv != "" {
+			auth = "Bearer " + os.Getenv(f.Config.TokenEnv)
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", f.Config.URL, &body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", contentType)
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	return req, nil
+}
+
+// azureToken gets (and reuses until shortly before it expires) a token for
+// the Logs Ingestion API with the app registration's client credentials.
+func (f *Forwarder) azureToken(ctx context.Context, client *http.Client) (string, error) {
+	f.tokMu.Lock()
+	defer f.tokMu.Unlock()
+	if f.tok != "" && time.Now().Before(f.tokExp) {
+		return f.tok, nil
+	}
+	authority := strings.TrimRight(f.Config.AzureAuthority, "/")
+	if authority == "" {
+		authority = "https://login.microsoftonline.com"
+	}
+	form := url.Values{"grant_type": {"client_credentials"}, "client_id": {f.Config.AzureClientID},
+		"client_secret": {os.Getenv(f.Config.ClientSecretEnv)}, "scope": {"https://monitor.azure.com//.default"}}
+	req, err := http.NewRequestWithContext(ctx, "POST", authority+"/"+url.PathEscape(f.Config.AzureTenantID)+"/oauth2/v2.0/token", strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, err
+		return "", err
 	}
-	resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return 0, fmt.Errorf("collector returned HTTP %d", resp.StatusCode)
+	defer resp.Body.Close()
+	var t struct {
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int    `json:"expires_in"`
 	}
-	return len(entries), f.Server.SetSetting(cursorKey, strconv.FormatInt(entries[len(entries)-1].Seq, 10))
+	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&t) != nil || t.AccessToken == "" {
+		return "", fmt.Errorf("azure sign-in for audit forwarding failed (HTTP %d): check azure_tenant_id, azure_client_id and the client secret", resp.StatusCode)
+	}
+	f.tok, f.tokExp = t.AccessToken, time.Now().Add(time.Duration(max(t.ExpiresIn-300, 60))*time.Second)
+	return f.tok, nil
+}
+
+// AzureRow is an entry as a row of the RewrapAudit_CL table
+// (integrations/sentinel/azuredeploy.json declares its columns).
+func AzureRow(e api.AuditEntry) map[string]any {
+	return map[string]any{"TimeGenerated": e.Time.UTC().Format(time.RFC3339Nano), "Seq": e.Seq, "Actor": e.Actor,
+		"Action": e.Action, "Target": e.Target, "Details": e.Details, "Hash": e.Hash}
 }

@@ -1,0 +1,61 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {"description": "A custom table, data collection endpoint and rule for Rewrap's audit log, sent by rewrap-server's audit_forward format azure-monitor."},
+  "parameters": {
+    "workspaceName": {"type": "string", "metadata": {"description": "The Log Analytics workspace Microsoft Sentinel uses."}},
+    "location": {"type": "string", "defaultValue": "[resourceGroup().location]"}
+  },
+  "variables": {
+    "tableName": "RewrapAudit_CL",
+    "streamName": "Custom-RewrapAudit_CL",
+    "dceName": "rewrap-dce",
+    "dcrName": "rewrap-audit-dcr",
+    "columns": [
+      {"name": "TimeGenerated", "type": "datetime"},
+      {"name": "Seq", "type": "long"},
+      {"name": "Actor", "type": "string"},
+      {"name": "Action", "type": "string"},
+      {"name": "Target", "type": "string"},
+      {"name": "Details", "type": "string"},
+      {"name": "Hash", "type": "string"}
+    ]
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspaceName'), '/', variables('tableName'))]",
+      "properties": {"schema": {"name": "[variables('tableName')]", "columns": "[variables('columns')]"}, "retentionInDays": 365}
+    },
+    {
+      "type": "Microsoft.Insights/dataCollectionEndpoints",
+      "apiVersion": "2022-06-01",
+      "name": "[variables('dceName')]",
+      "location": "[parameters('location')]",
+      "properties": {"networkAcls": {"publicNetworkAccess": "Enabled"}}
+    },
+    {
+      "type": "Microsoft.Insights/dataCollectionRules",
+      "apiVersion": "2022-06-01",
+      "name": "[variables('dcrName')]",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Insights/dataCollectionEndpoints', variables('dceName'))]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), variables('tableName'))]"
+      ],
+      "properties": {
+        "dataCollectionEndpointId": "[resourceId('Microsoft.Insights/dataCollectionEndpoints', variables('dceName'))]",
+        "streamDeclarations": {"Custom-RewrapAudit_CL": {"columns": "[variables('columns')]"}},
+        "destinations": {"logAnalytics": [{"workspaceResourceId": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]", "name": "workspace"}]},
+        "dataFlows": [{"streams": ["[variables('streamName')]"], "destinations": ["workspace"], "transformKql": "source", "outputStream": "[variables('streamName')]"}]
+      }
+    }
+  ],
+  "outputs": {
+    "ingestionUrl": {
+      "type": "string",
+      "value": "[concat(reference(resourceId('Microsoft.Insights/dataCollectionEndpoints', variables('dceName'))).logsIngestion.endpoint, '/dataCollectionRules/', reference(resourceId('Microsoft.Insights/dataCollectionRules', variables('dcrName'))).immutableId, '/streams/', variables('streamName'), '?api-version=2023-01-01')]"
+    }
+  }
+}

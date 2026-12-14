@@ -2,6 +2,7 @@ package cbom
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 
@@ -142,5 +143,31 @@ func TestReadAllAssetTypes(t *testing.T) {
 	joined := strings.Join(n, ",")
 	if !strings.Contains(joined, "TLS 1.0") || !strings.Contains(joined, "RSA-2048") || f.Risk < algo.RiskCritical {
 		t.Fatalf("protocol, certificate and key assets dropped: %s risk %v", joined, f.Risk)
+	}
+}
+
+// A CBOM made by cbomkit-theia v1.3.0 from a folder with an RSA
+// certificate, its key and an ECDSA key: keys and certificates refer to
+// their algorithms with CycloneDX 1.6's relatedCryptographicAssets, or only
+// by name and OID. None may read as safe.
+func TestReadCBOMKitTheia(t *testing.T) {
+	f, err := os.Open("testdata/cbomkit-theia-1.3.0.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	res, err := Read(f, ReadOptions{Vendor: "cbomkit-theia"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	safe := map[string]bool{}
+	for _, fd := range res.Findings {
+		name := fd.Location[strings.LastIndex(fd.Location, "/")+1:]
+		if !fd.QuantumVulnerable {
+			safe[name] = true
+		}
+	}
+	if len(res.Findings) != 9 || len(safe) != 1 || !safe["SHA-256"] {
+		t.Fatalf("%d findings; read as safe: %v (only SHA-256 should be)", len(res.Findings), safe)
 	}
 }
