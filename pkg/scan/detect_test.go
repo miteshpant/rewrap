@@ -614,3 +614,51 @@ func TestCertificatesOnUnsupportedCurves(t *testing.T) {
 		}
 	}
 }
+
+// QA SCAN-10: private keys Go does not parse are named from their
+// algorithm identifier and marked quantum-vulnerable. The keys are built
+// here from random bytes: their structure is all the detector reads.
+func TestPrivateKeysGoDoesNotParse(t *testing.T) {
+	rnd := func(n int) []byte { b := make([]byte, n); rand.Read(b); return b }
+	oid := func(s ...int) asn1.ObjectIdentifier { return asn1.ObjectIdentifier(s) }
+	ecPub := oid(1, 2, 840, 10045, 2, 1)
+	k1 := oid(1, 3, 132, 0, 10)
+	pkcs8 := func(alg asn1.ObjectIdentifier, params any, key []byte) []byte {
+		ai := pkix.AlgorithmIdentifier{Algorithm: alg}
+		if params != nil {
+			p, _ := asn1.Marshal(params)
+			ai.Parameters = asn1.RawValue{FullBytes: p}
+		}
+		der, err := asn1.Marshal(struct {
+			Version   int
+			Algorithm pkix.AlgorithmIdentifier
+			Key       []byte
+		}{0, ai, key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return der
+	}
+	sec1, _ := asn1.Marshal(struct {
+		Version int
+		Key     []byte
+		Curve   asn1.ObjectIdentifier `asn1:"explicit,tag:0"`
+	}{1, rnd(32), k1})
+	for name, c := range map[string]struct {
+		typ  string
+		der  []byte
+		want string
+	}{
+		"secp256k1 SEC1":   {"EC PRIVATE KEY", sec1, "EC secp256k1 private key (ECDH or ECDSA)"},
+		"secp256k1 PKCS#8": {"PRIVATE KEY", pkcs8(ecPub, k1, rnd(40)), "EC secp256k1 private key (ECDH or ECDSA)"},
+		"Ed448":            {"PRIVATE KEY", pkcs8(oid(1, 3, 101, 113), nil, rnd(59)), "Ed448"},
+		"X448":             {"PRIVATE KEY", pkcs8(oid(1, 3, 101, 111), nil, rnd(58)), "X448"},
+		"DSA":              {"PRIVATE KEY", pkcs8(oid(1, 2, 840, 10040, 4, 1), nil, rnd(24)), "DSA"},
+	} {
+		data := pem.EncodeToMemory(&pem.Block{Type: c.typ, Bytes: c.der})
+		f := Detect("k.pem", data, Options{})
+		if f == nil || len(f.Algorithms) == 0 || f.Algorithms[0].Name != c.want || !f.QuantumVulnerable {
+			t.Errorf("%s: %+v", name, f)
+		}
+	}
+}

@@ -718,6 +718,8 @@ func privateKeyInfo(f *Finding, b *pem.Block) {
 	case "EC PRIVATE KEY":
 		if k, err := x509.ParseECPrivateKey(b.Bytes); err == nil {
 			f.addInfo(ecPrivateKey(k.Curve.Params().Name))
+		} else if c := sec1Curve(b.Bytes); c != "" { // a curve Go does not support (QA SCAN-10)
+			f.addInfo(ecPrivateKey(c))
 		}
 	case "DSA PRIVATE KEY":
 		name = "DSA"
@@ -731,6 +733,11 @@ func privateKeyInfo(f *Finding, b *pem.Block) {
 			if _, ok := k.(interface{ Bytes() []byte }); ok && name == "" {
 				name = "X25519"
 			}
+		} else if info, ok := pkcs8Algo(b.Bytes); ok {
+			// A key Go does not parse (DSA, Ed448, X448, RSA-PSS, a curve
+			// it does not support) named from its AlgorithmIdentifier (QA
+			// SCAN-10).
+			f.addInfo(info)
 		} else {
 			oidScan(f, b.Bytes)
 		}
@@ -744,6 +751,50 @@ func privateKeyInfo(f *Finding, b *pem.Block) {
 	if f.Advice == "" {
 		f.Advice = "Unencrypted private key on disk: move it into a KMS/HSM or encrypt it, then rotate it."
 	}
+}
+
+// pkcs8Algo names the key of a PKCS#8 PrivateKeyInfo from its algorithm
+// identifier, for keys Go does not parse; ok is false for algorithms it
+// does not know (post-quantum keys are left to the OID scan).
+func pkcs8Algo(der []byte) (algo.Info, bool) {
+	var pki struct {
+		Version   int
+		Algorithm pkix.AlgorithmIdentifier
+		Key       []byte
+	}
+	if _, err := asn1.Unmarshal(der, &pki); err != nil {
+		return algo.Info{}, false
+	}
+	switch oid := pki.Algorithm.Algorithm.String(); oid {
+	case "1.2.840.10045.2.1":
+		var curve asn1.ObjectIdentifier
+		if _, err := asn1.Unmarshal(pki.Algorithm.Parameters.FullBytes, &curve); err == nil && ecCurves[curve.String()] != "" {
+			return ecPrivateKey(ecCurves[curve.String()]), true
+		}
+		return ecPrivateKey("unknown curve"), true
+	case "1.2.840.113549.1.1.10": // RSASSA-PSS
+		if k, err := x509.ParsePKCS1PrivateKey(pki.Key); err == nil {
+			return algo.Classify(fmt.Sprintf("RSA-%d", k.N.BitLen())), true
+		}
+		return algo.Classify("RSA"), true
+	case "1.2.840.10040.4.1", "1.3.101.111", "1.3.101.113":
+		return algo.Classify(spkiOIDs[oid]), true
+	}
+	return algo.Info{}, false
+}
+
+// sec1Curve names the curve of a SEC 1 ECPrivateKey, or "".
+func sec1Curve(der []byte) string {
+	var k struct {
+		Version int
+		Key     []byte
+		Curve   asn1.ObjectIdentifier `asn1:"optional,explicit,tag:0"`
+		Public  asn1.BitString        `asn1:"optional,explicit,tag:1"`
+	}
+	if _, err := asn1.Unmarshal(der, &k); err != nil {
+		return ""
+	}
+	return ecCurves[k.Curve.String()]
 }
 
 // ecPrivateKey describes an EC private key. Unlike a certificate's public
