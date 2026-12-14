@@ -5,6 +5,7 @@ package tickets
 import (
 	"context"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -239,4 +240,115 @@ func contains(l []string, s string) bool {
 		}
 	}
 	return false
+}
+
+func TestCheck(t *testing.T) {
+	ctx := context.Background()
+	jf := &trackertest.Jira{Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	js := httptest.NewServer(jf)
+	defer js.Close()
+	msg, err := (&Jira{BaseURL: js.URL, Email: "bot@example.com", Token: "tok", Project: "SEC"}).Check(ctx)
+	if err != nil || !strings.Contains(msg, "Rewrap Bot") || !strings.Contains(msg, "SEC") {
+		t.Fatalf("jira check: %q %v", msg, err)
+	}
+	if _, err := (&Jira{BaseURL: js.URL, Email: "bot@example.com", Token: "wrong", Project: "SEC"}).Check(ctx); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("wrong token: %v", err)
+	}
+	if _, err := (&Jira{BaseURL: js.URL, Email: "bot@example.com", Token: "tok", Project: "NOPE"}).Check(ctx); err == nil || !strings.Contains(err.Error(), "NOPE") {
+		t.Fatalf("missing project: %v", err)
+	}
+	if jf.Writes != 0 {
+		t.Fatalf("check wrote %d times", jf.Writes)
+	}
+
+	sf := &trackertest.ServiceNow{Token: "sn"}
+	ss := httptest.NewServer(sf)
+	defer ss.Close()
+	if msg, err := (&ServiceNow{BaseURL: ss.URL, Token: "sn"}).Check(ctx); err != nil || !strings.Contains(msg, "incident") {
+		t.Fatalf("servicenow check: %q %v", msg, err)
+	}
+	if _, err := (&ServiceNow{BaseURL: ss.URL, Token: "bad"}).Check(ctx); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("servicenow wrong token: %v", err)
+	}
+	if sf.Writes != 0 {
+		t.Fatalf("check wrote %d times", sf.Writes)
+	}
+}
+
+// B8: a place two applications share is on both tickets, owned by the
+// platform team on one and marked as shared on the other; one clean rescan
+// closes both.
+func TestSharedFindingsTickets(t *testing.T) {
+	ctx := context.Background()
+	f := &trackertest.Jira{Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	j := &Jira{BaseURL: srv.URL, Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	sys := []plan.System{
+		{ID: "billing", Name: "Billing", Owner: "Ann", Patterns: []string{"host:files-01"}},
+		{ID: "storage", Name: "Storage platform", Owner: "Sam", Patterns: []string{"host:files-01"}, Platform: true},
+	}
+	at := func(fs ...scan.Finding) *plan.Plan {
+		return plan.Build([]*scan.Result{{Source: "x", Findings: fs}}, sys, nil, time.Now())
+	}
+	st := State{}
+	as, err := Sync(ctx, j, at(finding("tls://files-01:443", algo.RiskCritical)), st, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sorted := func(as []Action) string {
+		k := strings.Fields(kinds(as))
+		sort.Strings(k)
+		return strings.Join(k, " ")
+	}
+	if got := sorted(as); got != "create:Billing create:Storage platform" {
+		t.Fatalf("first sync: %s", got)
+	}
+	var billing, storage *trackertest.Issue
+	for _, i := range f.Issues {
+		switch {
+		case strings.Contains(i.Summary, "Billing"):
+			billing = i
+		case strings.Contains(i.Summary, "Storage"):
+			storage = i
+		}
+	}
+	if billing == nil || storage == nil || !strings.Contains(billing.Summary, "(1 shared)") || strings.Contains(storage.Summary, "shared") {
+		t.Fatalf("summaries: %+v %+v", billing, storage)
+	}
+	// The rescan shows the fix: both tickets close.
+	fixed := finding("tls://files-01:443", algo.RiskNone)
+	fixed.QuantumVulnerable = false
+	as, err = Sync(ctx, j, at(fixed), st, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sorted(as); got != "close:Billing close:Storage platform" {
+		t.Fatalf("after the fix: %s", got)
+	}
+}
+
+func TestRenderShared(t *testing.T) {
+	sys := []plan.System{
+		{ID: "billing", Name: "Billing", Owner: "Ann", Patterns: []string{"host:files-01"}},
+		{ID: "storage", Name: "Storage platform", Owner: "Sam", Patterns: []string{"host:files-01"}, Platform: true},
+	}
+	p := plan.Build([]*scan.Result{{Source: "x", Findings: []scan.Finding{finding("tls://files-01:443", algo.RiskCritical)}}}, sys, nil, time.Now())
+	var gb, gs Group
+	for _, g := range Groups(p, false) {
+		switch g.System.ID {
+		case "billing":
+			gb = g
+		case "storage":
+			gs = g
+		}
+	}
+	b := Render(gb, Options{}).Body
+	if !strings.Contains(b, "Shared with other applications") || !strings.Contains(b, "fixed by Storage platform (owner Sam)") || strings.Contains(b, "What to fix") {
+		t.Fatalf("billing ticket:\n%s", b)
+	}
+	s := Render(gs, Options{}).Body
+	if !strings.Contains(s, "What to fix") || !strings.Contains(s, "[shared with Billing]") {
+		t.Fatalf("storage ticket:\n%s", s)
+	}
 }

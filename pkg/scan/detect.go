@@ -119,6 +119,11 @@ func (f *Finding) label(k, v string) {
 	f.Labels[k] = v
 }
 
+// SetMinRisk sets the least risk Finalize assigns, for findings whose risk
+// does not come from an algorithm (traffic in clear, a policy that allows
+// it).
+func (f *Finding) SetMinRisk(r algo.Risk) { f.minRisk = max(f.minRisk, r) }
+
 // Finalize computes risk, advice and migration path from the algorithms.
 // Detectors outside this package (network probes, code scanning) call it
 // after filling in Algorithms and Detail.
@@ -817,13 +822,41 @@ func detectZip(_ string, data []byte, _ Options) *Finding {
 	}
 	f := &Finding{Format: FormatZip, Migrate: MigrateWithKey}
 	if binary.LittleEndian.Uint16(data[8:]) == 99 {
-		f.add("WinZip-AES")
-		f.note("WinZip AES encryption (password-based)")
+		name := "WinZip AES"
+		nameLen, extraLen := int(binary.LittleEndian.Uint16(data[26:])), int(binary.LittleEndian.Uint16(data[28:]))
+		if end := 30 + nameLen + extraLen; end <= len(data) {
+			switch zipAESStrength(data[30+nameLen : end]) {
+			case 1:
+				name = "WinZip AES-128"
+			case 2:
+				name = "WinZip AES-192"
+			case 3:
+				name = "WinZip AES-256"
+			}
+		}
+		f.add(name)
+		f.note("%s encryption (password-based)", name)
 	} else {
 		f.add("ZipCrypto")
 		f.note("traditional PKWARE encryption: broken by known-plaintext attacks")
 	}
 	return f
+}
+
+// zipAESStrength reads the WinZip AES extra field (0x9901): 1, 2 or 3 for
+// AES-128, -192, -256; 0 if absent.
+func zipAESStrength(extra []byte) byte {
+	for len(extra) >= 4 {
+		id, n := binary.LittleEndian.Uint16(extra), int(binary.LittleEndian.Uint16(extra[2:]))
+		if 4+n > len(extra) {
+			return 0
+		}
+		if id == 0x9901 && n >= 7 {
+			return extra[8]
+		}
+		extra = extra[4+n:]
+	}
+	return 0
 }
 
 func detectJKS(_ string, data []byte, _ Options) *Finding {

@@ -362,3 +362,27 @@ func TestAcmeCMDB(t *testing.T) {
 	}
 	t.Logf("%d of %d findings at risk owned (%d%%); %d gaps", p.Totals.Owned, p.Totals.AtRisk, p.Totals.OwnerCoverage, len(p.Unowned))
 }
+
+// B8: a Platform column marks the team that owns shared places, and a
+// re-import that lacks the column keeps a platform owner marked by hand.
+func TestImportPlatform(t *testing.T) {
+	csv := "Application,Owner,Host name,Platform\nStorage,Sam,files-01,yes\nBilling,Ann,files-01,no\n"
+	im, err := Import([]byte(csv), ImportOptions{Source: "cmdb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !system(t, im.Systems, "storage").Platform || system(t, im.Systems, "billing").Platform {
+		t.Fatalf("platform: %+v", im.Systems)
+	}
+	if im.Columns["platform"] != "Platform" {
+		t.Fatalf("columns: %v", im.Columns)
+	}
+	again, err := Import([]byte("Application,Owner,Host name\nStorage,Sam,files-01\n"), ImportOptions{Source: "cmdb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, _, _, _ := Merge(&Config{Systems: im.Systems}, again.Systems, "import: cmdb")
+	if !system(t, merged.Systems, "storage").Platform {
+		t.Fatalf("re-import dropped the platform mark: %+v", merged.Systems)
+	}
+}

@@ -32,6 +32,8 @@ import (
 
 	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/agex"
+	"github.com/miteshpant/rewrap/pkg/cmsx"
+	"github.com/miteshpant/rewrap/pkg/k8sscan"
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/kms"
 	"github.com/miteshpant/rewrap/pkg/migrate"
@@ -40,6 +42,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/store"
+	"github.com/miteshpant/rewrap/pkg/winstore"
 	"github.com/miteshpant/rewrap/server/api"
 )
 
@@ -52,13 +55,17 @@ type Config struct {
 	AllowMigrate  bool     `json:"allow_migrate,omitempty"` // permit migrate jobs
 	Keyring       string   `json:"keyring,omitempty"`       // default ~/.rewrap/keyring.json
 	KMSConfig     string   `json:"kms_config,omitempty"`
-	PGPKey        string   `json:"pgp_key,omitempty"`        // current OpenPGP private key (passphrase: $REWRAP_PGP_PASSPHRASE)
-	PGPKeys       []string `json:"pgp_keys,omitempty"`       // more private keys, e.g. the new post-quantum key used to verify upgrades
-	PGPRecipients []string `json:"pgp_recipients,omitempty"` // post-quantum public keys for openpgp policies
-	KeepOriginal  bool     `json:"keep_original,omitempty"`  // openpgp/age policies: write upgraded copies next to originals
-	AgeIdentities []string `json:"age_identities,omitempty"` // age identity files (current and new)
-	AgeRecipients []string `json:"age_recipients,omitempty"` // post-quantum age recipients (age1pq1…) or files of them
-	StateDir      string   `json:"state_dir,omitempty"`      // migration journals; default ~/.rewrap/agent
+	PGPKey        string   `json:"pgp_key,omitempty"`               // current OpenPGP private key (passphrase: $REWRAP_PGP_PASSPHRASE)
+	PGPKeys       []string `json:"pgp_keys,omitempty"`              // more private keys, e.g. the new post-quantum key used to verify upgrades
+	PGPRecipients []string `json:"pgp_recipients,omitempty"`        // post-quantum public keys for openpgp policies
+	KeepOriginal  bool     `json:"keep_original,omitempty"`         // openpgp/age policies: write upgraded copies next to originals
+	AgeIdentities []string `json:"age_identities,omitempty"`        // age identity files (current and new)
+	AgeRecipients []string `json:"age_recipients,omitempty"`        // post-quantum age recipients (age1pq1…) or files of them
+	CMSKeys       []string `json:"cms_keys,omitempty"`              // cms policies: PEM private key files (current keys, and the new ML-KEM key)
+	CMSRecipients []string `json:"cms_recipients,omitempty"`        // cms policies: ML-KEM public key or certificate files
+	ZipPassword   string   `json:"zip_password_file,omitempty"`     // zip policies: file holding the archives' password
+	ZipNewPass    string   `json:"zip_new_password_file,omitempty"` // zip policies: file holding a new password (optional)
+	StateDir      string   `json:"state_dir,omitempty"`             // migration journals; default ~/.rewrap/agent
 	PollInterval  string   `json:"poll_interval,omitempty"`
 	SecrecyYears  int      `json:"secrecy_years,omitempty"` // default for scans
 	Workers       int      `json:"workers,omitempty"`
@@ -359,6 +366,19 @@ func (a *Agent) reportedSources() []string {
 	return out
 }
 
+// firstLine reads a password file's first line; "" reads nothing.
+func firstLine(path string) ([]byte, error) {
+	if path == "" {
+		return nil, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	line, _, _ := strings.Cut(string(b), "\n")
+	return []byte(strings.TrimSuffix(line, "\r")), nil
+}
+
 func failed(format string, args ...any) api.Completion {
 	return api.Completion{Status: api.StatusFailed, Error: fmt.Sprintf(format, args...)}
 }
@@ -370,6 +390,117 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 	}
 	if job.Kind == api.JobMigrate && !a.cfg.AllowMigrate {
 		return failed("migrations are disabled on this agent (allow_migrate is false)")
+	}
+	if strings.HasPrefix(job.Location, "k8s://") {
+		// A Kubernetes cluster: k8s://in-cluster (this pod's service account)
+		// or k8s://CONTEXT (kubectl's kubeconfig on this machine).
+		if job.Kind != api.JobScan {
+			return failed("Kubernetes clusters can only be scanned")
+		}
+		ps, err := a.policies(ctx)
+		if err != nil {
+			return failed("policies: %v", err)
+		}
+		name := strings.TrimPrefix(job.Location, "k8s://")
+		if name == "" || strings.Contains(name, "/") {
+			return failed("a Kubernetes source is a whole cluster: k8s://in-cluster or k8s://CONTEXT")
+		}
+		var cfg *k8sscan.Config
+		if name == k8sscan.InCluster {
+			cfg, err = k8sscan.LoadInCluster()
+		} else {
+			cfg, err = k8sscan.LoadKubectl(ctx, "", name)
+		}
+		if err != nil {
+			return failed("%v", err)
+		}
+		years := job.SecrecyYears
+		if years == 0 {
+			years = a.cfg.SecrecyYears
+		}
+		res := k8sscan.Scan(ctx, cfg, k8sscan.Options{Options: scan.Options{SecrecyYears: years, Policies: ps}})
+		if res.Summary.Errors > 0 && res.Summary.Findings == 0 {
+			return failed("%s", strings.Join(res.ErrorList, "; "))
+		}
+		return api.Completion{Status: api.StatusDone, Scan: res}
+	}
+	if strings.HasPrefix(job.Location, "winstore://") || strings.HasPrefix(job.Location, "adcs://") {
+		// Windows certificate stores (winstore:// for the default stores,
+		// winstore://LocalMachine/My for one) or the forest's AD CS
+		// templates (adcs://ad). Read-only.
+		if job.Kind != api.JobScan {
+			return failed("certificate stores and templates can only be scanned")
+		}
+		years := job.SecrecyYears
+		if years == 0 {
+			years = a.cfg.SecrecyYears
+		}
+		var entries []winstore.Entry
+		var ts []winstore.Template
+		var errs []string
+		if rest, ok := strings.CutPrefix(job.Location, "winstore://"); ok {
+			stores := winstore.DefaultStores
+			if rest != "" {
+				stores = []string{rest}
+			}
+			for _, st := range stores {
+				es, err := winstore.ReadStore(st)
+				if err != nil {
+					if errors.Is(err, winstore.ErrNotWindows) {
+						return failed("%v", err)
+					}
+					errs = append(errs, err.Error())
+				}
+				entries = append(entries, es...)
+			}
+		} else {
+			if job.Location != "adcs://ad" {
+				return failed("an AD CS source is adcs://ad: the templates of this machine's forest")
+			}
+			got, err := winstore.ReadAD(ctx)
+			if err != nil {
+				return failed("%v", err)
+			}
+			ts = got
+		}
+		host, _ := os.Hostname()
+		res := winstore.Combined(host, job.Location, entries, ts, errs, scan.Options{SecrecyYears: years})
+		if res.Summary.Errors > 0 && res.Summary.Findings == 0 {
+			return failed("%s", strings.Join(res.ErrorList, "; "))
+		}
+		return api.Completion{Status: api.StatusDone, Scan: res}
+	}
+	if strings.HasPrefix(job.Location, "traffic://") {
+		// Network sensor or firewall logs on this machine, read in place:
+		// traffic:///opt/zeek/logs/current. Passive: nothing is contacted.
+		if job.Kind != api.JobScan {
+			return failed("traffic logs can only be scanned")
+		}
+		dir := strings.TrimPrefix(loc, "traffic://")
+		inside := ""
+		for _, s := range a.cfg.Sources {
+			if src, ok := strings.CutPrefix(s, "traffic://"); ok {
+				if inside = realWithin(dir, src); inside != "" {
+					break
+				}
+			}
+		}
+		if inside == "" || !filepath.IsAbs(dir) {
+			return failed("traffic logs must be an absolute path inside a traffic:// source")
+		}
+		years := job.SecrecyYears
+		if years == 0 {
+			years = a.cfg.SecrecyYears
+		}
+		ps, err := a.policies(ctx)
+		if err != nil {
+			return failed("policies: %v", err)
+		}
+		res, err := netscan.ImportLogs([]string{inside}, scan.Options{SecrecyYears: years, Policies: ps})
+		if err != nil {
+			return failed("%v", err)
+		}
+		return api.Completion{Status: api.StatusDone, Scan: res}
 	}
 	if netscan.IsTarget(job.Location) {
 		if job.Kind != api.JobScan {
@@ -442,7 +573,40 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 			}
 			ageRcpts = append(ageRcpts, rs...)
 		}
-		opts := migrate.Options{AgeIdentities: ageIDs, AgeRecipients: ageRcpts, Target: job.Policy, DryRun: job.Kind == api.JobPlan, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: a.cfg.KeepOriginal, Workers: a.cfg.Workers, HeaderOnly: job.HeaderOnly}
+		var cmsKeys []any
+		for _, p := range a.cfg.CMSKeys {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return failed("%v", err)
+			}
+			ks, err := cmsx.ParsePrivateKeys(b)
+			if err != nil {
+				return failed("%s: %v", p, err)
+			}
+			cmsKeys = append(cmsKeys, ks...)
+		}
+		var cmsRcpts []cmsx.Recipient
+		for _, p := range a.cfg.CMSRecipients {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return failed("%v", err)
+			}
+			rs, err := cmsx.ParseRecipients(b)
+			if err != nil {
+				return failed("%s: %v", p, err)
+			}
+			cmsRcpts = append(cmsRcpts, rs...)
+		}
+		zipPass, err := firstLine(a.cfg.ZipPassword)
+		if err != nil {
+			return failed("zip_password_file: %v", err)
+		}
+		zipNew, err := firstLine(a.cfg.ZipNewPass)
+		if err != nil {
+			return failed("zip_new_password_file: %v", err)
+		}
+		opts := migrate.Options{CMSKeys: cmsKeys, CMSRecipients: cmsRcpts, ZipPassword: zipPass, ZipNewPassword: zipNew,
+			AgeIdentities: ageIDs, AgeRecipients: ageRcpts, Target: job.Policy, DryRun: job.Kind == api.JobPlan, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: a.cfg.KeepOriginal, Workers: a.cfg.Workers, HeaderOnly: job.HeaderOnly}
 		if job.Kind == api.JobMigrate {
 			if err := os.MkdirAll(a.cfg.StateDir, 0o700); err != nil {
 				return failed("%v", err)
@@ -478,7 +642,11 @@ func (a *Agent) scan(ctx context.Context, st store.Store, job api.Job, ps *polic
 	if target == "" {
 		target = ps.Default
 	}
-	res, err := scan.Run(ctx, st, scan.RunOptions{Options: scan.Options{SecrecyYears: years, Policies: ps, Target: target}, Workers: a.cfg.Workers})
+	opts := scan.Options{SecrecyYears: years, Policies: ps, Target: target}
+	res, err := scan.Run(ctx, st, scan.RunOptions{Options: opts, Workers: a.cfg.Workers})
+	if res != nil && err == nil && store.IsDatabase(job.Location) {
+		netscan.AddDatabaseTLS(ctx, res, job.Location, opts) // host and port only: no credentials needed
+	}
 	if res != nil {
 		res.Host, _ = os.Hostname()
 	}

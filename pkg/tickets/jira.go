@@ -260,3 +260,32 @@ func truncate(s string, n int) string {
 	}
 	return strings.TrimSpace(s[:n-1]) + "…"
 }
+
+// Check signs in and reads the project, for a settings page's "Test
+// connection". It changes nothing.
+func (j *Jira) Check(ctx context.Context) (string, error) {
+	var me struct {
+		DisplayName  string `json:"displayName"`
+		EmailAddress string `json:"emailAddress"`
+	}
+	if err := j.do(ctx, "GET", "/rest/api/3/myself", nil, &me); err != nil {
+		return "", err
+	}
+	var pr struct {
+		Key  string `json:"key"`
+		Name string `json:"name"`
+	}
+	if err := j.do(ctx, "GET", "/rest/api/3/project/"+url.PathEscape(j.Project), nil, &pr); err != nil {
+		return "", fmt.Errorf("signed in as %s, but project %s: %w", firstNonEmpty(me.DisplayName, me.EmailAddress, j.Email), j.Project, err)
+	}
+	return fmt.Sprintf("Signed in as %s; project %s (%s) found.", firstNonEmpty(me.DisplayName, me.EmailAddress, j.Email), pr.Key, pr.Name), nil
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, v := range s {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}

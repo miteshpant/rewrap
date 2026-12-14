@@ -81,6 +81,18 @@ const p = await api('GET', '/api/v1/ee/plan');
 if (p.totals.owner_coverage !== 100 || p.totals.owned !== p.totals.at_risk) fail('plan totals: ' + JSON.stringify(p.totals));
 const payroll = p.systems.find(s => s.system.name === 'Payroll');
 if (!payroll || !payroll.no_evidence) fail('Payroll should show no evidence (never scanned)');
+// A second application on the same machine: the place is shared, and with no
+// platform owner the tie is shown for someone to confirm.
+const second = await fetch(url + '/api/v1/ee/plan/owners?source=backups', { method: 'POST', headers: { Authorization: 'Bearer ' + admin, 'Content-Type': 'text/plain' },
+  body: `Application,Owner,Host name\nBackups,Lee Chen,${host}\n` });
+if (!second.ok) fail('second import: ' + second.status + ' ' + await second.text());
+await page.reload();
+await page.getByRole('heading', { name: 'Shared between applications' }).waitFor().catch(() => fail('shared place not listed'));
+const shared = page.locator('table').filter({ hasText: 'Also claimed by' });
+if (!/confirm owner/.test(await shared.innerText())) fail('undecided tie not flagged');
+const p2 = await api('GET', '/api/v1/ee/plan');
+if (p2.shared?.length !== 1 || p2.shared[0].decided || p2.totals.at_risk !== p.totals.at_risk) fail('shared plan: ' + JSON.stringify(p2.shared));
+
 if (errors.length) fail('console errors: ' + errors.join(' | '));
 await browser.close();
 console.log(`owner import OK: ${p.totals.owned} of ${p.totals.at_risk} findings at risk assigned to Dana Lee (File Server)`);

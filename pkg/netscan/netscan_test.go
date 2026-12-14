@@ -55,12 +55,14 @@ func probe(t *testing.T, target string) *scan.Finding {
 
 func TestParseTarget(t *testing.T) {
 	cases := map[string]Target{
-		"tls://example.com":      {"tls", "example.com", "443"},
-		"tls://example.com:8443": {"tls", "example.com", "8443"},
-		"ssh://git.example.com":  {"ssh", "git.example.com", "22"},
-		"https://example.com":    {"tls", "example.com", "443"},
-		"example.com:993":        {"tls", "example.com", "993"},
-		"tls://[::1]:443":        {"tls", "::1", "443"},
+		"tls://example.com":      {Scheme: "tls", Host: "example.com", Port: "443"},
+		"tls://example.com:8443": {Scheme: "tls", Host: "example.com", Port: "8443"},
+		"ssh://git.example.com":  {Scheme: "ssh", Host: "git.example.com", Port: "22"},
+		"https://example.com":    {Scheme: "tls", Host: "example.com", Port: "443"},
+		"example.com:993":        {Scheme: "tls", Host: "example.com", Port: "993"},
+		"tls+postgres://db1":     {Scheme: "tls", Proto: "postgres", Host: "db1", Port: "5432"},
+		"tls+mysql://db2:3307":   {Scheme: "tls", Proto: "mysql", Host: "db2", Port: "3307"},
+		"tls://[::1]:443":        {Scheme: "tls", Host: "::1", Port: "443"},
 	}
 	for in, want := range cases {
 		got, err := ParseTarget(in)

@@ -43,11 +43,18 @@ var Timeout = 8 * time.Second
 // Target is one endpoint.
 type Target struct {
 	Scheme string // "tls" or "ssh"
+	Proto  string // for TLS inside a database protocol: "postgres" or "mysql"
 	Host   string
 	Port   string
 }
 
-func (t Target) String() string { return t.Scheme + "://" + net.JoinHostPort(t.Host, t.Port) }
+func (t Target) String() string {
+	s := t.Scheme
+	if t.Proto != "" {
+		s += "+" + t.Proto
+	}
+	return s + "://" + net.JoinHostPort(t.Host, t.Port)
+}
 
 // ParseTarget accepts tls://host[:port], ssh://host[:port], https://host and
 // host:port (TLS).
@@ -75,8 +82,18 @@ func ParseTarget(s string) (Target, error) {
 		if t.Port == "" {
 			t.Port = "22"
 		}
+	case "tls+postgres", "tls+postgresql":
+		t.Scheme, t.Proto = "tls", "postgres"
+		if t.Port == "" {
+			t.Port = "5432"
+		}
+	case "tls+mysql":
+		t.Scheme, t.Proto = "tls", "mysql"
+		if t.Port == "" {
+			t.Port = "3306"
+		}
 	default:
-		return Target{}, fmt.Errorf("netscan: unsupported scheme %q (tls://, ssh://)", u.Scheme)
+		return Target{}, fmt.Errorf("netscan: unsupported scheme %q (tls://, ssh://, tls+postgres://, tls+mysql://)", u.Scheme)
 	}
 	if t.Host == "" {
 		return Target{}, fmt.Errorf("netscan: no host in %q", s)
@@ -86,7 +103,12 @@ func ParseTarget(s string) (Target, error) {
 
 // IsTarget reports whether a scan location is a network endpoint.
 func IsTarget(loc string) bool {
-	return strings.HasPrefix(loc, "tls://") || strings.HasPrefix(loc, "ssh://") || strings.HasPrefix(loc, "https://")
+	for _, p := range []string{"tls://", "ssh://", "https://", "tls+postgres://", "tls+postgresql://", "tls+mysql://"} {
+		if strings.HasPrefix(loc, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // Probe inspects one endpoint.
@@ -207,6 +229,11 @@ func handshake(ctx context.Context, t Target, cfg *tls.Config) (*tls.ConnectionS
 	}
 	defer raw.Close()
 	raw.SetDeadline(time.Now().Add(Timeout))
+	if t.Proto != "" {
+		if _, err := startTLS(raw, t.Proto); err != nil {
+			return nil, err
+		}
+	}
 	c := tls.Client(raw, cfg)
 	if err := c.HandshakeContext(ctx); err != nil {
 		return nil, err
@@ -284,6 +311,18 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 	// group first, like current browsers: what it negotiates is what real
 	// clients get.
 	st, err := handshake(ctx, t, baseConfig(t))
+	if errors.Is(err, errNoTLS) {
+		return noTLSFinding(t, dbInfo(ctx, t), o), nil
+	}
+	if err != nil && t.Proto != "" {
+		// A database server: no raw SSL 3.0 probe, and no retry with every
+		// legacy suite unless TLS 1.2 failed for lack of a shared one.
+		var lerr error
+		if st, lerr = handshake(ctx, t, legacyConfig(t, tls.VersionTLS10, tls.VersionTLS12)); lerr != nil {
+			return nil, fmt.Errorf("tls handshake: %w", err)
+		}
+		err = nil
+	}
 	if err != nil {
 		// An old server may share no modern suite or version with us: try
 		// everything, so it is reported instead of looking unreachable.
@@ -296,6 +335,13 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 		}
 	}
 	f := &scan.Finding{Location: t.String(), Format: FormatTLS, Migrate: scan.MigrateManual, Labels: map[string]string{}}
+	if t.Proto != "" {
+		f.Labels["protocol"] = t.Proto
+		f.Labels["tls"] = "yes"
+		if v := dbInfo(ctx, t); v != "" {
+			f.Labels["server"] = v
+		}
+	}
 	add := func(i algo.Info) { f.Algorithms = append(f.Algorithms, i) }
 	var notes []string
 
@@ -345,7 +391,7 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 			notes = append(notes, versionName(v)+" still accepted")
 		}
 	}
-	if supportsSSL3(ctx, t) {
+	if t.Proto == "" && supportsSSL3(ctx, t) {
 		f.Labels["legacy_versions"] = "yes"
 		add(algo.Classify("SSL 3.0"))
 		notes = append(notes, "SSL 3.0 still accepted (POODLE, RFC 7568)")
@@ -374,6 +420,9 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 		f.Labels["issuer"] = leaf.Issuer.String()
 		f.Labels["not_after"] = leaf.NotAfter.UTC().Format(time.RFC3339)
 		opts := x509.VerifyOptions{Intermediates: x509.NewCertPool()}
+		if t.Proto != "" {
+			opts.KeyUsages = []x509.ExtKeyUsage{x509.ExtKeyUsageAny}
+		}
 		if net.ParseIP(t.Host) == nil {
 			opts.DNSName = t.Host
 		}

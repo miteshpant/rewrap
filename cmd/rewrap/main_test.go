@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -666,5 +667,91 @@ func TestScanSummaryExplainsScore(t *testing.T) {
 	r := cli(t, "", "scan", filepath.Join(dir, "data"), "--secrecy-years", "25")
 	if !strings.Contains(r.stdout, "Held below 40 by ") || strings.Contains(r.stdout, "Exposure score: 0/100") {
 		t.Fatalf("summary does not explain the score, or it saturated:\n%s", r.stdout)
+	}
+}
+
+// CMS messages encrypted by OpenSSL to an RSA key are upgraded to ML-KEM
+// in place; a rescan no longer reports them as quantum-vulnerable.
+func TestMigrateCMS(t *testing.T) {
+	if _, err := exec.LookPath("openssl"); err != nil {
+		t.Skip("openssl not installed")
+	}
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	os.MkdirAll(data, 0o700)
+	os.WriteFile(filepath.Join(dir, "msg.txt"), []byte("board minutes\n"), 0o600)
+	cnf := filepath.Join(dir, "req.cnf")
+	os.WriteFile(cnf, []byte("[req]\ndistinguished_name=dn\n[dn]\n"), 0o600)
+	sh := func(args ...string) {
+		c := exec.Command("openssl", args...)
+		c.Dir, c.Env = dir, append(os.Environ(), "OPENSSL_CONF=/dev/null")
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("openssl %v: %v\n%s", args, err, out)
+		}
+	}
+	sh("req", "-config", "req.cnf", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "old.key", "-out", "old.crt", "-subj", "/CN=old", "-days", "2")
+	sh("cms", "-encrypt", "-aes-256-cbc", "-in", "msg.txt", "-outform", "DER", "-out", "data/minutes.p7m", "old.crt")
+	sh("cms", "-encrypt", "-in", "msg.txt", "-out", "data/mail.eml", "old.crt")
+
+	kp := filepath.Join(dir, "pq")
+	if r := cli(t, "", "cms", "keygen", "-o", kp); r.code != 0 {
+		t.Fatalf("cms keygen: %+v", r)
+	}
+	// Without the new private key the result cannot be verified: nothing changes.
+	r := cli(t, "", "migrate", data, "--policy", "cms-pq", "--cms-key", filepath.Join(dir, "old.key"), "--cms-recipient", kp+".pub", "--yes")
+	if r.code == 0 || !strings.Contains(r.stdout, "include the new ML-KEM private key") {
+		t.Fatalf("unverifiable migrate: %+v", r)
+	}
+	r = cli(t, "", "migrate", data, "--policy", "cms-pq", "--cms-key", filepath.Join(dir, "old.key"), "--cms-key", kp+".key", "--cms-recipient", kp+".pub", "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "2 done") || !strings.Contains(r.stdout, "upgrade-cms") {
+		t.Fatalf("migrate cms-pq: %+v", r)
+	}
+	r = cli(t, "", "migrate", data, "--policy", "cms-pq", "--cms-key", kp+".key", "--cms-recipient", kp+".pub", "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "already ML-KEM") {
+		t.Fatalf("second run: %+v", r)
+	}
+	r = cli(t, "", "scan", data, "--format", "json")
+	if strings.Contains(r.stdout, `"RSA"`) || !strings.Contains(r.stdout, "ML-KEM-768") {
+		t.Fatalf("rescan: %s", r.stdout)
+	}
+}
+
+// ZipCrypto archives are re-encrypted with AES-256 under the same
+// password; the password is read from a file, never from arguments.
+func TestMigrateZip(t *testing.T) {
+	zipBin, err := exec.LookPath("zip")
+	if err != nil {
+		t.Skip("zip not installed")
+	}
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	os.MkdirAll(data, 0o700)
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte(strings.Repeat("payroll\n", 100)), 0o600)
+	c := exec.Command(zipBin, "-q", "-P", "hunter2", filepath.Join(data, "payroll.zip"), "a.txt")
+	c.Dir = dir
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("zip: %v %s", err, out)
+	}
+	r := cli(t, "", "scan", data)
+	if !strings.Contains(r.stdout, "ZipCrypto") {
+		t.Fatalf("scan before: %s", r.stdout)
+	}
+	if r := cli(t, "", "migrate", data, "--policy", "zip-aes256", "--yes"); r.code == 0 || !strings.Contains(r.stderr, "--zip-password-file") {
+		t.Fatalf("no password: %+v", r)
+	}
+	wrong := filepath.Join(dir, "wrong.txt")
+	os.WriteFile(wrong, []byte("nope\n"), 0o600)
+	if r := cli(t, "", "migrate", data, "--policy", "zip-aes256", "--zip-password-file", wrong, "--yes"); r.code == 0 || !strings.Contains(r.stdout, "wrong password") {
+		t.Fatalf("wrong password: %+v", r)
+	}
+	pw := filepath.Join(dir, "pw.txt")
+	os.WriteFile(pw, []byte("hunter2\n"), 0o600)
+	r = cli(t, "", "migrate", data, "--policy", "zip-aes256", "--zip-password-file", pw, "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "1 done") || !strings.Contains(r.stdout, "were 1 ZipCrypto") {
+		t.Fatalf("migrate zip: %+v", r)
+	}
+	r = cli(t, "", "scan", data)
+	if strings.Contains(r.stdout, "ZipCrypto") || !strings.Contains(r.stdout, "WinZip AES-256") {
+		t.Fatalf("scan after: %s", r.stdout)
 	}
 }

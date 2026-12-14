@@ -14,15 +14,20 @@ import (
 	"github.com/miteshpant/rewrap/pkg/scan"
 )
 
-// FormatMisuse is the finding format for misuse findings.
-const FormatMisuse = "Crypto misuse (Go)"
+// FormatMisuse is the finding format for misuse findings in Go;
+// FormatMisusePython and FormatMisuseJava for the others.
+const (
+	FormatMisuse       = "Crypto misuse (Go)"
+	FormatMisusePython = "Crypto misuse (Python)"
+	FormatMisuseJava   = "Crypto misuse (Java)"
+)
 
 // Options tune a directory check.
 type Options struct {
 	IncludeTests bool // also check _test.go files (often intentionally insecure)
 }
 
-var skipDirs = map[string]bool{"vendor": true, "testdata": true, "node_modules": true, ".git": true}
+var skipDirs = map[string]bool{"vendor": true, "testdata": true, "node_modules": true, ".git": true, "venv": true, ".venv": true, "site-packages": true, "__pycache__": true, "build": true, "target": true}
 
 // CheckDir analyzes every Go file under root and returns a scan result
 // (one finding per misuse, with line numbers, for SARIF and reports).
@@ -43,7 +48,8 @@ func CheckDir(ctx context.Context, root string, o Options) (*scan.Result, error)
 			}
 			return nil
 		}
-		if !strings.HasSuffix(p, ".go") || (!o.IncludeTests && strings.HasSuffix(p, "_test.go")) || !d.Type().IsRegular() {
+		lang := sourceLang(p)
+		if lang == "" || (!o.IncludeTests && testFile(p)) || !d.Type().IsRegular() {
 			return nil // symlinks, FIFOs and devices are never read
 		}
 		src, err := readLimited(p, maxSource)
@@ -52,10 +58,18 @@ func CheckDir(ctx context.Context, root string, o Options) (*scan.Result, error)
 			return nil
 		}
 		res.Summary.Objects++
-		fs, err := CheckFile(p, src)
-		if err != nil {
-			res.AddError(err.Error())
-			return nil
+		var fs []Finding
+		switch lang {
+		case "go":
+			fs, err = CheckFile(p, src)
+			if err != nil {
+				res.AddError(err.Error())
+				return nil
+			}
+		case "python":
+			fs = CheckPython(p, src)
+		case "java":
+			fs = CheckJava(p, src)
 		}
 		for _, f := range fs {
 			res.Add(ToFinding(f), algo.RiskNone)
@@ -64,6 +78,26 @@ func CheckDir(ctx context.Context, root string, o Options) (*scan.Result, error)
 	})
 	res.Finish()
 	return res, err
+}
+
+func sourceLang(p string) string {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".go":
+		return "go"
+	case ".py":
+		return "python"
+	case ".java", ".kt":
+		return "java"
+	}
+	return ""
+}
+
+// testFile reports test sources, which are often insecure on purpose.
+func testFile(p string) bool {
+	b := filepath.Base(p)
+	return strings.HasSuffix(b, "_test.go") || strings.HasPrefix(b, "test_") && strings.HasSuffix(b, ".py") || strings.HasSuffix(b, "_test.py") ||
+		strings.HasSuffix(b, "Test.java") || strings.HasSuffix(b, "Tests.java") || strings.HasSuffix(b, "Test.kt") || b == "conftest.py" ||
+		strings.Contains(filepath.ToSlash(p), "/src/test/")
 }
 
 var helperDirs = map[string]bool{"testutil": true, "testutils": true, "testkit": true, "testhelpers": true, "testing": true, "mocks": true, "fakes": true}
@@ -96,7 +130,8 @@ func readLimited(p string, max int64) ([]byte, error) {
 // ToFinding converts a misuse finding into a scan finding.
 func ToFinding(f Finding) scan.Finding {
 	r, _ := RuleByID(f.Rule)
-	return scan.Finding{Location: f.File, Line: f.Line, Format: FormatMisuse, Risk: r.Risk, Detail: f.Message, Advice: r.Why + " " + r.Fix,
+	format := map[string]string{"Go": FormatMisuse, "Python": FormatMisusePython, "Java": FormatMisuseJava}[ruleLang(f.Rule)]
+	return scan.Finding{Location: f.File, Line: f.Line, Format: format, Risk: r.Risk, Detail: f.Message, Advice: r.Why + " " + r.Fix,
 		Migrate: scan.MigrateManual, Algorithms: []algo.Info{{Name: r.Title, Kind: algo.Unknown, Risk: r.Risk}},
 		Labels: map[string]string{"rule": f.Rule}}
 }

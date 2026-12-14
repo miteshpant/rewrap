@@ -83,6 +83,8 @@ type Group struct {
 	System   plan.System
 	Items    []plan.Item // at risk, not excepted
 	Evidence bool        // the system's places were scanned (so "no findings" means fixed)
+	// Names maps system IDs to names, for findings shared with others.
+	Names map[string]string
 }
 
 // Groups collects a plan's findings at risk into ticket groups: one per
@@ -90,8 +92,12 @@ type Group struct {
 func Groups(p *plan.Plan, unassigned bool) []Group {
 	bySys := map[string]*Group{}
 	var order []string
+	names := map[string]string{}
 	for _, st := range p.Systems {
-		g := &Group{Key: "rewrap:" + st.System.ID, System: st.System, Evidence: !st.NoEvidence}
+		names[st.System.ID] = st.System.Name
+	}
+	for _, st := range p.Systems {
+		g := &Group{Key: "rewrap:" + st.System.ID, System: st.System, Evidence: !st.NoEvidence, Names: names}
 		bySys[st.System.ID] = g
 		order = append(order, st.System.ID)
 	}
@@ -104,6 +110,13 @@ func Groups(p *plan.Plan, unassigned bool) []Group {
 		if it.System != "" {
 			if g := bySys[it.System]; g != nil {
 				g.Items = append(g.Items, it)
+			}
+			// A shared place is on every claiming application's ticket, so
+			// none is closed while it is still at risk.
+			for _, o := range it.SharedWith {
+				if g := bySys[o]; g != nil {
+					g.Items = append(g.Items, it)
+				}
 			}
 			continue
 		}
@@ -199,28 +212,74 @@ func Render(g Group, o Options) Content {
 	if g.System.TargetDate != "" {
 		fmt.Fprintf(&b, "Target date: %s\n", g.System.TargetDate)
 	}
-	b.WriteString("\nWhat to fix, highest priority first:\n")
-	for i, it := range items {
-		if i == maxListed {
-			fmt.Fprintf(&b, "- … and %d more (see the full plan)\n", len(items)-maxListed)
-			break
+	var own, shared []plan.Item
+	for _, it := range items {
+		if it.System == "" || it.System == g.System.ID {
+			own = append(own, it)
+		} else {
+			shared = append(shared, it)
 		}
+	}
+	name := func(id string) string {
+		if n := g.Names[id]; n != "" {
+			return n
+		}
+		return id
+	}
+	line := func(it plan.Item) {
 		f := it.Finding
-		var names []string
+		var algs []string
 		for _, a := range f.Algorithms {
-			names = append(names, a.Name)
+			algs = append(algs, a.Name)
 		}
-		fmt.Fprintf(&b, "- [%s] %s (%s)", f.Risk, f.Location, strings.Join(names, ", "))
+		fmt.Fprintf(&b, "- [%s] %s (%s)", f.Risk, f.Location, strings.Join(algs, ", "))
 		if f.Advice != "" {
 			fmt.Fprintf(&b, ": %s", f.Advice)
 		}
+		if len(it.SharedWith) > 0 && it.System == g.System.ID {
+			var others []string
+			for _, o := range it.SharedWith {
+				others = append(others, name(o))
+			}
+			fmt.Fprintf(&b, " [shared with %s]", strings.Join(others, ", "))
+		}
 		b.WriteString("\n")
+	}
+	listed := 0
+	if len(own) > 0 {
+		b.WriteString("\nWhat to fix, highest priority first:\n")
+		for _, it := range own {
+			if listed == maxListed {
+				fmt.Fprintf(&b, "- … and %d more (see the full plan)\n", len(own)-listed)
+				break
+			}
+			line(it)
+			listed++
+		}
+	}
+	if len(shared) > 0 {
+		b.WriteString("\nShared with other applications. Their accountable owner fixes these; this ticket closes once a rescan shows them fixed:\n")
+		for i, it := range shared {
+			if i == maxListed {
+				fmt.Fprintf(&b, "- … and %d more (see the full plan)\n", len(shared)-i)
+				break
+			}
+			f := it.Finding
+			fmt.Fprintf(&b, "- [%s] %s: fixed by %s", f.Risk, f.Location, name(it.System))
+			if it.Owner != "" {
+				fmt.Fprintf(&b, " (owner %s)", it.Owner)
+			}
+			b.WriteString("\n")
+		}
 	}
 	if o.ReportURL != "" {
 		fmt.Fprintf(&b, "\nFull plan: %s\n", o.ReportURL)
 	}
 	fmt.Fprintf(&b, "\nThis ticket is managed by Rewrap (%s). It is updated when the findings change and resolved automatically when a rescan shows them fixed.\n", g.Key)
 	sum := fmt.Sprintf("Quantum-vulnerable cryptography in %s: %d finding(s)", g.System.Name, len(items))
+	if len(shared) > 0 {
+		sum += fmt.Sprintf(" (%d shared)", len(shared))
+	}
 	if n := counts[algo.RiskCritical]; n > 0 {
 		sum += fmt.Sprintf(", %d critical", n)
 	}

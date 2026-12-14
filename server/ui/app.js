@@ -361,6 +361,13 @@ const views = {
             download('/api/v1/ee/plan?format=federal', 'quantum-vulnerable-inventory.csv');
           } catch (e) { toast(e.message); }
         } }, 'Federal inventory'),
+        h('button', { class: 'btn', title: 'Migration plan in the terms of OMB M-26-15: fix or replace, deadlines and phases, TLS 1.3', onclick: async () => {
+          try {
+            const r = await api('GET', '/api/v1/ee/plan?format=federal-plan-summary');
+            if (!confirm('Federal migration plan (OMB M-26-15)\n\n' + r.text + '\nDownload the CSV?')) return;
+            download('/api/v1/ee/plan?format=federal-plan', 'pqc-migration-plan.csv');
+          } catch (e) { toast(e.message); }
+        } }, 'Migration plan (M-26-15)'),
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/plan', 'rewrap-plan.json') }, 'JSON'))));
     v.append(h('div', { class: 'tiles' },
       [[t.progress + '%', 'ready'], [t.at_risk, 'at risk'], [t.at_risk ? t.owner_coverage + '%' : '–', 'of findings at risk have an owner'], [t.overdue_systems, 'systems overdue'], [t.excepted, 'accepted risks']]
@@ -417,16 +424,96 @@ const views = {
       const go = async apply => {
         try { showRun(await api('POST', '/api/v1/ee/tickets/sync' + (apply ? '?apply=true' : ''))); } catch (e) { runOut.replaceChildren(h('p', { class: 'error' }, e.message)); }
       };
+      // B10: administrators connect Jira or ServiceNow here, unless the
+      // server's configuration file already does.
+      const settingsBox = h('div');
+      const openSettings = async () => {
+        let cur = {};
+        try { cur = await api('GET', '/api/v1/ee/tickets/settings'); } catch (e) { toast(e.message); return; }
+        const st = cur.settings || {};
+        const f = (id, label, attrs, hint) => h('div', { class: 'field' }, h('label', { for: id }, label), h('input', Object.assign({ id, name: id }, attrs)), hint ? h('p', { class: 'muted small' }, hint) : null);
+        const tracker = h('select', { id: 'tk-tracker' }, h('option', { value: 'jira' }, 'Jira Cloud'), h('option', { value: 'servicenow' }, 'ServiceNow'));
+        tracker.value = st.tracker || 'jira';
+        const keep = has => has ? { placeholder: 'saved (leave blank to keep)' } : {};
+        const jira = h('div', {},
+          f('tk-url-j', 'Site address', { type: 'url', placeholder: 'https://acme.atlassian.net', value: st.tracker === 'jira' ? st.url || '' : '' }),
+          f('tk-project', 'Project key', { placeholder: 'SEC', value: st.project || '' }, 'The prefix of its issue numbers, such as SEC in SEC-12.'),
+          f('tk-email', 'Account email', { type: 'email', autocomplete: 'off', value: st.email || '' }),
+          f('tk-token-j', 'API token', Object.assign({ type: 'password', autocomplete: 'new-password' }, keep(cur.has_token && st.tracker === 'jira')), 'Create one at id.atlassian.com → Security → API tokens. It is stored encrypted and never shown again.'),
+          f('tk-type', 'Issue type (optional)', { placeholder: 'Task', value: st.issue_type || '' }));
+        const sn = h('div', {},
+          f('tk-url-s', 'Instance address', { type: 'url', placeholder: 'https://acme.service-now.com', value: st.tracker === 'servicenow' ? st.url || '' : '' }),
+          f('tk-table', 'Table (optional)', { placeholder: 'incident', value: st.table || '' }),
+          f('tk-group', 'Default assignment group (optional)', { placeholder: 'Security Operations', value: st.default_group || '' }, 'Used when an application names no team.'),
+          f('tk-token-s', 'OAuth token', Object.assign({ type: 'password', autocomplete: 'new-password' }, keep(cur.has_token && st.tracker === 'servicenow'))),
+          f('tk-user', 'or user', { autocomplete: 'off', value: st.user || '' }),
+          f('tk-pass', 'and password', Object.assign({ type: 'password', autocomplete: 'new-password' }, keep(cur.has_password))));
+        const unassigned = h('input', { type: 'checkbox', id: 'tk-unassigned', checked: !!st.unassigned });
+        const auto = h('select', { id: 'tk-auto' }, [['', 'Only when someone clicks Sync now'], ['1h', 'Every hour'], ['6h', 'Every 6 hours'], ['24h', 'Every day']].map(([v, l]) => h('option', { value: v }, l)));
+        auto.value = st.auto_sync || '';
+        const result = h('p', { role: 'status', 'aria-live': 'polite' });
+        const show = () => { jira.hidden = tracker.value !== 'jira'; sn.hidden = tracker.value !== 'servicenow'; };
+        tracker.onchange = show; show();
+        const val = id => settingsBox.querySelector('#' + id).value.trim();
+        const body = () => {
+          const b = { tracker: tracker.value, unassigned: unassigned.checked, auto_sync: auto.value, report_url: st.report_url || location.origin + '/#/plan' };
+          if (tracker.value === 'jira') Object.assign(b, { url: val('tk-url-j'), project: val('tk-project'), email: val('tk-email'), token: val('tk-token-j'), issue_type: val('tk-type') });
+          else Object.assign(b, { url: val('tk-url-s'), table: val('tk-table'), default_group: val('tk-group'), token: val('tk-token-s'), user: val('tk-user'), password: val('tk-pass') });
+          return b;
+        };
+        const test = async () => {
+          result.replaceChildren(h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Testing…');
+          try {
+            const r = await api('POST', '/api/v1/ee/tickets/test', body());
+            result.replaceChildren(r.ok ? pill('connected', 'st-done') : pill('failed', 'st-failed'), ' ', r.detail);
+          } catch (e) { result.replaceChildren(h('span', { class: 'error' }, e.message)); }
+        };
+        const save = async e => {
+          e.preventDefault();
+          try { await api('PUT', '/api/v1/ee/tickets/settings', body()); toast('Tracker connected'); route(); }
+          catch (err) { result.replaceChildren(h('span', { class: 'error' }, err.message)); }
+        };
+        settingsBox.replaceChildren(h('form', { class: 'tk-settings', onsubmit: save, autocomplete: 'off' },
+          h('div', { class: 'field' }, h('label', { for: 'tk-tracker' }, 'Tracker'), tracker), jira, sn,
+          h('div', { class: 'field' }, h('label', { class: 'check' }, unassigned, ' Also open a ticket for each place no application claims')),
+          h('div', { class: 'field' }, h('label', { for: 'tk-auto' }, 'Sync'), auto),
+          h('div', { class: 'actions' },
+            h('button', { class: 'btn', type: 'button', onclick: test }, 'Test connection'),
+            h('button', { class: 'btn primary', type: 'submit' }, 'Save'),
+            h('button', { class: 'btn', type: 'button', onclick: () => settingsBox.replaceChildren() }, 'Cancel')),
+          result));
+      };
+      const disconnect = async () => {
+        if (!confirm('Disconnect the tracker? Existing tickets stay in the tracker; Rewrap stops updating them.')) return;
+        try { await api('DELETE', '/api/v1/ee/tickets/settings'); toast('Tracker disconnected'); route(); } catch (e) { toast(e.message); }
+      };
+      const admin = can('admin');
+      const intro = tk.configured
+        ? h('p', { class: 'muted' }, `One ${tk.tracker === 'jira' ? 'Jira issue' : 'ServiceNow ticket'} per application with findings at risk, assigned to its owner and team, updated when its findings change and resolved when a rescan shows them fixed.` + (tk.auto_sync ? ` Syncs every ${tk.auto_sync}.` : '') + (tk.source === 'file' ? ' Set in the server’s configuration file.' : ''))
+        : h('p', { class: 'muted' }, tk.error && tk.error !== 'no ticket system configured' ? h('span', { class: 'error' }, tk.error)
+          : admin ? 'Connect Jira or ServiceNow to turn this plan into tickets: one per application, closed when a rescan shows the fix.' : 'An administrator can connect Jira or ServiceNow to turn this plan into tickets.');
       v.append(h('div', { class: 'card', style: 'margin-top:12px' },
-        h('strong', {}, 'Tickets'),
-        tk.configured
-          ? h('p', { class: 'muted' }, `One ${tk.tracker === 'jira' ? 'Jira issue' : 'ServiceNow ticket'} per application with findings at risk, assigned to its owner and team, updated when its findings change and resolved when a rescan shows them fixed.` + (tk.auto_sync ? ` Syncs every ${tk.auto_sync}.` : ''))
-          : h('p', { class: 'muted' }, tk.error && tk.error !== 'no ticket system configured' ? h('span', { class: 'error' }, tk.error) : 'Connect Jira or ServiceNow in the server configuration (tickets section) to turn this plan into tickets. See the planning docs.'),
-        tk.configured ? h('div', { class: 'actions' },
-          can('operator') ? h('button', { class: 'btn', type: 'button', onclick: () => go(false) }, 'Preview') : null,
-          can('admin') ? h('button', { class: 'btn primary', type: 'button', onclick: () => { if (confirm(`Open, update and close tickets in ${tk.tracker === 'jira' ? 'Jira' : 'ServiceNow'} now?`)) go(true); } }, 'Sync now') : null) : null,
-        runOut));
+        h('strong', {}, 'Tickets'), intro,
+        h('div', { class: 'actions' },
+          tk.configured && can('operator') ? h('button', { class: 'btn', type: 'button', onclick: () => go(false) }, 'Preview') : null,
+          tk.configured && admin ? h('button', { class: 'btn primary', type: 'button', onclick: () => { if (confirm(`Open, update and close tickets in ${tk.tracker === 'jira' ? 'Jira' : 'ServiceNow'} now?`)) go(true); } }, 'Sync now') : null,
+          admin && tk.source !== 'file' ? h('button', { class: 'btn', type: 'button', onclick: openSettings }, tk.source === 'browser' ? 'Connection settings' : 'Connect Jira or ServiceNow') : null,
+          admin && tk.source === 'browser' ? h('button', { class: 'btn', type: 'button', onclick: disconnect }, 'Disconnect') : null),
+        settingsBox, runOut));
       showRun(tk.last);
+    }
+    if ((p.shared || []).length) {
+      const names = Object.fromEntries((p.systems || []).map(x => [x.system.id, x.system.name]));
+      const nm = id => names[id] || id;
+      v.append(h('h2', {}, 'Shared between applications'),
+        h('p', { class: 'muted' }, 'Places several applications claim equally: a shared server, bucket or component. One application is accountable for the fix; the others see the findings on their tickets as shared, and every ticket closes when a rescan shows the fix. Mark a shared component or platform team with "platform": true (or a Platform column in the CMDB) to decide who owns them.'),
+        table([
+          { label: 'Where', render: g => h('code', {}, g.where) },
+          { label: 'Accountable', render: g => [h('strong', {}, nm(g.accountable)), g.owner ? h('div', { class: 'muted' }, g.owner) : null,
+              g.decided ? null : h('div', {}, pill('confirm owner', 'c-high'))] },
+          { label: 'Also claimed by', cls: 'wrap', render: g => g.systems.filter(x => x !== g.accountable).map(nm).join(', ') },
+          { label: 'At risk', num: true, render: g => g.at_risk },
+        ], p.shared));
     }
     if ((p.unowned || []).length) {
       v.append(h('h2', {}, 'Findings without an owner'), h('p', { class: 'muted' }, 'No application claims these places. Add them to the CMDB and import it again, or add a pattern to a system below.'),
@@ -443,6 +530,7 @@ const views = {
       { label: 'Progress', num: true, render: s => s.progress + '%' },
       { label: 'At risk', num: true, render: s => s.at_risk },
       { label: 'Status', render: s => s.no_evidence ? pill('no evidence', 'c-high') : s.overdue ? pill('overdue', 'c-critical')
+          : s.at_risk === 0 && s.shared_at_risk ? pill('waiting on shared fix', 'c-medium')
           : s.at_risk === 0 && s.excepted === 0 ? pill('done', 'c-none') : s.at_risk === 0 ? pill('accepted risks only', 'c-medium') : pill('on track', 'c-low') },
     ], p.systems, 'No systems yet. Define them below to assign owners and target dates.'));
     v.append(h('h2', {}, 'Top risks'), table([
@@ -663,6 +751,14 @@ const SOURCE_KINDS = [
     ok: v => /^((tls|https?):\/\/)?[A-Za-z0-9.-]+(:\d+)?\/?$/.test(v), hint: 'a host name, optionally with a port' },
   { id: 'db', label: 'Database', ph: 'postgres://scanner@db.internal:5432/app', make: v => v,
     ok: v => /^(postgres|postgresql|mysql|sqlite):\/\//.test(v) && !/:[^@/]*@/.test(v.replace(/^[a-z]+:\/\//, '')), hint: 'a postgres://, mysql:// or sqlite:// address, without a password' },
+  { id: 'k8s', label: 'Kubernetes cluster', ph: 'in-cluster  or  a kubectl context such as prod-eks', make: v => 'k8s://' + v.replace(/^k8s:\/\//, ''),
+    ok: v => /^(k8s:\/\/)?[A-Za-z0-9_.@:-]+$/.test(v), hint: 'in-cluster for an agent running in the cluster, or a kubectl context on the agent\'s machine' },
+  { id: 'traffic', label: 'Network logs (Zeek or firewall)', ph: '/opt/zeek/logs/current', make: v => 'traffic://' + v.replace(/^traffic:\/\//, ''),
+    ok: v => /^(traffic:\/\/)?\/./.test(v), hint: 'a folder of Zeek ssl.log / ssh.log files, or firewall TLS logs exported as CSV, on the agent\'s machine: read in place, nothing is contacted' },
+  { id: 'winstore', label: 'Windows certificate stores', ph: 'personal  or  LocalMachine/My', make: v => v.toLowerCase() === 'personal' ? 'winstore://' : 'winstore://' + v.replace(/^winstore:\/\//, '').replace(/\\/g, '/'),
+    ok: v => v.toLowerCase() === 'personal' || /^(winstore:\/\/)?(LocalMachine|CurrentUser)[\/\\][^\/\\]+$/i.test(v), hint: '"personal" (the machine and user personal stores) or a store such as LocalMachine/My: certificates on a Windows agent, with whether each private key is exportable or in a TPM' },
+  { id: 'adcs', label: 'AD CS certificate templates', ph: 'ad', make: () => 'adcs://ad',
+    ok: v => /^(adcs:\/\/)?ad$/.test(v), hint: 'the templates of the forest a domain-joined Windows agent belongs to: algorithm, key size, validity' },
 ];
 
 function shellQuote(s) { return /^[A-Za-z0-9_\/.:@%+=,-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'"; }

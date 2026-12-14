@@ -113,6 +113,29 @@ In the control plane, use **Import owners** on the Plan page (administrators).
 
 `rewrap owners check --min-coverage 90` exits with code 3 below 90%, for CI.
 
+### Shared places
+
+When several applications claim a place equally (two applications on one
+server, a bucket or library every service uses), the finding is not
+silently given to one of them:
+
+- **One application is accountable** for the fix: the one marked as a
+  shared component or platform team (`"platform": true` on the system, or a
+  `Platform` column with yes in the CMDB export), else the first by ID.
+- **The others see it as shared.** On each of their tickets it is listed
+  under "Shared with other applications" with who fixes it; their plan
+  status reads "waiting on shared fix" when nothing else is left.
+- **Counted once.** Totals and progress count the finding for the
+  accountable application only.
+- **One rescan closes every ticket.** Each claiming application's ticket
+  stays open until a rescan shows the shared finding fixed.
+- **Ties without a platform owner are flagged.** The Plan page lists them
+  under "Shared between applications" with *confirm owner*, so a person
+  decides instead of the alphabet.
+
+A more specific pattern still wins outright: a pattern naming the exact
+address beats `host:` for the whole machine.
+
 ## Tickets in Jira or ServiceNow
 
 Rewrap can turn the plan into tickets in the tracker your teams already use:
@@ -152,9 +175,20 @@ For ServiceNow use `--servicenow https://acme.service-now.com` with
 team and `assigned_to` to its owner, both by name, so ServiceNow resolves
 them. `--default-group` catches tickets whose application names no team.
 
-In the control plane, add a `tickets` section to the server's configuration
-file (`REWRAP_EE_CONFIG`) and set the credentials in the server's
-environment. The Plan page then has a **Tickets** panel with Preview and
+In the control plane, an administrator connects the tracker on the Plan
+page: **Connect Jira or ServiceNow** asks for the address, the project or
+table and the credentials, **Test connection** signs in and reads the
+project or table without changing anything, and **Save** keeps the
+settings. The token or password is stored in the database encrypted with a
+key derived from the audit key (which lives outside the database), is never
+sent back to the browser, and is never written to the audit log. A changed
+address does not inherit the saved token. Plain `http://` addresses are
+accepted only for this machine or a private network.
+
+Or add a `tickets` section to the server's configuration file
+(`REWRAP_EE_CONFIG`) and set the credentials in the server's environment; a
+tracker set in the file takes precedence, and the browser shows it
+read-only. The Plan page then has a **Tickets** panel with Preview and
 Sync now; `auto_sync` syncs on a schedule. Syncs are recorded in the audit
 log.
 

@@ -195,3 +195,15 @@ func (s *ServiceNow) Close(ctx context.Context, t *Ticket, note string) error {
 	}
 	return s.do(ctx, "PATCH", "/api/now/table/"+s.table()+"/"+url.PathEscape(t.ID)+displayValues, r, nil)
 }
+
+// Check signs in and reads one record of the table, for a settings page's
+// "Test connection". It changes nothing.
+func (s *ServiceNow) Check(ctx context.Context) (string, error) {
+	var out struct {
+		Result []snRecord `json:"result"`
+	}
+	if err := s.do(ctx, "GET", "/api/now/table/"+url.PathEscape(s.table())+"?sysparm_limit=1&sysparm_fields=sys_id", nil, &out); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Signed in; the %s table can be read.", s.table()), nil
+}

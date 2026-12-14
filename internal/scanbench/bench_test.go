@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/miteshpant/rewrap/pkg/k8sscan"
 	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/store"
+	"github.com/miteshpant/rewrap/pkg/winstore"
 )
 
 var (
@@ -130,10 +132,14 @@ func TestDetectionBenchmark(t *testing.T) {
 		}
 		r.found++
 		r.verdicts++
-		if hit.QuantumVulnerable == s.QuantumVulnerable {
-			r.verdictOK++
-		} else {
+		missing := missingAlgorithms(hit, s.Algorithms)
+		switch {
+		case hit.QuantumVulnerable != s.QuantumVulnerable:
 			t.Logf("wrong verdict: %s (%s): quantum-vulnerable %v, want %v", s.Path, s.Note, hit.QuantumVulnerable, s.QuantumVulnerable)
+		case len(missing) > 0:
+			t.Logf("wrong verdict: %s (%s): %v not named (got %v)", s.Path, s.Note, missing, hit.Algorithms)
+		default:
+			r.verdictOK++
 		}
 	}
 
@@ -183,6 +189,30 @@ func TestDetectionBenchmark(t *testing.T) {
 			}
 		}
 	}
+
+	// Kubernetes: objects in a cluster, through its API.
+	kcfg, ksamples, kstop, err := K8sCluster()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kstop()
+	kres := k8sscan.Scan(context.Background(), kcfg, k8sscan.Options{Options: scan.Options{SecrecyYears: 10}})
+	if len(kres.ErrorList) > 0 {
+		t.Fatalf("kubernetes scan: %v", kres.ErrorList)
+	}
+	scoreLocated(t, get, "Kubernetes", kres.Findings, ksamples)
+
+	// Windows: certificate store entries and AD CS templates.
+	wentries, wtemplates, wsamples, err := WindowsSamples()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts, err := winstore.ParseLDIF(strings.NewReader(wtemplates))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wres := winstore.Combined("BENCH01", "bench", wentries, ts, nil, scan.Options{SecrecyYears: 10})
+	scoreLocated(t, get, "Windows", wres.Findings, wsamples)
 
 	table := render(rows, len(samples), len(eps))
 	t.Log("\n" + table)
@@ -242,7 +272,7 @@ func describe(fs []scan.Finding) string {
 
 func pct(v float64) string { return fmt.Sprintf("%.0f%%", 100*v) }
 
-var order = []string{"keys", "certificates", "keystores", "encrypted files", "archives", "source code", "look-alikes", "TLS endpoints", "SSH endpoints"}
+var order = []string{"keys", "certificates", "keystores", "encrypted files", "archives", "source code", "look-alikes", "TLS endpoints", "SSH endpoints", "Kubernetes", "Windows"}
 
 func render(rows map[string]*row, files, endpoints int) string {
 	var b strings.Builder
@@ -287,4 +317,57 @@ func index(s []string, v string) int {
 		}
 	}
 	return len(s)
+}
+
+// scoreLocated scores findings that name their own location (clusters,
+// stores, directories) against labelled samples of one category.
+func scoreLocated(t *testing.T, get func(string) *row, category string, findings []scan.Finding, samples []Sample) {
+	t.Helper()
+	byLoc := map[string]*scan.Finding{}
+	for i := range findings {
+		byLoc[findings[i].Location] = &findings[i]
+	}
+	for _, s := range samples {
+		r := get(s.Category)
+		r.samples++
+		f := byLoc[s.Path]
+		delete(byLoc, s.Path)
+		if s.Negative {
+			if f != nil {
+				r.fp++
+				t.Logf("false positive: %s (%s): reported as %s", s.Path, s.Note, f.Format)
+			}
+			continue
+		}
+		r.expected++
+		if f == nil || f.Format != s.Format {
+			t.Logf("missed: %s (%s): want %s", s.Path, s.Note, s.Format)
+			continue
+		}
+		r.found++
+		r.verdicts++
+		if f.QuantumVulnerable == s.QuantumVulnerable {
+			r.verdictOK++
+		} else {
+			t.Logf("wrong verdict: %s (%s): quantum-vulnerable %v, want %v", s.Path, s.Note, f.QuantumVulnerable, s.QuantumVulnerable)
+		}
+	}
+	for loc, f := range byLoc {
+		get(category).fp++
+		t.Logf("false positive: %s: unlabelled finding %s", loc, f.Format)
+	}
+}
+
+func missingAlgorithms(f *scan.Finding, want []string) []string {
+	var out []string
+	for _, w := range want {
+		ok := false
+		for _, a := range f.Algorithms {
+			ok = ok || a.Name == w
+		}
+		if !ok {
+			out = append(out, w)
+		}
+	}
+	return out
 }

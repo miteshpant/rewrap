@@ -99,5 +99,11 @@ func TestBoardFederal(t *testing.T) {
 	r := cli(t, "", "board", "--config", planPath, "--format", "federal", sp)
 	if r.code != 0 || !strings.Contains(r.stdout, "1,AG-1,Portal,moderate,no,ECDH-P256,256,Key establishment,TLS endpoint,1,") || !strings.Contains(r.stderr, "1 rows: 1 instances") {
 		t.Fatalf("federal: %d\n%s\n%s", r.code, r.stdout, r.stderr)
+	} // The M-26-15 migration plan: the endpoint negotiated no TLS version
+	// label here, so it does not meet the TLS 1.3 requirement, and there is no
+	// evidence either way about post-quantum support.
+	r = cli(t, "", "board", "--config", planPath, "--format", "federal-plan", sp)
+	if r.code != 0 || !strings.Contains(r.stdout, "1,AG-1,Portal,moderate,no,1,1,0,Review,") || !strings.Contains(r.stdout, "does not meet") || !strings.Contains(r.stderr, "1 systems: 0 to fix in place, 0 to replace, 1 to review.") {
+		t.Fatalf("federal-plan: %d\n%s\n%s", r.code, r.stdout, r.stderr)
 	}
 }

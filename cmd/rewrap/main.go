@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/fips140"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -25,12 +26,18 @@ import (
 
 	"filippo.io/age"
 
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/acm"
 	"github.com/miteshpant/rewrap"
+
 	"github.com/miteshpant/rewrap/pkg/agex"
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/cbom"
+	"github.com/miteshpant/rewrap/pkg/certlife"
 	"github.com/miteshpant/rewrap/pkg/cloudscan"
+	"github.com/miteshpant/rewrap/pkg/cmsx"
 	"github.com/miteshpant/rewrap/pkg/demo"
+	"github.com/miteshpant/rewrap/pkg/k8sscan"
 	"github.com/miteshpant/rewrap/pkg/kem"
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/kms"
@@ -48,6 +55,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/sig"
 	"github.com/miteshpant/rewrap/pkg/store"
+	"github.com/miteshpant/rewrap/pkg/winstore"
 )
 
 const usage = `Usage: rewrap <command> [flags] [args]
@@ -66,7 +74,7 @@ Inventory
   board --config plan.json <scan.json>...   Prioritized migration plan and board report
                                    (html, json or csv): systems, owners, target dates, exceptions
   inspect <file>                   Show the header of an RWP file (no key needed)
-  misuse <dir> [--fix]             Find crypto misuse in Go code (static nonces, math/rand keys, disabled
+  misuse <dir> [--fix]             Find crypto misuse in Go, Python and Java code (static nonces, math/rand keys, disabled
                                    TLS verification, hardcoded keys, weak KDFs, ECB); --fix the safe ones
   libs <dir|image.tar|file>        Find cryptographic libraries (OpenSSL, Go, Java, Bouncy Castle) in
                                    binaries, root filesystems and docker save images; --matrix lists versions
@@ -77,6 +85,9 @@ Rollout
   aws --region R [--region R2]     Read-only inventory of KMS keys, ACM certificates, load balancers, API Gateway, CloudFront
   azure --subscription S | --vault URL   Read-only inventory of Key Vault keys and certificates, Application Gateway TLS
   gcp --project P                  Read-only inventory of Cloud KMS keys, load balancer SSL policies and certificates
+  k8s [--context C]                Read-only inventory of a Kubernetes cluster: keys and certificates in Secrets, Ingress TLS, cert-manager, Istio mTLS
+  traffic <logs>                   What real traffic negotiates, from Zeek ssl/ssh logs and firewall TLS logs (no connections made)
+  windows [--store S] [--templates f.ldf] [--ad]Windows certificate stores and AD CS certificate templates (read-only)
 
 Upgrade
   plan <location>                  Show what migrate would change (dry run)
@@ -95,6 +106,19 @@ age
   age keygen -o id.txt             Create a post-quantum age identity (prints its age1pq1 recipient)
   migrate <location> --policy age-pq --age-identity old.txt --age-identity id.txt --age-recipient age1pq1…
                                    Upgrade age files in place, keeping the age format
+
+Certificates
+  cert renew --cert site.crt --key site.key [--acme-directory URL] [--http-listen :80 | --webroot DIR] [--acm-arn ARN]
+                                   Reissue a certificate over ACME with a new key, keep a backup, optionally re-import into ACM
+  cert acm-request --domain d [--key-type ecdsa-p256]   Request a new ACM certificate with a stronger key (DNS validation)
+  cert k8s-renew --namespace N --name C [--algorithm ECDSA --size 384]   Reissue a cert-manager Certificate with a new key
+
+CMS / S/MIME and ZIP
+  cms keygen [--kem ML-KEM-1024] -o name   Create an ML-KEM key pair (name.key, name.pub) for CMS recipients
+  migrate <location> --policy cms-pq --cms-key old.key --cms-key name.key --cms-recipient name.pub
+                                   Re-encrypt CMS / S/MIME messages to ML-KEM recipients (opens in OpenSSL 3.6+)
+  migrate <location> --policy zip-aes256 --zip-password-file pw.txt [--zip-new-password-file new.txt]
+                                   Re-encrypt ZipCrypto and AES-128 ZIP archives with AES-256
 
 Signatures
   sign [--anchor old.sig] <file>   Hybrid Ed25519 + ML-DSA-65 detached signature (<file>.rws);
@@ -159,6 +183,9 @@ var commands = map[string]command{
 	"aws":         cmdAWS,
 	"azure":       cmdAzure,
 	"gcp":         cmdGCP,
+	"k8s":         cmdK8s,
+	"traffic":     cmdTraffic,
+	"windows":     cmdWindows,
 	"misuse":      cmdMisuse,
 	"migrate":     cmdMigrate,
 	"demo":        cmdDemo,
@@ -166,6 +193,8 @@ var commands = map[string]command{
 	"index":       cmdIndex,
 	"pgp":         cmdPGP,
 	"age":         cmdAge,
+	"cms":         cmdCMS,
+	"cert":        cmdCert,
 	"verify":      cmdVerify,
 	"up":          cmdUp,
 	"owners":      cmdOwners,
@@ -599,6 +628,10 @@ func cmdScan(e *env, args []string) error {
 		if err != nil {
 			return err
 		}
+		if store.IsDatabase(pos[0]) {
+			// The connection's TLS, next to the columns.
+			netscan.AddDatabaseTLS(e.ctx, res, pos[0], opts)
+		}
 	}
 	if res != nil && *host != "" {
 		res.Host = *host
@@ -645,8 +678,8 @@ func emit(e *env, res *scan.Result, format, out string) error {
 
 func summary(w io.Writer, res *scan.Result) {
 	s := res.Summary
-	if len(res.Findings) > 0 && s.ByFormat[misuse.FormatMisuse] == len(res.Findings) || (len(res.Findings) == 0 && strings.HasSuffix(res.Tool, "misuse")) {
-		fmt.Fprintf(w, "Checked %s: %d Go files, %d findings (critical %d, high %d, medium %d)\n\n", res.Source, s.Objects, s.Findings,
+	if len(res.Findings) > 0 && s.ByFormat[misuse.FormatMisuse]+s.ByFormat[misuse.FormatMisusePython]+s.ByFormat[misuse.FormatMisuseJava] == len(res.Findings) || (len(res.Findings) == 0 && strings.HasSuffix(res.Tool, "misuse")) {
+		fmt.Fprintf(w, "Checked %s: %d source files (Go, Python, Java), %d findings (critical %d, high %d, medium %d)\n\n", res.Source, s.Objects, s.Findings,
 			s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"])
 		summaryTable(w, res)
 		return
@@ -931,6 +964,142 @@ func cmdGCP(e *env, args []string) error {
 	return emitCloud(e, res, *format, *out, *failOn)
 }
 
+func cmdK8s(e *env, args []string) error {
+	fs := newFlags(e, "k8s")
+	var namespaces multiFlag
+	kctx := fs.String("context", "", "kubeconfig context (default: the current context)")
+	kubeconfig := fs.String("kubeconfig", "", "kubeconfig file (default: kubectl's; a JSON kubeconfig needs no kubectl)")
+	inCluster := fs.Bool("in-cluster", false, "use the pod's service account (when running inside the cluster)")
+	fs.Var(&namespaces, "namespace", "namespace to scan (repeatable; default: all)")
+	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 {
+		return exitError{exitUsage, "k8s takes no arguments (read-only; access: " + k8sscan.PermissionsDoc + ")"}
+	}
+	cfg, err := loadK8s(e.ctx, *inCluster, *kubeconfig, *kctx)
+	if err != nil {
+		return err
+	}
+	scan.ToolVersion = rewrap.Version
+	res := k8sscan.Scan(e.ctx, cfg, k8sscan.Options{Options: scan.Options{SecrecyYears: *secrecy}, Namespaces: namespaces})
+	return emitCloud(e, res, *format, *out, *failOn)
+}
+
+// cmdTraffic reads network sensor and firewall logs: passive discovery of
+// the TLS and SSH endpoints in use and what they negotiate.
+func cmdTraffic(e *env, args []string) error {
+	fs := newFlags(e, "traffic")
+	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return exitError{exitUsage, "traffic needs log files or folders: Zeek ssl.log, ssh.log and x509.log (TSV or JSON, .gz too), or a firewall TLS/decryption log exported as CSV with a header row"}
+	}
+	scan.ToolVersion = rewrap.Version
+	res, err := netscan.ImportLogs(pos, scan.Options{SecrecyYears: *secrecy})
+	if err != nil {
+		return err
+	}
+	return emitCloud(e, res, *format, *out, *failOn)
+}
+
+// cmdWindows inventories Windows certificate stores (on Windows) and AD CS
+// certificate templates (from an ldifde export anywhere, or from Active
+// Directory on a domain-joined machine).
+func cmdWindows(e *env, args []string) error {
+	fs := newFlags(e, "windows")
+	var stores, templates multiFlag
+	fs.Var(&stores, "store", `certificate store to read, LocalMachine\My or CurrentUser\My (repeatable; default: the personal, web hosting and Remote Desktop stores)`)
+	fs.Var(&templates, "templates", "AD CS templates exported with ldifde (repeatable; any system)")
+	ad := fs.Bool("ad", false, "also read the forest's AD CS templates from Active Directory (domain-joined Windows)")
+	noStores := fs.Bool("no-stores", false, "do not read certificate stores (templates only)")
+	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
+	out := fs.String("o", "", "output file (default stdout)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 {
+		return exitError{exitUsage, "windows takes no arguments; name stores with --store and template exports with --templates"}
+	}
+	readStores := !*noStores && (winstore.Supported() || len(stores) > 0)
+	if !readStores && len(templates) == 0 && !*ad {
+		return exitError{exitUsage, "nothing to read: certificate stores can only be read on Windows; pass --templates templates.ldf (export with: ldifde -f templates.ldf -d \"CN=Certificate Templates,CN=Public Key Services,CN=Services,CN=Configuration,DC=...\" -p onelevel)"}
+	}
+	var entries []winstore.Entry
+	var ts []winstore.Template
+	var errs []string
+	if readStores {
+		list := []string(stores)
+		if len(list) == 0 {
+			list = winstore.DefaultStores
+		}
+		for _, s := range list {
+			es, err := winstore.ReadStore(s)
+			if err != nil {
+				if errors.Is(err, winstore.ErrNotWindows) {
+					return err
+				}
+				errs = append(errs, err.Error())
+			}
+			entries = append(entries, es...)
+		}
+	}
+	for _, p := range templates {
+		f, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		got, err := winstore.ParseLDIF(f)
+		f.Close()
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		if len(got) == 0 {
+			errs = append(errs, p+": no certificate templates in this export")
+		}
+		ts = append(ts, got...)
+	}
+	if *ad {
+		got, err := winstore.ReadAD(e.ctx)
+		if err != nil {
+			return err
+		}
+		ts = append(ts, got...)
+	}
+	host, _ := os.Hostname()
+	scan.ToolVersion = rewrap.Version
+	res := winstore.Combined(host, "Windows certificate stores and AD CS templates", entries, ts, errs, scan.Options{SecrecyYears: *secrecy})
+	return emitCloud(e, res, *format, *out, *failOn)
+}
+
+// loadK8s finds a cluster's settings: the pod's service account, a JSON
+// kubeconfig read directly, or kubectl's view of a YAML one.
+func loadK8s(ctx context.Context, inCluster bool, kubeconfig, kctx string) (*k8sscan.Config, error) {
+	if inCluster {
+		return k8sscan.LoadInCluster()
+	}
+	if kubeconfig != "" {
+		if b, err := os.ReadFile(kubeconfig); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "{") {
+			return k8sscan.ParseKubeconfig(b, kctx)
+		}
+	}
+	return k8sscan.LoadKubectl(ctx, kubeconfig, kctx)
+}
+
 func cmdMisuse(e *env, args []string) error {
 	fs := newFlags(e, "misuse")
 	format := fs.String("format", "", "html, json, sarif or csv (default: summary, or from -o extension)")
@@ -1125,8 +1294,16 @@ func cmdBoard(e *env, args []string) error {
 			fmt.Fprint(e.stderr, sum.String())
 		}
 		return err
+	case "federal-plan":
+		// The OMB M-26-15 migration plan: one row per system with fix or
+		// replace, deadlines, the target date's phase and TLS 1.3.
+		rows, sum := plan.FederalMigrationPlan(results, cfg.Systems, cfg.Vendors, time.Now())
+		if err = plan.WriteMigrationCSV(w, rows); err == nil {
+			fmt.Fprint(e.stderr, sum.String())
+		}
+		return err
 	default:
-		return exitError{exitUsage, "unknown format " + f + " (html, json, csv or federal)"}
+		return exitError{exitUsage, "unknown format " + f + " (html, json, csv, federal or federal-plan)"}
 	}
 	if err == nil && *out != "" {
 		fmt.Fprintf(e.stderr, "%d at risk, %d ready, %d accepted, %d overdue systems → %s\n",
@@ -1166,6 +1343,11 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	var ageIDs, ageRecipients multiFlag
 	fs.Var(&ageIDs, "age-identity", "age identity file (repeatable): current identities to decrypt, and the new one to verify upgrades")
 	fs.Var(&ageRecipients, "age-recipient", "post-quantum age recipient (age1pq1…) or a file of them (repeatable; age policies)")
+	var cmsKeys, cmsRecipients multiFlag
+	fs.Var(&cmsKeys, "cms-key", "PEM private key file (repeatable; cms policies): current RSA or EC keys to decrypt, and the new ML-KEM key to verify")
+	fs.Var(&cmsRecipients, "cms-recipient", "ML-KEM public key or certificate, PEM (repeatable; cms policies)")
+	zipPassFile := fs.String("zip-password-file", "", "file holding the archives' current password (zip policies; or set REWRAP_ZIP_PASSWORD)")
+	zipNewPassFile := fs.String("zip-new-password-file", "", "file holding a new password for the upgraded archives (zip policies; default: keep the current one)")
 	journal := fs.String("journal", "", "progress journal (JSONL) used to resume interrupted runs")
 	replace := fs.Bool("replace-original", false, "delete imported originals after a verified write")
 	headerOnly := fs.Bool("header-only", false, "RWP: rewrite only the header (fast; the data key stays the same, so older copies of each file stay exposed once the old key is broken). Default: re-encrypt with a fresh data key")
@@ -1208,6 +1390,38 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 		}
 		ageRcpts = append(ageRcpts, rs...)
 	}
+	var cmsPrivate []any
+	for _, p := range cmsKeys {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		ks, err := cmsx.ParsePrivateKeys(b)
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		cmsPrivate = append(cmsPrivate, ks...)
+	}
+	var cmsRcpts []cmsx.Recipient
+	for _, p := range cmsRecipients {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rs, err := cmsx.ParseRecipients(b)
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		cmsRcpts = append(cmsRcpts, rs...)
+	}
+	zipPass, err := readSecretFile(*zipPassFile, "REWRAP_ZIP_PASSWORD")
+	if err != nil {
+		return err
+	}
+	zipNewPass, err := readSecretFile(*zipNewPassFile, "")
+	if err != nil {
+		return err
+	}
 	st, err := store.Open(e.ctx, pos[0])
 	if err != nil {
 		return err
@@ -1222,6 +1436,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	}
 	rep, err := migrate.Run(e.ctx, st, cl, migrate.Options{
 		Target: *pol, DryRun: dryRun, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: *keep, HeaderOnly: *headerOnly, AgeIdentities: ageIdentities, AgeRecipients: ageRcpts, Journal: *journal,
+		CMSKeys: cmsPrivate, CMSRecipients: cmsRcpts, ZipPassword: zipPass, ZipNewPassword: zipNewPass,
 		ReplaceOriginal: *replace, Workers: *workers,
 	})
 	if err != nil {
@@ -1560,6 +1775,244 @@ func cmdPGP(e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Created post-quantum OpenPGP key %s\n  signing:    ML-DSA-65 + Ed25519 (v6 key)\n  encryption: ML-KEM-768 + X25519\nPrivate key: %s (keep it safe; it is not passphrase-protected)\nPublic key:  %s\n\nReaders need OpenPGP software with post-quantum support to open messages encrypted to this key.\n",
 		k.Fingerprint, *out, *pubOut)
+	return nil
+}
+
+func cmdCert(e *env, args []string) error {
+	if len(args) == 0 {
+		return exitError{exitUsage, "usage: rewrap cert renew | acm-request | k8s-renew (see rewrap help)"}
+	}
+	switch args[0] {
+	case "renew":
+		return certRenew(e, args[1:])
+	case "acm-request":
+		return certACMRequest(e, args[1:])
+	case "k8s-renew":
+		return certK8sRenew(e, args[1:])
+	}
+	return exitError{exitUsage, "unknown cert command " + args[0] + ": renew, acm-request or k8s-renew"}
+}
+
+func certRenew(e *env, args []string) error {
+	fs := newFlags(e, "cert renew")
+	certFile := fs.String("cert", "", "the certificate in use (PEM): its names are reissued, and it is replaced (a backup is kept)")
+	keyFile := fs.String("key", "", "its private key file, replaced by the new key (a backup is kept)")
+	var domains multiFlag
+	fs.Var(&domains, "domain", "domain name to include (repeatable; default: the names in --cert)")
+	dir := fs.String("acme-directory", certlife.LetsEncrypt, "ACME directory URL: Let's Encrypt by default, or a private CA (step-ca, Pebble)")
+	caFile := fs.String("acme-ca", "", "PEM roots to trust for a private ACME server's own TLS certificate")
+	email := fs.String("email", "", "contact for the ACME account")
+	account := fs.String("account-key", "", "ACME account key file (created if missing; default: in the user config folder)")
+	eabKID := fs.String("eab-kid", "", "external account binding key ID, for CAs that require one")
+	eabFile := fs.String("eab-hmac-file", "", "file holding the external account binding HMAC key")
+	listen := fs.String("http-listen", "", "answer HTTP-01 challenges by listening here (for example :80)")
+	webroot := fs.String("webroot", "", "answer HTTP-01 challenges by writing files under this web server root")
+	keyType := fs.String("key-type", "ecdsa-p256", "new key: "+strings.Join(certlife.KeyTypes, ", "))
+	acmArn := fs.String("acm-arn", "", "also re-import the new certificate into this imported AWS Certificate Manager certificate")
+	region := fs.String("region", "", "AWS region of --acm-arn (default: from the ARN)")
+	timeout := fs.Duration("timeout", 5*time.Minute, "give up after")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	names := []string(domains)
+	var old *x509.Certificate
+	if *certFile != "" {
+		c, err := certlife.ReadCertificate(*certFile)
+		if err != nil {
+			return fmt.Errorf("--cert: %w", err)
+		}
+		old = c
+		if len(names) == 0 {
+			names = certlife.Names(c)
+		}
+	}
+	if len(names) == 0 {
+		return exitError{exitUsage, "cert renew needs --cert or --domain"}
+	}
+	if (*certFile == "") != (*keyFile == "") {
+		return exitError{exitUsage, "--cert and --key go together: the new certificate and key replace both"}
+	}
+	if *account == "" {
+		cfgDir, err := os.UserConfigDir()
+		if err != nil {
+			return err
+		}
+		h := sha256.Sum256([]byte(*dir))
+		*account = filepath.Join(cfgDir, "rewrap", "acme", hex.EncodeToString(h[:8])+".key")
+	}
+	o := certlife.ACMEOptions{Directory: *dir, Email: *email, AccountKey: *account, Domains: names, KeyType: *keyType,
+		HTTPListen: *listen, Webroot: *webroot, Timeout: *timeout, EABKeyID: *eabKID}
+	if *caFile != "" {
+		b, err := os.ReadFile(*caFile)
+		if err != nil {
+			return err
+		}
+		o.CABundle = b
+	}
+	if *eabFile != "" {
+		b, err := os.ReadFile(*eabFile)
+		if err != nil {
+			return err
+		}
+		if o.EABHMAC, err = certlife.DecodeHMAC(string(b)); err != nil {
+			return fmt.Errorf("--eab-hmac-file: %w", err)
+		}
+	}
+	is, err := certlife.IssueACME(e.ctx, o)
+	if err != nil {
+		return err
+	}
+	before := ""
+	if old != nil {
+		before = certlife.KeyName(old) + ", expiring " + old.NotAfter.UTC().Format("2006-01-02") + " -> "
+	}
+	fmt.Fprintf(e.stdout, "Issued %s%s certificate for %s, valid until %s, by %s.\n", before, certlife.KeyName(is.Leaf), strings.Join(names, ", "),
+		is.Leaf.NotAfter.UTC().Format("2006-01-02"), is.Leaf.Issuer.CommonName)
+	if *certFile != "" {
+		backups, err := certlife.Install(*certFile, *keyFile, is)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(e.stdout, "Replaced %s and %s (previous files: %s). Reload the server that uses them.\n", *certFile, *keyFile, strings.Join(backups, ", "))
+	} else {
+		base := strings.ReplaceAll(names[0], "*", "_")
+		if err := os.WriteFile(base+".crt", is.ChainPEM, 0o644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(base+".key", is.KeyPEM, 0o600); err != nil {
+			return err
+		}
+		fmt.Fprintf(e.stdout, "Wrote %s.crt and %s.key.\n", base, base)
+	}
+	if *acmArn != "" {
+		r := *region
+		if r == "" {
+			if parts := strings.Split(*acmArn, ":"); len(parts) > 3 {
+				r = parts[3]
+			}
+		}
+		cfg, err := awsconfig.LoadDefaultConfig(e.ctx, awsconfig.WithRegion(r))
+		if err != nil {
+			return err
+		}
+		d, err := certlife.ReimportACM(e.ctx, acm.NewFromConfig(cfg), *acmArn, is)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(e.stdout, "Re-imported into %s (%s): everything using this ARN now serves the new certificate.\n", *acmArn, d.KeyAlgorithm)
+	}
+	return nil
+}
+
+func certACMRequest(e *env, args []string) error {
+	fs := newFlags(e, "cert acm-request")
+	var domains multiFlag
+	fs.Var(&domains, "domain", "domain name (repeatable; the first is the certificate's main name)")
+	keyType := fs.String("key-type", "ecdsa-p256", "ecdsa-p256, ecdsa-p384, rsa-3072 or rsa-4096")
+	region := fs.String("region", "", "AWS region (default: from the environment)")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	var opts []func(*awsconfig.LoadOptions) error
+	if *region != "" {
+		opts = append(opts, awsconfig.WithRegion(*region))
+	}
+	cfg, err := awsconfig.LoadDefaultConfig(e.ctx, opts...)
+	if err != nil {
+		return err
+	}
+	arn, err := certlife.RequestACM(e.ctx, acm.NewFromConfig(cfg), domains, *keyType)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Requested %s. Create the DNS validation records it lists (aws acm describe-certificate --certificate-arn %s), then point load balancers and distributions at the new ARN.\n", arn, arn)
+	return nil
+}
+
+func certK8sRenew(e *env, args []string) error {
+	fs := newFlags(e, "cert k8s-renew")
+	kctx := fs.String("context", "", "kubeconfig context (default: the current context)")
+	kubeconfig := fs.String("kubeconfig", "", "kubeconfig file")
+	inCluster := fs.Bool("in-cluster", false, "use the pod's service account")
+	ns := fs.String("namespace", "", "the Certificate's namespace")
+	name := fs.String("name", "", "the cert-manager Certificate")
+	alg := fs.String("algorithm", "ECDSA", "RSA, ECDSA or Ed25519")
+	size := fs.Int("size", 256, "RSA bits (at least 2048) or ECDSA curve size (256, 384 or 521)")
+	wait := fs.Duration("wait", 5*time.Minute, "how long to wait for the new certificate")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	if *ns == "" || *name == "" {
+		return exitError{exitUsage, "cert k8s-renew needs --namespace and --name"}
+	}
+	cfg, err := loadK8s(e.ctx, *inCluster, *kubeconfig, *kctx)
+	if err != nil {
+		return err
+	}
+	api, err := k8sscan.NewAPI(cfg)
+	if err != nil {
+		return err
+	}
+	res, err := certlife.RenewCertManager(e.ctx, api, certlife.CertManagerOptions{Namespace: *ns, Name: *name, Algorithm: *alg, Size: *size, Wait: *wait})
+	if err != nil {
+		return err
+	}
+	from := res.Before
+	if from == "" {
+		from = "no certificate"
+	}
+	fmt.Fprintf(e.stdout, "%s/%s reissued: Secret %s went from %s to %s, valid until %s. New keys at every renewal (rotationPolicy: Always).\n",
+		*ns, *name, res.Secret, from, res.After, res.NotAfter.UTC().Format("2006-01-02"))
+	return nil
+}
+
+// readSecretFile reads a password from a file (first line, without its
+// line ending) or, when no file is named, from an environment variable.
+// Passwords are never taken as command-line arguments: those are visible
+// to other users in the process list.
+func readSecretFile(path, envVar string) ([]byte, error) {
+	if path == "" {
+		if envVar != "" {
+			return []byte(os.Getenv(envVar)), nil
+		}
+		return nil, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	line, _, _ := strings.Cut(string(b), "\n")
+	line = strings.TrimSuffix(line, "\r")
+	if line == "" {
+		return nil, fmt.Errorf("%s: empty password", path)
+	}
+	return []byte(line), nil
+}
+
+func cmdCMS(e *env, args []string) error {
+	if len(args) == 0 || args[0] != "keygen" {
+		return exitError{exitUsage, "usage: rewrap cms keygen [--kem ML-KEM-768|ML-KEM-1024] -o name"}
+	}
+	fs := newFlags(e, "cms keygen")
+	out := fs.String("o", "", "writes name.key (private, mode 0600) and name.pub")
+	kemName := fs.String("kem", "ML-KEM-768", "ML-KEM-768 or ML-KEM-1024")
+	if _, err := parse(fs, args[1:]); err != nil {
+		return err
+	}
+	if *out == "" {
+		return exitError{exitUsage, "cms keygen needs -o"}
+	}
+	priv, pub, err := cmsx.GenerateKEMKey(*kemName)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out+".key", priv, 0o600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out+".pub", pub, 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Created %s key pair: %s.key (private) and %s.pub (recipient).\nOpenSSL 3.6+ reads both; to issue a certificate for it, use your CA with the public key.\n", *kemName, *out, *out)
 	return nil
 }
 

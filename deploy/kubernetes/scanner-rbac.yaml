@@ -1,0 +1,50 @@
+# Read-only access for Rewrap's Kubernetes scan (rewrap k8s, or an agent
+# with the source k8s://in-cluster). It can list and read, never change.
+#
+#   kubectl apply -f scanner-rbac.yaml
+#
+# Secrets are read so their certificates and keys can be inventoried; their
+# values never leave the agent, only the kind of key or certificate. To
+# limit the scan to some namespaces, bind the ClusterRole with a RoleBinding
+# in each of them instead of the ClusterRoleBinding below.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rewrap
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rewrap-scanner
+  namespace: rewrap
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: rewrap-scanner
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list"]
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificates"]
+    verbs: ["get", "list"]
+  - apiGroups: ["security.istio.io"]
+    resources: ["peerauthentications"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: rewrap-scanner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: rewrap-scanner
+subjects:
+  - kind: ServiceAccount
+    name: rewrap-scanner
+    namespace: rewrap

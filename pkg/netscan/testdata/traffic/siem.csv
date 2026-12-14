@@ -1,0 +1,2 @@
+time,src,dst,dport,sni,tls_version,tls_keyxchg,tls_enc,ec_curve
+2026-12-01T11:00:00Z,10.2.0.5,203.0.113.40,8443,siem.example.com,TLSv1.3,ECDHE,AES_128_GCM,x25519

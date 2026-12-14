@@ -17,7 +17,7 @@ from .rwp import (
     read_header, rewrap, rewrap_stream,
 )
 
-__version__ = "0.5.1"
+__version__ = "0.6.0"
 
 
 class Client:

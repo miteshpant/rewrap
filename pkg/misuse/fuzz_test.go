@@ -31,3 +31,13 @@ func FuzzCheck(f *testing.F) {
 		}
 	})
 }
+
+// FuzzPolyglot: any Python or Java source is checked without panicking.
+func FuzzPolyglot(f *testing.F) {
+	f.Add([]byte("x = AES.new(b'k', AES.MODE_ECB, iv=b'0')\nrequests.get(u, verify=False)\n"))
+	f.Add([]byte("class A { void checkServerTrusted(X509Certificate[] c, String a) {} }"))
+	f.Fuzz(func(t *testing.T, src []byte) {
+		CheckPython("f.py", src)
+		CheckJava("F.java", src)
+	})
+}

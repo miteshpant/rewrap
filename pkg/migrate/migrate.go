@@ -12,6 +12,7 @@
 package migrate
 
 import (
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"context"
@@ -33,11 +34,13 @@ import (
 
 	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/agex"
+	"github.com/miteshpant/rewrap/pkg/cmsx"
 	"github.com/miteshpant/rewrap/pkg/pgp"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/rwp"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/store"
+	"github.com/miteshpant/rewrap/pkg/zipx"
 )
 
 // Item statuses.
@@ -55,6 +58,8 @@ const (
 	ActionImportPGP  = "import-pgp"
 	ActionUpgradePGP = "upgrade-openpgp"
 	ActionUpgradeAge = "upgrade-age"
+	ActionUpgradeCMS = "upgrade-cms"
+	ActionUpgradeZip = "upgrade-zip"
 	ActionNone       = "none"
 )
 
@@ -73,6 +78,10 @@ type Options struct {
 	KeepOriginal    bool               // openpgp/age policies: write the upgraded copy next to the original (name.pq.gpg)
 	AgeIdentities   []age.Identity     // age policies: current identities to decrypt, and the new one to verify
 	AgeRecipients   []age.Recipient    // age policies: post-quantum (age1pq1) recipients to upgrade to
+	CMSKeys         []any              // cms policies: current private keys to decrypt, and the new ML-KEM key to verify
+	CMSRecipients   []cmsx.Recipient   // cms policies: ML-KEM recipients to upgrade to
+	ZipPassword     []byte             // zip policies: the archives' current password
+	ZipNewPassword  []byte             // zip policies: a new password (default: keep the current one)
 	ReplaceOriginal bool               // delete imported originals after a verified write
 	// HeaderOnly upgrades RWP files by rewriting only the header: fast, but
 	// the data key and payload stay the same, so anyone holding an older copy
@@ -150,6 +159,19 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 			if _, ok := rc.(*age.HybridRecipient); !ok {
 				return nil, fmt.Errorf("migrate: --age-recipient must be post-quantum (age1pq1…)")
 			}
+		}
+	} else if target.EffectiveFormat() == policy.FormatCMS {
+		if len(o.CMSRecipients) == 0 {
+			return nil, fmt.Errorf("migrate: policy %q upgrades CMS messages: pass the ML-KEM public key or certificate (--cms-recipient; cms_recipients on an agent)", o.Target)
+		}
+		for _, rc := range o.CMSRecipients {
+			if rc.Name() != target.KEM {
+				return nil, fmt.Errorf("migrate: policy %q needs %s recipients, --cms-recipient is %s", o.Target, target.KEM, rc.Name())
+			}
+		}
+	} else if target.EffectiveFormat() == policy.FormatZip {
+		if len(o.ZipPassword) == 0 {
+			return nil, fmt.Errorf("migrate: policy %q re-encrypts ZIP archives: pass the current password (--zip-password-file; zip_password_file on an agent)", o.Target)
 		}
 	} else if !o.DryRun {
 		// Fail fast if the target policy cannot be encrypted to.
@@ -273,6 +295,11 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 		it.Status, it.Reason = StatusFailed, err.Error()
 		return it, true
 	}
+	if r.format == policy.FormatZip && bytes.HasPrefix(head, []byte("PK\x03\x04")) {
+		// The detector sees only the first entry; any entry may be encrypted.
+		it.Format = scan.FormatZip
+		return r.planZipUpgrade(ctx, it), true
+	}
 	f := scan.Detect(obj.Key, head, scan.Options{})
 	if f == nil {
 		return it, false
@@ -336,6 +363,9 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 
 	if f.Format == scan.FormatAge && r.format == policy.FormatAge {
 		return r.planAgeUpgrade(ctx, it, head), true
+	}
+	if f.Format == scan.FormatCMS && r.format == policy.FormatCMS {
+		return r.planCMSUpgrade(ctx, it), true
 	}
 	it.Status, it.Action = StatusSkipped, ActionNone
 	it.Reason = "not automated: " + f.Advice
@@ -650,7 +680,7 @@ func (r *runner) verifyPGP(f *os.File, want []byte) error {
 }
 
 func formatName(f string) string {
-	return map[string]string{policy.FormatRWP: "RWP", policy.FormatOpenPGP: "OpenPGP", policy.FormatAge: "age"}[f]
+	return map[string]string{policy.FormatRWP: "RWP", policy.FormatOpenPGP: "OpenPGP", policy.FormatAge: "age", policy.FormatCMS: "CMS", policy.FormatZip: "ZIP"}[f]
 }
 
 // planAgeUpgrade decides what to do with an age file under an age policy.
@@ -727,5 +757,181 @@ func (r *runner) upgradeAge(ctx context.Context, it Item) Item {
 		return fail(it, err)
 	}
 	it.Status, it.Output = StatusDone, r.st.URL(dest)
+	return it
+}
+
+// ---------------------------------------------------------------- CMS
+
+func (r *runner) planCMSUpgrade(ctx context.Context, it Item) Item {
+	if r.o.KeepOriginal {
+		if _, _, err := r.st.ReadHead(ctx, pqName(it.Key), 1); err == nil {
+			it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "post-quantum copy already exists"
+			return it
+		}
+	}
+	it.Action = ActionUpgradeCMS
+	if len(r.o.CMSKeys) == 0 {
+		it.Status, it.Reason = StatusSkipped, "pass the current private key (--cms-key; cms_keys on an agent) to upgrade it"
+		return it
+	}
+	if r.o.DryRun {
+		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
+		return it
+	}
+	return r.written(ctx, r.upgradeCMS(ctx, it))
+}
+
+// readAll reads an object, refusing more than max bytes.
+func (r *runner) readAll(ctx context.Context, key string, max int64) ([]byte, error) {
+	src, err := r.st.Open(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	defer src.Close()
+	b, err := io.ReadAll(io.LimitReader(src, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > max {
+		return nil, fmt.Errorf("larger than %d bytes", max)
+	}
+	return b, nil
+}
+
+// upgradeCMS re-encrypts a CMS message to ML-KEM recipients and replaces it
+// after decrypting the result with the keys given and comparing content.
+func (r *runner) upgradeCMS(ctx context.Context, it Item) Item {
+	data, err := r.readAll(ctx, it.Key, cmsx.MaxSize)
+	if err != nil {
+		return fail(it, err)
+	}
+	m, err := cmsx.Parse(data)
+	if err != nil {
+		return fail(it, err)
+	}
+	if m.PostQuantum() {
+		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "already ML-KEM ("+strings.Join(m.Recipients(), ", ")+")"
+		return it
+	}
+	out, content, err := cmsx.Upgrade(data, r.o.CMSKeys, r.o.CMSRecipients)
+	if err != nil {
+		return fail(it, fmt.Errorf("cms: cannot decrypt with the keys given: %w", err))
+	}
+	nm, err := cmsx.Parse(out)
+	if err != nil || !nm.PostQuantum() {
+		return fail(it, errors.New("verification failed: the new message is not ML-KEM only"))
+	}
+	back, _, err := nm.Decrypt(r.o.CMSKeys)
+	if err != nil {
+		return fail(it, fmt.Errorf("cannot verify the upgraded message: include the new ML-KEM private key in --cms-key (%v); original left untouched", err))
+	}
+	if !bytes.Equal(sha256Sum(back), sha256Sum(content)) {
+		return fail(it, errors.New("verification failed: content differs; original left untouched"))
+	}
+	tmp, err := r.tempFile(it.Key)
+	if err != nil {
+		return fail(it, err)
+	}
+	defer cleanup(tmp)
+	if _, err := tmp.Write(out); err != nil {
+		return fail(it, err)
+	}
+	dest := r.upgradeDest(it.Key)
+	if err := r.replace(ctx, it, dest, tmp); err != nil {
+		return fail(it, err)
+	}
+	it.Status, it.Output = StatusDone, r.st.URL(dest)
+	it.Reason = "was " + strings.Join(m.Recipients(), ", ")
+	return it
+}
+
+func sha256Sum(b []byte) []byte {
+	h := sha256.Sum256(b)
+	return h[:]
+}
+
+// ---------------------------------------------------------------- ZIP
+
+func (r *runner) planZipUpgrade(ctx context.Context, it Item) Item {
+	if r.o.KeepOriginal {
+		if _, _, err := r.st.ReadHead(ctx, pqName(it.Key), 1); err == nil {
+			it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "upgraded copy already exists"
+			return it
+		}
+	}
+	it.Action = ActionUpgradeZip
+	if r.o.DryRun {
+		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
+		return it
+	}
+	return r.written(ctx, r.upgradeZip(ctx, it))
+}
+
+// upgradeZip re-encrypts a ZIP archive's encrypted entries with AES-256 and
+// replaces it after decrypting every entry of the result and comparing
+// content hashes. Archives with no encrypted entries are left alone.
+func (r *runner) upgradeZip(ctx context.Context, it Item) Item {
+	src, err := r.st.Open(ctx, it.Key)
+	if err != nil {
+		return fail(it, err)
+	}
+	in, err := r.tempFile(it.Key)
+	if err != nil {
+		src.Close()
+		return fail(it, err)
+	}
+	defer cleanup(in)
+	size, err := io.Copy(in, src)
+	src.Close()
+	if err != nil {
+		return fail(it, err)
+	}
+	zr, err := zip.NewReader(in, size)
+	if err != nil {
+		return fail(it, fmt.Errorf("zip: %w", err))
+	}
+	newPass := r.o.ZipNewPassword
+	if len(newPass) == 0 {
+		newPass = r.o.ZipPassword
+	}
+	if !zipx.Encrypted(zr) {
+		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "no encrypted entries"
+		return it
+	}
+	if !zipx.NeedsUpgrade(zr) && bytes.Equal(newPass, r.o.ZipPassword) {
+		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "already AES-256"
+		return it
+	}
+	out, err := r.tempFile(it.Key)
+	if err != nil {
+		return fail(it, err)
+	}
+	defer cleanup(out)
+	res, err := zipx.Upgrade(out, in, size, r.o.ZipPassword, newPass)
+	if err != nil {
+		return fail(it, err)
+	}
+	st, err := out.Stat()
+	if err != nil {
+		return fail(it, err)
+	}
+	if err := zipx.Verify(out, st.Size(), newPass, res.Contents); err != nil {
+		return fail(it, fmt.Errorf("verification failed, original left untouched: %w", err))
+	}
+	dest := r.upgradeDest(it.Key)
+	if err := r.replace(ctx, it, dest, out); err != nil {
+		return fail(it, err)
+	}
+	kinds := map[string]int{}
+	for _, k := range res.Before {
+		kinds[k]++
+	}
+	var was []string
+	for k, n := range kinds {
+		was = append(was, fmt.Sprintf("%d %s", n, k))
+	}
+	sort.Strings(was)
+	it.Status, it.Output = StatusDone, r.st.URL(dest)
+	it.Reason = fmt.Sprintf("%d entries re-encrypted with AES-256 (were %s)", res.Upgraded, strings.Join(was, ", "))
 	return it
 }
