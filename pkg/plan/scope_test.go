@@ -93,3 +93,45 @@ func TestScopeCovers(t *testing.T) {
 		}
 	}
 }
+
+// QA SRV-1: a pattern written without its trailing slash claims the folder
+// and what is under it, never a sibling that only shares its name's start.
+func TestBarePrefixStopsAtSeparator(t *testing.T) {
+	ss := []System{
+		{ID: "payroll", Patterns: []string{"/srv/payroll", "tls://pay.example.com", `C:\data\payroll`}},
+		{ID: "hr", Patterns: []string{"/srv/hr/"}},
+	}
+	m := NewScopeMatcher([]string{"payroll"}, nil, ss)
+	for loc, want := range map[string]bool{
+		"/srv/payroll":                          true,
+		"/srv/payroll/keys.pem":                 true,
+		"/srv/payroll/a.zip!inner/key.pem":      true,
+		"/srv/payroll-archive-restricted/s.pem": false,
+		"/srv/payrollX":                         false,
+		"tls://pay.example.com:443":             true,
+		"tls://pay.example.community:443":       false,
+		`C:\data\payroll\k.pfx`:                 true,
+		`C:\data\payroll2\k.pfx`:                false,
+	} {
+		if got := m.Finding(loc, ""); got != want {
+			t.Errorf("Finding(%q) = %v, want %v", loc, got, want)
+		}
+	}
+	for loc, want := range map[string]bool{
+		"/srv":                 true, // payroll is under it
+		"/srv/":                true,
+		"/srv/pay":             false, // beside it, not above it
+		"/srv/payroll-archive": false,
+		"/srv/payroll/sub":     true,
+	} {
+		if got := m.Reaches(loc, ""); got != want {
+			t.Errorf("Reaches(%q) = %v, want %v", loc, got, want)
+		}
+	}
+	if m.Covers("/srv/payroll-archive-restricted", "") {
+		t.Error("Covers a sibling of the scoped folder")
+	}
+	if !m.Covers("/srv/payroll", "") {
+		t.Error("does not cover its own folder")
+	}
+}

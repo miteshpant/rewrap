@@ -235,10 +235,12 @@ func ParseConfig(b []byte) (*Config, error) {
 }
 
 // matches reports whether a location matches a pattern, and how specific
-// the match is (longer patterns win). A pattern without * or ? is a prefix.
+// the match is (longer patterns win). A pattern without * or ? is a prefix
+// that ends at a separator: /srv/payroll claims /srv/payroll and
+// /srv/payroll/keys.pem, never /srv/payroll-archive (QA SRV-1).
 func matches(pattern, loc string) (bool, int) {
 	if !strings.ContainsAny(pattern, "*?") {
-		return strings.HasPrefix(loc, pattern), len(pattern)
+		return prefixAtBoundary(loc, pattern), len(pattern)
 	}
 	var b strings.Builder
 	b.WriteString("^")
@@ -255,6 +257,21 @@ func matches(pattern, loc string) (bool, int) {
 	b.WriteString("$")
 	ok, _ := regexp.MatchString(b.String(), loc)
 	return ok, len(pattern)
+}
+
+// prefixAtBoundary reports whether loc is prefix, or starts with it and
+// goes on with a separator: a path or URL segment (/ or \), a port (:), an
+// archive entry (!), a query or fragment (? #). A prefix that itself ends
+// with a separator needs nothing more.
+func prefixAtBoundary(loc, prefix string) bool {
+	if !strings.HasPrefix(loc, prefix) {
+		return false
+	}
+	if len(loc) == len(prefix) || prefix == "" {
+		return true
+	}
+	const seps = "/\\:!?#"
+	return strings.IndexByte(seps, prefix[len(prefix)-1]) >= 0 || strings.IndexByte(seps, loc[len(prefix)]) >= 0
 }
 
 // Match returns the system a location belongs to (most specific pattern
