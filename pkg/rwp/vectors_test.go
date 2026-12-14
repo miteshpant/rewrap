@@ -177,12 +177,17 @@ func TestHeaderDuplicateKeysRefused(t *testing.T) {
 		`{"v":1,"policy":"a","POLICY":"b"}`,
 		`{"v":1,"recipients":[{"type":"x","type":"y"}]}`,
 		`{"v":1,"meta":{"k":"1","K":"2"}}`,
+		// QA CRYPTO-1: Go folds ſ (long s) to s and K (Kelvin) to k.
+		`{"v":1,"recipients":[{"type":"x"}],"recipientſ":[{"type":"y"}]}`,
+		`{"v":1,"recipientſ":[{"type":"y"}]}`,
+		`{"v":1,"ſalt":"AA=="}`,
+		`{"v":1,"kid":"a","Kid":"b"}`,
 	} {
 		if err := uniqueKeys([]byte(js)); err == nil {
 			t.Errorf("accepted %s", js)
 		}
 	}
-	if err := uniqueKeys([]byte(`{"v":1,"recipients":[{"type":"x"},{"type":"y"}],"meta":{"a":"1","b":"2"}}`)); err != nil {
+	if err := uniqueKeys([]byte(`{"v":1,"recipients":[{"type":"x"},{"type":"y"}],"meta":{"a":"1","b":"2","café":"3"}}`)); err != nil {
 		t.Errorf("a normal header refused: %v", err)
 	}
 }

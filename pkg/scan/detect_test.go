@@ -578,3 +578,19 @@ func TestKeysNamedFromSPKI(t *testing.T) {
 		}
 	}
 }
+
+// QA CRYPTO-1: a Rewrap file whose header Rewrap refuses (here a member
+// name Go would fold onto "recipients") is reported, not left out.
+func TestRefusedRWPHeaderIsReported(t *testing.T) {
+	js := []byte(`{"v":1,"policy":"pq-hybrid","aead":"AES-256-GCM","chunk_size":65536,"salt":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","recipients":[{"type":"X25519"}],"recipientſ":[{"type":"X25519MLKEM768"}]}`)
+	data := append([]byte{'R', 'W', 'P', 0x01}, binary.BigEndian.AppendUint32(nil, uint32(len(js)))...)
+	data = append(append(data, js...), make([]byte, 32+64)...)
+	f := detectRWP("x.rwp", data, Options{})
+	if f == nil {
+		t.Fatal("a refused RWP header was skipped")
+	}
+	f.finalize(Options{})
+	if f.Risk < algo.RiskMedium || !strings.Contains(f.Detail, "header refused") || f.Advice == "" {
+		t.Fatalf("risk %v, detail %q, advice %q", f.Risk, f.Detail, f.Advice)
+	}
+}

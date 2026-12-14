@@ -173,7 +173,11 @@ hybrid signatures: `rewrap sign`).
 
 A reader SHOULD refuse a header whose JSON has two keys in one object that
 differ only in letter case or repeat, more than 1024 recipients, or more than
-256 `meta` entries. A writer MUST refuse an X25519 public key that is not in
+256 `meta` entries. Letter case here is Unicode simple case folding, as some
+JSON decoders match member names to fields: `recipientſ` (with U+017F) and
+`recipients` are the same key to them. A reader SHOULD also refuse a key
+that case folding changes into a different lower-case string, since such a
+key is a known member to one reader and an unknown one to another. A writer MUST refuse an X25519 public key that is not in
 canonical form (top bit set, or not below 2^255 - 19).
 
 ## Compliance

@@ -221,7 +221,14 @@ func detectRWP(_ string, data []byte, o Options) *Finding {
 	}
 	h, err := rwp.ReadHeader(bytes.NewReader(data))
 	if err != nil {
-		return nil
+		// A file that starts as Rewrap's but whose header Rewrap refuses is
+		// reported, never skipped: a header crafted to read differently in
+		// other readers must not make a file vanish from the inventory
+		// (QA CRYPTO-1).
+		f := &Finding{Format: FormatRWP, minRisk: algo.RiskMedium}
+		f.note("header refused: %v", err)
+		f.Advice = "Rewrap cannot read this file's header, and other readers may read it differently. Find out who wrote it; re-encrypt its content from a trusted copy."
+		return f
 	}
 	f := &Finding{Format: FormatRWP, Policy: h.Policy, Migrate: MigrateRewrap}
 	for _, r := range h.Recipients {

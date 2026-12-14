@@ -31,6 +31,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Format constants.
@@ -303,6 +304,25 @@ const (
 	MaxMeta       = 256
 )
 
+// foldKey folds a member name the way encoding/json matches names to
+// fields (each rune to the smallest of its simple fold set), then lower-
+// cases it, so ordinary keys fold to their lower case.
+func foldKey(k string) string {
+	var b strings.Builder
+	for _, r := range k {
+		for {
+			r2 := unicode.SimpleFold(r)
+			if r2 <= r {
+				r = r2
+				break
+			}
+			r = r2
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
+}
+
 // uniqueKeys refuses JSON with two keys in one object that differ at most
 // in letter case.
 func uniqueKeys(js []byte) error {
@@ -325,7 +345,15 @@ func uniqueKeys(js []byte) error {
 				if err != nil {
 					return err
 				}
-				key := strings.ToLower(k.(string))
+				// Go's decoder matches member names to fields under Unicode
+				// case folding ("recipientſ" fills Recipients); a reader that
+				// matches names exactly ignores it (QA CRYPTO-1). Keys are
+				// compared folded as Go folds them, and a key that folding
+				// turns into something lower-casing does not is refused.
+				key := foldKey(k.(string))
+				if key != strings.ToLower(k.(string)) {
+					return fmt.Errorf("key %q is read differently by different JSON readers", k)
+				}
 				if seen[key] {
 					return fmt.Errorf("duplicate key %q", k)
 				}
