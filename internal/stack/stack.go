@@ -65,6 +65,18 @@ type Options struct {
 	ScanDir string // folder the agent scans (default: generated demo data)
 }
 
+// ImageNote says, when an existing installation runs another image than this
+// release's, how to move it to this release; "" when they match or this is a
+// development build. The installation is never upgraded without being asked.
+func ImageNote(installed, version string) string {
+	want := DefaultImage(version)
+	if installed == want || strings.HasSuffix(want, ":latest") {
+		return ""
+	}
+	return fmt.Sprintf("Note: this installation runs %s, not %s like this rewrap.\n"+
+		"      To upgrade it: rewrap up --image %s", installed, want, want)
+}
+
 // Image is the container image an existing installation in dir uses, or "".
 func Image(dir string) string {
 	env, err := readEnv(filepath.Join(dir, ".env"))
@@ -410,8 +422,18 @@ func (c *Client) WaitHealthy(ctx context.Context, timeout time.Duration) error {
 // token file already exists. An agent of that name whose token was lost is
 // replaced.
 func (c *Client) EnsureAgent(ctx context.Context, name, tokenFile string) error {
-	if _, err := os.Stat(tokenFile); err == nil {
-		return nil
+	if b, err := os.ReadFile(tokenFile); err == nil {
+		// A saved token is kept only while the server still accepts it: after
+		// the database was deleted (down -v) or the agent removed, the agent
+		// would otherwise start with a token the server rejects and never
+		// come online.
+		ok, err := c.agentTokenValid(ctx, strings.TrimSpace(string(b)))
+		if err != nil {
+			return fmt.Errorf("checking the saved agent token: %w", err)
+		}
+		if ok {
+			return nil
+		}
 	}
 	var created api.AgentCreated
 	code, err := c.do(ctx, "POST", "/api/v1/agents", map[string]string{"name": name}, &created)
@@ -433,6 +455,23 @@ func (c *Client) EnsureAgent(ctx context.Context, name, tokenFile string) error 
 		return fmt.Errorf("registering the agent: %w", err)
 	}
 	return os.WriteFile(tokenFile, []byte(created.Token+"\n"), 0o600)
+}
+
+// agentTokenValid asks the server whether it accepts an agent token, with a
+// read-only agent request.
+func (c *Client) agentTokenValid(ctx context.Context, token string) (bool, error) {
+	if token == "" {
+		return false, nil
+	}
+	ac := &Client{Base: c.Base, Token: token, HTTP: c.HTTP}
+	code, err := ac.do(ctx, "GET", "/api/v1/agent/policies", nil, nil)
+	switch {
+	case code == http.StatusUnauthorized || code == http.StatusForbidden:
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	return true, nil
 }
 
 // WaitAgent waits until the named agent is online and reports source.

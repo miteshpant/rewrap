@@ -41,6 +41,8 @@ func cmdUp(e *env, args []string) error {
 		// An existing installation keeps its image unless --image is given.
 		if img = stack.Image(*dir); img == "" {
 			img = stack.DefaultImage(rewrap.Version)
+		} else if note := stack.ImageNote(img, rewrap.Version); note != "" {
+			fmt.Fprintln(e.stdout, note)
 		}
 	}
 	s, err := stack.Prepare(stack.Options{Dir: *dir, Image: img, Port: *port, ScanDir: *scanDir})

@@ -216,4 +216,39 @@ func TestUpEndToEnd(t *testing.T) {
 	if len(tok2) == 0 || string(tok1) == string(tok2) {
 		t.Fatal("lost token was not replaced")
 	}
+
+	// A valid saved token is kept as it is.
+	if err := c.EnsureAgent(context.Background(), AgentName, s.TokenFile()); err != nil {
+		t.Fatal(err)
+	}
+	if tok, _ := os.ReadFile(s.TokenFile()); string(tok) != string(tok2) {
+		t.Fatal("a valid token was replaced")
+	}
+
+	// A stale token (the database was deleted with down -v, or the agent
+	// removed, but the token file kept): the server rejects it, so the agent
+	// is registered again instead of waiting forever for it to connect.
+	os.WriteFile(s.TokenFile(), []byte("ra_stale-token-from-an-earlier-database\n"), 0o600)
+	if err := c.EnsureAgent(context.Background(), AgentName, s.TokenFile()); err != nil {
+		t.Fatal(err)
+	}
+	tok3, _ := os.ReadFile(s.TokenFile())
+	if strings.Contains(string(tok3), "stale") || len(strings.TrimSpace(string(tok3))) == 0 {
+		t.Fatalf("stale token kept: %q", tok3)
+	}
+	if ok, err := c.agentTokenValid(context.Background(), strings.TrimSpace(string(tok3))); err != nil || !ok {
+		t.Fatalf("new token not accepted: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestImageNote(t *testing.T) {
+	if n := ImageNote("ghcr.io/miteshpant/rewrap:0.6.0", "v0.7.0"); !strings.Contains(n, "rewrap up --image ghcr.io/miteshpant/rewrap:0.7.0") {
+		t.Errorf("older installation: %q", n)
+	}
+	if n := ImageNote("ghcr.io/miteshpant/rewrap:0.7.0", "v0.7.0"); n != "" {
+		t.Errorf("same version: %q", n)
+	}
+	if n := ImageNote("ghcr.io/miteshpant/rewrap:0.6.0", "dev"); n != "" {
+		t.Errorf("development build: %q", n)
+	}
 }
