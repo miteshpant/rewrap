@@ -43,7 +43,7 @@ formula_dir="$(brew --repository)/Library/Taps/${tap%/*}/homebrew-${tap#*/}/Form
 scripts/homebrew-formula.sh "$version" "$work/SHA256SUMS" |
   sed "s|https://github.com/miteshpant/rewrap/releases/download/$version/|file://$work/dist/|" > "$formula_dir/rewrap.rb"
 brew install "$tap/rewrap"
-rewrap version | grep -q "rewrap $version"
+grep -q "rewrap $version" <<<"$(rewrap version)"
 echo "formula installed"
 
 go build -o "$work/rewrap-server" ./cmd/rewrap-server

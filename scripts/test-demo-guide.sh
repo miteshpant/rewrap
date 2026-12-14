@@ -38,7 +38,7 @@ rewrap traffic kit/pkg/netscan/testdata/traffic -o traffic.html >/dev/null; grep
 
 # 8. AD CS templates.
 out=$(rewrap windows --no-stores --templates kit/pkg/winstore/testdata/templates.ldf); has "$out" "AD CS certificate template" "step 8"
-rewrap windows --no-stores --templates kit/pkg/winstore/testdata/templates.ldf --format json | grep -q '"enrollee_supplies_subject": "yes"' || fail "step 8: ESC1 not flagged"
+grep -q '"enrollee_supplies_subject": "yes"' <<<"$(rewrap windows --no-stores --templates kit/pkg/winstore/testdata/templates.ldf --format json)" || fail "step 8: ESC1 not flagged"
 
 # 9. ZIP.
 mkdir -p zipdemo
