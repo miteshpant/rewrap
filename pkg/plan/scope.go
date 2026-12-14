@@ -165,23 +165,40 @@ func literalPrefix(p string) string {
 	return p
 }
 
-// normalLoc refuses other spellings of a place ("/srv/./x", "/srv//x",
-// "/srv/x/.."): scope decisions compare locations as text.
-func normalLoc(loc string) bool {
-	rest := loc
+func normalLoc(loc string) bool { return NormalLocation(loc) }
+
+// NormalLocation reports whether loc is written in its one normal form, so
+// that it cannot pass as another place when locations are compared as text:
+// no "." or ".." parts and no empty parts ("/srv/./x", "/srv//x" and
+// "/srv/x/.." are refused), a trailing separator allowed. After a
+// scheme://host the path is split on "/"; a local path is split on "/" and,
+// for Windows, "\" too (a UNC path's leading "\\" is allowed).
+func NormalLocation(loc string) bool {
+	rest, seps := loc, "/\\"
 	if i := strings.Index(loc, "://"); i >= 0 {
-		rest = loc[i+3:]
+		rest, seps = loc[i+3:], "/"
 		j := strings.IndexByte(rest, '/')
 		if j < 0 {
-			return true
+			return true // scheme://host alone
 		}
 		rest = rest[j:]
+	} else if strings.HasPrefix(loc, `\\`) {
+		rest = loc[1:] // UNC: \\server\share
 	}
-	body := strings.TrimSuffix(rest, "/")
-	for i, part := range strings.Split(body, "/") {
-		if part == "." || part == ".." || (part == "" && i > 0) {
+	body := strings.TrimRight(rest, seps)
+	if body == "" {
+		return true
+	}
+	start := 0
+	for i := 0; i <= len(body); i++ {
+		if i < len(body) && !strings.ContainsRune(seps, rune(body[i])) {
+			continue
+		}
+		part := body[start:i]
+		if part == "." || part == ".." || (part == "" && start > 0) {
 			return false
 		}
+		start = i + 1
 	}
 	return true
 }

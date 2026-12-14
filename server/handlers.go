@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/plan"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/report"
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -217,29 +218,10 @@ func cleanSources(in []string) []string {
 // any scheme://host. Scope and source checks compare locations as text, so
 // they must refuse other spellings of the same place.
 func cleanLocation(loc string) bool {
-	if loc == "" || strings.ContainsAny(loc, "\x00\\") {
+	if loc == "" || strings.ContainsRune(loc, 0) {
 		return false
 	}
-	rest := loc
-	if i := strings.Index(loc, "://"); i >= 0 {
-		rest = loc[i+3:]
-		if j := strings.IndexByte(rest, '/'); j >= 0 {
-			rest = rest[j:]
-		} else {
-			return true // scheme://host alone
-		}
-	}
-	body := strings.TrimSuffix(rest, "/")
-	if body == "" {
-		return true // "/" or "s3://bucket/"
-	}
-	parts := strings.Split(body, "/")
-	for i, part := range parts {
-		if part == "." || part == ".." || (part == "" && i > 0) {
-			return false
-		}
-	}
-	return true
+	return plan.NormalLocation(loc)
 }
 
 // allowed reports whether loc is one of the agent's sources or inside one.

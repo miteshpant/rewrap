@@ -1039,7 +1039,10 @@ func TestCleanLocation(t *testing.T) {
 	for loc, want := range map[string]bool{
 		"/data": true, "/data/": true, "/": true, "s3://bucket": true, "s3://bucket/": true, "s3://bucket/a/b": true,
 		"/data/./x": false, "/data//x": false, "/data/x/..": false, "/data/x/.": false, "s3://bucket//a": false,
-		"s3://bucket/a/../b": false, "": false, "C:\\data": false,
+		"s3://bucket/a/../b": false, "": false, "a\x00b": false,
+		// Windows: a backslash separates parts too.
+		`C:\data`: true, `C:\ProgramData\Rewrap\demo\`: true, `\\server\share\x`: true,
+		`C:\data\..\secret`: false, `C:\data\.\x`: false, `C:\data\\x`: false, `C:\data/..`: false,
 	} {
 		if got := cleanLocation(loc); got != want {
 			t.Errorf("cleanLocation(%q) = %v, want %v", loc, got, want)
