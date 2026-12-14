@@ -99,13 +99,13 @@ data.
 
 | Step | What gets built | Done when | Status | Result |
 | --- | --- | --- | --- | --- |
-| C1 Independent audit | The review scoped in [audit.md](audit.md) | Report published; every finding has a fix, a regression test and a CHANGELOG note | ⬜ | |
-| C2 Scale and reliability | Load test with 10 million objects and 1,000 agents; high-availability guide; backup and restore | Results and setup published; restore drill repeated each release | ⬜ | |
-| C3 Enterprise access | Permissions per system or business unit, SCIM provisioning, tenants for service providers | Tests for each permission rule; users provisioned through SCIM | ⬜ | |
+| C1 Independent audit | The review scoped in [audit.md](audit.md) | Report published; every finding has a fix, a regression test and a CHANGELOG note | 🟡 | v0.7.0: internal [pre-audit review](pre-audit-review.md) found and fixed 23 issues, each with a test; the independent review is not commissioned yet |
+| C2 Scale and reliability | Load test with 10 million objects and 1,000 agents; high-availability guide; backup and restore | Results and setup published; restore drill repeated each release | ✅ | v0.7.0: 10 million objects from 1,000 agents with no errors in 149 MB ([results](scale.md)); `rewrap-server backup` and `restore`, drilled in CI and before each release; [high availability](high-availability.md) with a failover test in CI |
+| C3 Enterprise access | Permissions per system or business unit, SCIM provisioning, tenants for service providers | Tests for each permission rule; users provisioned through SCIM | 🟡 | v0.7.0: access limited to systems or business units, fail-closed on every route; SCIM 2.0 tested with the request shapes Okta and Entra send; [tenants](msp.md). Still to do: a partner provisioning users from their own identity provider |
 | C4 Support tiers | Published support options with response times | Published | ⬜ | |
-| C5 Ecosystem | CBOM exchange with CBOMkit, Dependency-Track, SIEM apps (Splunk, Microsoft Sentinel), a cloud marketplace listing | Each has a tested example in the docs | ⬜ | |
+| C5 Ecosystem | CBOM exchange with CBOMkit, Dependency-Track, SIEM apps (Splunk, Microsoft Sentinel), a cloud marketplace listing | Each has a tested example in the docs | 🟡 | v0.7.0: round trip with cbomkit-theia and upload to a running Dependency-Track in CI; Splunk app and Sentinel template, with their protocols tested against stand-ins ([integrations](integrations.md)). Still to do: a marketplace listing (needs a seller account) and a live Splunk and Sentinel |
 | C6 Public proof | Two case studies with real teams and one conference talk | Published | ⬜ | |
-| C7 Release v1.0.0 | Compatibility policy for the RWP format, API and CLI | Policy published; v1.0.0 release workflow green | ⬜ | |
+| C7 Release v1.0.0 | Compatibility policy for the RWP format, API and CLI | Policy published; v1.0.0 release workflow green | 🟡 | v0.7.0: [policy](compatibility.md) published and enforced in CI (recorded API and CLI surfaces, pinned format vectors, upgrade test). Still to do: v1.0.0, after the audit |
 
 **Gate C:** the audit report is published and v1.0.0 is released.
 
