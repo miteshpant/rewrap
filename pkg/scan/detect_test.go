@@ -14,6 +14,8 @@ import (
 	"encoding/binary"
 	"encoding/pem"
 	"math/big"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -507,5 +509,35 @@ func TestShortDERCertificate(t *testing.T) {
 	// Trailing bytes after the certificate are tolerated, as before.
 	if f := Detect("tiny.cer", append(der, 0, 0), Options{}); f == nil || f.Format != FormatCertificate {
 		t.Fatalf("with trailing bytes: %+v", f)
+	}
+}
+
+// QA findings SCAN-3 and SCAN-4, on messages made by OpenSSL 3.0
+// (testdata/cms): a signed message's SMIMECapabilities list is not a
+// finding, and ECDH key agreement with OpenSSL's default KDF is found.
+func TestCMSFromOpenSSL(t *testing.T) {
+	read := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join("testdata", "cms", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	with := mustDetect(t, "signed.p7m", read("signed-with-smimecap.p7m"))
+	without := mustDetect(t, "signed.p7m", read("signed-no-smimecap.p7m"))
+	for _, f := range []*Finding{with, without} {
+		if f.Format != FormatCMSSignature || f.Risk != algo.RiskHigh || hasAlgo(f, "3DES") || hasAlgo(f, "RC2") || hasAlgo(f, "DES-CBC") {
+			t.Errorf("signed message: risk %v, algorithms %+v", f.Risk, f.Algorithms)
+		}
+	}
+	ecdh := mustDetect(t, "mail.p7m", read("ecdh-enveloped.p7m"))
+	// Key exchange (not a signature), so the secrecy rule raises it to
+	// critical in a scan, as the CLI shows.
+	keyExchange := false
+	for _, a := range ecdh.Algorithms {
+		keyExchange = keyExchange || (a.Name == "ECDH" && a.Kind == algo.Asymmetric && a.QuantumVulnerable)
+	}
+	if ecdh.Format != FormatCMS || !keyExchange || hasAlgo(ecdh, "ECDSA") {
+		t.Errorf("ECDH enveloped data: risk %v, algorithms %+v", ecdh.Risk, ecdh.Algorithms)
 	}
 }

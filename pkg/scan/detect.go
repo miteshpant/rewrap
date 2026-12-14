@@ -698,6 +698,12 @@ var knownOIDs = func() []oidName {
 	}{
 		{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 1}, "RSA"},
 		{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 7}, "RSA-OAEP"},
+		// ECDH key agreement: X9.63 SHA-1 KDF (OpenSSL's CMS default) and
+		// SEC 1 SHA-2 KDFs, standard and cofactor (QA SCAN-4).
+		{asn1.ObjectIdentifier{1, 3, 133, 16, 840, 63, 0, 2}, "ECDH"},
+		{asn1.ObjectIdentifier{1, 3, 133, 16, 840, 63, 0, 3}, "ECDH"},
+		{asn1.ObjectIdentifier{1, 3, 132, 1, 11, 0}, "ECDH"},
+		{asn1.ObjectIdentifier{1, 3, 132, 1, 14, 0}, "ECDH"},
 		{asn1.ObjectIdentifier{1, 3, 132, 1, 11, 1}, "ECDH"},
 		{asn1.ObjectIdentifier{1, 3, 132, 1, 11, 2}, "ECDH"},
 		{asn1.ObjectIdentifier{1, 3, 132, 1, 11, 3}, "ECDH"},
@@ -777,14 +783,24 @@ func detectCMS(name string, data []byte, o Options) *Finding {
 	head := data[:min(len(data), 32)]
 	if bytes.Contains(head, oidSignedDER) {
 		f := &Finding{Format: FormatCMSSignature, Migrate: MigrateManual, Advice: adviceReanchor}
-		if oidScan(f, data) == 0 {
+		oidScan(f, data)
+		// A signed message encrypts nothing: ciphers in it come from the
+		// SMIMECapabilities attribute, which only lists what the sender
+		// can read, so they are not findings (QA SCAN-3).
+		kept := f.Algorithms[:0]
+		for _, a := range f.Algorithms {
+			if a.Kind == algo.Symmetric {
+				continue
+			}
+			if a.Kind == algo.Asymmetric && a.QuantumVulnerable {
+				a.Kind = algo.Signature // RSA here signs, it does not encrypt
+			}
+			kept = append(kept, a)
+		}
+		f.Algorithms = kept
+		if len(f.Algorithms) == 0 {
 			f.note("algorithms not recognized")
 			f.minRisk = algo.RiskMedium
-		}
-		for i := range f.Algorithms {
-			if f.Algorithms[i].Kind == algo.Asymmetric && f.Algorithms[i].QuantumVulnerable {
-				f.Algorithms[i].Kind = algo.Signature // RSA here signs, it does not encrypt
-			}
 		}
 		return f
 	}
@@ -795,6 +811,21 @@ func detectCMS(name string, data []byte, o Options) *Finding {
 	if oidScan(f, data) == 0 {
 		f.note("algorithms not recognized")
 		f.minRisk = algo.RiskMedium
+	}
+	// In enveloped data an EC public key is the key-agreement key, not a
+	// signature key: with ECDH found, do not also report it as ECDSA.
+	hasECDH := false
+	for _, a := range f.Algorithms {
+		hasECDH = hasECDH || a.Name == "ECDH"
+	}
+	if hasECDH {
+		kept := f.Algorithms[:0]
+		for _, a := range f.Algorithms {
+			if a.Name != "ECDSA" {
+				kept = append(kept, a)
+			}
+		}
+		f.Algorithms = kept
 	}
 	return f
 }
