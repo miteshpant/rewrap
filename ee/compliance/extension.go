@@ -19,12 +19,12 @@ func (*Extension) Name() string { return "compliance" }
 // Register implements server.Extension.
 func (x *Extension) Register(s *server.Server) error {
 	x.s = s
-	s.Route("GET /api/v1/ee/compliance", api.RoleViewer, func(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+	s.RouteScoped("GET /api/v1/ee/compliance", api.RoleViewer, func(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
 		server.WriteJSON(w, 200, Packs())
 	})
-	s.Route("GET /api/v1/ee/compliance/{pack}", api.RoleViewer, x.report)
+	s.RouteScoped("GET /api/v1/ee/compliance/{pack}", api.RoleViewer, x.report)
 	s.Route("GET /api/v1/ee/cbom", api.RoleViewer, x.cbom)
-	s.OnRefresh(func() { x.input() })
+	s.OnRefresh(func() { x.input(nil) })
 	return nil
 }
 
@@ -35,14 +35,34 @@ const CBOMLimit = 1_000_000
 
 // input counts the latest findings by every check, cached until the
 // inventory changes.
-func (x *Extension) input() (Input, error) {
+func (x *Extension) input(p *api.Principal) (Input, error) {
 	ps, err := x.s.Policies()
 	if err != nil {
 		return Input{}, err
 	}
-	v, _, _, err := x.s.Analyze("compliance", "", func(l *server.Latest) (any, error) {
+	sc, err := x.s.ScoperFor(p)
+	if err != nil {
+		return Input{}, err
+	}
+	name := "compliance"
+	if sc != nil {
+		name += "|scope|" + sc.Key()
+	}
+	v, _, _, err := x.s.Analyze(name, "", func(l *server.Latest) (any, error) {
+		var sources []api.ScanSummary
+		i := 0
 		c := Count(func(yield func(scan.Finding) bool) {
 			for r := range l.Results() {
+				src := l.Sources[i]
+				i++
+				if sc != nil {
+					// A scoped report counts their findings, and the
+					// sources that hold some.
+					if r = server.FilterResult(r, sc); len(r.Findings) == 0 {
+						continue
+					}
+				}
+				sources = append(sources, src)
 				for _, f := range r.Findings {
 					if !yield(f) {
 						return
@@ -50,7 +70,7 @@ func (x *Extension) input() (Input, error) {
 				}
 			}
 		})
-		return &counted{c, l.Sources}, nil
+		return &counted{c, sources}, nil
 	})
 	if err != nil {
 		return Input{}, err
@@ -70,7 +90,7 @@ type counted struct {
 }
 
 func (x *Extension) report(w http.ResponseWriter, r *http.Request, p *api.Principal) {
-	in, err := x.input()
+	in, err := x.input(p)
 	if err != nil {
 		server.WriteError(w, 500, err.Error())
 		return

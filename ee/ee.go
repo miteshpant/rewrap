@@ -17,9 +17,11 @@ import (
 	"os"
 	"time"
 
+	"github.com/miteshpant/rewrap/ee/access"
 	"github.com/miteshpant/rewrap/ee/auditx"
 	"github.com/miteshpant/rewrap/ee/compliance"
 	"github.com/miteshpant/rewrap/ee/planning"
+	"github.com/miteshpant/rewrap/ee/scim"
 	"github.com/miteshpant/rewrap/ee/sso"
 	"github.com/miteshpant/rewrap/ee/users"
 	"github.com/miteshpant/rewrap/server"
@@ -33,6 +35,12 @@ type Config struct {
 	AuditForward *auditx.ForwardConfig `json:"audit_forward,omitempty"`
 	// Tickets connects the migration plan to Jira or ServiceNow.
 	Tickets *planning.TicketsConfig `json:"tickets,omitempty"`
+	// Access grants identity-provider groups a role, for the whole
+	// organization or limited to some systems or business units. Used by
+	// single sign-on and SCIM.
+	Access []access.Grant `json:"access,omitempty"`
+	// SCIM lets the identity provider create and remove accounts.
+	SCIM *scim.Config `json:"scim,omitempty"`
 	// LicenseFile is ignored: every feature is free since v0.2.0. It is still
 	// accepted so configuration files written for v0.1.0 keep loading.
 	LicenseFile string `json:"license_file,omitempty"`
@@ -86,8 +94,16 @@ func Extensions(c Config) ([]server.Extension, error) {
 	}
 	u := users.New(users.Config{SessionTTL: ttl, InsecureCookie: c.SecureCookie != nil && !*c.SecureCookie})
 	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, &planning.Extension{Tickets: c.Tickets}}
+	var orgRoles map[string]string
+	grants := append([]access.Grant(nil), c.Access...)
 	if c.SSO != nil {
-		exts = append(exts, sso.New(*c.SSO, u))
+		sc := *c.SSO
+		sc.Access = append(append([]access.Grant(nil), sc.Access...), c.Access...)
+		orgRoles, grants = sc.RoleMap, sc.Access
+		exts = append(exts, sso.New(sc, u))
+	}
+	if c.SCIM != nil {
+		exts = append(exts, scim.New(*c.SCIM, u, orgRoles, grants))
 	}
 	if c.AuditForward != nil {
 		exts = append(exts, &auditx.Forwarder{Config: *c.AuditForward})

@@ -84,6 +84,7 @@ type Server struct {
 	uploads    chan struct{} // limits uploads stored at once
 	sweptAt    atomic.Int64  // when job leases were last swept (unix nanoseconds)
 
+	scopes         ScopeResolver
 	refreshPending atomic.Bool // a refresh of slow views is scheduled
 	warmers        []func()    // keep views fresh (OnRefresh)
 	closed         atomic.Bool
@@ -212,6 +213,7 @@ var migrations = []string{
 	`CREATE INDEX IF NOT EXISTS findings_order ON findings(risk DESC, location)`, // inventory order: stop after the limit
 	`ALTER TABLE scans ADD COLUMN indexed INTEGER NOT NULL DEFAULT 0`,
 	`CREATE INDEX IF NOT EXISTS jobs_lease ON jobs(status, lease_until)`, // sweeping expired leases
+	`ALTER TABLE scans ADD COLUMN host TEXT`,                             // the machine that ran the scan, for access limited to some systems
 }
 
 // searchIndex speeds up inventory search on PostgreSQL with a trigram
@@ -391,6 +393,10 @@ type ctxHandler func(w http.ResponseWriter, r *http.Request, p *api.Principal)
 // Route registers an authenticated route. minRole is a user role, or
 // api.RoleAgent for agent-only routes.
 func (s *Server) Route(pattern, minRole string, h ctxHandler) {
+	s.route(pattern, minRole, false, h)
+}
+
+func (s *Server) route(pattern, minRole string, scoped bool, h ctxHandler) {
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.authenticate(r)
 		if errors.Is(err, ErrForbidden) {
@@ -415,6 +421,19 @@ func (s *Server) Route(pattern, minRole string, h ctxHandler) {
 		} else if api.RoleRank(p.Role) < api.RoleRank(minRole) {
 			writeErr(w, 403, "requires role "+minRole)
 			return
+		}
+		if p.Scope != nil {
+			if !scoped {
+				scopedRefused(w)
+				return
+			}
+			if api.RoleRank(p.Role) > api.RoleRank(api.MaxScopedRole) {
+				p.Role = api.MaxScopedRole // defence in depth: never a scoped admin
+				if api.RoleRank(p.Role) < api.RoleRank(minRole) {
+					writeErr(w, 403, "requires role "+minRole)
+					return
+				}
+			}
 		}
 		h(w, r, p)
 	})

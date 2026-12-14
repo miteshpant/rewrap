@@ -1,0 +1,5 @@
+package scim
+
+import "crypto/rand"
+
+var randRead = rand.Read

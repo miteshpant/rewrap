@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/miteshpant/rewrap/ee/access"
 	"html"
 	"net/http"
 	"strings"
@@ -30,16 +31,20 @@ import (
 
 // Config configures the OIDC client.
 type Config struct {
-	Issuer         string            `json:"issuer"`
-	ClientID       string            `json:"client_id"`
-	ClientSecret   string            `json:"client_secret"`
-	RedirectURL    string            `json:"redirect_url"` // https://rewrap.example.com/auth/oidc/callback
-	Scopes         []string          `json:"scopes,omitempty"`
-	RoleClaim      string            `json:"role_claim,omitempty"` // default "groups"
-	RoleMap        map[string]string `json:"role_map,omitempty"`   // claim value -> viewer|operator|admin
-	DefaultRole    string            `json:"default_role,omitempty"`
-	Admins         []string          `json:"admins,omitempty"` // emails that are always admin (bootstrap)
-	AllowedDomains []string          `json:"allowed_domains,omitempty"`
+	Issuer       string            `json:"issuer"`
+	ClientID     string            `json:"client_id"`
+	ClientSecret string            `json:"client_secret"`
+	RedirectURL  string            `json:"redirect_url"` // https://rewrap.example.com/auth/oidc/callback
+	Scopes       []string          `json:"scopes,omitempty"`
+	RoleClaim    string            `json:"role_claim,omitempty"` // default "groups"
+	RoleMap      map[string]string `json:"role_map,omitempty"`   // claim value -> viewer|operator|admin
+	// Access grants groups a role limited to some systems or business
+	// units (and, without them, an organization-wide role). The top-level
+	// "access" of the team configuration is added here.
+	Access         []access.Grant `json:"access,omitempty"`
+	DefaultRole    string         `json:"default_role,omitempty"`
+	Admins         []string       `json:"admins,omitempty"` // emails that are always admin (bootstrap)
+	AllowedDomains []string       `json:"allowed_domains,omitempty"`
 	// EmailVerifiedClaim names the boolean claim that must be true for the
 	// email address to be trusted. Default "email_verified". Microsoft Entra
 	// ID sends none: add the optional claim xms_edov (email domain owner
@@ -83,6 +88,9 @@ func (s *SSO) Register(srv *server.Server) error {
 		if !users.ValidRole(r) {
 			return fmt.Errorf("sso: role_map: invalid role %q", r)
 		}
+	}
+	if err := access.Validate(s.cfg.Access); err != nil {
+		return fmt.Errorf("sso: %w", err)
 	}
 	if s.cfg.DefaultRole != "" && !users.ValidRole(s.cfg.DefaultRole) {
 		return fmt.Errorf("sso: invalid default_role %q", s.cfg.DefaultRole)
@@ -202,7 +210,7 @@ func (s *SSO) callback(w http.ResponseWriter, r *http.Request) {
 		page(w, http.StatusForbidden, "Your email domain is not allowed to sign in.")
 		return
 	}
-	role := s.role(email, claims)
+	role, scope := s.role(email, claims)
 	if role == "" {
 		// The identity provider no longer grants a role: revoke what the
 		// account already has (sessions and API tokens), not just this sign-in.
@@ -211,7 +219,7 @@ func (s *SSO) callback(w http.ResponseWriter, r *http.Request) {
 		page(w, http.StatusForbidden, "Your account is not assigned a Rewrap role. Ask an administrator.")
 		return
 	}
-	u, err := s.users.Upsert(idt.Issuer+"|"+idt.Subject, email, name, role)
+	u, err := s.users.UpsertAccess(idt.Issuer+"|"+idt.Subject, email, name, role, scope)
 	if err != nil {
 		page(w, 500, "Could not create your account.")
 		return
@@ -243,11 +251,13 @@ func (s *SSO) domainAllowed(email string) bool {
 	return false
 }
 
-// role picks the highest role granted by the admin list or the role claim.
-func (s *SSO) role(email string, claims map[string]any) string {
+// role picks the access granted by the admin list or the role claim: the
+// highest organization-wide role, or else the scoped grants (see
+// ee/access).
+func (s *SSO) role(email string, claims map[string]any) (string, *api.Scope) {
 	for _, a := range s.cfg.Admins {
 		if strings.EqualFold(a, email) {
-			return api.RoleAdmin
+			return api.RoleAdmin, nil
 		}
 	}
 	var values []string
@@ -261,13 +271,7 @@ func (s *SSO) role(email string, claims map[string]any) string {
 			}
 		}
 	}
-	best := s.cfg.DefaultRole
-	for _, v := range values {
-		if r, ok := s.cfg.RoleMap[v]; ok && api.RoleRank(r) > api.RoleRank(best) {
-			best = r
-		}
-	}
-	return best
+	return access.Resolve(values, s.cfg.RoleMap, s.cfg.Access, s.cfg.DefaultRole)
 }
 
 // isTrue accepts a JSON boolean true, or the strings "true" and "1" that

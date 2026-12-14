@@ -33,10 +33,13 @@ var exposures = map[string]int{"": 10, "internal": 10, "backup": 15, "third-part
 // System is a group of assets with one owner, such as an application, a
 // backup set or a set of endpoints.
 type System struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Owner          string `json:"owner,omitempty"`
-	Team           string `json:"team,omitempty"`           // support group, for routing tickets
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Owner string `json:"owner,omitempty"`
+	Team  string `json:"team,omitempty"` // support group, for routing tickets
+	// BusinessUnit groups systems for access: a person can be limited to
+	// the systems of some business units.
+	BusinessUnit   string `json:"business_unit,omitempty"`
 	Classification string `json:"classification,omitempty"` // public, internal, confidential, restricted
 	SecrecyYears   int    `json:"secrecy_years,omitempty"`  // how long the data must stay secret; default from classification
 	Exposure       string `json:"exposure,omitempty"`       // internet, third-party, backup, internal
@@ -521,6 +524,10 @@ type SystemStatus struct {
 	SharedAtRisk int `json:"shared_at_risk,omitempty"`
 	// Critical counts its findings at risk whose risk is critical.
 	Critical int `json:"critical"`
+	// ByRisk and QuantumVulnerable count all its findings, as a scan's
+	// summary does.
+	ByRisk            map[string]int `json:"by_risk,omitempty"`
+	QuantumVulnerable int            `json:"quantum_vulnerable"`
 }
 
 // Totals summarize the plan.
@@ -671,6 +678,13 @@ func BuildSeq(results iter.Seq[*scan.Result], systems []System, exceptions []Exc
 				it.System, it.Owner = sys.ID, sys.Owner
 				st = status[sys.ID]
 				st.Findings++
+				if st.ByRisk == nil {
+					st.ByRisk = map[string]int{}
+				}
+				st.ByRisk[f.Risk.String()]++
+				if f.QuantumVulnerable {
+					st.QuantumVulnerable++
+				}
 				for _, o := range m.Shared {
 					it.SharedWith = append(it.SharedWith, o.ID)
 					sharedSeen[o.ID] = true

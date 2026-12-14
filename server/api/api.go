@@ -37,7 +37,21 @@ type Principal struct {
 	Name  string `json:"name"`
 	Role  string `json:"role"`
 	Email string `json:"email,omitempty"`
+	// Scope, when set, limits the principal to some systems (applications)
+	// and business units; nil is the whole organization.
+	Scope *Scope `json:"scope,omitempty"`
 }
+
+// Scope limits a person to the systems listed by ID and those of the listed
+// business units (see the migration plan's systems).
+type Scope struct {
+	Systems       []string `json:"systems,omitempty"`
+	BusinessUnits []string `json:"business_units,omitempty"`
+}
+
+// MaxScopedRole is the highest role a scoped person can hold: administering
+// the server is organization-wide by nature.
+const MaxScopedRole = RoleOperator
 
 // Actor is how a principal is recorded in the audit log: the display name
 // (which users control) plus the immutable ID, so names cannot be spoofed.

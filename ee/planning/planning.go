@@ -45,12 +45,13 @@ func (x *Extension) Register(s *server.Server) error {
 	if x.Now == nil {
 		x.Now = time.Now
 	}
-	s.Route("GET /api/v1/ee/plan", api.RoleViewer, x.plan)
-	s.Route("GET /api/v1/ee/plan/config", api.RoleViewer, x.getConfig)
+	s.SetScopeResolver(x.resolveScope)
+	s.RouteScoped("GET /api/v1/ee/plan", api.RoleViewer, x.plan)
+	s.RouteScoped("GET /api/v1/ee/plan/config", api.RoleViewer, x.getConfig)
 	s.Route("PUT /api/v1/ee/plan/config", api.RoleAdmin, x.putConfig)
 	s.Route("POST /api/v1/ee/plan/cbom", api.RoleOperator, x.importCBOM)
 	s.Route("POST /api/v1/ee/plan/owners", api.RoleAdmin, x.importOwners)
-	s.Route("GET /api/v1/ee/trends", api.RoleViewer, x.trends)
+	s.RouteScoped("GET /api/v1/ee/trends", api.RoleViewer, x.trends)
 	s.Route("GET /api/v1/ee/tickets", api.RoleViewer, x.ticketsStatus)
 	s.Route("POST /api/v1/ee/tickets/sync", api.RoleOperator, x.ticketsSync)
 	s.Route("GET /api/v1/ee/tickets/settings", api.RoleAdmin, x.ticketsSettings)
@@ -59,7 +60,7 @@ func (x *Extension) Register(s *server.Server) error {
 	s.Route("POST /api/v1/ee/tickets/test", api.RoleAdmin, x.testTickets)
 	s.OnRefresh(func() {
 		if c, err := x.config(); err == nil {
-			x.planView(c, x.Now())
+			x.planView(c, x.Now(), nil)
 		}
 		x.s.Heavy(func() { x.BuildTrends(90) })
 	})
@@ -74,12 +75,13 @@ func (x *Extension) config() (*plan.Config, error) {
 	return plan.ParseConfig([]byte(v))
 }
 
-func (x *Extension) getConfig(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+func (x *Extension) getConfig(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
 	c, err := x.config()
 	if err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
 	}
+	_, c = x.scopeFor(p, c) // a scoped person sees their systems only
 	server.WriteJSON(w, 200, c)
 }
 
@@ -229,10 +231,18 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 		return
 	}
 	now := x.Now()
+	m, c := x.scopeFor(p, c)
 	key := configKey(c, now)
+	if m != nil {
+		key += "|scope|" + m.Key()
+	}
 	format := r.URL.Query().Get("format")
 	switch format {
 	case "federal", "federal-plan", "federal-plan-summary", "federal-summary":
+		if m != nil {
+			server.WriteError(w, 403, "federal reports cover the whole organization: not available to people whose access is limited to some applications")
+			return
+		}
 		x.federal(w, p, c, key, format)
 		return
 	case "csv":
@@ -246,7 +256,7 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 				lerr = err
 				return
 			}
-			pl = plan.BuildSeq(l.Results(), c.Systems, c.Exceptions, now, plan.BuildOptions{MaxItems: CSVItems}, c.Vendors...)
+			pl = plan.BuildSeq(inScope(l.Results(), m), c.Systems, c.Exceptions, now, plan.BuildOptions{MaxItems: CSVItems}, c.Vendors...)
 			lerr = l.Err
 		})
 		if lerr != nil {
@@ -259,7 +269,7 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 		plan.CSV(w, pl)
 		return
 	}
-	v, at, stale, err := x.planView(c, now)
+	v, at, stale, err := x.planView(c, now, m)
 	if err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
@@ -269,7 +279,9 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 	if pl.Organization == "" {
 		pl.Organization, _ = x.s.Setting("org_name") // named in the setup guide
 	}
-	if pl.Trend, err = x.trend(); err != nil {
+	if m != nil {
+		pl.Trend = nil // the organization's trend: see /api/v1/ee/trends for theirs
+	} else if pl.Trend, err = x.trend(); err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
 	}
@@ -284,9 +296,13 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 }
 
 // planView is the migration plan, cached per inventory and configuration.
-func (x *Extension) planView(c *plan.Config, now time.Time) (any, time.Time, bool, error) {
-	return x.s.Analyze("plan", configKey(c, now), func(l *server.Latest) (any, error) {
-		return plan.BuildSeq(l.Results(), c.Systems, c.Exceptions, now, plan.BuildOptions{MaxItems: PlanItems}, c.Vendors...), nil
+func (x *Extension) planView(c *plan.Config, now time.Time, m *plan.ScopeMatcher) (any, time.Time, bool, error) {
+	name := "plan"
+	if m != nil {
+		name += "|scope|" + m.Key()
+	}
+	return x.s.Analyze(name, configKey(c, now), func(l *server.Latest) (any, error) {
+		return plan.BuildSeq(inScope(l.Results(), m), c.Systems, c.Exceptions, now, plan.BuildOptions{MaxItems: PlanItems}, c.Vendors...), nil
 	})
 }
 

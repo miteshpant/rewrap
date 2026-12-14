@@ -58,6 +58,7 @@ func main() {
 	auditKey := flag.String("audit-key", os.Getenv("REWRAP_AUDIT_KEY_FILE"), "file holding the audit log key (default: <db>.audit-key; required with PostgreSQL)")
 	cert := flag.String("tls-cert", os.Getenv("REWRAP_TLS_CERT"), "TLS certificate (PEM); serve HTTPS when set")
 	key := flag.String("tls-key", os.Getenv("REWRAP_TLS_KEY"), "TLS private key (PEM)")
+	tenantsFile := flag.String("tenants", os.Getenv("REWRAP_TENANTS"), "serve several organizations, each with its own database, from this JSON file (see docs/msp.md); --db is then unused")
 	keepScans := flag.Int("keep-scans", envInt("REWRAP_KEEP_SCANS", 100), "scans kept per source (older ones are deleted); each holds its full result")
 	version := flag.Bool("version", false, "print the version")
 	flag.Parse()
@@ -66,22 +67,35 @@ func main() {
 		return
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	s, err := server.New(server.Config{DBPath: *db, AuditKeyFile: *auditKey, AdminToken: os.Getenv("REWRAP_ADMIN_TOKEN"), DisableAdminToken: os.Getenv("REWRAP_DISABLE_ADMIN_TOKEN") == "1", KeepScans: *keepScans, Logger: log})
-	if err != nil {
-		log.Error("start", "err", err)
-		os.Exit(1)
+	var handler http.Handler
+	if *tenantsFile != "" {
+		r, err := openTenants(*tenantsFile, log)
+		if err != nil {
+			log.Error("tenants", "err", err)
+			os.Exit(1)
+		}
+		defer r.Close()
+		handler = r
 	}
-	defer s.Close()
-	if err := loadExtensions(s); err != nil {
-		log.Error("extensions", "err", err)
-		os.Exit(1)
-	}
-	if tok := s.GeneratedAdminToken(); tok != "" {
-		fmt.Fprintf(os.Stderr, "\n  Admin token (shown once, stored hashed): %s\n  Set REWRAP_ADMIN_TOKEN to choose your own.\n\n", tok)
+	if handler == nil {
+		s, err := server.New(server.Config{DBPath: *db, AuditKeyFile: *auditKey, AdminToken: os.Getenv("REWRAP_ADMIN_TOKEN"), DisableAdminToken: os.Getenv("REWRAP_DISABLE_ADMIN_TOKEN") == "1", KeepScans: *keepScans, Logger: log})
+		if err != nil {
+			log.Error("start", "err", err)
+			os.Exit(1)
+		}
+		defer s.Close()
+		if err := loadExtensions(s); err != nil {
+			log.Error("extensions", "err", err)
+			os.Exit(1)
+		}
+		if tok := s.GeneratedAdminToken(); tok != "" {
+			fmt.Fprintf(os.Stderr, "\n  Admin token (shown once, stored hashed): %s\n  Set REWRAP_ADMIN_TOKEN to choose your own.\n\n", tok)
+		}
+		handler = s.Handler()
 	}
 
 	// Uploads of large scans are slow but bounded; idle connections are not kept forever.
-	hs := &http.Server{Addr: *addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
+	hs := &http.Server{Addr: *addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 5 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 1 << 20}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -92,6 +106,7 @@ func main() {
 		hs.Shutdown(shut)
 	}()
 	log.Info("rewrap-server listening", "addr", *addr, "tls", *cert != "", "version", rewrap.Version)
+	var err error
 	if *cert != "" {
 		err = hs.ListenAndServeTLS(*cert, *key)
 	} else {

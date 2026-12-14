@@ -47,6 +47,10 @@ function toast(msg) {
 }
 
 function can(role) { return me && RANK[me.role] >= RANK[role]; }
+// A person limited to some applications sees only theirs; organization-wide
+// exports are not offered to them.
+function scoped() { return !!(me && me.scope); }
+function scopeText(sc) { return [...(sc.systems || []), ...(sc.business_units || []).map(u => u + ' (business unit)')].join(', ') || 'no applications'; }
 function ago(iso) {
   if (!iso) return 'never';
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -354,14 +358,14 @@ const views = {
       h('div', { class: 'actions' },
         h('button', { class: 'btn primary', onclick: () => openBlob('/api/v1/ee/plan?format=html') }, 'Board report'),
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/plan?format=csv', 'rewrap-plan.csv') }, 'CSV'),
-        h('button', { class: 'btn', title: 'Inventory of quantum-vulnerable cryptography in the fields OMB M-23-02 asks of federal agencies', onclick: async () => {
+        scoped() ? null : h('button', { class: 'btn', title: 'Inventory of quantum-vulnerable cryptography in the fields OMB M-23-02 asks of federal agencies', onclick: async () => {
           try {
             const r = await api('GET', '/api/v1/ee/plan?format=federal-summary');
             if (!confirm('Federal inventory (OMB M-23-02)\n\n' + r.text + '\nDownload the CSV?')) return;
             download('/api/v1/ee/plan?format=federal', 'quantum-vulnerable-inventory.csv');
           } catch (e) { toast(e.message); }
         } }, 'Federal inventory'),
-        h('button', { class: 'btn', title: 'Migration plan in the terms of OMB M-26-15: fix or replace, deadlines and phases, TLS 1.3', onclick: async () => {
+        scoped() ? null : h('button', { class: 'btn', title: 'Migration plan in the terms of OMB M-26-15: fix or replace, deadlines and phases, TLS 1.3', onclick: async () => {
           try {
             const r = await api('GET', '/api/v1/ee/plan?format=federal-plan-summary');
             if (!confirm('Federal migration plan (OMB M-26-15)\n\n' + r.text + '\nDownload the CSV?')) return;
@@ -585,7 +589,7 @@ const views = {
       h('div', { class: 'actions' },
         h('button', { class: 'btn', onclick: () => openBlob(`/api/v1/ee/compliance/${sel}?format=html`) }, 'Printable report'),
         h('button', { class: 'btn', onclick: () => download(`/api/v1/ee/compliance/${sel}`, `rewrap-${sel}.json`) }, 'JSON'),
-        h('button', { class: 'btn primary', onclick: () => download('/api/v1/ee/cbom', 'rewrap-cbom.cdx.json') }, 'Download CBOM'))));
+        scoped() ? null : h('button', { class: 'btn primary', onclick: () => download('/api/v1/ee/cbom', 'rewrap-cbom.cdx.json') }, 'Download CBOM'))));
     v.append(h('div', { class: 'packs' }, packs.map(p => h('button', { class: 'card pack' + (p.id === sel ? ' active' : ''), onclick: () => { location.hash = '#/compliance?pack=' + p.id; } },
       h('strong', {}, p.title), h('div', { class: 'muted', style: 'font-size:12.5px' }, p.reference)))));
     v.append(h('div', { class: 'card', style: 'margin-top:12px' }, h('div', { class: 'legend' },
@@ -1052,7 +1056,7 @@ async function start() {
   } catch (_) { showLogin(); return; }
   document.getElementById('login').hidden = true;
   document.getElementById('app').hidden = false;
-  document.getElementById('me').textContent = `${me.name} · ${me.role}`;
+  document.getElementById('me').textContent = `${me.name} · ${me.role}` + (me.scope ? ` · limited to ${scopeText(me.scope)}` : '');
   document.querySelectorAll('.side a').forEach(el => {
     el.hidden = (el.dataset.role && !can(el.dataset.role)) || (el.dataset.ext && !hasExt(el.dataset.ext));
   });

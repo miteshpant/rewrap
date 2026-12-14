@@ -58,6 +58,7 @@ nav:
   - Control plane: control-plane.md
   - High availability and backups: high-availability.md
   - Scale and performance: scale.md
+  - Tenants for service providers: msp.md
   - CI integration: ci.md
   - Integrations: integrations.md
   - Team features (SSO, compliance, audit): team-features.md

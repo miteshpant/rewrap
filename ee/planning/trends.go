@@ -64,7 +64,10 @@ type Trends struct {
 const dateLayout = "2006-01-02"
 
 // BuildTrends computes the last days days of history, up to now.
-func (x *Extension) BuildTrends(days int) (*Trends, error) {
+func (x *Extension) BuildTrends(days int) (*Trends, error) { return x.buildTrends(days, nil) }
+
+// buildTrends is BuildTrends for the systems m holds (nil: all).
+func (x *Extension) buildTrends(days int, m *plan.ScopeMatcher) (*Trends, error) {
 	if days < 1 || days > 730 {
 		return nil, fmt.Errorf("days must be between 1 and 730")
 	}
@@ -100,6 +103,9 @@ func (x *Extension) BuildTrends(days int) (*Trends, error) {
 	t := &Trends{Days: days, From: first, To: now.Format(dateLayout), Points: []TrendPoint{}, Systems: []SystemTrend{}}
 	sysIdx := map[string]int{}
 	for _, s := range c.Systems {
+		if m != nil && !m.Has(s.ID) {
+			continue
+		}
 		sysIdx[s.ID] = len(t.Systems)
 		t.Systems = append(t.Systems, SystemTrend{ID: s.ID, Name: s.Name, Owner: s.Owner, Points: []SystemPoint{}})
 	}
@@ -148,10 +154,16 @@ func (x *Extension) BuildTrends(days int) (*Trends, error) {
 		}
 		p := TrendPoint{Date: day, Score: scan.Score(scan.Summary{ByRisk: sum.byRisk}), Progress: percent(sum.ready, sum.ready+sum.atRisk+sum.excepted),
 			AtRisk: sum.atRisk, Critical: sum.byRisk[algo.RiskCritical.String()], QuantumVulnerable: sum.qv, Owned: sum.owned, Sources: len(latest)}
+		if m != nil {
+			p = x.scopedPoint(day, latest, cfg, exKey, m)
+		}
 		t.Points = append(t.Points, p)
 		prev = &p
 		prevSys = map[string]SystemPoint{}
 		for _, sys := range c.Systems {
+			if _, ok := sysIdx[sys.ID]; !ok {
+				continue
+			}
 			st := sum.sys[sys.ID]
 			if st == nil || (st.findings == 0 && !st.sharedSeen) {
 				continue // not scanned yet: no point, rather than a false zero
@@ -191,7 +203,16 @@ func (x *Extension) trends(w http.ResponseWriter, r *http.Request, p *api.Princi
 	}
 	var t *Trends
 	var err error
-	x.s.Heavy(func() { t, err = x.BuildTrends(days) })
+	var m *plan.ScopeMatcher
+	if p.Scope != nil {
+		c, cerr := x.config()
+		if cerr != nil {
+			server.WriteError(w, 500, cerr.Error())
+			return
+		}
+		m, _ = x.scopeFor(p, c)
+	}
+	x.s.Heavy(func() { t, err = x.buildTrends(days, m) })
 	if err != nil {
 		server.WriteError(w, 400, err.Error())
 		return
@@ -235,6 +256,8 @@ type tally struct {
 
 type sysTally struct {
 	findings, atRisk, critical int
+	ready, excepted, owned, qv int
+	byRisk                     map[string]int
 	sharedSeen                 bool
 }
 
@@ -256,6 +279,16 @@ func (t *tally) add(o *tally) {
 		d.findings += s.findings
 		d.atRisk += s.atRisk
 		d.critical += s.critical
+		d.ready += s.ready
+		d.excepted += s.excepted
+		d.owned += s.owned
+		d.qv += s.qv
+		if d.byRisk == nil {
+			d.byRisk = map[string]int{}
+		}
+		for k, v := range s.byRisk {
+			d.byRisk[k] += v
+		}
 		d.sharedSeen = d.sharedSeen || s.sharedSeen
 	}
 }
@@ -281,7 +314,12 @@ func (x *Extension) tally(key, scanID string, c *plan.Config, active []plan.Exce
 	}
 	for _, st := range pl.Systems {
 		if st.Findings > 0 || !st.NoEvidence {
-			tl.sys[st.System.ID] = &sysTally{findings: st.Findings, atRisk: st.AtRisk, critical: st.Critical, sharedSeen: !st.NoEvidence && st.Findings == 0}
+			owned := 0
+			if st.System.Owner != "" {
+				owned = st.AtRisk
+			}
+			tl.sys[st.System.ID] = &sysTally{findings: st.Findings, atRisk: st.AtRisk, critical: st.Critical, sharedSeen: !st.NoEvidence && st.Findings == 0,
+				ready: st.Ready, excepted: st.Excepted, owned: owned, qv: st.QuantumVulnerable, byRisk: st.ByRisk}
 		}
 	}
 	x.tallyMu.Lock()
@@ -330,4 +368,41 @@ func percent(n, d int) int {
 		return 0
 	}
 	return n * 100 / d
+}
+
+// scopedPoint is a day of the trend counted over the systems in scope.
+func (x *Extension) scopedPoint(day string, latest map[string]string, cfg, exKey string, m *plan.ScopeMatcher) TrendPoint {
+	p := TrendPoint{Date: day}
+	byRisk := map[string]int{}
+	ready, excepted := 0, 0
+	for _, id := range latest {
+		x.tallyMu.Lock()
+		tl := x.tallies[id+"|"+cfg+"|"+exKey]
+		x.tallyMu.Unlock()
+		if tl == nil {
+			continue
+		}
+		counted := false
+		for sid, st := range tl.sys {
+			if !m.Has(sid) || st.findings == 0 {
+				continue
+			}
+			counted = true
+			p.AtRisk += st.atRisk
+			p.Critical += st.critical
+			p.Owned += st.owned
+			p.QuantumVulnerable += st.qv
+			ready += st.ready
+			excepted += st.excepted
+			for k, v := range st.byRisk {
+				byRisk[k] += v
+			}
+		}
+		if counted {
+			p.Sources++
+		}
+	}
+	p.Score = scan.Score(scan.Summary{ByRisk: byRisk})
+	p.Progress = percent(ready, ready+p.AtRisk+excepted)
+	return p
 }

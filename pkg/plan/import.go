@@ -47,6 +47,7 @@ var columnAliases = map[string][]string{
 	"app":            {"application", "app", "application_name", "app_name", "system", "business_service", "service", "application_service", "u_application", "business_application", "service_offering"},
 	"owner":          {"owner", "owned_by", "application_owner", "business_owner", "technical_owner", "it_owner", "managed_by", "assigned_to", "contact", "owner_email"},
 	"team":           {"team", "support_group", "assignment_group", "group", "managed_by_group"},
+	"business_unit":  {"business_unit", "businessunit", "bu", "u_business_unit", "division", "department"},
 	"classification": {"classification", "data_classification", "u_data_classification", "sensitivity", "data_sensitivity"},
 	"exposure":       {"exposure", "u_exposure", "environment_exposure", "network_exposure", "internet_facing"},
 	"target_date":    {"target_date", "migration_date", "due_date"},
@@ -109,7 +110,7 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 	}
 	res := &Imported{Columns: map[string]string{}}
 	idx := map[string]int{}
-	for _, role := range []string{"app", "owner", "team", "classification", "exposure", "target_date", "notes", "status", "fisma_id", "fips199", "hva", "hosting", "os", "platform", "pqc_support"} {
+	for _, role := range []string{"app", "owner", "team", "business_unit", "classification", "exposure", "target_date", "notes", "status", "fisma_id", "fips199", "hva", "hosting", "os", "platform", "pqc_support"} {
 		explicit := map[string]string{"app": o.AppColumn, "owner": o.OwnerColumn, "team": o.TeamColumn}[role]
 		i, name, err := pick(explicit, role)
 		if err != nil {
@@ -221,6 +222,9 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 			if strings.EqualFold(s.Owner, owner) {
 				owners[id][owner]++
 			}
+		}
+		if bu := get(row, idx["business_unit"]); bu != "" && s.BusinessUnit == "" {
+			s.BusinessUnit = bu
 		}
 		if team := get(row, idx["team"]); team != "" && s.Team == "" {
 			s.Team = team
@@ -644,6 +648,9 @@ func Merge(c *Config, imported []System, source string) (merged *Config, added, 
 			}
 			if s.Exposure == "" {
 				s.Exposure = old.Exposure
+			}
+			if s.BusinessUnit == "" {
+				s.BusinessUnit = old.BusinessUnit // access set by hand stays
 			}
 			updated++
 		} else {

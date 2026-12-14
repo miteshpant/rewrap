@@ -43,22 +43,22 @@ func (s *Server) routes() {
 	})
 
 	// Users.
-	s.Route("GET /api/v1/me", api.RoleViewer, func(w http.ResponseWriter, _ *http.Request, p *api.Principal) { writeJSON(w, 200, p) })
-	s.Route("GET /api/v1/overview", api.RoleViewer, s.overview)
-	s.Route("GET /api/v1/setup", api.RoleViewer, s.getSetup)
+	s.RouteScoped("GET /api/v1/me", api.RoleViewer, func(w http.ResponseWriter, _ *http.Request, p *api.Principal) { writeJSON(w, 200, p) })
+	s.RouteScoped("GET /api/v1/overview", api.RoleViewer, s.overview)
+	s.RouteScoped("GET /api/v1/setup", api.RoleViewer, s.getSetup)
 	s.Route("PUT /api/v1/setup", api.RoleAdmin, s.putSetup)
-	s.Route("GET /api/v1/agents", api.RoleViewer, s.listAgents)
+	s.RouteScoped("GET /api/v1/agents", api.RoleViewer, s.listAgents)
 	s.Route("POST /api/v1/agents", api.RoleAdmin, s.createAgent)
 	s.Route("DELETE /api/v1/agents/{id}", api.RoleAdmin, s.deleteAgent)
-	s.Route("GET /api/v1/jobs", api.RoleViewer, s.listJobs)
-	s.Route("POST /api/v1/jobs", api.RoleOperator, s.createJob)
-	s.Route("POST /api/v1/jobs/{id}/cancel", api.RoleOperator, s.cancelJob)
-	s.Route("GET /api/v1/scans", api.RoleViewer, s.listScans)
+	s.RouteScoped("GET /api/v1/jobs", api.RoleViewer, s.listJobs)
+	s.RouteScoped("POST /api/v1/jobs", api.RoleOperator, s.createJob)
+	s.RouteScoped("POST /api/v1/jobs/{id}/cancel", api.RoleOperator, s.cancelJob)
+	s.RouteScoped("GET /api/v1/scans", api.RoleViewer, s.listScans)
 	s.Route("POST /api/v1/scans/import", api.RoleOperator, s.importScan)
-	s.Route("GET /api/v1/scans/{id}", api.RoleViewer, s.getScan)
-	s.Route("GET /api/v1/scans/{id}/report", api.RoleViewer, s.scanReport)
-	s.Route("GET /api/v1/inventory", api.RoleViewer, s.inventory)
-	s.Route("GET /api/v1/policies", api.RoleViewer, s.getPolicies)
+	s.RouteScoped("GET /api/v1/scans/{id}", api.RoleViewer, s.getScan)
+	s.RouteScoped("GET /api/v1/scans/{id}/report", api.RoleViewer, s.scanReport)
+	s.RouteScoped("GET /api/v1/inventory", api.RoleViewer, s.inventory)
+	s.RouteScoped("GET /api/v1/policies", api.RoleViewer, s.getPolicies)
 	s.Route("PUT /api/v1/policies", api.RoleAdmin, s.putPolicies)
 	s.Route("GET /api/v1/audit", api.RoleAdmin, s.listAudit)
 	s.Route("GET /api/v1/audit/verify", api.RoleAdmin, func(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
@@ -156,8 +156,13 @@ func (s *Server) agents() ([]api.Agent, error) {
 	return out, rows.Err()
 }
 
-func (s *Server) listAgents(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
-	as, err := s.agents()
+func (s *Server) listAgents(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
+	sc, err := s.ScoperFor(p)
+	if err != nil {
+		writeErr(w, 403, err.Error())
+		return
+	}
+	as, err := s.visibleAgents(sc)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -245,22 +250,17 @@ func (s *Server) job(id string) (api.Job, error) {
 	return scanJob(s.db.QueryRow(`SELECT `+jobCols+` FROM jobs j LEFT JOIN agents a ON a.id = j.agent_id WHERE j.id = ?`, id))
 }
 
-func (s *Server) listJobs(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
+func (s *Server) listJobs(w http.ResponseWriter, r *http.Request, p *api.Principal) {
 	s.sweepIfDue()
-	rows, err := s.db.Query(`SELECT ` + jobCols + ` FROM jobs j LEFT JOIN agents a ON a.id = j.agent_id ORDER BY j.created DESC LIMIT 200`)
+	sc, err := s.ScoperFor(p)
+	if err != nil {
+		writeErr(w, 403, err.Error())
+		return
+	}
+	out, err := s.visibleJobs(sc, 200)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
-	}
-	defer rows.Close()
-	out := []api.Job{}
-	for rows.Next() {
-		j, err := scanJob(rows)
-		if err != nil {
-			writeErr(w, 500, err.Error())
-			return
-		}
-		out = append(out, j)
 	}
 	writeJSON(w, 200, out)
 }
@@ -292,6 +292,22 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request, p *api.Princi
 	if !allowed(in.Location, src) {
 		writeErr(w, 400, fmt.Sprintf("location %q is not one of the agent's sources %v", in.Location, src))
 		return
+	}
+	if sc, err := s.ScoperFor(p); err != nil {
+		writeErr(w, 403, err.Error())
+		return
+	} else if sc != nil {
+		// Scanning reads a source: something in it must be the person's.
+		// Planning and migrating change it: all of it must be.
+		host := s.agentHost(in.AgentID)
+		if in.Kind == api.JobScan && !sc.Reaches(in.Location, host) {
+			writeErr(w, 403, "this location is not in your applications")
+			return
+		}
+		if in.Kind != api.JobScan && !sc.Covers(in.Location, host) {
+			writeErr(w, 403, "you can plan or migrate only locations that belong wholly to your applications; "+in.Location+" holds other applications' data")
+			return
+		}
 	}
 	if in.Kind == api.JobMigrate && !canMigrate {
 		writeErr(w, 400, "this agent does not allow migrations (set allow_migrate in its config)")
@@ -335,6 +351,16 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request, p *api.Princi
 
 func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request, p *api.Principal) {
 	id := r.PathValue("id")
+	if sc, err := s.ScoperFor(p); err != nil {
+		writeErr(w, 403, err.Error())
+		return
+	} else if sc != nil {
+		j, err := s.job(id)
+		if err != nil || !sc.Reaches(j.Location, s.agentHost(j.AgentID)) {
+			writeErr(w, 404, "no such job")
+			return
+		}
+	}
 	res, err := s.db.Exec(`UPDATE jobs SET status = ?, finished = ? WHERE id = ? AND status = ?`, api.StatusCancelled, now(), id, api.StatusQueued)
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -627,9 +653,9 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 		return "", err
 	}
 	defer tx.Rollback()
-	_, err = tx.Exec(`INSERT INTO scans(id, job_id, agent_id, location, finished, score, objects, findings, qv, critical, high, result, errors, assessment, summary, indexed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
+	_, err = tx.Exec(`INSERT INTO scans(id, job_id, agent_id, location, finished, score, objects, findings, qv, critical, high, result, errors, assessment, summary, indexed, host) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)`,
 		id, j.ID, j.AgentID, j.Location, fin.UTC().Format(time.RFC3339Nano), res.Score, sm.Objects, sm.Findings, sm.QuantumVulnerable,
-		sm.ByRisk["critical"], sm.ByRisk["high"], string(b), sm.Errors, res.Assessment, string(sumJSON))
+		sm.ByRisk["critical"], sm.ByRisk["high"], string(b), sm.Errors, res.Assessment, string(sumJSON), res.Host)
 	if err != nil {
 		return "", err
 	}
@@ -740,7 +766,19 @@ func scanSummary(row interface{ Scan(...any) error }) (api.ScanSummary, error) {
 	return x, err
 }
 
-func (s *Server) listScans(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+func (s *Server) listScans(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
+	if sc, err := s.ScoperFor(p); err != nil {
+		writeErr(w, 403, err.Error())
+		return
+	} else if sc != nil {
+		out, err := s.scopedScans(sc)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 200, out)
+		return
+	}
 	rows, err := s.db.Query(`SELECT ` + scanCols + ` FROM scans s LEFT JOIN agents a ON a.id = s.agent_id ORDER BY s.finished DESC LIMIT 500`)
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -788,6 +826,23 @@ func (s *Server) loadSummary(id string) (scan.Summary, error) {
 	return res.Summary, nil
 }
 
+// scanFor loads a scan for a principal: whole, or filtered to their scope
+// (and not found when it holds nothing of theirs).
+func (s *Server) scanFor(id string, p *api.Principal) (*scan.Result, error) {
+	sc, err := s.ScoperFor(p)
+	if err != nil {
+		return nil, err
+	}
+	if sc == nil {
+		return s.loadScan(id)
+	}
+	res, err := s.scopedScan(id, sc)
+	if errors.Is(err, errOutOfScope) {
+		return nil, sql.ErrNoRows
+	}
+	return res, err
+}
+
 // loadSummaries reads the summaries of many scans in a few queries.
 func (s *Server) loadSummaries(ids []string) (map[string]scan.Summary, error) {
 	out := make(map[string]scan.Summary, len(ids))
@@ -830,8 +885,8 @@ func (s *Server) loadSummaries(ids []string) (map[string]scan.Summary, error) {
 	return out, nil
 }
 
-func (s *Server) getScan(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
-	res, err := s.loadScan(r.PathValue("id"))
+func (s *Server) getScan(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	res, err := s.scanFor(r.PathValue("id"), p)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeErr(w, 404, "no such scan")
 		return
@@ -842,8 +897,8 @@ func (s *Server) getScan(w http.ResponseWriter, r *http.Request, _ *api.Principa
 	writeJSON(w, 200, res)
 }
 
-func (s *Server) scanReport(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
-	res, err := s.loadScan(r.PathValue("id"))
+func (s *Server) scanReport(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	res, err := s.scanFor(r.PathValue("id"), p)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeErr(w, 404, "no such scan")
 		return
@@ -903,14 +958,32 @@ func (s *Server) latestScans() ([]api.ScanSummary, []string, error) {
 	return out, ids, rows.Err()
 }
 
-func (s *Server) overview(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+func (s *Server) overview(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
 	s.sweepIfDue()
-	latest, ids, err := s.latestScans()
+	if sc, err := s.ScoperFor(p); err != nil {
+		writeErr(w, 403, err.Error())
+		return
+	} else if sc != nil {
+		s.scopedOverview(w, sc)
+		return
+	}
+	ov, err := s.Overview()
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	ov := api.Overview{Assessment: scan.AssessmentNone, ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, Latest: latest, Trend: []api.TrendPoint{}}
+	writeJSON(w, 200, ov)
+}
+
+// Overview is the whole organization's overview (an MSP's summary of a
+// tenant uses it too).
+func (s *Server) Overview() (api.Overview, error) {
+	var ov api.Overview
+	latest, ids, err := s.latestScans()
+	if err != nil {
+		return ov, err
+	}
+	ov = api.Overview{Assessment: scan.AssessmentNone, ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, Latest: latest, Trend: []api.TrendPoint{}}
 	if ov.Latest == nil {
 		ov.Latest = []api.ScanSummary{}
 	}
@@ -923,8 +996,7 @@ func (s *Server) overview(w http.ResponseWriter, _ *http.Request, _ *api.Princip
 	}
 	sums, err := s.loadSummaries(ids)
 	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
+		return ov, err
 	}
 	for _, id := range ids {
 		sm := sums[id]
@@ -979,10 +1051,15 @@ func (s *Server) overview(w http.ResponseWriter, _ *http.Request, _ *api.Princip
 		}
 	}
 	s.db.QueryRow(`SELECT COUNT(*) FROM jobs WHERE status IN (?, ?)`, api.StatusQueued, api.StatusRunning).Scan(&ov.JobsActive)
-	writeJSON(w, 200, ov)
+	return ov, nil
 }
 
-func (s *Server) inventory(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
+func (s *Server) inventory(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	sc, err := s.ScoperFor(p)
+	if err != nil {
+		writeErr(w, 403, err.Error())
+		return
+	}
 	q := r.URL.Query()
 	minRisk := algo.RiskNone
 	if v := q.Get("risk"); v != "" {
@@ -1024,6 +1101,10 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request, _ *api.Princi
 	}
 	if v := strings.ToLower(q.Get("q")); v != "" {
 		where, args = append(where, `f.search LIKE ? ESCAPE '\'`), append(args, "%"+likeEscape(v)+"%")
+	}
+	if sc != nil {
+		s.scopedInventory(w, r, sc, where, args)
+		return
 	}
 	rows, err := s.db.Query(`SELECT f.data FROM findings f WHERE `+strings.Join(where, " AND ")+
 		` ORDER BY f.risk DESC, f.location LIMIT 5000`, args...)
