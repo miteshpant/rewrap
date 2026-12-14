@@ -218,6 +218,9 @@ func Upgrade(dst io.Writer, src io.ReaderAt, size int64, oldPassword, newPasswor
 	if err != nil {
 		return nil, err
 	}
+	if err := CheckLayout(src, size, zr); err != nil {
+		return nil, err
+	}
 	if len(newPassword) == 0 {
 		newPassword = oldPassword
 	}

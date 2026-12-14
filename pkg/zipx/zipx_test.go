@@ -242,3 +242,46 @@ func TestContentHashStreamsAndChecksSize(t *testing.T) {
 		t.Error("a wrong CRC passed")
 	}
 }
+
+// QA MIG-7: archives with bytes outside their entries are refused; normal
+// ones, ZIP64 included, pass.
+func TestCheckLayout(t *testing.T) {
+	build := func(n int, comment string) []byte {
+		var b bytes.Buffer
+		zw := zip.NewWriter(&b)
+		for i := range n {
+			w, _ := zw.Create(fmt.Sprintf("f%d", i))
+			fmt.Fprintf(w, "content %d", i)
+		}
+		zw.SetComment(comment)
+		zw.Close()
+		return b.Bytes()
+	}
+	check := func(data []byte) error {
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return err
+		}
+		return CheckLayout(bytes.NewReader(data), int64(len(data)), zr)
+	}
+	a, b := build(3, "hello"), build(2, "")
+	for name, data := range map[string][]byte{
+		"plain":   a,
+		"empty":   build(0, ""),
+		"zip64":   build(70000, ""), // more than 65535 entries: ZIP64 end records
+		"comment": build(1, "a comment"),
+	} {
+		if err := check(data); err != nil {
+			t.Errorf("%s refused: %v", name, err)
+		}
+	}
+	for name, data := range map[string][]byte{
+		"concatenated": append(append([]byte{}, a...), b...),
+		"trailing":     append(append([]byte{}, a...), "TRAILING"...),
+		"prepended":    append([]byte("STUB"), a...),
+	} {
+		if err := check(data); !errors.Is(err, ErrLayout) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
