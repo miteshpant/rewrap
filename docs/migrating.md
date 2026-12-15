@@ -18,10 +18,21 @@ whole content (a wrong ZIP password, corrupt data) still show up only in
 | --- | --- |
 | `--policy P` | Target policy (default `pq-hybrid`) |
 | `--keyring file` | Keys able to open the old files and the key for the new policy |
-| `--pgp-key file` | OpenPGP private key for importing `.gpg`/`.pgp` messages (passphrase in `$REWRAP_PGP_PASSPHRASE`) |
+| `--pgp-key file` | OpenPGP private key (repeatable): to import `.gpg`/`.pgp` messages, or the old and new keys of an OpenPGP upgrade (passphrase in `$REWRAP_PGP_PASSPHRASE`) |
+| `--pgp-recipient file` | Post-quantum OpenPGP public key to upgrade to (repeatable; `openpgp-pq`) |
+| `--age-identity file` | age identities (repeatable): the current ones and the new one, to verify (`age-pq`) |
+| `--age-recipient R` | Post-quantum age recipient `age1pq1…` or a file of them (repeatable; `age-pq`) |
+| `--cms-key file` | PEM private keys (repeatable): the current ones and the new ML-KEM key, to verify (`cms-pq`) |
+| `--cms-recipient file` | ML-KEM public key or certificate (repeatable; `cms-pq`) |
+| `--zip-password-file file` | The archives' current password (`zip-aes256`; or `$REWRAP_ZIP_PASSWORD`) |
+| `--zip-new-password-file file` | A new password for the upgraded archives (default: keep the current one) |
+| `--keep-original` | OpenPGP, age, CMS and ZIP upgrades: write the upgraded copy next to the original (`name.pq.gpg`) instead of replacing it |
+| `--allow-fewer-recipients` | Let an upgrade encrypt to fewer recipients than the original had |
 | `--journal file` | Record progress; a rerun skips what is done |
 | `--replace-original` | Delete imported originals after a verified write |
 | `--header-only` | RWP: rewrite only the header instead of re-encrypting (see below) |
+| `--workers N` | Objects migrated at once (default 4) |
+| `--yes` | Do not ask for confirmation (`migrate`) |
 | `--json` | Machine-readable report |
 
 ## Choose a path
@@ -40,9 +51,10 @@ fits your data:
 3. **Use RWP with hybrid keys** when applications should encrypt by policy and
    stay crypto-agile, with X25519 + ML-KEM-768 keys in a Rewrap keyring.
 
-CMS (S/MIME) files are detected and reported today. In-place upgrades to
-post-quantum CMS (RFC 9629) will follow once an independent implementation
-can verify the output.
+CMS (S/MIME) messages are upgraded in place to ML-KEM recipients (RFC 9629)
+with the `cms-pq` policy ([below](#upgrading-cms-smime-messages-in-place)).
+Few programs read the result yet, so keep the originals (`--keep-original`)
+until yours do.
 
 RWP is an open format: the specification is CC-BY-4.0, four independent
 implementations (Go, Python, TypeScript, Java) read it and are checked
@@ -56,6 +68,9 @@ per file.
 | RWP below the target policy | **Re-encryption** with a fresh data key under the target policy (default), or a header-only rewrap with `--header-only` |
 | RWP already compliant | Skipped |
 | OpenPGP message, key supplied | Decrypted and re-encrypted as RWP next to the original (`<name>.rwp`) |
+| OpenPGP, age, CMS or ZIP file under a policy of its own format (`openpgp-pq`, `age-pq`, `cms-pq`, `zip-aes256`) | Upgraded in the same format: see the sections below |
+| Symbolic link, FIFO, socket or device inside a tree | Not followed or read; listed as skipped |
+| Staging file left by an interrupted run (`.rewrap-<digits>`) | Listed as skipped: check it and delete it |
 | Everything else | Reported with advice (rotate keys, reissue certificates, re-encrypt manually) |
 
 ## Old copies and "harvest now, decrypt later"
@@ -109,7 +124,10 @@ backups and previous object versions of data that must stay secret.
   file is reported, "already exists: not overwritten"), and an original is
   deleted only if it is unchanged. On Linux a replaced file is swapped in
   atomically and swapped back if the original changed at that moment.
-  Symlinks are refused, and setuid, setgid and sticky bits are kept.
+  A file reached through a symbolic link is not replaced, and setuid,
+  setgid and sticky bits are kept. Inside a tree, links are not followed
+  and are listed as skipped; a location that is itself a link to a single
+  file is followed, and the file it points to is migrated.
 - An OpenPGP, age or CMS file is not upgraded to fewer recipients than it
   had (people would lose access): such files are reported unless you pass
   `--allow-fewer-recipients`. The same key given twice is refused. Every
@@ -132,6 +150,11 @@ backups and previous object versions of data that must stay secret.
   any other.
 - A program holding a file open while it is replaced keeps reading the old
   copy until it reopens it.
+- A replaced file gets a new modification time, on purpose: its content
+  changed, and backup and sync tools that compare size and time (rsync's
+  default, for example) must copy it again. With the old time kept, a
+  re-encrypted file of the same size would look unchanged to them, and
+  their copy would stay on the old key.
 - Extended attributes the migrating user may not set (some `security.*`
   and `trusted.*` attributes, when not running as root) are not copied to
   the new file, and this is not reported. Migrate as a user that may set

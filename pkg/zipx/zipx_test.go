@@ -285,3 +285,23 @@ func TestCheckLayout(t *testing.T) {
 		}
 	}
 }
+
+// QA MIG-16: an entry in a compression method Rewrap cannot verify is
+// reported as such, not as a wrong password.
+func TestUnsupportedMethodIsNotAWrongPassword(t *testing.T) {
+	in := zipCryptoArchive(t, "pw", map[string][]byte{"a.bin": []byte("bzip2 data, really")}, nil)
+	// Mark the stored entry as BZip2 (method 12) in the local header
+	// (method at offset 8) and the central directory (offset 10).
+	for i := 0; i+12 < len(in); i++ {
+		switch string(in[i : i+4]) {
+		case "PK\x03\x04":
+			in[i+8] = 12
+		case "PK\x01\x02":
+			in[i+10] = 12
+		}
+	}
+	_, err := Upgrade(io.Discard, bytes.NewReader(in), int64(len(in)), []byte("pw"), nil)
+	if !errors.Is(err, ErrMethod) || errors.Is(err, ErrPassword) {
+		t.Fatalf("got %v, want an unsupported method error", err)
+	}
+}

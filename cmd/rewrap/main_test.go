@@ -856,3 +856,35 @@ func TestDecryptOutputFailureLeavesNoPlaintext(t *testing.T) {
 		}
 	}
 }
+
+// QA MIG-16: an OpenPGP message without integrity protection (MDC) is
+// refused with a plain explanation, not as a key problem.
+func TestPGPWithoutMDCIsExplained(t *testing.T) {
+	gpg, err := exec.LookPath("gpg")
+	if err != nil {
+		t.Skip("gpg not installed")
+	}
+	dir := t.TempDir()
+	home := filepath.Join(dir, "g")
+	os.Mkdir(home, 0o700)
+	t.Cleanup(func() { exec.Command("gpgconf", "--homedir", home, "--kill", "gpg-agent").Run() })
+	g := func(args ...string) {
+		c := exec.Command(gpg, append([]string{"--homedir", home, "-q", "--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--trust-model", "always"}, args...)...)
+		c.Dir = dir
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Skipf("gpg %v: %v %s", args, err, out)
+		}
+	}
+	g("--quick-gen-key", "t <t@example.com>", "rsa2048", "encr,sign", "never")
+	g("-a", "-o", "sec.asc", "--export-secret-keys", "t@example.com")
+	os.WriteFile(filepath.Join(dir, "m"), []byte("legacy"), 0o600)
+	data := filepath.Join(dir, "data")
+	os.Mkdir(data, 0o700)
+	g("--rfc2440", "--cipher-algo", "CAST5", "-e", "-r", "t@example.com", "-o", "data/old.gpg", "m")
+	kr := filepath.Join(dir, "k.json")
+	cli(t, "", "keygen", "--keyring", kr)
+	r := cli(t, "", "migrate", "--yes", "--keyring", kr, "--pgp-key", filepath.Join(dir, "sec.asc"), data)
+	if r.code == 0 || !strings.Contains(r.stdout, "no integrity protection") {
+		t.Fatalf("message without MDC: %+v", r)
+	}
+}

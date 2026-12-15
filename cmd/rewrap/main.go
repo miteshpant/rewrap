@@ -522,7 +522,7 @@ func cmdEncrypt(e *env, args []string) error {
 func cmdDecrypt(e *env, args []string) error {
 	fs := newFlags(e, "decrypt")
 	c := addCommon(fs)
-	out := fs.String("o", "", "output file (default stdout)")
+	out := fs.String("o", "", "output file, written only if the whole file decrypts (default stdout, which streams: on a damaged file the chunks verified so far are written before the error, so check the exit code)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -1368,7 +1368,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	replace := fs.Bool("replace-original", false, "delete imported originals after a verified write")
 	fewer := fs.Bool("allow-fewer-recipients", false, "let an upgrade encrypt to fewer recipients than the original (off: such files are refused)")
 	headerOnly := fs.Bool("header-only", false, "RWP: rewrite only the header (fast; the data key stays the same, so older copies of each file stay exposed once the old key is broken). Default: re-encrypt with a fresh data key")
-	keep := fs.Bool("keep-original", false, "openpgp policies: write the post-quantum copy next to the original (name.pq.gpg) instead of replacing it")
+	keep := fs.Bool("keep-original", false, "openpgp, age, cms and zip policies: write the upgraded copy next to the original (name.pq.gpg) instead of replacing it")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	jsonOut := fs.Bool("json", false, "print the migration report as JSON")
 	workers := fs.Int("workers", 4, "concurrent objects")

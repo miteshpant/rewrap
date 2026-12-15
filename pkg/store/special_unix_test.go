@@ -70,3 +70,28 @@ func TestSymlinkedRootKeepsGivenPath(t *testing.T) {
 		t.Fatal("the link itself was replaced")
 	}
 }
+
+// QA MIG-16: links and special files inside a tree are walked as skipped
+// entries with a reason, so a migration can report them; their targets are
+// not read.
+func TestWalkReportsLinksAndSpecialFiles(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "a.rwp"), []byte("x"), 0o644)
+	os.Symlink(filepath.Join(dir, "a.rwp"), filepath.Join(dir, "link.rwp"))
+	os.Symlink(filepath.Join(dir, "missing"), filepath.Join(dir, "dangling.rwp"))
+	fifo := syscall.Mkfifo(filepath.Join(dir, "pipe.gpg"), 0o644) == nil
+	st, _ := OpenFS(dir)
+	got := map[string]string{}
+	st.Walk(context.Background(), func(o Object) error { got[o.Key] = o.Skip; return nil })
+	if got["a.rwp"] != "" {
+		t.Errorf("regular file skipped: %q", got["a.rwp"])
+	}
+	for _, k := range []string{"link.rwp", "dangling.rwp"} {
+		if !strings.Contains(got[k], "symbolic link") {
+			t.Errorf("%s: %q, want a skipped symbolic link", k, got[k])
+		}
+	}
+	if fifo && !strings.Contains(got["pipe.gpg"], "not a regular file") {
+		t.Errorf("FIFO: %q", got["pipe.gpg"])
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -36,4 +37,24 @@ func TestImportTakesOriginalsAccess(t *testing.T) {
 			t.Errorf("import owner %d:%d, want the original's", sys.Uid, sys.Gid)
 		}
 	}
+}
+
+// QA MIG-16: a link inside a tree is listed as skipped, not passed over
+// silently, and its target is migrated only under its own name.
+func TestLinksAreReportedAsSkipped(t *testing.T) {
+	f := setup(t)
+	os.Symlink(filepath.Join(f.root, "backups/2019.rwp"), filepath.Join(f.root, "link.rwp"))
+	rep, err := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range rep.Items {
+		if it.Key == "link.rwp" {
+			if it.Status != StatusSkipped || !strings.Contains(it.Reason, "symbolic link") {
+				t.Fatalf("link: %+v", it)
+			}
+			return
+		}
+	}
+	t.Fatalf("link not reported: %+v", rep.Items)
 }

@@ -43,6 +43,9 @@ const MaxEntry = 4 << 30
 // ErrPassword means the password does not open an entry.
 var ErrPassword = errors.New("zip: wrong password")
 
+// ErrMethod means an entry uses a compression method Rewrap cannot verify.
+var ErrMethod = errors.New("zip: compression method not supported")
+
 // Result counts entries by what happened to them.
 type Result struct {
 	Upgraded int               // re-encrypted with AES-256
@@ -193,7 +196,7 @@ func contentHash(name string, data []byte, method uint16, size uint64, crc uint3
 		defer fr.Close()
 		r = fr
 	default:
-		return [32]byte{}, fmt.Errorf("zip: %s: compression method %d is not supported (only stored and deflated entries can be verified)", name, method)
+		return [32]byte{}, fmt.Errorf("%w: %s uses compression method %d (only stored and deflated entries can be verified); not changed", ErrMethod, name, method)
 	}
 	h, c := sha256.New(), crc32.NewIEEE()
 	n, err := io.Copy(io.MultiWriter(h, c), io.LimitReader(r, int64(min(size, math.MaxInt64-1))+1))
@@ -257,7 +260,7 @@ func Upgrade(dst io.Writer, src io.ReaderAt, size int64, oldPassword, newPasswor
 		}
 		sum, err := contentHash(f.Name, data, method, f.UncompressedSize64, f.CRC32, kind == KindZipCrypto || f.CRC32 != 0)
 		if err != nil {
-			if kind == KindZipCrypto {
+			if kind == KindZipCrypto && !errors.Is(err, ErrMethod) {
 				// ZipCrypto checks the password with one byte: a wrong one
 				// passes 1 time in 256 and shows up here instead.
 				return nil, fmt.Errorf("%w, or the entry is corrupt (%v)", ErrPassword, err)

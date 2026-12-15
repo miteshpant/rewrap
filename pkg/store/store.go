@@ -17,6 +17,10 @@ type Object struct {
 	// unreadable directory). Scans count them as errors so coverage gaps are
 	// visible instead of silently skipped.
 	Err error
+	// Skip, when set, says why a walked entry was not examined: a symbolic
+	// link or special file inside a tree. Scans pass over it; migrations
+	// report it, so nothing in the tree is left out silently.
+	Skip string
 	// Leftover marks a staging file of an interrupted Rewrap run (see
 	// IsStagingName). Scans read it like any other file; migrations report
 	// it instead of changing it.

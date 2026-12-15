@@ -100,8 +100,11 @@ func (s *FS) Walk(ctx context.Context, fn func(Object) error) error {
 		}
 		rel, _ := filepath.Rel(s.root, p)
 		key := filepath.ToSlash(rel)
+		if d.Type()&fs.ModeSymlink != 0 {
+			return fn(Object{Key: key, Skip: "symbolic link: not followed (name the file it points to, to include it)"})
+		}
 		if !d.Type().IsRegular() {
-			return nil // links and special files
+			return fn(Object{Key: key, Skip: "not a regular file (FIFO, socket or device): not read"})
 		}
 		leftover := false
 		if IsStagingName(d.Name()) {

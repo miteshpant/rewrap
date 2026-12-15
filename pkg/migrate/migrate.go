@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
+	pgperrors "github.com/ProtonMail/go-crypto/openpgp/errors"
 
 	"filippo.io/age"
 
@@ -76,7 +77,7 @@ type Options struct {
 	Journal         string             // JSONL file recording progress, for resume
 	PGPKeys         openpgp.EntityList // private keys: the old ones to decrypt, and the new ones to verify upgrades
 	PGPRecipients   openpgp.EntityList // post-quantum public keys to upgrade OpenPGP messages to (openpgp policies)
-	KeepOriginal    bool               // openpgp/age policies: write the upgraded copy next to the original (name.pq.gpg)
+	KeepOriginal    bool               // openpgp, age, cms and zip policies: write the upgraded copy next to the original (name.pq.gpg)
 	AgeIdentities   []age.Identity     // age policies: current identities to decrypt, and the new one to verify
 	AgeRecipients   []age.Recipient    // age policies: post-quantum (age1pq1) recipients to upgrade to
 	CMSKeys         []any              // cms policies: current private keys to decrypt, and the new ML-KEM key to verify
@@ -341,6 +342,12 @@ func (r *runner) record(it Item) {
 // holds no cryptography and is not reported.
 func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 	it := Item{Key: obj.Key, Location: r.st.URL(obj.Key)}
+	if obj.Skip != "" {
+		// Reported, so nothing in the tree is passed over silently (QA
+		// MIG-16).
+		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, obj.Skip
+		return it, true
+	}
 	if obj.Leftover {
 		// Never migrated in place: it may be another run's file in flight
 		// (QA MIG-11).
@@ -535,9 +542,9 @@ func (r *runner) importPGP(ctx context.Context, it Item) Item {
 		return fail(it, err)
 	}
 	defer src.Close()
-	msg, err := pgp.OpenMessage(src, r.o.PGPKeys)
+	msg, err := r.openPGP(src)
 	if err != nil {
-		return fail(it, fmt.Errorf("pgp: %w", err))
+		return fail(it, err)
 	}
 	md := msg.Details
 	tmp, err := r.tempFile(it.Key)
@@ -705,8 +712,11 @@ func (r *runner) planPGPUpgrade(ctx context.Context, it Item, head []byte) Item 
 // openPGP starts reading an OpenPGP message with the keys given.
 func (r *runner) openPGP(src io.Reader) (*pgp.Message, error) {
 	msg, err := pgp.OpenMessage(src, r.o.PGPKeys)
+	var ue pgperrors.UnsupportedError
 	if errors.Is(err, pgp.ErrNotOneMessage) {
 		return nil, err
+	} else if errors.As(err, &ue) && strings.Contains(string(ue), "not integrity protected") {
+		return nil, errors.New("pgp: the message has no integrity protection (no MDC: written by very old software, or with --rfc2440), so Rewrap cannot check that it decrypts to the original content and does not upgrade it; left as it is")
 	} else if err != nil {
 		return nil, fmt.Errorf("pgp: cannot decrypt with the keys given: %w", err)
 	}
