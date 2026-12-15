@@ -144,7 +144,7 @@ func Builtin() *Set {
 			{Name: "pq-hybrid-25y", KEM: kem.NameHybrid, SecrecyYears: 25,
 				Description: "As pq-hybrid, for data that must stay confidential for 25+ years (health, legal, national security)."},
 			{Name: "pq-fips", KEM: kem.NameP256Hybrid, SecrecyYears: 10,
-				Description: "Hybrid ECDH P-256 + ML-KEM-768: key establishment built only from FIPS-approved algorithms."},
+				Description: "Hybrid ECDH P-256 + ML-KEM-768: every algorithm is FIPS-approved, but the hybrid combiner is Rewrap's own, not an SP 800-56C KDF (see docs/fips.md)."},
 			{Name: "cnsa2", KEM: kem.NameMLKEM1024, SecrecyYears: 25,
 				Description: "ML-KEM-1024, as CNSA 2.0 requires for National Security Systems."},
 			{Name: "openpgp-pq", Format: FormatOpenPGP, KEM: "ML-KEM-768+X25519", SecrecyYears: 10,

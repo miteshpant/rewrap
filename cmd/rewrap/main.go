@@ -318,6 +318,14 @@ func cmdVersion(e *env, args []string) error {
 	mode := "off"
 	if fips140.Enabled() {
 		mode = "on (Go Cryptographic Module " + fips140.Version() + ")"
+		if !strings.HasPrefix(fips140.Version(), "v") {
+			// Built without GOFIPS140: the module is the toolchain's own
+			// source, not a validated snapshot (QA CRYPTO-4).
+			mode += "; not a validated module version: build with `make fips` (GOFIPS140=v1.0.0)"
+		}
+		if fips140.Enforced() {
+			mode += "; strict mode (fips140=only) is not supported: RWP encryption and decryption are refused"
+		}
 	}
 	fmt.Fprintf(e.stdout, "FIPS 140-3 mode: %s\n", mode)
 	if *verify {

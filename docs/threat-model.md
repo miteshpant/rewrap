@@ -183,8 +183,11 @@ The agent assumes the server may be compromised.
   supports them yet (see [Migrating](migrating.md)).
 - The scanner reports what it can identify from file contents and metadata;
   absence of findings is not proof of absence of cryptography.
-- FIPS mode runs Rewrap's cryptography in the Go Cryptographic Module but
-  strict `fips140=only` is not supported yet (see [FIPS 140-3](fips.md)).
+- FIPS mode runs Rewrap's cryptography in the Go Cryptographic Module (the
+  validated v1.0.0 module only in a `make fips` build, not in the release
+  binaries). The algorithms are approved, but RWP's GCM nonces and hybrid
+  combiner are not approved constructions, and strict `fips140=only` is
+  refused (see [FIPS 140-3](fips.md)).
 
 ## Continuous fuzzing and crash triage
 
