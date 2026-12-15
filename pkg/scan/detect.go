@@ -22,6 +22,7 @@ import (
 	"io"
 	"math/big"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -52,6 +53,13 @@ const (
 	FormatPGPSignature = "OpenPGP signature"
 	FormatCMSSignature = "CMS/S-MIME signature"
 	FormatRWS          = "Rewrap signature"
+	FormatCSR          = "Certificate request"
+	FormatCRL          = "Certificate revocation list"
+	FormatSSHPublic    = "SSH public key"
+	FormatSSHCert      = "SSH certificate"
+	FormatAgeIdentity  = "age identity"
+	FormatPuTTY        = "PuTTY private key"
+	Format7z           = "Encrypted 7z"
 )
 
 const adviceReanchor = "Classical signature: countersign it with a hybrid post-quantum signature (`rewrap sign --anchor <this file> <document>`) so evidence survives once RSA/ECDSA can be forged."
@@ -164,6 +172,7 @@ type detector func(name string, data []byte, o Options) *Finding
 var detectors = []detector{
 	detectRWP, detectRWS, detectAge, detectPGP, detectPEM, detectCMS,
 	detectOpenSSL, detectZip, detectJKS, detectDERCert, detectDERKey, detectPKCS12, detectJWE,
+	detectAgeIdentity, detectPuTTY, detectSSHPublic, detect7z, detectUTF16,
 	detectCode,
 }
 
@@ -388,7 +397,7 @@ func pgpPubAlgo(a packet.PublicKeyAlgorithm, bits uint16) string {
 	return fmt.Sprintf("OpenPGP public-key algorithm %d", a)
 }
 
-func detectPGP(_ string, data []byte, _ Options) *Finding {
+func detectPGP(name string, data []byte, o Options) *Finding {
 	if i := bytes.Index(data, []byte("-----BEGIN PGP ")); i >= 0 {
 		blk, err := armor.Decode(bytes.NewReader(data[i:]))
 		if err != nil {
@@ -409,13 +418,24 @@ func detectPGP(_ string, data []byte, _ Options) *Finding {
 			break
 		}
 		if f == nil {
-			switch p.(type) {
+			switch first := p.(type) {
 			case *packet.EncryptedKey, *packet.SymmetricKeyEncrypted:
 				f = &Finding{Format: FormatOpenPGP, Migrate: MigrateWithKey}
 			case *packet.PublicKey, *packet.PrivateKey:
 				f = &Finding{Format: FormatOpenPGPKey, Migrate: MigrateManual}
 			case *packet.Signature:
 				f = &Finding{Format: FormatPGPSignature, Migrate: MigrateManual, Advice: adviceReanchor}
+			case *packet.OnePassSignature:
+				// gpg -s: a signed message (QA SCAN-18).
+				f = &Finding{Format: FormatPGPSignature, Migrate: MigrateManual, Advice: adviceReanchor}
+				f.add(pgpPubAlgo(first.PubKeyAlgo, 0) + " signature")
+				f.KIDs = append(f.KIDs, fmt.Sprintf("%016X", first.KeyId))
+				return f
+			case *packet.Compressed:
+				// gpg -s compresses the signed message; look inside.
+				var buf bytes.Buffer
+				buf.ReadFrom(limitReader(first.Body, HeadSize))
+				return detectPGP(name, buf.Bytes(), o)
 			default:
 				return nil
 			}
@@ -541,6 +561,21 @@ func detectPEM(name string, data []byte, o Options) *Finding {
 		case "OPENSSH PRIVATE KEY":
 			setFormat(FormatSSHKey)
 			sshKeyInfo(f, b.Bytes)
+		case "CERTIFICATE REQUEST", "NEW CERTIFICATE REQUEST": // QA SCAN-18
+			if c, err := x509.ParseCertificateRequest(b.Bytes); err == nil {
+				setFormat(FormatCSR)
+				f.add(keyName(c.PublicKey, c.RawSubjectPublicKeyInfo))
+				f.label("subject", c.Subject.String())
+			} else if n := spkiAlgo(csrSPKI(b.Bytes)); n != "" {
+				setFormat(FormatCSR)
+				f.add(n)
+			}
+		case "X509 CRL": // QA SCAN-18: the issuer signs it
+			if c, err := x509.ParseRevocationList(b.Bytes); err == nil {
+				setFormat(FormatCRL)
+				f.addInfo(signingKey(sigAlgoName(c.SignatureAlgorithm)))
+				f.label("issuer", c.Issuer.String())
+			}
 		case "RSA PUBLIC KEY": // PKCS#1 (QA SCAN-2)
 			if k, err := x509.ParsePKCS1PublicKey(b.Bytes); err == nil {
 				setFormat(FormatPublicKey)
@@ -1018,7 +1053,32 @@ var (
 	oidAuthEnvelopedDER, _ = asn1.Marshal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 16, 1, 23})
 )
 
+// smimeSigPart finds the Content-Type header of a detached signature part
+// (not the protocol= parameter of the multipart/signed header).
+var smimeSigPart = regexp.MustCompile(`(?im)^content-type:\s*application/(x-)?pkcs7-signature`)
+
 func detectCMS(name string, data []byte, o Options) *Finding {
+	// A detached signature (multipart/signed): the signature is its own
+	// base64 MIME part (QA SCAN-18).
+	if loc := smimeSigPart.FindIndex(data); loc != nil && bytes.Contains(data[:loc[0]], []byte("multipart/signed")) {
+		i := loc[0]
+		part := data[i:]
+		if j := bytes.Index(part, []byte("\r\n\r\n")); j >= 0 {
+			part = part[j+4:]
+		} else if j := bytes.Index(part, []byte("\n\n")); j >= 0 {
+			part = part[j+2:]
+		} else {
+			return nil
+		}
+		if j := bytes.Index(part, []byte("\n--")); j >= 0 {
+			part = part[:j]
+		}
+		dec, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(string(part)), ""))
+		if err != nil {
+			return nil
+		}
+		return detectCMS(name, dec, o)
+	}
 	if bytes.Contains(data, []byte("application/pkcs7-mime")) || bytes.Contains(data, []byte("application/x-pkcs7-mime")) {
 		body := data
 		if i := bytes.Index(data, []byte("\r\n\r\n")); i >= 0 {

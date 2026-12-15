@@ -43,7 +43,7 @@ if have openssl; then
   openssl x509 -in certificates/www.crt -outform DER -out certificates/www.cer
   pos certificates certificates/www.cer "X.509 certificate" true "DER .cer"
   openssl req -config ../req.cnf -new -key keys/ec.key -subj /CN=api.example.com -out certificates/api.csr 2>/dev/null
-  neg certificates certificates/api.csr "a certificate signing request (not a certificate or key)"
+  pos certificates certificates/api.csr "Certificate request" true "ECDSA P-256 certificate signing request: the key pair a certificate will carry"
 
   openssl pkcs12 -export -inkey keys/server.key -in certificates/www.crt -passout pass:benchmark -out keystores/www.p12 2>/dev/null
   pos keystores keystores/www.p12 "PKCS#12 keystore" true "openssl pkcs12 -export"

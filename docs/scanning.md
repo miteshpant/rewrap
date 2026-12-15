@@ -17,10 +17,19 @@ rewrap scan <path | s3://bucket/prefix> [flags]
 ## How detection works
 
 Each object's first 256 KiB are read and matched against format parsers:
-RWP, age, OpenPGP, PEM (certificates, private and public keys, OpenSSH keys),
-CMS/S-MIME, `openssl enc`, ZIP, Java keystores, DER certificates, PKCS#12 and
-JWE. Detection is by content, so misnamed files are found too. Directories
-named `.git`, `node_modules`, `vendor`, `.venv` and similar are skipped.
+RWP, age (files and identities), OpenPGP (messages, keys, detached and
+`gpg -s` signatures), PEM (certificates, certificate requests, CRLs, private
+and public keys, OpenSSH keys; UTF-8 or UTF-16), OpenSSH public keys,
+`authorized_keys` and SSH certificates, PuTTY `.ppk` keys, CMS/S-MIME (including
+detached `multipart/signed` signatures), `openssl enc`, ZIP, 7z with AES,
+Java keystores, DER certificates, public and private keys (post-quantum
+ones included), PKCS#12 and JWE. Detection is by content, so misnamed files
+are found too. Directories named `.git`, `node_modules`, `vendor`, `.venv`
+and similar are skipped.
+
+Not detected: `openssl enc -nosalt` output (it has no header, so it cannot be
+told from random data), and 7z archives whose compressed header hides the
+AES coder (large archives made without `-mhe=on`).
 
 For S3, Rewrap reads with ranged GETs and also reports each object's
 server-side encryption setting.
