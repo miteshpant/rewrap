@@ -4,6 +4,16 @@ How well does `rewrap scan` find quantum-vulnerable cryptography, and how
 often does it cry wolf? This page answers with measured numbers from a
 labelled corpus, regenerated in CI on every pull request.
 
+Read the 100% figures as "on this corpus", not as a general rate. The corpus
+is Rewrap's own, and it grows with each miss found: an independent review of
+v0.7.1, on its own 268-file corpus of formats and encodings this one did not
+cover (post-quantum keys in DER, composite certificates, curves Go does not
+support, PuTTY and age identity files, archives named .jar or .docx, and
+more), found 74% of the formats it tested correctly detected and rated, 12%
+missed and 4 of 9 negatives reported. Every miss it listed was fixed after
+v0.7.1 with a regression test (see the changelog), but no corpus covers
+every format, so measure on samples of your own estate too.
+
 ## Results
 
 <!-- benchmark:start -->
