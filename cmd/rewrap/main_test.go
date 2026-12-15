@@ -266,6 +266,22 @@ func TestScanTLSEndpoints(t *testing.T) {
 	}
 }
 
+// QA CRYPTO-10: encrypting new data under a classical-only policy works, as
+// asked, but warns; a post-quantum policy does not.
+func TestEncryptWarnsForClassicalPolicy(t *testing.T) {
+	dir := t.TempDir()
+	kr := filepath.Join(dir, "k.json")
+	cli(t, "", "keygen", "--keyring", kr, "--scheme", "X25519")
+	cli(t, "", "keygen", "--keyring", kr)
+	r := cli(t, "secret", "encrypt", "--keyring", kr, "-p", "legacy-x25519")
+	if r.code != 0 || len(r.stdout) == 0 || !strings.Contains(r.stderr, "not post-quantum") {
+		t.Fatalf("legacy-x25519: %+v", r)
+	}
+	if r := cli(t, "secret", "encrypt", "--keyring", kr); r.code != 0 || r.stderr != "" {
+		t.Fatalf("default policy: %+v", r)
+	}
+}
+
 func TestScanDatabase(t *testing.T) {
 	dir := t.TempDir()
 	kr := filepath.Join(dir, "k.json")

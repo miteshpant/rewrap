@@ -511,6 +511,15 @@ func cmdEncrypt(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	name := *pol
+	if name == "" {
+		name = cl.Policies.Default
+	}
+	// The spec says new data SHOULD NOT use classical-only recipients; the
+	// file is written as asked, with a warning (QA CRYPTO-10).
+	if p, ok := cl.Policies.Get(name); ok && (p.Deprecated || !p.PostQuantum()) {
+		fmt.Fprintf(e.stderr, "warning: policy %q is not post-quantum: a quantum computer could decrypt this file. Use a post-quantum policy such as pq-hybrid for new data.\n", p.Name)
+	}
 	in, err := openIn(e, pos)
 	if err != nil {
 		return err
