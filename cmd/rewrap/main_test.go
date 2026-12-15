@@ -381,6 +381,32 @@ func TestEmbeddedKeyDoesNotAuthenticate(t *testing.T) {
 	}
 }
 
+// QA CRYPTO-5: renaming an anchor in the envelope to "old\nsig.asc" kept the
+// signature valid (the statement writes the newline as a space), so the
+// forged anchor was "not found" and verify --require-pq exited 0.
+func TestVerifyRejectsRenamedAnchor(t *testing.T) {
+	dir := t.TempDir()
+	kr := filepath.Join(dir, "k.json")
+	if r := cli(t, "", "keygen", "--keyring", kr, "--scheme", "Ed25519MLDSA65"); r.code != 0 {
+		t.Fatalf("keygen: %+v", r)
+	}
+	doc := filepath.Join(dir, "doc.txt")
+	old := filepath.Join(dir, "old sig.asc")
+	os.WriteFile(doc, []byte("hello"), 0o644)
+	os.WriteFile(old, []byte("classical"), 0o644)
+	if r := cli(t, "", "sign", "--keyring", kr, "--anchor", old, doc); r.code != 0 {
+		t.Fatalf("sign: %+v", r)
+	}
+	os.WriteFile(old, []byte("FORGED"), 0o644)
+	raw, _ := os.ReadFile(doc + ".rws")
+	raw = bytes.Replace(raw, []byte(`"name": "old sig.asc"`), []byte(`"name": "old\nsig.asc"`), 1)
+	os.WriteFile(doc+".rws", raw, 0o644)
+	r := cli(t, "", "verify", "--keyring", kr, "--require-pq", doc+".rws")
+	if r.code == 0 || !strings.Contains(r.stderr, "INVALID") {
+		t.Fatalf("renamed anchor verified: %+v", r)
+	}
+}
+
 // An envelope signed with a classical-only key in the keyring verifies, but
 // is reported as classical, and --require-pq rejects it. An envelope whose
 // algorithm differs from the keyring key's scheme is rejected outright.

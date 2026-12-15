@@ -205,8 +205,17 @@ type SignRequest struct {
 	Time     time.Time
 }
 
+// ErrAnchorName is returned when an anchor name contains a line break. The
+// signed statement is line-based, so such a name cannot be signed faithfully.
+var ErrAnchorName = errors.New("sig: anchor name contains a line break")
+
 // SignDocument hashes the document and signs the statement.
 func SignDocument(r SignRequest) (*Envelope, error) {
+	for _, a := range r.Anchors {
+		if strings.Contains(a.Name, "\n") {
+			return nil, fmt.Errorf("%w: %q", ErrAnchorName, a.Name)
+		}
+	}
 	h := sha512.New()
 	if _, err := io.Copy(h, r.Document); err != nil {
 		return nil, err
@@ -269,6 +278,20 @@ func (e *Envelope) Verify(doc io.Reader, pub []byte, anchors map[string][]byte) 
 		return res, err
 	}
 	res.PostQuantum = s.PostQuantum()
+	// The statement writes a newline in a name as a space, so "a b" and
+	// "a\nb" sign the same line. Rewrap never signs a name with a line break,
+	// so one here means the envelope was edited after signing: without this
+	// check a renamed anchor would merely be "not found" and still verify.
+	if strings.Contains(e.Name, "\n") {
+		res.Reason = "the envelope was altered: the document name contains a line break"
+		return res, nil
+	}
+	for _, a := range e.Anchors {
+		if strings.Contains(a.Name, "\n") {
+			res.Reason = fmt.Sprintf("the envelope was altered: anchor name %q contains a line break", a.Name)
+			return res, nil
+		}
+	}
 	if !s.Verify(pub, e.statement(), e.Sig) {
 		res.Reason = "signature does not verify"
 		return res, nil

@@ -1682,6 +1682,12 @@ func cmdVerify(e *env, args []string) error {
 	defer doc.Close()
 	anchors := map[string][]byte{}
 	for _, a := range env.Anchors {
+		// Anchors live next to the envelope. A name that leaves that folder
+		// ("../..", an absolute path) is not read, so a crafted envelope
+		// cannot probe the hashes of other local files.
+		if !filepath.IsLocal(a.Name) {
+			continue
+		}
 		if b, err := os.ReadFile(filepath.Join(filepath.Dir(pos[0]), a.Name)); err == nil {
 			anchors[a.Name] = b
 		}
