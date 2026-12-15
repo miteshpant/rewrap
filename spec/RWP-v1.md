@@ -195,4 +195,14 @@ makes the whole file quantum-vulnerable.
 ## Test vectors
 
 `spec/vectors/` holds files produced by the reference implementation with
-the keys needed to open them. Every SDK runs them in CI.
+the keys needed to open them:
+
+- `rwp-v1.json`: `X25519MLKEM768` and `X25519` recipients. Every SDK runs
+  them in CI.
+- `rwp-v1-p256mlkem768-mlkem1024.json`: `P256MLKEM768` (`pq-fips`) and
+  `MLKEM1024` (`cnsa2`) recipients, for implementations that support those
+  types (today the Go implementation). Its KIDs follow the formula in
+  [Key IDs](#key-ids); those in `rwp-v1.json` are fixed labels.
+
+Both files are frozen: a change to the format gets a new format version
+and new vectors.

@@ -83,7 +83,9 @@ and cloud KMS providers' own security.
 - [Threat model](threat-model.md): assets, attackers, controls, known
   limitations, and the table of threats turned into tests.
 - [RWP v1 specification](spec.md) (CC-BY-4.0) and test vectors in
-  `spec/vectors/rwp-v1.json`, verified by `pkg/rwp/vectors_test.go`.
+  `spec/vectors/rwp-v1.json` and, for `P256MLKEM768` and `MLKEM1024`,
+  `spec/vectors/rwp-v1-p256mlkem768-mlkem1024.json`, verified by
+  `pkg/rwp/vectors_test.go`.
 - Interoperability: the Python, TypeScript and Java SDKs implement RWP
   independently and are tested against the same vectors (`sdk/`).
 - Fuzzing: Go fuzz targets for every parser, run daily
