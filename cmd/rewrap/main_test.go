@@ -706,6 +706,11 @@ func TestMigrateCMS(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, "2 done") || !strings.Contains(r.stdout, "upgrade-cms") {
 		t.Fatalf("migrate cms-pq: %+v", r)
 	}
+	// QA MIG-14: plan says what migrate does, here that nothing is left.
+	r = cli(t, "", "plan", data, "--policy", "cms-pq", "--cms-key", kp+".key", "--cms-recipient", kp+".pub")
+	if r.code != 0 || !strings.Contains(r.stdout, "already ML-KEM") || !strings.Contains(r.stdout, "0 planned") {
+		t.Fatalf("plan after the upgrade: %+v", r)
+	}
 	r = cli(t, "", "migrate", data, "--policy", "cms-pq", "--cms-key", kp+".key", "--cms-recipient", kp+".pub", "--yes")
 	if r.code != 0 || !strings.Contains(r.stdout, "already ML-KEM") {
 		t.Fatalf("second run: %+v", r)

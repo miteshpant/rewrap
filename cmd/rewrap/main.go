@@ -1481,8 +1481,11 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	for _, w := range rep.Warnings {
 		fmt.Fprintf(e.stderr, "warning: %s\n", w)
 	}
-	if rep.Counts[migrate.StatusFailed] > 0 {
-		return exitError{exitErr, fmt.Sprintf("%d objects failed (originals left untouched)", rep.Counts[migrate.StatusFailed])}
+	if n := rep.Counts[migrate.StatusFailed]; n > 0 {
+		if dryRun {
+			return exitError{exitErr, fmt.Sprintf("%d objects would fail (see the notes above); nothing was changed", n)}
+		}
+		return exitError{exitErr, fmt.Sprintf("%d objects failed (originals left untouched)", n)}
 	}
 	return nil
 }

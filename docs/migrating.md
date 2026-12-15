@@ -5,6 +5,15 @@ rewrap plan <location> [flags]       # dry run
 rewrap migrate <location> [flags]    # asks for confirmation unless --yes
 ```
 
+`plan` makes the same decisions as `migrate` without writing anything: it
+reads each file's header (and opens OpenPGP messages, CMS messages and ZIP
+archives with the keys or password given), so a file `migrate` would skip
+or refuse, for example a ZIP archive with no encrypted entries or a file
+with more recipients than you name, is shown as skipped or failed, not
+planned. It does not re-encrypt, so errors found only by decrypting the
+whole content (a wrong ZIP password, corrupt data) still show up only in
+`migrate`.
+
 | Flag | Meaning |
 | --- | --- |
 | `--policy P` | Target policy (default `pq-hybrid`) |

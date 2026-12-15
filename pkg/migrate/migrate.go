@@ -680,10 +680,50 @@ func (r *runner) planPGPUpgrade(ctx context.Context, it Item, head []byte) Item 
 		return it
 	}
 	if r.o.DryRun {
-		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
+		// The same checks as the upgrade, short of re-encrypting: the keys
+		// must open the message and every recipient must be kept (QA
+		// MIG-14). Only the session key is decrypted.
+		src, err := r.st.Open(ctx, it.Key)
+		if err != nil {
+			return fail(it, err)
+		}
+		defer src.Close()
+		msg, err := r.openPGP(src)
+		if err != nil {
+			return fail(it, err)
+		}
+		added, err := r.pgpRecipients(msg.Details)
+		if err != nil {
+			return fail(it, err)
+		}
+		it.Status, it.Output, it.Reason = StatusPlanned, r.st.URL(r.upgradeDest(it.Key)), added
 		return it
 	}
 	return r.written(ctx, r.upgradePGP(ctx, it))
+}
+
+// openPGP starts reading an OpenPGP message with the keys given.
+func (r *runner) openPGP(src io.Reader) (*pgp.Message, error) {
+	msg, err := pgp.OpenMessage(src, r.o.PGPKeys)
+	if errors.Is(err, pgp.ErrNotOneMessage) {
+		return nil, err
+	} else if err != nil {
+		return nil, fmt.Errorf("pgp: cannot decrypt with the keys given: %w", err)
+	}
+	return msg, nil
+}
+
+// pgpRecipients refuses an upgrade to fewer recipients than the message
+// has, and otherwise returns the note for one to more.
+func (r *runner) pgpRecipients(md *openpgp.MessageDetails) (string, error) {
+	had := len(md.EncryptedToKeyIds)
+	if md.IsSymmetricallyEncrypted {
+		had++
+	}
+	if msg := r.fewerRecipients(had, len(r.o.PGPRecipients), "--pgp-recipient"); msg != "" {
+		return "", errors.New(msg)
+	}
+	return moreRecipients(had, len(r.o.PGPRecipients)), nil
 }
 
 // upgradePGP re-encrypts an OpenPGP message to post-quantum keys and replaces
@@ -695,21 +735,15 @@ func (r *runner) upgradePGP(ctx context.Context, it Item) Item {
 		return fail(it, err)
 	}
 	defer src.Close()
-	msg, err := pgp.OpenMessage(src, r.o.PGPKeys)
-	if errors.Is(err, pgp.ErrNotOneMessage) {
+	msg, err := r.openPGP(src)
+	if err != nil {
 		return fail(it, err)
-	} else if err != nil {
-		return fail(it, fmt.Errorf("pgp: cannot decrypt with the keys given: %w", err))
 	}
 	md, armored := msg.Details, msg.Armored
-	had := len(md.EncryptedToKeyIds)
-	if md.IsSymmetricallyEncrypted {
-		had++
+	added, err := r.pgpRecipients(md)
+	if err != nil {
+		return fail(it, err)
 	}
-	if msg := r.fewerRecipients(had, len(r.o.PGPRecipients), "--pgp-recipient"); msg != "" {
-		return fail(it, errors.New(msg))
-	}
-	added := moreRecipients(had, len(r.o.PGPRecipients))
 	tmp, err := r.tempFile(it.Key)
 	if err != nil {
 		return fail(it, err)
@@ -848,10 +882,29 @@ func (r *runner) planAgeUpgrade(ctx context.Context, it Item, head []byte) Item 
 		return it
 	}
 	if r.o.DryRun {
-		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
+		// The upgrade's recipient check, from the header (QA MIG-14).
+		added, err := r.ageRecipients(ctx, it.Key)
+		if err != nil {
+			return fail(it, err)
+		}
+		it.Status, it.Output, it.Reason = StatusPlanned, r.st.URL(r.upgradeDest(it.Key)), added
 		return it
 	}
 	return r.written(ctx, r.upgradeAge(ctx, it))
+}
+
+// ageRecipients refuses an upgrade to fewer recipients than the age file's
+// header names, and otherwise returns the note for one to more.
+func (r *runner) ageRecipients(ctx context.Context, key string) (string, error) {
+	head, _, err := r.st.ReadHead(ctx, key, 1<<20)
+	if err != nil {
+		return "", nil // the upgrade reports the read error
+	}
+	had := agex.RecipientCount(head)
+	if msg := r.fewerRecipients(had, len(r.o.AgeRecipients), "--age-recipient"); msg != "" {
+		return "", errors.New(msg)
+	}
+	return moreRecipients(had, len(r.o.AgeRecipients)), nil
 }
 
 // upgradeAge re-encrypts an age file to post-quantum recipients, streaming,
@@ -866,13 +919,9 @@ func (r *runner) upgradeAge(ctx context.Context, it Item) Item {
 	br := bufio.NewReader(src)
 	peek, _ := br.Peek(64)
 	armored := agex.IsArmored(peek)
-	var added string
-	if head, _, err := r.st.ReadHead(ctx, it.Key, 1<<20); err == nil {
-		had := agex.RecipientCount(head)
-		if msg := r.fewerRecipients(had, len(r.o.AgeRecipients), "--age-recipient"); msg != "" {
-			return fail(it, errors.New(msg))
-		}
-		added = moreRecipients(had, len(r.o.AgeRecipients))
+	added, err := r.ageRecipients(ctx, it.Key)
+	if err != nil {
+		return fail(it, err)
 	}
 	plain, err := agex.Decrypt(br, r.o.AgeIdentities)
 	if err != nil {
@@ -931,7 +980,17 @@ func (r *runner) planCMSUpgrade(ctx context.Context, it Item) Item {
 		return it
 	}
 	if r.o.DryRun {
+		// The upgrade's checks on the message (QA MIG-14).
+		m, added, skip, err := r.cmsCheck(ctx, it.Key)
+		switch {
+		case err != nil:
+			return fail(it, err)
+		case skip != "":
+			it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, skip
+			return it
+		}
 		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
+		it.Reason = joinNotes("was "+strings.Join(m.Recipients(), ", "), added)
 		return it
 	}
 	return r.written(ctx, r.upgradeCMS(ctx, it))
@@ -954,26 +1013,46 @@ func (r *runner) readAll(ctx context.Context, key string, max int64) ([]byte, er
 	return b, nil
 }
 
+// cmsMessage is a parsed CMS message and its encoded form.
+type cmsMessage struct {
+	*cmsx.Message
+	Data []byte
+}
+
+// cmsCheck reads and parses a CMS message and decides whether it is
+// upgraded: skip says why not (already ML-KEM), err refuses it (fewer
+// recipients), added notes more recipients.
+func (r *runner) cmsCheck(ctx context.Context, key string) (m cmsMessage, added, skip string, err error) {
+	data, err := r.readAll(ctx, key, cmsx.MaxSize)
+	if err != nil {
+		return m, "", "", err
+	}
+	msg, err := cmsx.Parse(data)
+	if err != nil {
+		return m, "", "", err
+	}
+	m = cmsMessage{msg, data}
+	if msg.PostQuantum() {
+		return m, "", "already ML-KEM (" + strings.Join(msg.Recipients(), ", ") + ")", nil
+	}
+	if s := r.fewerRecipients(len(msg.Recipients()), len(r.o.CMSRecipients), "--cms-recipient"); s != "" {
+		return m, "", "", errors.New(s)
+	}
+	return m, moreRecipients(len(msg.Recipients()), len(r.o.CMSRecipients)), "", nil
+}
+
 // upgradeCMS re-encrypts a CMS message to ML-KEM recipients and replaces it
 // after decrypting the result with the keys given and comparing content.
 func (r *runner) upgradeCMS(ctx context.Context, it Item) Item {
-	data, err := r.readAll(ctx, it.Key, cmsx.MaxSize)
-	if err != nil {
+	m, added, skip, err := r.cmsCheck(ctx, it.Key)
+	switch {
+	case err != nil:
 		return fail(it, err)
-	}
-	m, err := cmsx.Parse(data)
-	if err != nil {
-		return fail(it, err)
-	}
-	if m.PostQuantum() {
-		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "already ML-KEM ("+strings.Join(m.Recipients(), ", ")+")"
+	case skip != "":
+		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, skip
 		return it
 	}
-	added := moreRecipients(len(m.Recipients()), len(r.o.CMSRecipients))
-	if msg := r.fewerRecipients(len(m.Recipients()), len(r.o.CMSRecipients), "--cms-recipient"); msg != "" {
-		return fail(it, errors.New(msg))
-	}
-	out, content, err := cmsx.Upgrade(data, r.o.CMSKeys, r.o.CMSRecipients)
+	out, content, err := cmsx.Upgrade(m.Data, r.o.CMSKeys, r.o.CMSRecipients)
 	if err != nil {
 		return fail(it, fmt.Errorf("cms: cannot decrypt with the keys given: %w", err))
 	}
@@ -1021,45 +1100,90 @@ func (r *runner) planZipUpgrade(ctx context.Context, it Item) Item {
 	}
 	it.Action = ActionUpgradeZip
 	if r.o.DryRun {
+		// The upgrade's checks on the archive (QA MIG-14).
+		src, size, done, err := r.zipSource(ctx, it.Key)
+		if err != nil {
+			return fail(it, err)
+		}
+		defer done()
+		zr, err := zip.NewReader(src, size)
+		if err != nil {
+			return fail(it, fmt.Errorf("zip: %w", err))
+		}
+		if skip := r.zipSkip(zr); skip != "" {
+			it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, skip
+			return it
+		}
+		if err := zipx.CheckLayout(src, size, zr); err != nil {
+			return fail(it, err)
+		}
 		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
 		return it
 	}
 	return r.written(ctx, r.upgradeZip(ctx, it))
 }
 
+// zipSource gives random access to an archive: the store's open file when
+// it is one, so no copy of the weakly encrypted original is written (QA
+// MIG-11), otherwise a private staging copy. Call done when finished.
+func (r *runner) zipSource(ctx context.Context, key string) (src io.ReaderAt, size int64, done func(), err error) {
+	rc, err := r.st.Open(ctx, key)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	if f, ok := rc.(*os.File); ok {
+		if st, err := f.Stat(); err == nil {
+			return f, st.Size(), func() { f.Close() }, nil
+		}
+	}
+	in, err := r.tempFile(key)
+	if err != nil {
+		rc.Close()
+		return nil, 0, nil, err
+	}
+	size, err = io.Copy(in, rc)
+	rc.Close()
+	if err != nil {
+		cleanup(in)
+		return nil, 0, nil, err
+	}
+	return in, size, func() { cleanup(in) }, nil
+}
+
+func (r *runner) zipNewPassword() []byte {
+	if len(r.o.ZipNewPassword) > 0 {
+		return r.o.ZipNewPassword
+	}
+	return r.o.ZipPassword
+}
+
+// zipSkip says why an archive is left alone, or "" to upgrade it.
+func (r *runner) zipSkip(zr *zip.Reader) string {
+	if !zipx.Encrypted(zr) {
+		return "no encrypted entries"
+	}
+	if !zipx.NeedsUpgrade(zr) && bytes.Equal(r.zipNewPassword(), r.o.ZipPassword) {
+		return "already AES-256"
+	}
+	return ""
+}
+
 // upgradeZip re-encrypts a ZIP archive's encrypted entries with AES-256 and
 // replaces it after decrypting every entry of the result and comparing
 // content hashes. Archives with no encrypted entries are left alone.
 func (r *runner) upgradeZip(ctx context.Context, it Item) Item {
-	src, err := r.st.Open(ctx, it.Key)
+	in, size, done, err := r.zipSource(ctx, it.Key)
 	if err != nil {
 		return fail(it, err)
 	}
-	in, err := r.tempFile(it.Key)
-	if err != nil {
-		src.Close()
-		return fail(it, err)
-	}
-	defer cleanup(in)
-	size, err := io.Copy(in, src)
-	src.Close()
-	if err != nil {
-		return fail(it, err)
-	}
+	defer done()
 	zr, err := zip.NewReader(in, size)
 	if err != nil {
 		return fail(it, fmt.Errorf("zip: %w", err))
 	}
-	newPass := r.o.ZipNewPassword
-	if len(newPass) == 0 {
-		newPass = r.o.ZipPassword
-	}
-	if !zipx.Encrypted(zr) {
-		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "no encrypted entries"
-		return it
-	}
-	if !zipx.NeedsUpgrade(zr) && bytes.Equal(newPass, r.o.ZipPassword) {
-		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "already AES-256"
+	newPass := r.zipNewPassword()
+	if skip := r.zipSkip(zr); skip != "" {
+		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, skip
 		return it
 	}
 	out, err := r.tempFile(it.Key)
