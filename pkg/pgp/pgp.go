@@ -30,11 +30,17 @@ type Key struct {
 	PublicArmored  []byte
 }
 
+// config is used to generate keys and to encrypt. AEADConfig makes new keys
+// advertise SEIPDv2 (RFC 9580 AEAD encryption, OCB), as v6 keys should, and
+// makes messages to keys that advertise it use a v6 PKESK and SEIPDv2. Keys
+// made by earlier versions do not advertise it, so messages to them keep
+// using SEIPDv1, which their readers expect (QA CRYPTO-7).
 func config() *packet.Config {
 	return &packet.Config{
 		Algorithm:     packet.PubKeyAlgoMldsa65Ed25519,
 		V6Keys:        true,
 		DefaultCipher: packet.CipherAES256,
+		AEADConfig:    &packet.AEADConfig{DefaultMode: packet.AEADModeOCB},
 	}
 }
 

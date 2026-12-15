@@ -206,14 +206,30 @@ rewrap migrate /data/archive --policy openpgp-pq \
 
 !!! warning "Check that your readers support post-quantum OpenPGP"
     Post-quantum OpenPGP is new. Rewrap writes v6 keys and messages following
-    RFC 9580 and the IETF post-quantum OpenPGP draft, using Proton's
-    go-crypto library. Software that reads these archives must support the
-    same specification. As of this release, OpenPGP.js 6.3 (latest stable)
-    does not, and GnuPG implements post-quantum keys from a different
-    specification (LibrePGP), so it may not read them either. Until every
-    reader is ready, use `--keep-original`: the post-quantum copy is written
-    next to the original (`backup.tar.gpg` gets a `backup.tar.pq.gpg`), and
-    the original stays untouched.
+    RFC 9580 and the IETF post-quantum OpenPGP draft
+    (draft-ietf-openpgp-pqc: ML-KEM-768 + X25519, algorithm 35), using
+    Proton's go-crypto library. Software that reads these archives must
+    support the same specification:
+
+    - **Reads them:** Rewrap, and software built on Proton's go-crypto
+      v1.5 or later.
+    - **Does not:** GnuPG 2.4, which implements post-quantum keys from a
+      different specification (LibrePGP): it refuses the v6 key
+      (`unknown version 6`) and the message (`unsupported algorithm 35`).
+      OpenPGP.js 6.3 (latest stable) does not support these algorithms
+      either.
+
+    Rewrap has no interoperability test with GnuPG for this output. Until
+    every reader is ready, use `--keep-original`: the post-quantum copy is
+    written next to the original (`backup.tar.gpg` gets a
+    `backup.tar.pq.gpg`), and the original stays untouched.
+
+- **Encryption mode:** keys made by `rewrap pgp keygen` advertise RFC 9580
+  AEAD encryption (SEIPDv2, AES-256-OCB), and messages to them use a v6
+  PKESK and SEIPDv2. Keys made by Rewrap before this release do not
+  advertise it, so messages to them use a v3 PKESK and SEIPDv1 (AES-256-CFB
+  with an SHA-1 modification detection code), which the post-quantum draft
+  allows but which is not AEAD. Create a new key to get SEIPDv2.
 
 ## Upgrading age files in place
 
