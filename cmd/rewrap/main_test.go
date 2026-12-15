@@ -814,6 +814,47 @@ func TestMigrateCMS(t *testing.T) {
 	}
 }
 
+// QA CRYPTO-10: cms-pq takes ML-KEM-768 recipients; ML-KEM-1024 works
+// through a CMS policy of one's own, and the refusal says how.
+func TestMigrateCMSMLKEM1024(t *testing.T) {
+	if _, err := exec.LookPath("openssl"); err != nil {
+		t.Skip("openssl not installed")
+	}
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	os.MkdirAll(data, 0o700)
+	os.WriteFile(filepath.Join(dir, "msg.txt"), []byte("board minutes\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "req.cnf"), []byte("[req]\ndistinguished_name=dn\n[dn]\n"), 0o600)
+	for _, args := range [][]string{
+		{"req", "-config", "req.cnf", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "old.key", "-out", "old.crt", "-subj", "/CN=old", "-days", "2"},
+		{"cms", "-encrypt", "-aes-256-cbc", "-in", "msg.txt", "-outform", "DER", "-out", "data/minutes.p7m", "old.crt"},
+	} {
+		c := exec.Command("openssl", args...)
+		c.Dir, c.Env = dir, append(os.Environ(), "OPENSSL_CONF=/dev/null")
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("openssl %v: %v\n%s", args, err, out)
+		}
+	}
+	kp := filepath.Join(dir, "pq1024")
+	if r := cli(t, "", "cms", "keygen", "--kem", "ML-KEM-1024", "-o", kp); r.code != 0 {
+		t.Fatalf("cms keygen: %+v", r)
+	}
+	old := filepath.Join(dir, "old.key")
+	r := cli(t, "", "migrate", data, "--policy", "cms-pq", "--cms-key", old, "--cms-key", kp+".key", "--cms-recipient", kp+".pub", "--yes")
+	if r.code == 0 || !strings.Contains(r.stderr, `"kem": "ML-KEM-1024"`) {
+		t.Fatalf("cms-pq with an ML-KEM-1024 recipient: %+v", r)
+	}
+	pol := filepath.Join(dir, "policies.json")
+	os.WriteFile(pol, []byte(`{"policies": [{"name": "cms-pq-1024", "format": "cms", "kem": "ML-KEM-1024", "secrecy_years": 25}]}`), 0o600)
+	r = cli(t, "", "migrate", data, "--policies", pol, "--policy", "cms-pq-1024", "--cms-key", old, "--cms-key", kp+".key", "--cms-recipient", kp+".pub", "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "1 done") {
+		t.Fatalf("migrate cms-pq-1024: %+v", r)
+	}
+	if r := cli(t, "", "scan", data, "--format", "json"); !strings.Contains(r.stdout, "ML-KEM-1024") {
+		t.Fatalf("rescan: %s", r.stdout)
+	}
+}
+
 // ZipCrypto archives are re-encrypted with AES-256 under the same
 // password; the password is read from a file, never from arguments.
 func TestMigrateZip(t *testing.T) {

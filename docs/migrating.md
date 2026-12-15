@@ -269,9 +269,21 @@ rewrap migrate /data/mail --policy cms-pq \
   AES-GCM or 3DES content, as DER, BER (streamed), PEM or an S/MIME
   message. Keys are PEM (PKCS #1, SEC 1 or PKCS #8); convert a `.p12` with
   `openssl pkcs12 -in key.p12 -nocerts -nodes -out key.pem`.
-- **Writes** AuthEnvelopedData with AES-256-GCM, one ML-KEM-768 or
-  ML-KEM-1024 recipient per `--cms-recipient` (HKDF-SHA256, AES-256 key
-  wrap), the same structure OpenSSL 3.6 writes. A recipient can be a public
+- **Writes** AuthEnvelopedData with AES-256-GCM, one ML-KEM recipient per
+  `--cms-recipient` (HKDF-SHA256, AES-256 key wrap), the same structure
+  OpenSSL 3.6 writes. `cms-pq` takes ML-KEM-768 recipients only. For
+  ML-KEM-1024 (`rewrap cms keygen --kem ML-KEM-1024`), define your own CMS
+  policy in a `--policies` file and migrate to it:
+
+  ```json
+  {"policies": [{"name": "cms-pq-1024", "format": "cms", "kem": "ML-KEM-1024", "secrecy_years": 25}]}
+  ```
+
+  ```bash
+  rewrap migrate /data/mail --policies cms-policies.json --policy cms-pq-1024 \
+    --cms-key old-rsa.key --cms-key archive-1024.key --cms-recipient archive-1024.pub
+  ```
+ A recipient can be a public
   key or a certificate issued for one; the format of the original (DER,
   PEM, S/MIME) is kept, and an S/MIME message's `smime-type` becomes
   `authEnveloped-data`.

@@ -232,7 +232,11 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 		seen := map[string]bool{}
 		for _, rc := range o.CMSRecipients {
 			if rc.Name() != target.KEM {
-				return nil, fmt.Errorf("migrate: policy %q needs %s recipients, --cms-recipient is %s", o.Target, target.KEM, rc.Name())
+				hint := ""
+				if rc.Name() == "ML-KEM-1024" {
+					hint = `; for ML-KEM-1024 recipients, define a CMS policy with "kem": "ML-KEM-1024" in a --policies file (see docs/migrating.md)`
+				}
+				return nil, fmt.Errorf("migrate: policy %q needs %s recipients, --cms-recipient is %s%s", o.Target, target.KEM, rc.Name(), hint)
 			}
 			if err := once(seen, rc.ID(), "--cms-recipient"); err != nil {
 				return nil, err
