@@ -93,6 +93,23 @@ if (!/confirm owner/.test(await shared.innerText())) fail('undecided tie not fla
 const p2 = await api('GET', '/api/v1/ee/plan');
 if (p2.shared?.length !== 1 || p2.shared[0].decided || p2.totals.at_risk !== p.totals.at_risk) fail('shared plan: ' + JSON.stringify(p2.shared));
 
+// The Overview refreshes itself every 10 seconds; leaving it must stop
+// that, or the Inventory page is redrawn and loses its filter and search.
+await page.goto(url + '/#/');
+await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+await page.click('.side a[data-route="inventory"]');
+await page.getByRole('heading', { name: 'Inventory', exact: true }).waitFor();
+await page.selectOption('#risk', 'critical');
+await Promise.all([page.waitForResponse(r => r.url().includes('/api/v1/inventory?') && r.url().includes('q=archive')),
+  page.getByRole('searchbox', { name: 'Search' }).fill('archive')]);
+await page.waitForTimeout(300);
+const shown = () => page.locator('#view p.muted', { hasText: 'findings' }).first().innerText();
+const before = await shown();
+if (!/^[1-9]\d* findings?$/.test(before)) fail('inventory search shows: ' + before);
+await page.waitForTimeout(11000);
+const after = { risk: await page.locator('#risk').inputValue(), q: await page.getByRole('searchbox', { name: 'Search' }).inputValue(), shown: await shown() };
+if (after.risk !== 'critical' || after.q !== 'archive' || after.shown !== before) fail('inventory filters reset by the Overview refresh: ' + JSON.stringify({ before, after }));
+
 if (errors.length) fail('console errors: ' + errors.join(' | '));
 await browser.close();
 console.log(`owner import OK: ${p.totals.owned} of ${p.totals.at_risk} findings at risk assigned to Dana Lee (File Server)`);

@@ -1013,6 +1013,9 @@ function poll() {
 }
 
 async function route(quiet) {
+  // Only the Overview refreshes itself. Its timer must not outlive it: it
+  // would redraw whichever page is open, resetting its filters and search.
+  clearTimeout(timer);
   const name = (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'overview';
   const needs = { compliance: 'compliance', plan: 'planning', trends: 'planning', users: 'users', tokens: 'users' }[name];
   if (needs && !hasExt(needs)) { location.hash = '#/'; return; }
