@@ -182,7 +182,7 @@ type Envelope struct {
 }
 
 // statement is the exact byte string that is signed: line-based so every
-// language reproduces it without JSON canonicalization.
+// language reproduces it without JSON canonicalization (spec/RWS-v1.md).
 func (e *Envelope) statement() []byte {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "rewrap-signature-v1\nalg:%s\nkid:%s\nname:%s\nsigned:%s\nsha512:%s\n",

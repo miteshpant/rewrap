@@ -15,7 +15,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
    memory, and truncation is detected.
 
 Non-goals: hiding who a file is encrypted to (key IDs are visible on
-purpose), compression, signatures (planned as a separate format).
+purpose), compression, signatures (a separate format, RWS v1, in `spec/RWS-v1.md`).
 
 ## Layout
 
