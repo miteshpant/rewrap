@@ -81,7 +81,9 @@ attacker recorded) is still protected only by the old key.
 
 That is why migration **re-encrypts with a fresh data key** by default: once
 the old classical key is broken, an old copy reveals that copy's content,
-but nothing about the upgraded file.
+but nothing about the upgraded file. (Password-protected ZIP archives are
+different: the password is the key, see
+[below](#re-encrypting-password-protected-zip-archives).)
 
 `--header-only` is faster (only the header is rewritten; the payload is
 copied byte for byte), but the data key and payload stay the same: anyone
@@ -298,6 +300,20 @@ rewrap migrate /data/exports --policy zip-aes256 --zip-password-file pw.txt \
   compression methods are refused.
 - Agents use `zip_password_file` and `zip_new_password_file` (files readable
   only by the agent's user).
+- **Change the password when upgrading from ZipCrypto.** By default the
+  archive keeps its password. Anyone who holds an old ZipCrypto copy (a
+  backup, an earlier object version) can break it with about 12 known bytes
+  of content and can often recover a short password from the result; that
+  password then opens the upgraded archive. Pass `--zip-new-password-file`
+  and delete or expire old copies. When an archive upgraded from ZipCrypto
+  keeps its password, `migrate` says so for that archive and ends with a
+  warning. The default is not changed for you, so nobody is locked out of
+  an archive by a password they were never given.
+- WinZip AES (AE-2) derives its key with PBKDF2-HMAC-SHA1 and only 1,000
+  iterations and stores a 2-byte password check, so guessing passwords
+  offline is cheap. The scanner rates AES-256 ZIP entries "no risk" because
+  the cipher is sound; the archive is only as strong as its password, so use
+  a long random one.
 
 ## How an RWP upgrade works
 

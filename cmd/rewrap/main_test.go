@@ -832,9 +832,27 @@ func TestMigrateZip(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, "1 done") || !strings.Contains(r.stdout, "were 1 ZipCrypto") {
 		t.Fatalf("migrate zip: %+v", r)
 	}
+	// QA CRYPTO-8: a broken ZipCrypto copy can reveal the password, which
+	// still opens the upgraded archive: say so when it is kept.
+	if !strings.Contains(r.stdout, "password is unchanged") || !strings.Contains(r.stderr, "warning: ZIP archives upgraded from ZipCrypto keep their current password") {
+		t.Fatalf("no warning about the kept password: %+v", r)
+	}
 	r = cli(t, "", "scan", data)
 	if strings.Contains(r.stdout, "ZipCrypto") || !strings.Contains(r.stdout, "WinZip AES-256") {
 		t.Fatalf("scan after: %s", r.stdout)
+	}
+	// With a new password there is nothing to warn about.
+	c = exec.Command(zipBin, "-q", "-P", "hunter2", filepath.Join(data, "payroll2.zip"), "a.txt")
+	c.Dir = dir
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("zip: %v %s", err, out)
+	}
+	newPw := filepath.Join(dir, "new.txt")
+	os.WriteFile(newPw, []byte("correct horse battery staple\n"), 0o600)
+	os.Remove(filepath.Join(data, "payroll.zip"))
+	r = cli(t, "", "migrate", data, "--policy", "zip-aes256", "--zip-password-file", pw, "--zip-new-password-file", newPw, "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "1 done") || strings.Contains(r.stdout+r.stderr, "unchanged") {
+		t.Fatalf("migrate zip with a new password: %+v", r)
 	}
 }
 

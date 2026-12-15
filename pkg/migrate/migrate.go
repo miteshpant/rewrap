@@ -145,6 +145,10 @@ type runner struct {
 	journal   *os.File
 	targetDef string // see Item.TargetDef
 	rep       *Report
+
+	// zipSamePassword is set when an archive upgraded from ZipCrypto keeps
+	// its password (guarded by mu).
+	zipSamePassword bool
 }
 
 // Run migrates every object in st that is below the target policy.
@@ -282,6 +286,9 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 	})
 	close(keys)
 	wg.Wait()
+	if r.zipSamePassword {
+		r.rep.Warnings = append(r.rep.Warnings, ZipSamePasswordWarning)
+	}
 	rank := map[string]int{StatusFailed: 0, StatusDone: 1, StatusPlanned: 2, StatusSkipped: 3}
 	sort.SliceStable(r.rep.Items, func(i, j int) bool {
 		a, b := r.rep.Items[i], r.rep.Items[j]
@@ -1128,6 +1135,9 @@ func (r *runner) planZipUpgrade(ctx context.Context, it Item) Item {
 			return fail(it, err)
 		}
 		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
+		if len(r.o.ZipNewPassword) == 0 {
+			r.noteZipSamePassword()
+		}
 		return it
 	}
 	return r.written(ctx, r.upgradeZip(ctx, it))
@@ -1227,5 +1237,23 @@ func (r *runner) upgradeZip(ctx context.Context, it Item) Item {
 	sort.Strings(was)
 	it.Status, it.Output = StatusDone, r.st.URL(dest)
 	it.Reason = fmt.Sprintf("%d entries re-encrypted with AES-256 (were %s)", res.Upgraded, strings.Join(was, ", "))
+	if kinds[zipx.KindZipCrypto] > 0 && bytes.Equal(newPass, r.o.ZipPassword) {
+		it.Reason += "; " + zipSamePasswordNote
+		r.noteZipSamePassword()
+	}
 	return it
+}
+
+// zipSamePasswordNote explains why keeping the password weakens an archive
+// upgraded from ZipCrypto (QA CRYPTO-8).
+const zipSamePasswordNote = "the password is unchanged: anyone holding an old ZipCrypto copy (a backup, an earlier object version) can break it with known plaintext, often recover the password, and open the upgraded archive"
+
+// ZipSamePasswordWarning is the report warning when archives upgraded from
+// ZipCrypto keep their password.
+const ZipSamePasswordWarning = "ZIP archives upgraded from ZipCrypto keep their current password, so a broken ZipCrypto copy (a backup, an earlier object version) can reveal the password that opens the upgraded archive: pass --zip-new-password-file (zip_new_password_file on an agent) to change it, and delete old copies"
+
+func (r *runner) noteZipSamePassword() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.zipSamePassword = true
 }
