@@ -4,6 +4,32 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+### Added
+
+- Rolling upgrades: servers can be upgraded one at a time from the
+  previous release while the others serve. CI runs the latest release's
+  server and the new build on one PostgreSQL database on every change
+  (`scripts/test-rolling-upgrade.sh`); skip releases with all servers
+  stopped, as before.
+- `GET /api/v1/inventory` takes an optional `limit` (highest risk first;
+  default and maximum 5,000, as before).
+- The load test (`scripts/loadtest -tickets`, and `scripts/test-load.sh` in
+  CI) syncs tickets to a fake Jira over the whole inventory and fails if
+  the sync does.
+
+### Performance
+
+- Inventory search is faster: on PostgreSQL the trigram index is looked
+  up with the search term's most selective word, and findings are sent
+  as stored instead of being decoded and re-encoded. On 3 million
+  findings a search went from 198 to 67 ms typically, the first
+  inventory page from 69 to 17 ms. The web UI asks for the 500
+  highest-risk matches and says when there are more.
+- Ticket sync to Jira or ServiceNow builds tickets while the scans
+  stream, keeping only what each ticket lists: on 200,000 findings the
+  server peaked at 72 MB instead of 473 MB, and 1,000,000 findings synced
+  in 1.9 s.
+
 ### Security
 
 An independent review of v0.7.1 found 54 issues; all are fixed or, where a
@@ -56,6 +82,14 @@ fix needs a format change, stated precisely in the docs.
 
 ### Changed
 
+- Ticket sync opens one ticket per unowned place, keyed as the migration
+  plan names it (`host:NAME`, `bucket:NAME` or a folder). Before, only each
+  place's first finding used that key, so a place could get a second
+  ticket keyed by its bare host name; such tickets are closed on the next
+  sync as now covered by the place's ticket. Every open ticket is
+  refreshed once after the upgrade (its findings digest changed format),
+  with a comment saying the refresh does not by itself mean the findings
+  changed.
 - `rewrap verify --embedded-key` without a trusted key prints
   `unauthenticated:` instead of `valid:`, and no longer satisfies
   `--require-pq` (exit code 1): anyone can change a document and sign it
