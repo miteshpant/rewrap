@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/store"
 )
 
@@ -99,4 +100,37 @@ func keysOf(m map[string]Finding) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// QA SCAN-8: one key, one finding. A key after a comment line, two keys in
+// one text file, and a key in source code are each reported once; a key
+// past the head is still found.
+func TestOneFindingPerKey(t *testing.T) {
+	k, _ := rsa.GenerateKey(rand.Reader, 2048)
+	der, _ := x509.MarshalPKCS8PrivateKey(k)
+	key := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	count := func(name string, data []byte) (n int, risk algo.Risk) {
+		st, _ := store.Open(context.Background(), writeTree(t, map[string][]byte{name: data}))
+		res, err := Run(context.Background(), st, RunOptions{Options: Options{SecrecyYears: 10}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range res.Findings {
+			risk = max(risk, f.Risk)
+		}
+		return len(res.Findings), risk
+	}
+	for name, data := range map[string][]byte{
+		"after-comment.pem": append([]byte("# deploy key for prod\n"), key...),
+		"two.txt":           append(append([]byte("# two keys\n"), key...), key...),
+		"fixture.py":        []byte("KEY = \"\"\"" + string(key) + "\"\"\"\n"),
+	} {
+		if n, _ := count(name, data); n != 1 {
+			t.Errorf("%s: %d findings", name, n)
+		}
+	}
+	far := append(bytes.Repeat([]byte("# filler line\n"), HeadSize/14+10), key...)
+	if n, r := count("far.txt", far); n != 1 || r < algo.RiskHigh {
+		t.Errorf("key past the head: %d findings, risk %v", n, r)
+	}
 }

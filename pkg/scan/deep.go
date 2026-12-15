@@ -6,11 +6,15 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
 )
 
 // Deep scanning finds what a look at the first bytes of a file misses: keys
@@ -124,17 +128,44 @@ func deepFindings(name string, data []byte, primary *Finding, o Options, depth i
 	if !isText(data) {
 		return nil
 	}
-	keys := embeddedKeys(data)
-	for i, k := range keys {
-		// The head detector already reported a key that is the whole file.
-		if i == 0 && primary != nil && primary.Format == FormatPrivateKey && bytes.HasPrefix(bytes.TrimSpace(data), []byte("-----BEGIN")) && len(keys) == 1 {
-			break
+	// Keys the head detector already decoded are not reported again, and
+	// a key in source code adds its algorithm to the code finding instead
+	// of a second finding: one key, one finding (QA SCAN-8).
+	seen := map[string]bool{}
+	if primary != nil && (primary.Format == FormatPrivateKey || primary.Format == FormatSSHKey) {
+		for rest := data[:min(len(data), HeadSize)]; ; {
+			b, r := pem.Decode(rest)
+			if b == nil {
+				break
+			}
+			seen[string(b.Bytes)] = true
+			rest = r
 		}
-		if f := Detect("embedded.pem", k, o); f != nil {
-			f.note("private key embedded in %s", name)
-			f.label("embedded", "yes")
-			out = append(out, *f)
+	}
+	for _, k := range embeddedKeys(data) {
+		if b, _ := pem.Decode(k); b != nil {
+			if seen[string(b.Bytes)] {
+				continue
+			}
+			seen[string(b.Bytes)] = true
 		}
+		f := Detect("embedded.pem", k, o)
+		if f == nil {
+			continue
+		}
+		if primary != nil && primary.Format == FormatCode {
+			for _, a := range f.Algorithms {
+				if !slices.ContainsFunc(primary.Algorithms, func(x algo.Info) bool { return x.Name == a.Name }) {
+					primary.addInfo(a)
+				}
+			}
+			primary.minRisk = max(primary.minRisk, f.minRisk)
+			primary.finalize(o)
+			continue
+		}
+		f.note("private key embedded in %s", name)
+		f.label("embedded", "yes")
+		out = append(out, *f)
 	}
 	return out
 }
