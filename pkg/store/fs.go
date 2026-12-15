@@ -244,7 +244,7 @@ func (s *FS) PutIf(_ context.Context, key string, r io.Reader, _ int64, version 
 		}
 	}
 	var tmp *os.File
-	if f, ok := r.(*os.File); ok && filepath.Dir(f.Name()) == filepath.Dir(p) && IsStagingName(filepath.Base(f.Name())) {
+	if f, ok := r.(*os.File); ok && IsStagingName(filepath.Base(f.Name())) && sameDir(filepath.Dir(f.Name()), filepath.Dir(p)) {
 		tmp = f // already staged next to the target: rename it into place
 		if err := tmp.Sync(); err != nil {
 			return err

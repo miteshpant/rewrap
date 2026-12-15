@@ -31,7 +31,10 @@ func IsStagingName(name string) bool {
 // process is writing.
 const LeftoverReason = "a staging file left by an interrupted Rewrap run (or written by one running now): it may hold a full copy of the original, still weakly encrypted, or plaintext; check it and delete it"
 
-var ownStaging sync.Map // cleaned absolute path -> struct{}
+// ownStaging holds the staging files this process is writing, by path
+// (to forget them) and by identity (to recognise them under any path: on
+// macOS a temporary folder is reached through /var and /private/var).
+var ownStaging sync.Map // cleaned absolute path -> os.FileInfo
 
 // CreateTemp creates a private staging file in dir, like os.CreateTemp,
 // and remembers it as this process's own so walks skip it. pattern must
@@ -42,7 +45,13 @@ func CreateTemp(dir, pattern string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	ownStaging.Store(cleanAbs(f.Name()), struct{}{})
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return nil, err
+	}
+	ownStaging.Store(cleanAbs(f.Name()), fi)
 	return f, nil
 }
 
@@ -59,10 +68,35 @@ func Discard(name string) {
 }
 
 // ownStagingFile reports whether p is a staging file this process is
-// writing.
+// writing: the same file, whatever path reaches it.
 func ownStagingFile(p string) bool {
-	_, ok := ownStaging.Load(cleanAbs(p))
-	return ok
+	if _, ok := ownStaging.Load(cleanAbs(p)); ok {
+		return true
+	}
+	at, err := os.Lstat(p)
+	if err != nil {
+		return false
+	}
+	own := false
+	ownStaging.Range(func(_, v any) bool {
+		own = os.SameFile(v.(os.FileInfo), at)
+		return !own
+	})
+	return own
+}
+
+// sameDir reports whether two folder paths name the same folder, through
+// links too (/var and /private/var on macOS).
+func sameDir(a, b string) bool {
+	if a == b {
+		return true
+	}
+	fa, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	fb, err := os.Stat(b)
+	return err == nil && os.SameFile(fa, fb)
 }
 
 func cleanAbs(p string) string {
