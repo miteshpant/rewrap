@@ -149,8 +149,8 @@ The agent assumes the server may be compromised.
   header-only rewrap only where that is understood.
 - **Decryption streams.** Plaintext is written as chunks are authenticated;
   a truncated or tampered file fails, but only after earlier chunks were
-  written. Migrations, and the CLI writing to a file, use a temporary file
-  kept only if decryption succeeds; decrypting to standard output streams,
+  written. Migrations, and the CLI writing to a file, use a private
+  temporary file kept only if decryption succeeds and removed on failure; decrypting to standard output streams,
   so a pipeline must check the exit code before using the output.
 
 - **No external cryptographic audit yet.** The format and code have not been

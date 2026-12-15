@@ -768,3 +768,35 @@ func TestSecrecyYearsAndSummaryWording(t *testing.T) {
 		t.Errorf("summary: %s", r.stdout)
 	}
 }
+
+// QA MIG-11: "decrypt -o" into a path it cannot rename onto (a folder) must
+// fail without leaving the plaintext behind in a hidden staging file.
+func TestDecryptOutputFailureLeavesNoPlaintext(t *testing.T) {
+	dir := t.TempDir()
+	kr := filepath.Join(dir, "keyring.json")
+	if r := cli(t, "", "keygen", "--keyring", kr); r.code != 0 {
+		t.Fatalf("keygen: %+v", r)
+	}
+	in := filepath.Join(dir, "plain.txt")
+	os.WriteFile(in, []byte("first secret"), 0o644)
+	out := filepath.Join(dir, "out")
+	os.Mkdir(out, 0o755)
+	enc := filepath.Join(out, "s.rwp")
+	if r := cli(t, "", "encrypt", "--keyring", kr, "-o", enc, in); r.code != 0 {
+		t.Fatalf("encrypt: %+v", r)
+	}
+	if fi, err := os.Stat(enc); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("encrypted output should be private: %v %v", fi, err)
+	}
+	os.Mkdir(filepath.Join(out, "existing-dir"), 0o755)
+	if r := cli(t, "", "decrypt", "--keyring", kr, "-o", filepath.Join(out, "existing-dir"), enc); r.code == 0 {
+		t.Fatalf("decrypt onto a folder should fail: %+v", r)
+	}
+	ents, _ := os.ReadDir(out)
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), ".rewrap-") {
+			b, _ := os.ReadFile(filepath.Join(out, e.Name()))
+			t.Fatalf("staging file %s left behind holding %q", e.Name(), b)
+		}
+	}
+}

@@ -512,3 +512,32 @@ func TestJournalFollowsPolicyDefinitionAndRetiredKeys(t *testing.T) {
 		t.Fatal("journal trusted after the policy was redefined")
 	}
 }
+
+// QA MIG-11: a staging file left by an interrupted run is reported, not
+// hidden and not migrated; a user's own file named ".rewrap-…" is migrated
+// like any other.
+func TestLeftoverStagingFilesAreReported(t *testing.T) {
+	f := setup(t)
+	weak, _ := f.client.Encrypt([]byte("weak copy"), "legacy-x25519")
+	os.WriteFile(filepath.Join(f.root, "backups", ".rewrap-957788829"), weak, 0o600)
+	os.WriteFile(filepath.Join(f.root, "backups", ".rewrap-settings.rwp"), weak, 0o600)
+	rep, err := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var leftover, user *Item
+	for i, it := range rep.Items {
+		switch it.Key {
+		case "backups/.rewrap-957788829":
+			leftover = &rep.Items[i]
+		case "backups/.rewrap-settings.rwp":
+			user = &rep.Items[i]
+		}
+	}
+	if leftover == nil || leftover.Status != StatusSkipped || !strings.Contains(leftover.Reason, "interrupted") {
+		t.Fatalf("leftover staging file not reported: %+v", leftover)
+	}
+	if user == nil || user.Status != StatusPlanned {
+		t.Fatalf("user file named .rewrap-… not migrated: %+v", user)
+	}
+}

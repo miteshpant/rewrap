@@ -341,6 +341,12 @@ func (r *runner) record(it Item) {
 // holds no cryptography and is not reported.
 func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 	it := Item{Key: obj.Key, Location: r.st.URL(obj.Key)}
+	if obj.Leftover {
+		// Never migrated in place: it may be another run's file in flight
+		// (QA MIG-11).
+		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, store.LeftoverReason
+		return it, true
+	}
 	if vs, ok := r.st.(store.Versioned); ok && obj.Err == nil {
 		// Read the version first: anything written after this point must
 		// not be overwritten with content migrated from the older version.
@@ -452,7 +458,7 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 func (r *runner) tempFile(key string) (*os.File, error) {
 	if s, ok := r.st.(store.Stager); ok {
 		if dir := s.TempDir(key); dir != "" {
-			if f, err := os.CreateTemp(dir, ".rewrap-*"); err == nil {
+			if f, err := store.CreateTemp(dir, ".rewrap-*"); err == nil {
 				return f, nil
 			}
 		}
@@ -462,7 +468,7 @@ func (r *runner) tempFile(key string) (*os.File, error) {
 
 func cleanup(f *os.File) {
 	f.Close()
-	os.Remove(f.Name())
+	store.Discard(f.Name())
 }
 
 const headerOnlyNote = "header-only: the data key is unchanged, so older copies of this file stay exposed once the old key is broken"

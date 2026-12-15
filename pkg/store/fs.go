@@ -98,16 +98,23 @@ func (s *FS) Walk(ctx context.Context, fn func(Object) error) error {
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() || strings.HasPrefix(d.Name(), ".rewrap-") {
-			return nil // special files, and migration's own staging files
+		rel, _ := filepath.Rel(s.root, p)
+		key := filepath.ToSlash(rel)
+		if !d.Type().IsRegular() {
+			return nil // links and special files
+		}
+		leftover := false
+		if IsStagingName(d.Name()) {
+			if ownStagingFile(p) {
+				return nil // being written by this process right now
+			}
+			leftover = true
 		}
 		info, err := d.Info()
 		if err != nil {
-			rel, _ := filepath.Rel(s.root, p)
-			return fn(Object{Key: filepath.ToSlash(rel), Err: err})
+			return fn(Object{Key: key, Err: err})
 		}
-		rel, _ := filepath.Rel(s.root, p)
-		return fn(Object{Key: filepath.ToSlash(rel), Size: info.Size()})
+		return fn(Object{Key: key, Size: info.Size(), Leftover: leftover})
 	})
 }
 
@@ -234,17 +241,17 @@ func (s *FS) PutIf(_ context.Context, key string, r io.Reader, _ int64, version 
 		}
 	}
 	var tmp *os.File
-	if f, ok := r.(*os.File); ok && filepath.Dir(f.Name()) == filepath.Dir(p) && strings.HasPrefix(filepath.Base(f.Name()), ".rewrap-") {
+	if f, ok := r.(*os.File); ok && filepath.Dir(f.Name()) == filepath.Dir(p) && IsStagingName(filepath.Base(f.Name())) {
 		tmp = f // already staged next to the target: rename it into place
 		if err := tmp.Sync(); err != nil {
 			return err
 		}
 	} else {
-		tmp, err = os.CreateTemp(filepath.Dir(p), ".rewrap-*")
+		tmp, err = CreateTemp(filepath.Dir(p), ".rewrap-*")
 		if err != nil {
 			return err
 		}
-		defer os.Remove(tmp.Name())
+		defer Discard(tmp.Name())
 		defer tmp.Close()
 		if _, err := io.Copy(tmp, r); err != nil {
 			return err
@@ -357,11 +364,11 @@ func (s *FS) PutNew(_ context.Context, key string, r io.Reader, _ int64) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(p), ".rewrap-*")
+	tmp, err := CreateTemp(filepath.Dir(p), ".rewrap-*")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer Discard(tmp.Name())
 	defer tmp.Close()
 	if _, err := io.Copy(tmp, r); err != nil {
 		return err
@@ -399,6 +406,8 @@ func (s *FS) DeleteIf(_ context.Context, key, version string) error {
 		return err
 	}
 	aside := filepath.Join(filepath.Dir(p), fmt.Sprintf(".rewrap-del-%d-%s", os.Getpid(), filepath.Base(p)))
+	ownStaging.Store(cleanAbs(aside), struct{}{})
+	defer Forget(aside)
 	if err := os.Rename(p, aside); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return ErrChanged

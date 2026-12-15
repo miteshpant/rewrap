@@ -322,10 +322,16 @@ func TestS3EmptyObjectsAndVersioning(t *testing.T) {
 	}
 }
 
+// A walk skips the staging files this process is writing (a leftover of
+// another run is reported: see TestWalkStagingFiles).
 func TestWalkSkipsStagingFiles(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "a.rwp"), []byte("x"), 0o644)
-	os.WriteFile(filepath.Join(dir, ".rewrap-123"), []byte("staged"), 0o600)
+	staged, err := CreateTemp(dir, ".rewrap-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer Discard(staged.Name())
 	st, _ := OpenFS(dir)
 	var keys []string
 	st.Walk(context.Background(), func(o Object) error { keys = append(keys, o.Key); return nil })

@@ -109,9 +109,15 @@ backups and previous object versions of data that must stay secret.
 
 ### Limits
 
-- A crash during a migration can leave a temporary `.rewrap-*` file next
-  to the original; the original is untouched. Delete leftovers once no
-  migration is running.
+- A crash during a migration can leave a private (mode 0600) staging file
+  named `.rewrap-<digits>` next to the original; the original is
+  untouched. For a ZIP archive this staging file can be a full copy of the
+  original, still weakly encrypted. `scan` reads leftovers like any other
+  file and `migrate` and `plan` list each one as skipped, "a staging file
+  left by an interrupted Rewrap run"; delete them once no migration is
+  running. Only names Rewrap generates count as staging files: your own
+  files whose names start with `.rewrap-` are scanned and migrated like
+  any other.
 - A program holding a file open while it is replaced keeps reading the old
   copy until it reopens it.
 - Extended attributes the migrating user may not set (some `security.*`

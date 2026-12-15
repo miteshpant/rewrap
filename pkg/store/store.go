@@ -17,6 +17,10 @@ type Object struct {
 	// unreadable directory). Scans count them as errors so coverage gaps are
 	// visible instead of silently skipped.
 	Err error
+	// Leftover marks a staging file of an interrupted Rewrap run (see
+	// IsStagingName). Scans read it like any other file; migrations report
+	// it instead of changing it.
+	Leftover bool
 }
 
 // Store is a flat namespace of objects addressed by slash-separated keys.

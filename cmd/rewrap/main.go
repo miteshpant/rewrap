@@ -462,16 +462,24 @@ func openOut(e *env, path string) (io.Writer, func(ok bool) error, error) {
 	if path == "" || path == "-" {
 		return e.stdout, func(bool) error { return nil }, nil
 	}
+	// Private (0600) until complete, and removed on every failure: for
+	// decrypt it holds plaintext (QA MIG-11).
 	tmp, err := os.CreateTemp(dirOf(path), ".rewrap-out-*")
 	if err != nil {
 		return nil, nil, err
 	}
 	return tmp, func(ok bool) error {
-		tmp.Close()
+		cerr := tmp.Close()
 		if !ok {
 			return os.Remove(tmp.Name())
 		}
-		return os.Rename(tmp.Name(), path)
+		if cerr == nil {
+			cerr = os.Rename(tmp.Name(), path)
+		}
+		if cerr != nil {
+			os.Remove(tmp.Name())
+		}
+		return cerr
 	}, nil
 }
 
