@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -181,5 +182,31 @@ func TestBuiltinPoliciesCannotBeRedefined(t *testing.T) {
 	}
 	if _, err := Parse([]byte(`{"default":"mine","policies":[{"name":"mine","kem":"X25519MLKEM768"}]}`)); err != nil {
 		t.Fatalf("custom policy: %v", err)
+	}
+}
+
+// QA CRYPTO-9: a kms:vault recipient whose wrapped key has the size of an RSA
+// ciphertext is reported as kms:vault-rsa and is not compliant.
+func TestVaultRSARecipientIsNotQuantumSafe(t *testing.T) {
+	aes := rwp.Recipient{Type: "kms:vault", Wrapped: []byte("vault:v1:" + base64.StdEncoding.EncodeToString(make([]byte, 60)))}
+	rsa := rwp.Recipient{Type: "kms:vault", Wrapped: []byte("vault:v1:" + base64.StdEncoding.EncodeToString(make([]byte, 256)))}
+	if got := RecipientAlgorithm(aes); got != "kms:vault" {
+		t.Errorf("AES-GCM wrap: %s", got)
+	}
+	if got := RecipientAlgorithm(rsa); got != VaultRSA {
+		t.Errorf("RSA wrap: %s", got)
+	}
+	if got := RecipientAlgorithm(rwp.Recipient{Type: "kms:aws", Wrapped: make([]byte, 300)}); got != "kms:aws" {
+		t.Errorf("other types are unchanged: %s", got)
+	}
+	s, err := Parse([]byte(`{"policies":[{"name":"vault","kem":"kms:vault"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.Compliant(&rwp.Header{Policy: "vault", Recipients: []rwp.Recipient{aes}}, "vault"); !ok {
+		t.Error("AES-wrapped vault recipient should be compliant")
+	}
+	if ok, why := s.Compliant(&rwp.Header{Policy: "vault", Recipients: []rwp.Recipient{rsa}}, "vault"); ok || !strings.Contains(why, VaultRSA) {
+		t.Errorf("RSA-wrapped vault recipient compliant: %v %s", ok, why)
 	}
 }

@@ -386,6 +386,37 @@ func TestRWP(t *testing.T) {
 	}
 }
 
+type fixedWrap rwp.Recipient
+
+func (f fixedWrap) Wrap([]byte) (rwp.Recipient, error) { return rwp.Recipient(f), nil }
+
+// QA CRYPTO-9: a kms: recipient is quantum-safe only when its key is known to
+// be symmetric. A Vault recipient wrapped by an RSA transit key, or an
+// unknown kms: type, must not be reported as "no risk".
+func TestKMSRecipientsByKeyType(t *testing.T) {
+	vault := func(n int) rwp.Recipient {
+		return rwp.Recipient{Type: "kms:vault", KID: "transit/k", Wrapped: []byte("vault:v1:" + base64.StdEncoding.EncodeToString(make([]byte, n)))}
+	}
+	for _, c := range []struct {
+		r    rwp.Recipient
+		risk algo.Risk
+		qv   bool
+	}{
+		{vault(60), algo.RiskNone, false},
+		{vault(256), algo.RiskHigh, true},
+		{rwp.Recipient{Type: "kms:custom", KID: "k", Wrapped: []byte("x")}, algo.RiskMedium, false},
+	} {
+		var buf bytes.Buffer
+		if err := rwp.Encrypt(&buf, strings.NewReader("x"), rwp.EncryptOptions{Policy: "p", Recipients: []rwp.Wrapper{fixedWrap(c.r)}}); err != nil {
+			t.Fatal(err)
+		}
+		f := mustDetect(t, "k.rwp", buf.Bytes())
+		if f.Risk < c.risk || f.QuantumVulnerable != c.qv {
+			t.Errorf("%s (%d bytes wrapped): risk %v, quantum-vulnerable %v; want at least %v, %v (%+v)", c.r.Type, len(c.r.Wrapped), f.Risk, f.QuantumVulnerable, c.risk, c.qv, f.Algorithms)
+		}
+	}
+}
+
 func TestSecrecyYearsRaisesRisk(t *testing.T) {
 	f := Detect("t.jwe", []byte(jwe(`{"alg":"RSA-OAEP-256","enc":"A256GCM"}`)), Options{SecrecyYears: 25})
 	if f.Risk != algo.RiskCritical {

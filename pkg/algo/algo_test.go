@@ -35,6 +35,10 @@ func TestClassify(t *testing.T) {
 		{"kms:aws", false, RiskNone, Symmetric},
 		{"kms:vault", false, RiskNone, Symmetric},
 		{"kms:azure-rsa", true, RiskHigh, Asymmetric},
+		{"kms:vault-rsa", true, RiskHigh, Asymmetric},
+		// QA CRYPTO-9: a kms: type is not quantum-safe by its name alone.
+		{"kms:custom", false, RiskMedium, Unknown},
+		{"kms:fortanix", false, RiskMedium, Unknown},
 		{"TLS 1.0", false, RiskCritical, Protocol},
 		{"TLS 1.1", false, RiskCritical, Protocol},
 		{"SSL 3.0", false, RiskCritical, Protocol},

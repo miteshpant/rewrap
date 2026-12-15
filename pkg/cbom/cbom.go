@@ -129,7 +129,10 @@ func Level(a algo.Info) int {
 	case has("KYBER1024"):
 		return 5
 	case strings.HasPrefix(strings.ToLower(a.Name), "kms:"):
-		return 5 // symmetric AES-256 inside the KMS
+		if a.Kind == algo.Symmetric {
+			return 5 // symmetric AES-256 inside the KMS
+		}
+		return 0 // the KMS key type is not known
 	case has("AES128"), has("AES-128"):
 		return 1
 	case has("AES192"):

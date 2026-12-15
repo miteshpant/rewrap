@@ -242,7 +242,7 @@ func detectRWP(_ string, data []byte, o Options) *Finding {
 	}
 	f := &Finding{Format: FormatRWP, Policy: h.Policy, Migrate: MigrateRewrap}
 	for _, r := range h.Recipients {
-		f.add(r.Type)
+		f.add(policy.RecipientAlgorithm(r))
 		if r.KID != "" {
 			f.KIDs = append(f.KIDs, r.KID)
 		}

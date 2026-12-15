@@ -106,6 +106,23 @@ const (
 	adviceOldTLS     = "SSL 3.0, TLS 1.0 and TLS 1.1 are deprecated (RFC 8996): allow only TLS 1.2 and 1.3."
 )
 
+// SymmetricKMS lists the KMS recipient types whose providers wrap data keys
+// only with a symmetric key held in the KMS, which quantum computers do not
+// break:
+//   - kms:aws: KMS Encrypt with an encryption context works only with
+//     symmetric keys.
+//   - kms:gcp: the Cloud KMS encrypt method exists only for symmetric keys.
+//   - kms:azure: A256KW key wrap (RSA-OAEP keys are typed kms:azure-rsa).
+//   - kms:pkcs11: CKM_AES_GCM with an AES key in the HSM.
+//   - kms:vault: Transit can also encrypt with RSA keys, so Rewrap refuses
+//     to wrap with one, and the scanner reports a Vault recipient whose
+//     wrapped key has the size of an RSA ciphertext as kms:vault-rsa.
+//
+// Any other kms: type is reported as needing review.
+var SymmetricKMS = map[string]bool{"kms:aws": true, "kms:gcp": true, "kms:vault": true, "kms:azure": true, "kms:pkcs11": true}
+
+const adviceUnknownKMS = "Rewrap cannot tell from this KMS recipient type what kind of key wraps the data: confirm the KMS key is symmetric (AES-256); an RSA or elliptic-curve key is quantum-vulnerable."
+
 var nonAlnum = regexp.MustCompile(`[^A-Z0-9]`)
 
 // pqKEM matches post-quantum KEM names; hybridRest lists what may remain
@@ -172,13 +189,18 @@ func Classify(name string) Info {
 		}
 	}
 
-	// KMS recipients: a symmetric (AES-256) key held by a key management
-	// service, unless the type says RSA or elliptic-curve wrapping is used.
-	if strings.HasPrefix(strings.ToLower(name), "kms:") {
-		if has("RSA", "ECDH", "ECC", "EC") {
+	// KMS recipients. Only the types whose providers can wrap with nothing
+	// but a symmetric key held in the KMS are quantum-safe; a type that says
+	// RSA or elliptic-curve wrapping is vulnerable; any other kms: type is
+	// not rated safe by its name alone (QA CRYPTO-9).
+	if l := strings.ToLower(name); strings.HasPrefix(l, "kms:") {
+		switch {
+		case SymmetricKMS[l]:
+			return set(Symmetric, false, RiskNone, "")
+		case has("RSA", "ECDH", "ECC", "EC"):
 			return set(Asymmetric, true, RiskHigh, "This KMS wraps keys with quantum-vulnerable public-key cryptography: use a symmetric (AES-256) KMS key.")
 		}
-		return set(Symmetric, false, RiskNone, "")
+		return set(Unknown, false, RiskMedium, adviceUnknownKMS)
 	}
 
 	// Post-quantum and hybrid schemes first, so "X25519MLKEM768" is not

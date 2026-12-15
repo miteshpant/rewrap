@@ -110,6 +110,20 @@ func TestVaultTransit(t *testing.T) {
 	}
 }
 
+// QA CRYPTO-9: Vault Transit also encrypts with RSA keys. kms:vault is rated
+// quantum-safe, so wrapping with an RSA transit key must be refused.
+func TestVaultRefusesRSATransitKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// An RSA-2048 OAEP ciphertext is 256 bytes.
+		json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"ciphertext": "vault:v1:" + base64.StdEncoding.EncodeToString(make([]byte, 256))}})
+	}))
+	defer srv.Close()
+	p := &Vault{Addr: srv.URL, Token: "t", Key: "rsa"}
+	if _, err := p.Wrap(make([]byte, 32)); err == nil || !strings.Contains(err.Error(), "RSA") {
+		t.Fatalf("wrapped with an RSA transit key: %v", err)
+	}
+}
+
 // ---------------------------------------------------------------- AWS
 
 func TestAWSKMS(t *testing.T) {
