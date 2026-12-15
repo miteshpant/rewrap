@@ -33,6 +33,9 @@ type CompatResult struct {
 	Summary   string  `json:"summary"`
 	Classical Attempt `json:"classical"`
 	Large     Attempt `json:"post_quantum"`
+	// PQOnly is a handshake offering only post-quantum groups, made when
+	// the others leave open whether the server supports them.
+	PQOnly *Attempt `json:"post_quantum_only,omitempty"`
 }
 
 // countingConn counts the bytes the client sends before the server answers:
@@ -64,6 +67,21 @@ func (c *countingConn) Read(b []byte) (int, error) {
 	return n, err
 }
 
+// classicalGroups are every classical group a server may require (a
+// CNSA-style server accepts only P-384); allSuites adds the RSA key
+// transport suites Go leaves out by default, so a TLS 1.2 RSA-only server
+// is reachable too (QA SCAN-16).
+var (
+	classicalGroups = []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521}
+	allSuites       = func() []uint16 {
+		var ids []uint16
+		for _, s := range append(tls.CipherSuites(), tls.InsecureCipherSuites()...) {
+			ids = append(ids, s.ID)
+		}
+		return ids
+	}()
+)
+
 func attempt(ctx context.Context, t Target, groups []tls.CurveID, minVersion uint16) Attempt {
 	start := time.Now()
 	d := net.Dialer{Timeout: Timeout}
@@ -77,7 +95,7 @@ func attempt(ctx context.Context, t Target, groups []tls.CurveID, minVersion uin
 	raw.SetDeadline(time.Now().Add(Timeout))
 	cc := &countingConn{Conn: raw}
 	cfg := baseConfig(t)
-	cfg.CurvePreferences, cfg.MinVersion = groups, minVersion
+	cfg.CurvePreferences, cfg.MinVersion, cfg.CipherSuites = groups, minVersion, allSuites
 	c := tls.Client(cc, cfg)
 	err = c.HandshakeContext(ctx)
 	a := Attempt{ClientHelloBytes: cc.sent, Millis: time.Since(start).Milliseconds()}
@@ -98,18 +116,30 @@ func attempt(ctx context.Context, t Target, groups []tls.CurveID, minVersion uin
 // server simply picks X25519.
 func Compat(ctx context.Context, t Target) CompatResult {
 	r := CompatResult{Target: t.String()}
-	// P-256 is offered too so the check works in FIPS 140-3 mode, where Go
-	// does not allow X25519; only the first group gets a key share.
-	r.Classical = attempt(ctx, t, []tls.CurveID{tls.X25519, tls.CurveP256}, tls.VersionTLS12)
+	// Only the first group gets a key share; the others let a server that
+	// requires P-256 or P-384 (or FIPS mode, where Go has no X25519) ask
+	// for it.
+	r.Classical = attempt(ctx, t, classicalGroups, tls.VersionTLS12)
 	if !r.Classical.OK {
+		// A server that accepts only post-quantum key exchange is
+		// reachable, and the path evidently carries its ClientHello.
+		pq := attempt(ctx, t, pqGroups, tls.VersionTLS13)
+		if pq.OK {
+			r.Large, r.Verdict = pq, CompatOK
+			r.Summary = fmt.Sprintf("the server accepts only post-quantum key exchange (it chose %s), and the path carries the %d-byte ClientHello",
+				pq.Group, pq.ClientHelloBytes)
+			return r
+		}
 		r.Verdict = CompatUnreachable
-		r.Summary = "no classical TLS handshake either (" + r.Classical.Error + "); the path cannot be judged"
+		r.Summary = "no TLS handshake succeeded, classical or post-quantum (" + r.Classical.Error + "); the path cannot be judged"
 		return r
 	}
-	large := []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.X25519, tls.CurveP256}
-	r.Large = attempt(ctx, t, large, tls.VersionTLS13)
+	// TLS 1.2 stays allowed: a TLS 1.2 server ignores the post-quantum key
+	// share, so the path is still tested with the large ClientHello.
+	large := append(append([]tls.CurveID{}, pqGroups...), classicalGroups...)
+	r.Large = attempt(ctx, t, large, tls.VersionTLS12)
 	if !r.Large.OK { // one retry, to rule out a transient failure
-		r.Large = attempt(ctx, t, large, tls.VersionTLS13)
+		r.Large = attempt(ctx, t, large, tls.VersionTLS12)
 	}
 	switch {
 	case !r.Large.OK:
@@ -123,9 +153,19 @@ func Compat(ctx context.Context, t Target) CompatResult {
 		r.Summary = fmt.Sprintf("the path carries a %d-byte post-quantum ClientHello and the server negotiated %s (handshake %d ms vs %d ms classical)",
 			r.Large.ClientHelloBytes, r.Large.Group, r.Large.Millis, r.Classical.Millis)
 	default:
+		// The server chose a classical group: it may still support a
+		// post-quantum one and just prefer its own order.
 		r.Verdict = CompatOK
-		r.Summary = fmt.Sprintf("the path carries a %d-byte post-quantum ClientHello, but the server does not offer post-quantum key exchange (it chose %s): enabling it on the server is safe for this path",
-			r.Large.ClientHelloBytes, r.Large.Group)
+		pq := attempt(ctx, t, pqGroups, tls.VersionTLS13)
+		r.PQOnly = &pq
+		if pq.OK {
+			r.Summary = fmt.Sprintf("the path carries a %d-byte post-quantum ClientHello; the server supports %s but prefers %s, "+
+				"so clients get post-quantum key exchange only if they offer nothing else: put %s first in the server's group order",
+				r.Large.ClientHelloBytes, pq.Group, r.Large.Group, pq.Group)
+		} else {
+			r.Summary = fmt.Sprintf("the path carries a %d-byte post-quantum ClientHello, but the server does not offer post-quantum key exchange (it chose %s): enabling it on the server is safe for this path",
+				r.Large.ClientHelloBytes, r.Large.Group)
+		}
 	}
 	return r
 }
