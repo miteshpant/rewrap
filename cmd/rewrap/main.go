@@ -1623,7 +1623,8 @@ func cmdSign(e *env, args []string) error {
 func cmdVerify(e *env, args []string) error {
 	fs := newFlags(e, "verify")
 	c := addCommon(fs)
-	embedded := fs.Bool("embedded-key", false, "verify with the public key inside the signature when the signer is not in the keyring (proves integrity, not identity)")
+	embedded := fs.Bool("embedded-key", false, "verify with the public key inside the signature when the signer is not in the keyring: without --signer this detects accidental corruption only, since anyone can re-sign a changed document with a new key")
+	signer := fs.String("signer", "", "the signer's key ID (rk_…), learned from the signer out of band: the signature must be by this key; with --embedded-key the embedded key is trusted only if it has this ID")
 	requirePQ := fs.Bool("require-pq", false, "fail unless the signature is post-quantum (reject classical-only algorithms such as Ed25519)")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -1648,16 +1649,31 @@ func cmdVerify(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	pub, trust := []byte(nil), "keyring"
+	if *signer != "" && env.KID != *signer {
+		return exitError{exitErr, fmt.Sprintf("INVALID: signed by key %s, not %s (--signer)", env.KID, *signer)}
+	}
+	// An embedded public key proves only that the document matches some
+	// key's signature: anyone can change a document and sign it again with
+	// a new key. It authenticates the signer only when its ID is one the
+	// person verifying named (QA MIG-15).
+	pub, trust, authenticated := []byte(nil), "keyring", true
 	if k, ok := kr.Get(env.KID); ok {
 		if k.Scheme != env.Alg {
 			return exitError{exitErr, fmt.Sprintf("INVALID: the signature says %s but key %s has scheme %s", env.Alg, k.KID, k.Scheme)}
 		}
 		pub = k.Public
 	} else if *embedded && len(env.Public) > 0 {
-		pub, trust = env.Public, "embedded key (integrity only: the signer is not in your keyring)"
+		pub = env.Public
+		if *signer != "" {
+			if got := keyring.KIDFor(env.Alg, env.Public); got != *signer {
+				return exitError{exitErr, fmt.Sprintf("INVALID: the embedded key is %s, not %s (--signer)", got, *signer)}
+			}
+			trust = "embedded key with the ID named by --signer"
+		} else {
+			authenticated = false
+		}
 	} else {
-		return fmt.Errorf("signer %s is not in the keyring (import its public key, or pass --embedded-key to check integrity only)", env.KID)
+		return fmt.Errorf("signer %s is not in the keyring (import its public key, or pass --embedded-key with --signer <key ID>)", env.KID)
 	}
 	doc, err := os.Open(docPath)
 	if err != nil {
@@ -1683,6 +1699,16 @@ func cmdVerify(e *env, args []string) error {
 			return exitError{exitErr, fmt.Sprintf("INVALID: %s is a classical signature, not quantum-safe (--require-pq)", res.Alg)}
 		}
 		kind = "classical, not quantum-safe: a quantum attacker could forge it"
+	}
+	if !authenticated {
+		fmt.Fprintf(e.stdout, "unauthenticated: %s matches its signature by the key embedded in it (%s, %s, %s); %d anchor(s) checked, %d not found. "+
+			"The signer is NOT authenticated: anyone can change the document and sign it again with a new key, so this detects accidental corruption only. "+
+			"To check who signed, import the signer's public key or pass --signer with the key ID the signer gave you\n",
+			docPath, res.KID, res.Alg, kind, res.AnchorsChecked, res.AnchorsUnchecked)
+		if *requirePQ {
+			return exitError{exitErr, "NOT VERIFIED: --require-pq needs a signer you trust; the embedded key is not authenticated (import the signer's public key, or pass --signer <key ID>)"}
+		}
+		return nil
 	}
 	fmt.Fprintf(e.stdout, "valid: %s signed %s by %s (%s, %s); %d anchor(s) checked, %d not found; trusted via %s\n",
 		docPath, res.Signed, res.KID, res.Alg, kind, res.AnchorsChecked, res.AnchorsUnchecked, trust)

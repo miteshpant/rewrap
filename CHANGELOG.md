@@ -15,6 +15,15 @@ All notable changes to Rewrap. Dates are release dates.
   the `rewrap` command, and how to upgrade it (`--image`); it never upgrades
   one unasked.
 
+### Changed
+
+- `rewrap verify --embedded-key` without a trusted key prints
+  `unauthenticated:` instead of `valid:`, and no longer satisfies
+  `--require-pq` (exit code 1): anyone can change a document and sign it
+  again with a new key, which the signature then embeds. Name the signer's
+  key ID with the new `--signer rk_…` flag, or import its public key, to
+  verify who signed.
+
 ## v0.7.0
 
 Rewrap is ready for large organizations and the people who run it for

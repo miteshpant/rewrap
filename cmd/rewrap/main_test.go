@@ -330,6 +330,57 @@ func TestSignVerifyAndReanchor(t *testing.T) {
 	}
 }
 
+// QA MIG-15: anyone can change a document and sign it again with a new
+// key. The key embedded in the signature then verifies, so on its own it
+// must not be reported as valid nor satisfy --require-pq; only a key the
+// person verifying names (--signer) or holds authenticates the signer.
+func TestEmbeddedKeyDoesNotAuthenticate(t *testing.T) {
+	dir := t.TempDir()
+	signerKR := filepath.Join(dir, "signer.json")
+	r := cli(t, "", "keygen", "--keyring", signerKR, "--scheme", "Ed25519MLDSA65")
+	if r.code != 0 {
+		t.Fatalf("keygen: %+v", r)
+	}
+	kid := strings.Fields(r.stdout[strings.Index(r.stdout, "rk_"):])[0]
+	attackerKR := filepath.Join(dir, "attacker.json")
+	cli(t, "", "keygen", "--keyring", attackerKR, "--scheme", "Ed25519MLDSA65")
+	doc := filepath.Join(dir, "doc.txt")
+	os.WriteFile(doc, []byte("original"), 0o644)
+	if r := cli(t, "", "sign", "--keyring", signerKR, "-o", doc+".rws", doc); r.code != 0 {
+		t.Fatalf("sign: %+v", r)
+	}
+	evil := filepath.Join(dir, "evil.txt")
+	os.WriteFile(evil, []byte("attacker edited"), 0o644)
+	if r := cli(t, "", "sign", "--keyring", attackerKR, "-o", evil+".rws", evil); r.code != 0 {
+		t.Fatalf("sign: %+v", r)
+	}
+	empty := filepath.Join(dir, "empty.json")
+
+	r = cli(t, "", "verify", "--keyring", empty, "--embedded-key", evil+".rws", evil)
+	if r.code != 0 || strings.HasPrefix(r.stdout, "valid") || !strings.Contains(r.stdout, "NOT authenticated") {
+		t.Fatalf("embedded key alone reported as valid: %+v", r)
+	}
+	if r := cli(t, "", "verify", "--keyring", empty, "--embedded-key", "--require-pq", evil+".rws", evil); r.code == 0 {
+		t.Fatalf("--require-pq satisfied by an unauthenticated key: %+v", r)
+	}
+	if r := cli(t, "", "verify", "--keyring", empty, "--embedded-key", "--require-pq", "--signer", kid, evil+".rws", evil); r.code == 0 {
+		t.Fatalf("re-signed document accepted for --signer %s: %+v", kid, r)
+	}
+	r = cli(t, "", "verify", "--keyring", empty, "--embedded-key", "--require-pq", "--signer", kid, doc+".rws", doc)
+	if r.code != 0 || !strings.HasPrefix(r.stdout, "valid:") {
+		t.Fatalf("the named signer's signature: %+v", r)
+	}
+	// An envelope claiming the named KID but embedding another key.
+	b, _ := os.ReadFile(evil + ".rws")
+	env, _ := sig.ParseEnvelope(b)
+	env.KID = kid
+	raw, _ := env.Marshal()
+	os.WriteFile(evil+".rws", raw, 0o644)
+	if r := cli(t, "", "verify", "--keyring", empty, "--embedded-key", "--signer", kid, evil+".rws", evil); r.code == 0 {
+		t.Fatalf("embedded key with a borrowed key ID accepted: %+v", r)
+	}
+}
+
 // An envelope signed with a classical-only key in the keyring verifies, but
 // is reported as classical, and --require-pq rejects it. An envelope whose
 // algorithm differs from the keyring key's scheme is rejected outright.

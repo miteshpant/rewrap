@@ -68,6 +68,19 @@ the security of third-party KMS and HSM services themselves.
 - Signed OpenPGP messages lose the sender's signature when re-encrypted; the
   migration reports this per file, and `--keep-original` keeps originals.
 
+### Signatures
+
+- `rewrap verify` trusts a signer only through a key you hold (the keyring)
+  or a key ID you name with `--signer`, learned from the signer out of band.
+  The public key embedded in an `.rws` file is a convenience: anyone can
+  change a document and sign it again with a new key, which then embeds
+  itself. `--embedded-key` on its own therefore prints `unauthenticated:`,
+  not `valid:`, detects accidental corruption only, and never satisfies
+  `--require-pq` (the command then exits 1). With `--signer rk_…` the
+  embedded key must have that ID. A key ID is a 64-bit fingerprint of the
+  key; importing the signer's public key into the keyring is the stronger
+  check.
+
 ### Scanner
 
 - All parsers treat input as hostile: they read a bounded head of each object,

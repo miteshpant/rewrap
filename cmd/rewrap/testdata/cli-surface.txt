@@ -240,6 +240,7 @@ rewrap verify -keyring
 rewrap verify -kms-config
 rewrap verify -policies
 rewrap verify -require-pq
+rewrap verify -signer
 rewrap version
 rewrap version -verify
 rewrap windows
