@@ -16,6 +16,7 @@ package netscan
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"encoding/csv"
 	"encoding/json"
@@ -277,14 +278,36 @@ func sepOr(sep, line string) string {
 }
 
 func (o *Observer) readZeekJSON(r *bufio.Reader, name string) error {
-	dec := json.NewDecoder(r)
+	// Zeek writes one JSON object per line. A malformed line is skipped
+	// and counted, not the end of the file: the connections after it
+	// still count (QA SCAN-17).
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	base := strings.ToLower(filepath.Base(name))
+	bad, line, n := 0, 0, 0
+	var firstErr error
 	for {
-		var m map[string]any
-		if err := dec.Decode(&m); err == io.EOF {
+		if !sc.Scan() {
+			if err := sc.Err(); err != nil {
+				return fmt.Errorf("JSON log: %w", err)
+			}
+			if bad > 0 {
+				return fmt.Errorf("JSON log: %d malformed line(s) skipped, the first at line %d: %v", bad, line, firstErr)
+			}
 			return nil
-		} else if err != nil {
-			return fmt.Errorf("JSON log: %w", err)
+		}
+		n++
+		text := bytes.TrimSpace(sc.Bytes())
+		if len(text) == 0 {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal(text, &m); err != nil {
+			if bad == 0 {
+				firstErr, line = err, n
+			}
+			bad++
+			continue
 		}
 		rec := map[string]string{}
 		flatten("", m, rec)
@@ -756,6 +779,11 @@ func (o *Observer) tlsFinding(k endpointKey, a *tlsAgg, opt scan.Options) *scan.
 		if a.conns > 0 {
 			notes = append(notes, "key exchange not in the log (resumed sessions, or the log has no curve column)")
 		}
+		// Missing evidence is never a clean result (QA SCAN-17).
+		f.SetMinRisk(algo.RiskLow)
+		if f.Advice == "" {
+			f.Advice = "The log does not show this endpoint's key exchange: probe it with `rewrap scan " + f.Location + "`."
+		}
 	case a.pq == a.kexKnown:
 		f.Labels["pq_key_exchange"] = "yes"
 	case a.pq > 0:
@@ -847,6 +875,7 @@ func (o *Observer) sshFinding(k endpointKey, a *sshAgg, opt scan.Options) *scan.
 	switch {
 	case kexed == 0:
 		f.Labels["pq_key_exchange"] = "unknown"
+		f.SetMinRisk(algo.RiskLow) // missing evidence is never a clean result (QA SCAN-17)
 	case a.pq == kexed:
 		f.Labels["pq_key_exchange"] = "yes"
 	case a.pq > 0:

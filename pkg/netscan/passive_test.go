@@ -190,3 +190,41 @@ func TestGroupNames(t *testing.T) {
 		}
 	}
 }
+
+// QA SCAN-17: a malformed JSON line does not end the file, a resumed-only
+// endpoint is not a clean result, and the SSH ML-KEM/NIST hybrid is
+// post-quantum.
+func TestTrafficQAFindings(t *testing.T) {
+	dir := t.TempDir()
+	ssl := `{"_path":"ssl","ts":1765000000,"id.orig_h":"10.0.0.1","id.resp_h":"203.0.113.1","id.resp_p":443,"server_name":"json.example","version":"TLSv13","cipher":"TLS_AES_256_GCM_SHA384","curve":"X25519MLKEM768","established":true}
+{"_path":"ssl", not json
+{"_path":"ssl","ts":1765000001,"id.orig_h":"10.0.0.2","id.resp_h":"203.0.113.1","id.resp_p":443,"server_name":"json.example","version":"TLSv13","cipher":"TLS_AES_256_GCM_SHA384","curve":"x25519","established":true}
+{"_path":"ssl","ts":1765000002,"id.orig_h":"10.0.0.3","id.resp_h":"203.0.113.2","id.resp_p":443,"server_name":"resumed.example","version":"TLSv13","cipher":"TLS_AES_256_GCM_SHA384","resumed":true,"established":true}
+{"_path":"ssh","ts":1765000003,"id.orig_h":"10.0.0.4","id.resp_h":"10.2.0.4","id.resp_p":22,"kex_alg":"mlkem768nistp256-sha256","host_key_alg":"ssh-ed25519","cipher_alg":"aes256-gcm@openssh.com"}
+`
+	p := filepath.Join(dir, "conn.json.log")
+	os.WriteFile(p, []byte(ssl), 0o600)
+	res, err := ImportLogs([]string{p}, scan.Options{SecrecyYears: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := map[string]scan.Finding{}
+	for _, f := range res.Findings {
+		m[f.Location] = f
+	}
+	if f := m["tls://json.example:443"]; f.Labels["pq_key_exchange"] != "partial" {
+		t.Errorf("connection after the malformed line lost: %+v", f.Labels)
+	}
+	if res.Summary.Errors != 1 {
+		t.Errorf("malformed line not reported: %d errors", res.Summary.Errors)
+	}
+	if f := m["tls://resumed.example:443"]; f.Risk < algo.RiskLow || f.Labels["pq_key_exchange"] != "unknown" {
+		t.Errorf("resumed-only: %v %+v", f.Risk, f.Labels)
+	}
+	if f := m["ssh://10.2.0.4:22"]; f.Labels["pq_key_exchange"] != "yes" {
+		t.Errorf("SSH ML-KEM/NIST hybrid: %+v", f.Labels)
+	}
+	if w, ok := weakSSH["diffie-hellman-group-exchange-sha1"]; !ok || w.Risk < algo.RiskHigh {
+		t.Error("diffie-hellman-group-exchange-sha1 is not listed as weak")
+	}
+}

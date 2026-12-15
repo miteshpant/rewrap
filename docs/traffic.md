@@ -46,7 +46,7 @@ owners and plans match them the same way.
 
 | Label | Meaning |
 | --- | --- |
-| `pq_key_exchange` | `yes`: every connection used a post-quantum key exchange (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, mlkem768x25519-sha256, sntrup761x25519); `partial`: some did; `no`: none did; `unknown`: the log did not say |
+| `pq_key_exchange` | `yes`: every connection used a post-quantum key exchange (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, mlkem768x25519-sha256, mlkem768nistp256-sha256, mlkem1024nistp384-sha384, sntrup761x25519); `partial`: some did; `no`: none did; `unknown`: the log did not say (rated at least low: missing evidence is not a clean result) |
 | `pq_connections` | for example `12 of 40` |
 | `classical_clients` | up to five client addresses that connected without it: the clients to update |
 | `key_exchange`, `versions`, `ciphers` | what was negotiated, with counts |
