@@ -2,6 +2,16 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## v0.7.6
+
+A fix for the web UI's Inventory page.
+
+### Fixed
+
+- Web UI: the Inventory page no longer loses its minimum risk filter and
+  search a few seconds after opening it from the Overview. The Overview's
+  10-second refresh kept running on other pages and redrew them.
+
 ## v0.7.5
 
 Fixes for all 54 findings of an independent review of v0.7.1 (two
