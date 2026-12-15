@@ -82,10 +82,19 @@ exactly once, and the audit log both servers wrote verifies.
 
 ### Upgrades
 
-Stop every server, upgrade them, then start them: the first one to start
-updates the database schema. Schema changes so far only add tables, columns
-and indexes, but running two versions at once is not tested, so do not
-rely on rolling upgrades.
+Upgrade one server at a time (a rolling upgrade): take it out of the load
+balancer, replace the binary or image, start it, and put it back before
+the next. The first new server to start updates the database schema, which
+only ever adds tables, columns and indexes, so servers of the previous
+release keep working beside it.
+
+This is tested in CI on every change for the latest release and the
+current build (`scripts/test-rolling-upgrade.sh`): both run on one
+PostgreSQL database and take writes in turn, agents enrolled on one poll
+the other, jobs made on one are handed out by the other, both serve the
+same data and the audit log both write to stays valid. Rolling upgrades are
+supported from the previous release only; to skip releases, stop every
+server, upgrade them, then start them.
 
 ## Backups
 
