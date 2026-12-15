@@ -357,9 +357,33 @@ func renameNoReplacePortable(old, new string) error {
 
 // PutNew implements Exclusive: the object is created only if absent.
 func (s *FS) PutNew(_ context.Context, key string, r io.Reader, _ int64) error {
+	return s.putNew(key, r, "")
+}
+
+// PutNewFrom implements Derived: the new file gets the read and write
+// permissions of the file from (never more open, never executable, no
+// setuid, setgid or sticky bit) and, when running as root, its owner and
+// group, so the application that owns the original can manage the copy
+// (QA MIG-12). Without root, the group is kept where the user may set it.
+func (s *FS) PutNewFrom(_ context.Context, key string, r io.Reader, _ int64, from string) error {
+	return s.putNew(key, r, from)
+}
+
+func (s *FS) putNew(key string, r io.Reader, from string) error {
 	p, err := s.path(key)
 	if err != nil {
 		return err
+	}
+	var orig os.FileInfo
+	if from != "" {
+		fp, err := s.path(from)
+		if err != nil {
+			return err
+		}
+		// Not followed: a link put in the original's place supplies nothing.
+		if fi, err := os.Lstat(fp); err == nil && fi.Mode().IsRegular() {
+			orig = fi
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
@@ -379,7 +403,15 @@ func (s *FS) PutNew(_ context.Context, key string, r io.Reader, _ int64) error {
 	if testHookStaged != nil {
 		testHookStaged(tmp.Name())
 	}
-	if err := tmp.Chmod(0o644); err != nil {
+	mode := os.FileMode(0o644)
+	if orig != nil {
+		mode = orig.Mode().Perm() &^ 0o111
+		if err := copyOwnerNew(orig, tmp); err != nil {
+			return err
+		}
+	}
+	// Through the descriptor: the name may have been swapped for a link.
+	if err := tmp.Chmod(mode); err != nil {
 		return err
 	}
 	staged, err := stillStaged(tmp)

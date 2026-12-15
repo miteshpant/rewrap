@@ -81,7 +81,10 @@ backups and previous object versions of data that must stay secret.
 - Local replacements keep mode, owner, group and extended attributes. Files
   with more than one hard link are reported instead of replaced (replacing
   one name would split them). Running as a different user than the file's
-  owner fails rather than handing the file to another user.
+  owner fails rather than handing the file to another user. New files
+  written next to an original (`--keep-original` copies and `.rwp`
+  imports) get the original's read and write permissions, never more open
+  and never executable, and, when running as root, its owner and group.
 - Writes are atomic (temporary file + rename locally, made durable with a
   directory sync; on S3 a single PUT, or a multipart upload above 1 GiB, so
   objects over 5 GB work).

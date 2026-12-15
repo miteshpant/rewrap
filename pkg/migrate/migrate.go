@@ -560,7 +560,7 @@ func (r *runner) importPGP(ctx context.Context, it Item) Item {
 		return fail(it, fmt.Errorf("verification failed: %w", err))
 	}
 	out := it.Key + ImportSuffix
-	if err := r.put(ctx, out, tmp); err != nil {
+	if err := r.put(ctx, out, it.Key, tmp); err != nil {
 		return fail(it, err)
 	}
 	if r.o.ReplaceOriginal {
@@ -607,7 +607,7 @@ func (r *runner) verify(f *os.File, wantHash []byte) error {
 func (r *runner) replace(ctx context.Context, it Item, dest string, f *os.File) error {
 	vs, ok := r.st.(store.Versioned)
 	if !ok || dest != it.Key {
-		return r.put(ctx, dest, f)
+		return r.put(ctx, dest, it.Key, f)
 	}
 	if it.versionErr != nil {
 		return it.versionErr
@@ -630,9 +630,10 @@ func (r *runner) written(ctx context.Context, it Item) Item {
 	return it
 }
 
-// put writes a new object next to the original (an imported or upgraded
-// copy). It never overwrites one that appeared meanwhile.
-func (r *runner) put(ctx context.Context, key string, f *os.File) error {
+// put writes a new object next to the original, from (an imported or
+// upgraded copy), with the original's access. It never overwrites one that
+// appeared meanwhile.
+func (r *runner) put(ctx context.Context, key, from string, f *os.File) error {
 	st, err := f.Stat()
 	if err != nil {
 		return err
@@ -641,11 +642,16 @@ func (r *runner) put(ctx context.Context, key string, f *os.File) error {
 		return err
 	}
 	if ex, ok := r.st.(store.Exclusive); ok {
-		if err := ex.PutNew(ctx, key, f, st.Size()); errors.Is(err, store.ErrExists) {
-			return fmt.Errorf("%s already exists: not overwritten", r.st.URL(key))
+		var err error
+		if d, ok := r.st.(store.Derived); ok {
+			err = d.PutNewFrom(ctx, key, f, st.Size(), from)
 		} else {
-			return err
+			err = ex.PutNew(ctx, key, f, st.Size())
 		}
+		if errors.Is(err, store.ErrExists) {
+			return fmt.Errorf("%s already exists: not overwritten", r.st.URL(key))
+		}
+		return err
 	}
 	return r.st.Put(ctx, key, f, st.Size())
 }

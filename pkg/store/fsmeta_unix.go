@@ -46,6 +46,29 @@ func copyOwner(orig os.FileInfo, tmp *os.File) error {
 	return nil
 }
 
+// copyOwnerNew gives a new file derived from orig the owner and group of
+// orig. Only root may give a file away, so other users keep the file
+// (its mode is already no more open than the original's) and only try to
+// set the group, which they may if they belong to it. Like copyOwner it
+// works on the open file only.
+func copyOwnerNew(orig os.FileInfo, tmp *os.File) error {
+	st, ok := orig.Sys().(*syscall.Stat_t)
+	if !ok {
+		return nil
+	}
+	if os.Geteuid() == 0 {
+		return copyOwner(orig, tmp)
+	}
+	cur, err := tmp.Stat()
+	if err != nil {
+		return err
+	}
+	if c, ok := cur.Sys().(*syscall.Stat_t); ok && c.Gid != st.Gid {
+		tmp.Chown(-1, int(st.Gid)) // best effort: not a member, keep the user's group
+	}
+	return nil
+}
+
 // syncDir makes a rename durable.
 func syncDir(dir string) error {
 	d, err := os.Open(dir)

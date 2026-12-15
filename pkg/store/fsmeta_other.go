@@ -13,4 +13,6 @@ func fileVersion(fi os.FileInfo) (string, error) {
 
 func copyOwner(os.FileInfo, *os.File) error { return nil }
 
+func copyOwnerNew(os.FileInfo, *os.File) error { return nil }
+
 func syncDir(string) error { return nil }
