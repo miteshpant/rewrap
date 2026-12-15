@@ -94,6 +94,13 @@ func Level(a algo.Info) int {
 	n := norm.ReplaceAllString(strings.ToUpper(a.Name), "")
 	has := func(s string) bool { return strings.Contains(n, s) }
 	switch {
+	// Composite keys named without their parameter set: the lowest level
+	// any composite of that kind has (ML-DSA-44, ML-KEM-768), never 0,
+	// which a CBOM reads as quantum-vulnerable (QA SCAN-14).
+	case has("MLDSAHYBRID"):
+		return 2
+	case has("MLKEMHYBRID"):
+		return 3
 	case has("MLKEM512"):
 		return 1
 	case has("MLKEM768"):
@@ -107,9 +114,25 @@ func Level(a algo.Info) int {
 	case has("MLDSA87"):
 		return 5
 	case has("SLHDSA"), has("SPHINCS"):
+		// Level by parameter set: 128 → 1, 192 → 3, 256 → 5 (QA SCAN-14).
+		switch {
+		case has("256"):
+			return 5
+		case has("192"):
+			return 3
+		}
 		return 1
+	case has("KYBER512"):
+		return 1
+	case has("KYBER768"):
+		return 3
+	case has("KYBER1024"):
+		return 5
 	case strings.HasPrefix(strings.ToLower(a.Name), "kms:"):
-		return 5 // symmetric AES-256 inside the KMS
+		if a.Kind == algo.Symmetric {
+			return 5 // symmetric AES-256 inside the KMS
+		}
+		return 0 // the KMS key type is not known
 	case has("AES128"), has("AES-128"):
 		return 1
 	case has("AES192"):
@@ -160,7 +183,22 @@ func Primitive(a algo.Info) string {
 	return "other"
 }
 
+var pqParamSet = regexp.MustCompile(`(MLDSA|MLKEM|KYBER)(44|65|87|512|768|1024)`)
+
 func paramSet(name string) string {
+	// Post-quantum parameter sets by name; curve and cipher names whose
+	// digits are not a parameter set (Ed25519, X448, ChaCha20-Poly1305)
+	// get none (QA SCAN-14).
+	n := norm.ReplaceAllString(strings.ToUpper(name), "")
+	if m := pqParamSet.FindStringSubmatch(n); m != nil {
+		return m[2]
+	}
+	if i := strings.Index(strings.ToUpper(name), "SLH-DSA-"); i >= 0 {
+		return name[i+len("SLH-DSA-"):]
+	}
+	if strings.Contains(n, "25519") || strings.Contains(n, "448") || strings.Contains(n, "CHACHA20") || strings.Contains(n, "POLY1305") {
+		return ""
+	}
 	for _, m := range num.FindAllString(name, -1) {
 		if len(m) >= 3 {
 			return m

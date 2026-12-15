@@ -17,7 +17,11 @@ trap cleanup EXIT
 fail() { echo "FAIL: $*"; tail -20 "$work"/*.log 2>/dev/null; exit 1; }
 
 if [ -z "$prev" ]; then
-  prev=$(curl -fsSL https://api.github.com/repos/miteshpant/rewrap/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))')
+  # The release page's redirect names the latest tag; unlike the API it is
+  # not rate-limited for CI runners without a token.
+  prev=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/miteshpant/rewrap/releases/latest)
+  prev=${prev##*/tag/v}
+  [[ "$prev" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "cannot tell the latest release (got '$prev')"
 fi
 os=$(uname -s | tr A-Z a-z); arch=$(uname -m); [ "$arch" = x86_64 ] && arch=amd64; [ "$arch" = aarch64 ] && arch=arm64
 tgz=rewrap_${prev}_${os}_${arch}.tar.gz
@@ -73,6 +77,8 @@ def keep(b, a, path="$"):
         for k, v in b.items():
             if k in ("online", "last_seen"):
                 continue  # depend on the clock
+            if k == "description" and path.startswith("$.policies"):
+                continue  # the prose of built-in policies ships with the binary, it is not stored data
             if k not in a:
                 sys.exit(f"{path}.{k}: gone after the upgrade")
             keep(v, a[k], f"{path}.{k}")

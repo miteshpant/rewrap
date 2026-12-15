@@ -45,6 +45,11 @@ type Config struct {
 	DefaultRole    string         `json:"default_role,omitempty"`
 	Admins         []string       `json:"admins,omitempty"` // emails that are always admin (bootstrap)
 	AllowedDomains []string       `json:"allowed_domains,omitempty"`
+	// AllowAnyDomain accepts an empty allowed_domains with a default_role
+	// above viewer. Set it only when the identity provider admits your own
+	// people and no one else: every account it signs in gets that role
+	// across the organization.
+	AllowAnyDomain bool `json:"allow_any_domain,omitempty"`
 	// EmailVerifiedClaim names the boolean claim that must be true for the
 	// email address to be trusted. Default "email_verified". Microsoft Entra
 	// ID sends none: add the optional claim xms_edov (email domain owner
@@ -95,6 +100,9 @@ func (s *SSO) Register(srv *server.Server) error {
 	if s.cfg.DefaultRole != "" && !users.ValidRole(s.cfg.DefaultRole) {
 		return fmt.Errorf("sso: invalid default_role %q", s.cfg.DefaultRole)
 	}
+	if err := s.cfg.checkOpenDoor(); err != nil {
+		return err
+	}
 	s.s = srv
 	if err := srv.DB().ExecSchema(`CREATE TABLE IF NOT EXISTS ee_oidc_state (state TEXT PRIMARY KEY, nonce TEXT NOT NULL, verifier TEXT NOT NULL, created TEXT NOT NULL)`); err != nil {
 		return err
@@ -102,6 +110,19 @@ func (s *SSO) Register(srv *server.Server) error {
 	srv.Handle("GET /auth/oidc/login", http.HandlerFunc(s.login))
 	srv.Handle("GET /auth/oidc/callback", http.HandlerFunc(s.callback))
 	return nil
+}
+
+// checkOpenDoor refuses a default_role above viewer without
+// allowed_domains: the default role goes to everyone the identity provider
+// signs in whom no group maps, organization-wide, and with no domain list
+// that is any account on the identity provider, such as every user of a
+// multi-tenant or public provider (QA SRV-3).
+func (c Config) checkOpenDoor() error {
+	if api.RoleRank(c.DefaultRole) <= api.RoleRank(api.RoleViewer) || len(c.AllowedDomains) > 0 || c.AllowAnyDomain {
+		return nil
+	}
+	return fmt.Errorf("sso: default_role %q gives organization-wide %s access to every account the identity provider signs in whose groups map to no role, and allowed_domains is empty, so that is any account on the identity provider: "+
+		"list your email domains in allowed_domains, lower default_role to viewer or leave it empty, or, if the identity provider admits only your own people, set \"allow_any_domain\": true", c.DefaultRole, c.DefaultRole)
 }
 
 // provider discovers the IdP lazily so the server starts even if it is down.

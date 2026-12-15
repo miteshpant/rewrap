@@ -17,10 +17,19 @@ rewrap scan <path | s3://bucket/prefix> [flags]
 ## How detection works
 
 Each object's first 256 KiB are read and matched against format parsers:
-RWP, age, OpenPGP, PEM (certificates, private and public keys, OpenSSH keys),
-CMS/S-MIME, `openssl enc`, ZIP, Java keystores, DER certificates, PKCS#12 and
-JWE. Detection is by content, so misnamed files are found too. Directories
-named `.git`, `node_modules`, `vendor`, `.venv` and similar are skipped.
+RWP, age (files and identities), OpenPGP (messages, keys, detached and
+`gpg -s` signatures), PEM (certificates, certificate requests, CRLs, private
+and public keys, OpenSSH keys; UTF-8 or UTF-16), OpenSSH public keys,
+`authorized_keys` and SSH certificates, PuTTY `.ppk` keys, CMS/S-MIME (including
+detached `multipart/signed` signatures), `openssl enc`, ZIP, 7z with AES,
+Java keystores, DER certificates, public and private keys (post-quantum
+ones included), PKCS#12 and JWE. Detection is by content, so misnamed files
+are found too. Directories named `.git`, `node_modules`, `vendor`, `.venv`
+and similar are skipped.
+
+Not detected: `openssl enc -nosalt` output (it has no header, so it cannot be
+told from random data), and 7z archives whose compressed header hides the
+AES coder (large archives made without `-mhe=on`).
 
 For S3, Rewrap reads with ranged GETs and also reports each object's
 server-side encryption setting.
@@ -32,14 +41,19 @@ crypto is **high**, raised to **critical** with a secrecy horizon of 10+
 years; broken ciphers (3DES, RC4, ZipCrypto, RSA below 2048) are
 **critical**; unauthenticated modes are **medium**; AES-128 is **low**;
 AES-256-GCM, ML-KEM and ML-DSA are **none**. Unencrypted private keys are at
-least **high**.
+least **high**. The secrecy horizon (`--secrecy-years`, 0 or more) only moves
+quantum-vulnerable key exchange and encryption from high to critical, at 10
+years or more; signatures are not raised (forging later does not expose
+recorded data), and AES-128 stays low at any horizon.
 
 ## How deep a scan looks
 
 Every object's first 256 KiB identify its format. Beyond that, a scan also:
 
-- opens ZIP, tar and tar.gz archives (two levels deep, members up to 64 MiB,
-  archives up to 256 MiB) and reports members as `archive.tgz!path/in/archive`;
+- opens ZIP (including JAR and Office files), tar, tar.gz and gzip files,
+  recognised by content whatever their name, three archive levels deep
+  (`outer.zip!mid.zip!inner.zip!key.pem`; members up to 64 MiB, archives up to
+  256 MiB) and reports members as `archive.tgz!path/in/archive`;
 - finds encrypted entries anywhere in a ZIP, not only the first;
 - reads text files in full (up to 256 MiB) for private keys further in, keys
   embedded in JSON with escaped newlines (cloud service-account files), and

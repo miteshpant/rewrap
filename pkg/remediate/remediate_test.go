@@ -19,6 +19,12 @@ func TestPlatforms(t *testing.T) {
 		if p.Kind == "config" && !strings.Contains(strings.ToLower(p.Config), "x25519") {
 			t.Errorf("%s: no X25519 fallback in %q", p.ID, p.Config)
 		}
+		// ... and a P-256 one where curves are listed, for clients without
+		// X25519 such as some FIPS-mode clients (QA MIG-16).
+		if c := strings.ToLower(p.Config); p.Kind == "config" && strings.Contains(c, "x25519mlkem768") && strings.Contains(c, "curve") &&
+			!strings.Contains(c, "p-256") && !strings.Contains(c, "prime256v1") && !strings.Contains(c, "secp256r1") && !strings.Contains(c, "curvep256") {
+			t.Errorf("%s: no P-256 fallback in %q", p.ID, p.Config)
+		}
 	}
 	for _, id := range []string{"nginx", "apache", "haproxy", "caddy", "envoy", "go", "ingress-nginx", "aws-elb"} {
 		if _, ok := Get(id); !ok {

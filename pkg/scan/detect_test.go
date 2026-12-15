@@ -14,6 +14,8 @@ import (
 	"encoding/binary"
 	"encoding/pem"
 	"math/big"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -384,6 +386,37 @@ func TestRWP(t *testing.T) {
 	}
 }
 
+type fixedWrap rwp.Recipient
+
+func (f fixedWrap) Wrap([]byte) (rwp.Recipient, error) { return rwp.Recipient(f), nil }
+
+// QA CRYPTO-9: a kms: recipient is quantum-safe only when its key is known to
+// be symmetric. A Vault recipient wrapped by an RSA transit key, or an
+// unknown kms: type, must not be reported as "no risk".
+func TestKMSRecipientsByKeyType(t *testing.T) {
+	vault := func(n int) rwp.Recipient {
+		return rwp.Recipient{Type: "kms:vault", KID: "transit/k", Wrapped: []byte("vault:v1:" + base64.StdEncoding.EncodeToString(make([]byte, n)))}
+	}
+	for _, c := range []struct {
+		r    rwp.Recipient
+		risk algo.Risk
+		qv   bool
+	}{
+		{vault(60), algo.RiskNone, false},
+		{vault(256), algo.RiskHigh, true},
+		{rwp.Recipient{Type: "kms:custom", KID: "k", Wrapped: []byte("x")}, algo.RiskMedium, false},
+	} {
+		var buf bytes.Buffer
+		if err := rwp.Encrypt(&buf, strings.NewReader("x"), rwp.EncryptOptions{Policy: "p", Recipients: []rwp.Wrapper{fixedWrap(c.r)}}); err != nil {
+			t.Fatal(err)
+		}
+		f := mustDetect(t, "k.rwp", buf.Bytes())
+		if f.Risk < c.risk || f.QuantumVulnerable != c.qv {
+			t.Errorf("%s (%d bytes wrapped): risk %v, quantum-vulnerable %v; want at least %v, %v (%+v)", c.r.Type, len(c.r.Wrapped), f.Risk, f.QuantumVulnerable, c.risk, c.qv, f.Algorithms)
+		}
+	}
+}
+
 func TestSecrecyYearsRaisesRisk(t *testing.T) {
 	f := Detect("t.jwe", []byte(jwe(`{"alg":"RSA-OAEP-256","enc":"A256GCM"}`)), Options{SecrecyYears: 25})
 	if f.Risk != algo.RiskCritical {
@@ -507,5 +540,261 @@ func TestShortDERCertificate(t *testing.T) {
 	// Trailing bytes after the certificate are tolerated, as before.
 	if f := Detect("tiny.cer", append(der, 0, 0), Options{}); f == nil || f.Format != FormatCertificate {
 		t.Fatalf("with trailing bytes: %+v", f)
+	}
+}
+
+// QA findings SCAN-3 and SCAN-4, on messages made by OpenSSL 3.0
+// (testdata/cms): a signed message's SMIMECapabilities list is not a
+// finding, and ECDH key agreement with OpenSSL's default KDF is found.
+func TestCMSFromOpenSSL(t *testing.T) {
+	read := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join("testdata", "cms", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	with := mustDetect(t, "signed.p7m", read("signed-with-smimecap.p7m"))
+	without := mustDetect(t, "signed.p7m", read("signed-no-smimecap.p7m"))
+	for _, f := range []*Finding{with, without} {
+		if f.Format != FormatCMSSignature || f.Risk != algo.RiskHigh || hasAlgo(f, "3DES") || hasAlgo(f, "RC2") || hasAlgo(f, "DES-CBC") {
+			t.Errorf("signed message: risk %v, algorithms %+v", f.Risk, f.Algorithms)
+		}
+	}
+	ecdh := mustDetect(t, "mail.p7m", read("ecdh-enveloped.p7m"))
+	// Key exchange (not a signature), so the secrecy rule raises it to
+	// critical in a scan, as the CLI shows.
+	keyExchange := false
+	for _, a := range ecdh.Algorithms {
+		keyExchange = keyExchange || (a.Name == "ECDH" && a.Kind == algo.Asymmetric && a.QuantumVulnerable)
+	}
+	if ecdh.Format != FormatCMS || !keyExchange || hasAlgo(ecdh, "ECDSA") {
+		t.Errorf("ECDH enveloped data: risk %v, algorithms %+v", ecdh.Risk, ecdh.Algorithms)
+	}
+}
+
+// QA findings SCAN-1, SCAN-2, SCAN-14: post-quantum and other keys Go does
+// not parse are named from their SubjectPublicKeyInfo, never "<nil>" or a
+// Go type name, and rated by what they are.
+func TestKeysNamedFromSPKI(t *testing.T) {
+	want := map[string]struct {
+		algo string
+		qv   bool
+	}{
+		"mlkem768-cert.pem":                 {"ML-KEM-768", false},
+		"mlkem768-pub.pem":                  {"ML-KEM-768", false},
+		"mldsa65-cert.pem":                  {"ML-DSA-65", false},
+		"slhdsa128s-cert.pem":               {"SLH-DSA-SHA2-128s", false},
+		"composite-mldsa65-p256-cert.pem":   {"ML-DSA hybrid", false},
+		"composite-mlkem768-x25519-pub.pem": {"ML-KEM hybrid", false},
+		"ed448-cert.pem":                    {"Ed448", true},
+		"x25519-cert.pem":                   {"X25519", true},
+		"rsapss-key-cert.pem":               {"RSA-2048", true},
+	}
+	for name, w := range want {
+		b, err := os.ReadFile(filepath.Join("testdata", "pq", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := Detect(name, b, defaultOpts)
+		if f == nil {
+			t.Errorf("%s: not detected", name)
+			continue
+		}
+		if !hasAlgo(f, w.algo) || f.QuantumVulnerable != w.qv {
+			t.Errorf("%s: algorithms %+v, quantum_vulnerable %v; want %s, %v", name, f.Algorithms, f.QuantumVulnerable, w.algo, w.qv)
+		}
+		if !w.qv && f.Risk != algo.RiskNone {
+			t.Errorf("%s: post-quantum but rated %v", name, f.Risk)
+		}
+	}
+}
+
+// QA CRYPTO-1: a Rewrap file whose header Rewrap refuses (here a member
+// name Go would fold onto "recipients") is reported, not left out.
+func TestRefusedRWPHeaderIsReported(t *testing.T) {
+	js := []byte(`{"v":1,"policy":"pq-hybrid","aead":"AES-256-GCM","chunk_size":65536,"salt":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","recipients":[{"type":"X25519"}],"recipientſ":[{"type":"X25519MLKEM768"}]}`)
+	data := append([]byte{'R', 'W', 'P', 0x01}, binary.BigEndian.AppendUint32(nil, uint32(len(js)))...)
+	data = append(append(data, js...), make([]byte, 32+64)...)
+	f := detectRWP("x.rwp", data, Options{})
+	if f == nil {
+		t.Fatal("a refused RWP header was skipped")
+	}
+	f.finalize(Options{})
+	if f.Risk < algo.RiskMedium || !strings.Contains(f.Detail, "header refused") || f.Advice == "" {
+		t.Fatalf("risk %v, detail %q, advice %q", f.Risk, f.Detail, f.Advice)
+	}
+}
+
+// QA SCAN-9: certificates on curves Go does not parse are named from their
+// public key, in PEM and DER, not dropped.
+func TestCertificatesOnUnsupportedCurves(t *testing.T) {
+	for file, want := range map[string]string{
+		"secp256k1-cert.pem":       "ECDSA-secp256k1",
+		"secp256k1-cert.der":       "ECDSA-secp256k1",
+		"brainpoolP256r1-cert.pem": "ECDSA-brainpoolP256r1",
+		"brainpoolP256r1-cert.der": "ECDSA-brainpoolP256r1",
+	} {
+		data, err := os.ReadFile(filepath.Join("testdata", "curves", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := Detect(file, data, Options{})
+		if f == nil || f.Format != FormatCertificate || len(f.Algorithms) == 0 || f.Algorithms[0].Name != want || !f.QuantumVulnerable {
+			t.Errorf("%s: %+v", file, f)
+		}
+	}
+}
+
+// QA SCAN-10: private keys Go does not parse are named from their
+// algorithm identifier and marked quantum-vulnerable. The keys are built
+// here from random bytes: their structure is all the detector reads.
+func TestPrivateKeysGoDoesNotParse(t *testing.T) {
+	rnd := func(n int) []byte { b := make([]byte, n); rand.Read(b); return b }
+	oid := func(s ...int) asn1.ObjectIdentifier { return asn1.ObjectIdentifier(s) }
+	ecPub := oid(1, 2, 840, 10045, 2, 1)
+	k1 := oid(1, 3, 132, 0, 10)
+	pkcs8 := func(alg asn1.ObjectIdentifier, params any, key []byte) []byte {
+		ai := pkix.AlgorithmIdentifier{Algorithm: alg}
+		if params != nil {
+			p, _ := asn1.Marshal(params)
+			ai.Parameters = asn1.RawValue{FullBytes: p}
+		}
+		der, err := asn1.Marshal(struct {
+			Version   int
+			Algorithm pkix.AlgorithmIdentifier
+			Key       []byte
+		}{0, ai, key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return der
+	}
+	sec1, _ := asn1.Marshal(struct {
+		Version int
+		Key     []byte
+		Curve   asn1.ObjectIdentifier `asn1:"explicit,tag:0"`
+	}{1, rnd(32), k1})
+	for name, c := range map[string]struct {
+		typ  string
+		der  []byte
+		want string
+	}{
+		"secp256k1 SEC1":   {"EC PRIVATE KEY", sec1, "EC secp256k1 private key (ECDH or ECDSA)"},
+		"secp256k1 PKCS#8": {"PRIVATE KEY", pkcs8(ecPub, k1, rnd(40)), "EC secp256k1 private key (ECDH or ECDSA)"},
+		"Ed448":            {"PRIVATE KEY", pkcs8(oid(1, 3, 101, 113), nil, rnd(59)), "Ed448"},
+		"X448":             {"PRIVATE KEY", pkcs8(oid(1, 3, 101, 111), nil, rnd(58)), "X448"},
+		"DSA":              {"PRIVATE KEY", pkcs8(oid(1, 2, 840, 10040, 4, 1), nil, rnd(24)), "DSA"},
+	} {
+		data := pem.EncodeToMemory(&pem.Block{Type: c.typ, Bytes: c.der})
+		f := Detect("k.pem", data, Options{})
+		if f == nil || len(f.Algorithms) == 0 || f.Algorithms[0].Name != c.want || !f.QuantumVulnerable {
+			t.Errorf("%s: %+v", name, f)
+		}
+	}
+}
+
+// QA SCAN-6: a private-key PEM block whose body is no DER structure (a
+// documentation placeholder) is not a key.
+func TestPlaceholderPEMIsNotAKey(t *testing.T) {
+	for _, body := range []string{"REDACTED", "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX", "..."} {
+		doc := "Put your key here:\n\n```\n-----BEGIN PRIVATE KEY-----\n" + body + "\n-----END PRIVATE KEY-----\n```\n"
+		if f := Detect("README.md", []byte(doc), Options{}); f != nil && len(f.Algorithms)+len(f.details) > 0 {
+			t.Errorf("%q: %+v", body, f)
+		}
+	}
+}
+
+// QA SCAN-12, SCAN-19: SSH keys only sign, so RSA ones rate like ECDSA and
+// Ed25519 and carry their size; a FIDO sk- file is a handle, named by its
+// curve, and not an unencrypted private key.
+func TestSSHKeysAreSigningKeys(t *testing.T) {
+	rk, _ := rsa.GenerateKey(rand.Reader, 2048)
+	blk, err := ssh.MarshalPrivateKey(rk, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := Detect("id_rsa", pem.EncodeToMemory(blk), Options{SecrecyYears: 25}).finalize(Options{SecrecyYears: 25})
+	if len(f.Algorithms) == 0 || f.Algorithms[0].Name != "RSA-2048" || f.Algorithms[0].Kind != algo.Signature || f.Risk != algo.RiskHigh {
+		t.Errorf("ssh-rsa: %+v risk %v", f.Algorithms, f.Risk)
+	}
+	// An sk-ecdsa key file, built by hand: the key type and the
+	// unencrypted marker are all the detector reads.
+	str := func(b []byte) []byte { return append(binary.BigEndian.AppendUint32(nil, uint32(len(b))), b...) }
+	typ := []byte("sk-ecdsa-sha2-nistp256@openssh.com")
+	body := append([]byte("openssh-key-v1\x00"), str([]byte("none"))...)
+	body = append(body, str([]byte("none"))...)
+	body = append(body, str(nil)...)
+	body = binary.BigEndian.AppendUint32(body, 1)
+	body = append(body, str(append(str(typ), str([]byte("nistp256"))...))...)
+	sk := Detect("id_ecdsa_sk", pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: body}), Options{})
+	if sk == nil || len(sk.Algorithms) == 0 || sk.Algorithms[0].Name != "ECDSA-P256" || sk.Labels["key_unencrypted"] != "" {
+		t.Errorf("sk-ecdsa: %+v", sk)
+	}
+}
+
+// QA SCAN-12: an RSA certificate limited to signing rates as a signature
+// key; one that may encrypt keeps the long-secrecy rating.
+func TestRSACertificateRatedByKeyUsage(t *testing.T) {
+	k, _ := rsa.GenerateKey(rand.Reader, 2048)
+	for ku, want := range map[x509.KeyUsage]algo.Risk{
+		x509.KeyUsageDigitalSignature:                                algo.RiskHigh,
+		x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment: algo.RiskCritical,
+		0: algo.RiskCritical,
+	} {
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "x"}, NotAfter: time.Now().Add(time.Hour), KeyUsage: ku}
+		der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+		f := Detect("c.pem", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), Options{}).finalize(Options{SecrecyYears: 25})
+		if f.Risk != want {
+			t.Errorf("key usage %b: %v, want %v", ku, f.Risk, want)
+		}
+	}
+}
+
+// QA SCAN-2: public keys in DER and PKCS#1 PEM, post-quantum private keys
+// in the DER forms Go does not parse, and DER encrypted PKCS#8 are found.
+func TestKeyEncodingsGoDoesNotParse(t *testing.T) {
+	for file, want := range map[string]string{
+		"mlkem768-pub.der":      "ML-KEM-768",
+		"mldsa65-pub.der":       "ML-DSA-65",
+		"rsa2048-pub.der":       "RSA-2048",
+		"rsa2048-pub-pkcs1.pem": "RSA-2048",
+	} {
+		data, err := os.ReadFile(filepath.Join("testdata", "pq", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := Detect(file, data, Options{})
+		if f == nil || f.Format != FormatPublicKey || len(f.Algorithms) == 0 || f.Algorithms[0].Name != want {
+			t.Errorf("%s: %+v", file, f)
+		}
+	}
+	pkcs8 := func(oid asn1.ObjectIdentifier, key []byte) []byte {
+		der, _ := asn1.Marshal(struct {
+			Version   int
+			Algorithm pkix.AlgorithmIdentifier
+			Key       []byte
+		}{0, pkix.AlgorithmIdentifier{Algorithm: oid}, key})
+		return der
+	}
+	rnd := func(n int) []byte { b := make([]byte, n); rand.Read(b); return b }
+	for name, c := range map[string]struct {
+		der  []byte
+		want string
+	}{
+		"mlkem768 expanded": {pkcs8(asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 2}, rnd(2400)), "ML-KEM-768"},
+		"mldsa65 expanded":  {pkcs8(asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 18}, rnd(4032)), "ML-DSA-65"},
+	} {
+		f := Detect("k.der", c.der, Options{})
+		if f == nil || f.Format != FormatPrivateKey || len(f.Algorithms) == 0 || f.Algorithms[0].Name != c.want {
+			t.Errorf("%s: %+v", name, f)
+		}
+	}
+	enc, _ := asn1.Marshal(struct {
+		Algorithm pkix.AlgorithmIdentifier
+		Data      []byte
+	}{pkix.AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 5, 13}, Parameters: asn1.NullRawValue}, rnd(1200)})
+	if f := Detect("k.der", enc, Options{}); f == nil || f.Format != FormatPrivateKey {
+		t.Errorf("DER encrypted PKCS#8: %+v", f)
 	}
 }

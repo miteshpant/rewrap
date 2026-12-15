@@ -35,6 +35,10 @@ func TestClassify(t *testing.T) {
 		{"kms:aws", false, RiskNone, Symmetric},
 		{"kms:vault", false, RiskNone, Symmetric},
 		{"kms:azure-rsa", true, RiskHigh, Asymmetric},
+		{"kms:vault-rsa", true, RiskHigh, Asymmetric},
+		// QA CRYPTO-9: a kms: type is not quantum-safe by its name alone.
+		{"kms:custom", false, RiskMedium, Unknown},
+		{"kms:fortanix", false, RiskMedium, Unknown},
 		{"TLS 1.0", false, RiskCritical, Protocol},
 		{"TLS 1.1", false, RiskCritical, Protocol},
 		{"SSL 3.0", false, RiskCritical, Protocol},
@@ -126,6 +130,65 @@ func TestClassifierEdgeCases(t *testing.T) {
 		i := Classify(c.name)
 		if i.Kind != c.kind || i.QuantumVulnerable != c.qv || i.Risk < c.min || i.Risk > c.max {
 			t.Errorf("%s: kind %s qv %v risk %v (want %s %v %v..%v)", c.name, i.Kind, i.QuantumVulnerable, i.Risk, c.kind, c.qv, c.min, c.max)
+		}
+	}
+}
+
+// QA SCAN-15: JWE's CBC-HMAC content encryption is authenticated.
+func TestJWECBCHMACIsAuthenticated(t *testing.T) {
+	for name, want := range map[string]Risk{"AES-128-CBC-HS256": RiskLow, "AES-256-CBC-HS512": RiskNone, "AES-192-CBC-HS384": RiskNone, "AES-256-CBC": RiskMedium} {
+		if got := Classify(name).Risk; got != want {
+			t.Errorf("%s: risk %v, want %v", name, got, want)
+		}
+	}
+}
+
+// QA SCAN-11: an algorithm hidden by encryption is not raised to critical
+// by the long-secrecy rule; a known key-exchange algorithm still is.
+func TestUnknownKindIsNotRaisedForSecrecy(t *testing.T) {
+	hidden := Info{Name: "private key (algorithm hidden by encryption)", Kind: Unknown, QuantumVulnerable: true, Risk: RiskHigh}
+	if r := hidden.RiskFor(25); r != RiskHigh {
+		t.Errorf("hidden key raised to %v", r)
+	}
+	if r := Classify("X25519").RiskFor(25); r != RiskCritical {
+		t.Errorf("X25519 for 25 years: %v", r)
+	}
+}
+
+// QA SCAN-5: hash sizes are not key sizes, composite and SSH post-quantum
+// names are recognised, and common KDF, protocol and national algorithm
+// names are classified.
+func TestClassifierNamesFromQA(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		kind Kind
+		qv   bool
+		risk Risk
+	}{
+		{"SHA256withRSA", Signature, true, RiskHigh},
+		{"sha256WithRSAEncryption", Signature, true, RiskHigh},
+		{"rsa_pss_rsae_sha256", Signature, true, RiskHigh},
+		{"RSA-PSS-SHA512", Signature, true, RiskHigh},
+		{"RSA-OAEP-256", Asymmetric, true, RiskHigh},
+		{"RSA-1024", Asymmetric, true, RiskCritical},
+		{"MLDSA87-RSA3072-PSS-SHA512", Signature, false, RiskNone},
+		{"id-MLDSA65-ECDSA-P256-SHA512", Signature, false, RiskNone},
+		{"mlkem768x25519-sha256", Asymmetric, false, RiskNone},
+		{"mlkem1024nistp384-sha384", Asymmetric, false, RiskNone},
+		{"HMAC-SHA1", Hash, false, RiskLow},
+		{"PBKDF2", Hash, false, RiskNone},
+		{"Argon2id", Hash, false, RiskNone},
+		{"DTLS 1.2", Protocol, false, RiskNone},
+		{"DTLS 1.0", Protocol, false, RiskCritical},
+		{"ffdhe2048", Asymmetric, true, RiskHigh},
+		{"SM2", Asymmetric, true, RiskHigh},
+		{"GOST R 34.10-2012", Signature, true, RiskHigh},
+		{"HS256", Hash, false, RiskNone},
+		{"ES256", Signature, true, RiskHigh},
+	} {
+		i := Classify(c.name)
+		if i.Kind != c.kind || i.QuantumVulnerable != c.qv || i.Risk != c.risk {
+			t.Errorf("%s: %s qv=%v %v, want %s qv=%v %v", c.name, i.Kind, i.QuantumVulnerable, i.Risk, c.kind, c.qv, c.risk)
 		}
 	}
 }

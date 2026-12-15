@@ -99,9 +99,27 @@ percentile.
 
 **Search reads more.** A search matches text anywhere in a finding, so it
 looks through far more rows than the other pages: 0.8 s typically at 10
-million objects. On PostgreSQL the server builds a trigram index for it in
-the background (it needs the `pg_trgm` extension, which managed PostgreSQL
-services offer).
+million objects in this run. On PostgreSQL the server builds a trigram index
+for it in the background (it needs the `pg_trgm` extension, which managed
+PostgreSQL services offer).
+
+Since then, search looks the index up with the most selective word of the
+term (a word found in nearly every finding, like `host` or `file`, used to
+cost index time in step with the inventory), returns stored findings
+without decoding them, and the web UI asks for the 500 highest-risk
+matches (the API's new `limit`). Measured on 3 million findings (300
+agents, PostgreSQL 16, 5 people using the UI, agents polling):
+
+| | Before | After |
+| --- | --- | --- |
+| Inventory search (`host-0042`), typical / 99th percentile | 198 / 297 ms | 67 / 89 ms |
+| Inventory, first page, typical | 69 ms | 17 ms |
+| A term matching one finding in eight (`rsa-2048`), one user | 2.4 s | 0.8 s |
+
+The full 10-million-object run has not been repeated with these changes.
+A term that matches a large share of the inventory still takes time in
+step with the matches, since they are ranked by risk; narrow it with a
+second word or the risk filter.
 
 ## Backup and restore at this size
 
@@ -135,10 +153,26 @@ From this test, for one server on PostgreSQL:
 SQLite has one writer, so it suits one server and smaller estates. Use
 PostgreSQL beyond a few hundred thousand objects or a few dozen agents.
 
+## Ticket sync
+
+Ticket sync to Jira or ServiceNow builds its tickets while the scans
+stream: each ticket keeps the 25 findings it lists, its counts and a digest
+of the rest, so memory grows with the number of tickets, not findings.
+Measured with the load generator (`-tickets`, a fake Jira on the same
+machine, one ticket per agent's host, PostgreSQL 16, 200 agents):
+
+| Findings at risk | Tickets | Sync time | Server peak memory (whole run) |
+| --- | --- | --- | --- |
+| 200,000 | 200 | 0.6 s | 72 MB (v0.7.1: 473 MB, and 21 tickets for 200 hosts) |
+| 1,000,000 | 200 | 1.9 s | 160 MB |
+
+Most of the sync time is spent asking the tracker about each ticket, so a
+real Jira or ServiceNow takes longer, in step with the number of tickets.
+The CI load test (`scripts/test-load.sh`) includes a sync and fails if it
+does.
+
 ## Not covered by this test
 
-- Ticket sync to Jira or ServiceNow: it lists every finding at risk, so its
-  memory grows with them (about 1 KB each). It was not part of this run.
 - The organization-wide CBOM is refused above 1,000,000 findings: it has
   one component per file. Export each source's CBOM instead.
 - Real agents scanning real files: the load generator uploads generated

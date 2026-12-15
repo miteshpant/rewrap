@@ -4,12 +4,14 @@
 package policy
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
 	"sort"
 	"strings"
 
+	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/kem"
 	"github.com/miteshpant/rewrap/pkg/rwp"
 )
@@ -48,7 +50,34 @@ func (p Policy) EffectiveFormat() string {
 // symmetric key held in the KMS (AES-256), which quantum computers do not
 // break. Anything else, including kms:azure-rsa (RSA-OAEP) and unknown types,
 // is not treated as post-quantum.
-var QuantumSafeKMS = map[string]bool{"kms:aws": true, "kms:gcp": true, "kms:vault": true, "kms:azure": true, "kms:pkcs11": true}
+var QuantumSafeKMS = algo.SymmetricKMS
+
+// VaultRSA is the algorithm name given to a kms:vault recipient whose data key
+// was wrapped by an RSA Transit key.
+const VaultRSA = "kms:vault-rsa"
+
+// RecipientAlgorithm names what protects r's data key: r.Type, except for a
+// Vault Transit recipient. Transit writes "vault:vN:<base64>" for symmetric
+// and RSA keys alike; a 32-byte data key wrapped by AES-GCM or
+// ChaCha20-Poly1305 decodes to 60 bytes, by RSA-OAEP to 256 or more, so a
+// large one is reported as VaultRSA (quantum-vulnerable).
+func RecipientAlgorithm(r rwp.Recipient) string {
+	if r.Type == "kms:vault" && VaultWrapIsRSA(r.Wrapped) {
+		return VaultRSA
+	}
+	return r.Type
+}
+
+// VaultWrapIsRSA reports whether a Vault Transit ciphertext has the size of
+// an RSA ciphertext rather than an AEAD-wrapped 32-byte key.
+func VaultWrapIsRSA(ct []byte) bool {
+	parts := strings.SplitN(string(ct), ":", 3)
+	if len(parts) != 3 || parts[0] != "vault" {
+		return false
+	}
+	raw, err := base64.StdEncoding.DecodeString(parts[2])
+	return err == nil && len(raw) >= 128
+}
 
 // PostQuantum reports whether data migrated to this policy is protected
 // against quantum attacks: post-quantum or hybrid recipients, or wrapping by a
@@ -115,9 +144,9 @@ func Builtin() *Set {
 			{Name: "pq-hybrid-25y", KEM: kem.NameHybrid, SecrecyYears: 25,
 				Description: "As pq-hybrid, for data that must stay confidential for 25+ years (health, legal, national security)."},
 			{Name: "pq-fips", KEM: kem.NameP256Hybrid, SecrecyYears: 10,
-				Description: "Hybrid ECDH P-256 + ML-KEM-768: key establishment built only from FIPS-approved algorithms."},
+				Description: "Hybrid ECDH P-256 + ML-KEM-768: every algorithm is FIPS-approved, but the hybrid combiner is Rewrap's own, not an SP 800-56C KDF (see docs/fips.md)."},
 			{Name: "cnsa2", KEM: kem.NameMLKEM1024, SecrecyYears: 25,
-				Description: "ML-KEM-1024, as CNSA 2.0 requires for National Security Systems."},
+				Description: "ML-KEM-1024 and AES-256, the CNSA 2.0 key establishment and cipher. Not full CNSA 2.0: RWP v1 hashes with SHA-256 and SHA3-256, not SHA-384/512 (see docs/fips.md)."},
 			{Name: "openpgp-pq", Format: FormatOpenPGP, KEM: "ML-KEM-768+X25519", SecrecyYears: 10,
 				Description: "Keep OpenPGP, upgrade the keys: messages encrypted to post-quantum OpenPGP keys (ML-KEM-768 + X25519)."},
 			{Name: "age-pq", Format: FormatAge, KEM: "mlkem768x25519", SecrecyYears: 10,
@@ -230,8 +259,8 @@ func (s *Set) Compliant(h *rwp.Header, target string) (bool, string) {
 		return false, fmt.Sprintf("labelled %q, want %q", h.Policy, p.Name)
 	}
 	for _, r := range h.Recipients {
-		if r.Type != p.KEM {
-			return false, fmt.Sprintf("recipient %s uses %s, policy requires %s", r.KID, r.Type, p.KEM)
+		if a := RecipientAlgorithm(r); a != p.KEM {
+			return false, fmt.Sprintf("recipient %s uses %s, policy requires %s", r.KID, a, p.KEM)
 		}
 	}
 	return true, ""

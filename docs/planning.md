@@ -59,7 +59,7 @@ The board report:
 
 | Field | Meaning |
 | --- | --- |
-| `patterns` | Location prefixes, globs with `*` and `?`, `host:NAME` or `bucket:NAME`. The most specific pattern wins when systems overlap. `host:db01` claims network findings on that machine (`tls://db01.corp:443`, `ssh://db01`, `postgres://…@db01/…`; a short name also matches the full one) and files an agent scanned on it. `bucket:logs` claims `s3://logs/…`. |
+| `patterns` | Location prefixes (a prefix ends at a separator: `/srv/payroll` claims `/srv/payroll/…` but not `/srv/payroll-archive`; use a glob such as `/srv/payroll*` to claim both), globs with `*` and `?`, `host:NAME` or `bucket:NAME`. The most specific pattern wins when systems overlap. `host:db01` claims network findings on that machine (`tls://db01.corp:443`, `ssh://db01`, `postgres://…@db01/…`; a short name also matches the full one) and files an agent scanned on it. `bucket:logs` claims `s3://logs/…`. |
 | `owner`, `team` | Who is accountable, and the support group that does the work. |
 | `classification` | `public`, `internal`, `confidential` or `restricted`. Sets the default secrecy horizon (0, 5, 10, 25 years). |
 | `secrecy_years` | How long the data must stay confidential; overrides the classification default. |

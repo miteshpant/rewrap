@@ -47,4 +47,4 @@ if [ "${assessment:-none}" = none ]; then
 elif [ "$assessment" = partial ]; then
   echo "::warning::Rewrap evidence is incomplete: some objects could not be read."
 fi
-echo "Exposure score ${score:-?}/100 (evidence: ${assessment:-none}): ${findings:-0} objects with cryptography, ${qv:-0} quantum-vulnerable."
+echo "Exposure score ${score:-?}/100 (evidence: ${assessment:-none}): ${findings:-0} findings, ${qv:-0} quantum-vulnerable."

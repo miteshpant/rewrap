@@ -178,6 +178,9 @@ func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 	}
 
 	walkErr := st.Walk(ctx, func(obj store.Object) error {
+		if obj.Skip != "" {
+			return nil // links and special files are not read
+		}
 		if o.MaxObjects > 0 && res.Summary.Objects >= o.MaxObjects {
 			res.Truncated = true
 			return errStop{}

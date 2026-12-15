@@ -31,6 +31,15 @@ type Stager interface {
 	TempDir(key string) string
 }
 
+// Derived stores give a new object the access of the object it was made
+// from: an upgraded copy or an import next to the original.
+type Derived interface {
+	// PutNewFrom is PutNew, with the new object's permissions taken from
+	// the existing object from: never more open than it, and with its
+	// owner and group where the store can set them.
+	PutNewFrom(ctx context.Context, key string, r io.Reader, size int64, from string) error
+}
+
 // ErrExists means a create-only write found an object already there.
 var ErrExists = errors.New("store: object already exists")
 

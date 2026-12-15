@@ -43,7 +43,7 @@ func Platforms() []Platform {
 			Verify:   verifyTLS},
 		{ID: "caddy", Name: "Caddy", Kind: "config",
 			Requires: "Caddy built with Go 1.24 or later, which offers X25519MLKEM768 by default",
-			Config:   "# Nothing to add: the default already offers X25519MLKEM768.\n# If your Caddyfile sets curves, keep the hybrid group first:\ntls {\n    curves x25519mlkem768 x25519\n}",
+			Config:   "# Nothing to add: the default already offers X25519MLKEM768.\n# If your Caddyfile sets curves, keep the hybrid group first and the\n# classical ones after it, for clients without X25519MLKEM768 or X25519:\ntls {\n    curves x25519mlkem768 x25519 secp256r1\n}",
 			Notes:    "Check `caddy version` and its release notes for the Go version it was built with.",
 			Verify:   verifyTLS},
 		{ID: "envoy", Name: "Envoy", Kind: "config",

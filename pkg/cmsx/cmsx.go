@@ -354,6 +354,18 @@ type Recipient struct {
 	rid   asn1.RawValue
 }
 
+// ID identifies the recipient's key: two recipients with the same ID are
+// the same key.
+func (r Recipient) ID() string {
+	if r.k1024 != nil {
+		return fmt.Sprintf("%x", r.k1024.Bytes())
+	}
+	if r.k768 != nil {
+		return fmt.Sprintf("%x", r.k768.Bytes())
+	}
+	return ""
+}
+
 // Name is ML-KEM-768 or ML-KEM-1024.
 func (r Recipient) Name() string {
 	if r.k1024 != nil {
@@ -795,16 +807,30 @@ func (m *Message) decryptContent(eci encryptedContentInfo, cek []byte) ([]byte, 
 		if err != nil {
 			return nil, err
 		}
-		g, err := cipher.NewGCMWithNonceSize(b, len(p.Nonce))
-		if p.ICVLen != 16 && err == nil {
+		// Go builds a GCM with a non-standard nonce or a short tag, not both.
+		// Choosing one and opening with the other panicked (QA CRYPTO-2): a
+		// message with both is refused instead.
+		var g cipher.AEAD
+		switch {
+		case len(p.Nonce) == 12:
 			g, err = cipher.NewGCMWithTagSize(b, p.ICVLen)
+		case p.ICVLen == 16:
+			g, err = cipher.NewGCMWithNonceSize(b, len(p.Nonce))
+		default:
+			err = fmt.Errorf("cms: AES-GCM with a %d-byte nonce and a %d-byte tag is not supported", len(p.Nonce), p.ICVLen)
 		}
 		if err != nil {
 			return nil, err
 		}
+		if g.NonceSize() != len(p.Nonce) {
+			return nil, fmt.Errorf("cms: AES-GCM nonce of %d bytes", len(p.Nonce))
+		}
 		var aad []byte
 		if len(m.aenv.AuthAttrs.FullBytes) > 0 {
 			aad = append([]byte{0x31}, m.aenv.AuthAttrs.FullBytes[1:]...) // authenticated as a SET
+			if err := checkContentTypeAttr(m.aenv.AuthAttrs.Bytes, eci.ContentType); err != nil {
+				return nil, err
+			}
 		}
 		return g.Open(nil, p.Nonce, append(append([]byte{}, ct...), m.aenv.MAC...), aad)
 	case alg.Equal(oidAES128CBC), alg.Equal(oidAES192CBC), alg.Equal(oidAES256CBC), alg.Equal(oidDESEDE3CBC):
@@ -838,9 +864,26 @@ func (m *Message) decryptContent(eci encryptedContentInfo, cek []byte) ([]byte, 
 
 // ---------------------------------------------------------------- encrypt
 
+// Options configures EncryptWith and UpgradeWith.
+type Options struct {
+	// AuthAttrs writes the authenticated attributes RFC 5083 §2.1 requires
+	// when the content type is not id-data (for example a signed message
+	// inside): a content-type attribute, covered by the GCM tag, so the
+	// content type cannot be changed unnoticed. OpenSSL (3.6) cannot parse
+	// AuthEnvelopedData with authAttrs and refuses the whole message, so
+	// this is off by default; turn it on when the readers are not OpenSSL.
+	AuthAttrs bool
+}
+
 // Encrypt builds AuthEnvelopedData (AES-256-GCM) for the ML-KEM recipients
-// and returns its DER ContentInfo.
+// and returns its DER ContentInfo, readable by OpenSSL 3.6+. It writes no
+// authenticated attributes; see Options.AuthAttrs.
 func Encrypt(content []byte, contentType asn1.ObjectIdentifier, recipients []Recipient) ([]byte, error) {
+	return EncryptWith(content, contentType, recipients, Options{})
+}
+
+// EncryptWith is Encrypt with options.
+func EncryptWith(content []byte, contentType asn1.ObjectIdentifier, recipients []Recipient, o Options) ([]byte, error) {
 	if len(recipients) == 0 {
 		return nil, errors.New("cms: no recipients")
 	}
@@ -881,9 +924,24 @@ func Encrypt(content []byte, contentType asn1.ObjectIdentifier, recipients []Rec
 		}
 		ris = append(ris, asn1.RawValue{FullBytes: ori})
 	}
+	// RFC 5083 §2.1: authAttrs MUST be present when the content type is not
+	// id-data, and then MUST hold a content-type attribute equal to it. They
+	// are authenticated as the GCM AAD, DER-encoded with the SET OF tag, so
+	// the content type cannot be changed (signedData to data) unnoticed
+	// (QA CRYPTO-6). Off by default: OpenSSL cannot read them.
+	var authAttrs asn1.RawValue
+	var aad []byte
+	if o.AuthAttrs && !contentType.Equal(oidData) {
+		attrs, err := contentTypeAttrs(contentType)
+		if err != nil {
+			return nil, err
+		}
+		authAttrs = asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 1, IsCompound: true, Bytes: attrs}
+		aad, _ = asn1.Marshal(asn1.RawValue{Class: asn1.ClassUniversal, Tag: asn1.TagSet, IsCompound: true, Bytes: attrs})
+	}
 	b, _ := aes.NewCipher(cek)
 	g, _ := cipher.NewGCM(b)
-	sealed := g.Seal(nil, nonce, content, nil)
+	sealed := g.Seal(nil, nonce, content, aad)
 	params, err := asn1.Marshal(gcmParams{Nonce: nonce, ICVLen: 16})
 	if err != nil {
 		return nil, err
@@ -892,13 +950,65 @@ func Encrypt(content []byte, contentType asn1.ObjectIdentifier, recipients []Rec
 		RecipientInfos: ris,
 		Content: encryptedContentInfo{ContentType: contentType, Algorithm: algID{Algorithm: oidAES256GCM, Parameters: asn1.RawValue{FullBytes: params}},
 			Encrypted: asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, Bytes: sealed[:len(sealed)-16]}},
-		MAC: sealed[len(sealed)-16:],
+		AuthAttrs: authAttrs,
+		MAC:       sealed[len(sealed)-16:],
 	}
 	inner, err := asn1.Marshal(aed)
 	if err != nil {
 		return nil, err
 	}
 	return asn1.Marshal(contentInfo{ContentType: oidAuthEnvelopedDat, Content: asn1.RawValue{FullBytes: wrapExplicit0(inner)}})
+}
+
+// oidContentTypeAttr is the CMS content-type attribute (RFC 5652 §11.1).
+var oidContentTypeAttr = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 3}
+
+type attribute struct {
+	Type   asn1.ObjectIdentifier
+	Values []asn1.RawValue `asn1:"set"`
+}
+
+// contentTypeAttrs returns the contents of a SET OF Attribute holding one
+// content-type attribute.
+func contentTypeAttrs(ct asn1.ObjectIdentifier) ([]byte, error) {
+	v, err := asn1.Marshal(ct)
+	if err != nil {
+		return nil, err
+	}
+	return asn1.Marshal(attribute{Type: oidContentTypeAttr, Values: []asn1.RawValue{{FullBytes: v}}})
+}
+
+// checkContentTypeAttr checks that the authenticated attributes (the
+// contents of the SET) carry exactly one content-type attribute, equal to
+// the content type of EncryptedContentInfo (RFC 5083 §2.1), which is not
+// itself covered by the tag.
+func checkContentTypeAttr(set []byte, want asn1.ObjectIdentifier) error {
+	found := false
+	for rest := set; len(rest) > 0; {
+		var a attribute
+		var err error
+		if rest, err = asn1.Unmarshal(rest, &a); err != nil {
+			return fmt.Errorf("cms: authenticated attributes: %w", err)
+		}
+		if !a.Type.Equal(oidContentTypeAttr) {
+			continue
+		}
+		var ct asn1.ObjectIdentifier
+		if found || len(a.Values) != 1 {
+			return errors.New("cms: more than one content-type attribute")
+		}
+		if _, err := asn1.Unmarshal(a.Values[0].FullBytes, &ct); err != nil {
+			return fmt.Errorf("cms: content-type attribute: %w", err)
+		}
+		if !ct.Equal(want) {
+			return fmt.Errorf("cms: the content type %v does not match the authenticated content-type attribute %v", want, ct)
+		}
+		found = true
+	}
+	if !found {
+		return errors.New("cms: authenticated attributes without a content-type attribute")
+	}
+	return nil
 }
 
 func wrapExplicit0(inner []byte) []byte {
@@ -943,6 +1053,11 @@ func smimeType(hdr string) string {
 // Upgrade decrypts data with keys and re-encrypts it to recipients,
 // keeping the encoding. It returns the new message and the content.
 func Upgrade(data []byte, keys []any, recipients []Recipient) (out, content []byte, err error) {
+	return UpgradeWith(data, keys, recipients, Options{})
+}
+
+// UpgradeWith is Upgrade with options.
+func UpgradeWith(data []byte, keys []any, recipients []Recipient, o Options) (out, content []byte, err error) {
 	m, err := Parse(data)
 	if err != nil {
 		return nil, nil, err
@@ -951,7 +1066,7 @@ func Upgrade(data []byte, keys []any, recipients []Recipient) (out, content []by
 	if err != nil {
 		return nil, nil, err
 	}
-	der, err := Encrypt(content, ct, recipients)
+	der, err := EncryptWith(content, ct, recipients, o)
 	if err != nil {
 		return nil, nil, err
 	}

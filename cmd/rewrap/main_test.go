@@ -266,6 +266,22 @@ func TestScanTLSEndpoints(t *testing.T) {
 	}
 }
 
+// QA CRYPTO-10: encrypting new data under a classical-only policy works, as
+// asked, but warns; a post-quantum policy does not.
+func TestEncryptWarnsForClassicalPolicy(t *testing.T) {
+	dir := t.TempDir()
+	kr := filepath.Join(dir, "k.json")
+	cli(t, "", "keygen", "--keyring", kr, "--scheme", "X25519")
+	cli(t, "", "keygen", "--keyring", kr)
+	r := cli(t, "secret", "encrypt", "--keyring", kr, "-p", "legacy-x25519")
+	if r.code != 0 || len(r.stdout) == 0 || !strings.Contains(r.stderr, "not post-quantum") {
+		t.Fatalf("legacy-x25519: %+v", r)
+	}
+	if r := cli(t, "secret", "encrypt", "--keyring", kr); r.code != 0 || r.stderr != "" {
+		t.Fatalf("default policy: %+v", r)
+	}
+}
+
 func TestScanDatabase(t *testing.T) {
 	dir := t.TempDir()
 	kr := filepath.Join(dir, "k.json")
@@ -327,6 +343,83 @@ func TestSignVerifyAndReanchor(t *testing.T) {
 	}
 	if r := cli(t, "", "verify", "--keyring", other, "--embedded-key", doc+".rws"); r.code != 0 || !strings.Contains(r.stdout, "embedded") {
 		t.Fatalf("--embedded-key: %+v", r)
+	}
+}
+
+// QA MIG-15: anyone can change a document and sign it again with a new
+// key. The key embedded in the signature then verifies, so on its own it
+// must not be reported as valid nor satisfy --require-pq; only a key the
+// person verifying names (--signer) or holds authenticates the signer.
+func TestEmbeddedKeyDoesNotAuthenticate(t *testing.T) {
+	dir := t.TempDir()
+	signerKR := filepath.Join(dir, "signer.json")
+	r := cli(t, "", "keygen", "--keyring", signerKR, "--scheme", "Ed25519MLDSA65")
+	if r.code != 0 {
+		t.Fatalf("keygen: %+v", r)
+	}
+	kid := strings.Fields(r.stdout[strings.Index(r.stdout, "rk_"):])[0]
+	attackerKR := filepath.Join(dir, "attacker.json")
+	cli(t, "", "keygen", "--keyring", attackerKR, "--scheme", "Ed25519MLDSA65")
+	doc := filepath.Join(dir, "doc.txt")
+	os.WriteFile(doc, []byte("original"), 0o644)
+	if r := cli(t, "", "sign", "--keyring", signerKR, "-o", doc+".rws", doc); r.code != 0 {
+		t.Fatalf("sign: %+v", r)
+	}
+	evil := filepath.Join(dir, "evil.txt")
+	os.WriteFile(evil, []byte("attacker edited"), 0o644)
+	if r := cli(t, "", "sign", "--keyring", attackerKR, "-o", evil+".rws", evil); r.code != 0 {
+		t.Fatalf("sign: %+v", r)
+	}
+	empty := filepath.Join(dir, "empty.json")
+
+	r = cli(t, "", "verify", "--keyring", empty, "--embedded-key", evil+".rws", evil)
+	if r.code != 0 || strings.HasPrefix(r.stdout, "valid") || !strings.Contains(r.stdout, "NOT authenticated") {
+		t.Fatalf("embedded key alone reported as valid: %+v", r)
+	}
+	if r := cli(t, "", "verify", "--keyring", empty, "--embedded-key", "--require-pq", evil+".rws", evil); r.code == 0 {
+		t.Fatalf("--require-pq satisfied by an unauthenticated key: %+v", r)
+	}
+	if r := cli(t, "", "verify", "--keyring", empty, "--embedded-key", "--require-pq", "--signer", kid, evil+".rws", evil); r.code == 0 {
+		t.Fatalf("re-signed document accepted for --signer %s: %+v", kid, r)
+	}
+	r = cli(t, "", "verify", "--keyring", empty, "--embedded-key", "--require-pq", "--signer", kid, doc+".rws", doc)
+	if r.code != 0 || !strings.HasPrefix(r.stdout, "valid:") {
+		t.Fatalf("the named signer's signature: %+v", r)
+	}
+	// An envelope claiming the named KID but embedding another key.
+	b, _ := os.ReadFile(evil + ".rws")
+	env, _ := sig.ParseEnvelope(b)
+	env.KID = kid
+	raw, _ := env.Marshal()
+	os.WriteFile(evil+".rws", raw, 0o644)
+	if r := cli(t, "", "verify", "--keyring", empty, "--embedded-key", "--signer", kid, evil+".rws", evil); r.code == 0 {
+		t.Fatalf("embedded key with a borrowed key ID accepted: %+v", r)
+	}
+}
+
+// QA CRYPTO-5: renaming an anchor in the envelope to "old\nsig.asc" kept the
+// signature valid (the statement writes the newline as a space), so the
+// forged anchor was "not found" and verify --require-pq exited 0.
+func TestVerifyRejectsRenamedAnchor(t *testing.T) {
+	dir := t.TempDir()
+	kr := filepath.Join(dir, "k.json")
+	if r := cli(t, "", "keygen", "--keyring", kr, "--scheme", "Ed25519MLDSA65"); r.code != 0 {
+		t.Fatalf("keygen: %+v", r)
+	}
+	doc := filepath.Join(dir, "doc.txt")
+	old := filepath.Join(dir, "old sig.asc")
+	os.WriteFile(doc, []byte("hello"), 0o644)
+	os.WriteFile(old, []byte("classical"), 0o644)
+	if r := cli(t, "", "sign", "--keyring", kr, "--anchor", old, doc); r.code != 0 {
+		t.Fatalf("sign: %+v", r)
+	}
+	os.WriteFile(old, []byte("FORGED"), 0o644)
+	raw, _ := os.ReadFile(doc + ".rws")
+	raw = bytes.Replace(raw, []byte(`"name": "old sig.asc"`), []byte(`"name": "old\nsig.asc"`), 1)
+	os.WriteFile(doc+".rws", raw, 0o644)
+	r := cli(t, "", "verify", "--keyring", kr, "--require-pq", doc+".rws")
+	if r.code == 0 || !strings.Contains(r.stderr, "INVALID") {
+		t.Fatalf("renamed anchor verified: %+v", r)
 	}
 }
 
@@ -706,12 +799,58 @@ func TestMigrateCMS(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, "2 done") || !strings.Contains(r.stdout, "upgrade-cms") {
 		t.Fatalf("migrate cms-pq: %+v", r)
 	}
+	// QA MIG-14: plan says what migrate does, here that nothing is left.
+	r = cli(t, "", "plan", data, "--policy", "cms-pq", "--cms-key", kp+".key", "--cms-recipient", kp+".pub")
+	if r.code != 0 || !strings.Contains(r.stdout, "already ML-KEM") || !strings.Contains(r.stdout, "0 planned") {
+		t.Fatalf("plan after the upgrade: %+v", r)
+	}
 	r = cli(t, "", "migrate", data, "--policy", "cms-pq", "--cms-key", kp+".key", "--cms-recipient", kp+".pub", "--yes")
 	if r.code != 0 || !strings.Contains(r.stdout, "already ML-KEM") {
 		t.Fatalf("second run: %+v", r)
 	}
 	r = cli(t, "", "scan", data, "--format", "json")
 	if strings.Contains(r.stdout, `"RSA"`) || !strings.Contains(r.stdout, "ML-KEM-768") {
+		t.Fatalf("rescan: %s", r.stdout)
+	}
+}
+
+// QA CRYPTO-10: cms-pq takes ML-KEM-768 recipients; ML-KEM-1024 works
+// through a CMS policy of one's own, and the refusal says how.
+func TestMigrateCMSMLKEM1024(t *testing.T) {
+	if _, err := exec.LookPath("openssl"); err != nil {
+		t.Skip("openssl not installed")
+	}
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	os.MkdirAll(data, 0o700)
+	os.WriteFile(filepath.Join(dir, "msg.txt"), []byte("board minutes\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "req.cnf"), []byte("[req]\ndistinguished_name=dn\n[dn]\n"), 0o600)
+	for _, args := range [][]string{
+		{"req", "-config", "req.cnf", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "old.key", "-out", "old.crt", "-subj", "/CN=old", "-days", "2"},
+		{"cms", "-encrypt", "-aes-256-cbc", "-in", "msg.txt", "-outform", "DER", "-out", "data/minutes.p7m", "old.crt"},
+	} {
+		c := exec.Command("openssl", args...)
+		c.Dir, c.Env = dir, append(os.Environ(), "OPENSSL_CONF=/dev/null")
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("openssl %v: %v\n%s", args, err, out)
+		}
+	}
+	kp := filepath.Join(dir, "pq1024")
+	if r := cli(t, "", "cms", "keygen", "--kem", "ML-KEM-1024", "-o", kp); r.code != 0 {
+		t.Fatalf("cms keygen: %+v", r)
+	}
+	old := filepath.Join(dir, "old.key")
+	r := cli(t, "", "migrate", data, "--policy", "cms-pq", "--cms-key", old, "--cms-key", kp+".key", "--cms-recipient", kp+".pub", "--yes")
+	if r.code == 0 || !strings.Contains(r.stderr, `"kem": "ML-KEM-1024"`) {
+		t.Fatalf("cms-pq with an ML-KEM-1024 recipient: %+v", r)
+	}
+	pol := filepath.Join(dir, "policies.json")
+	os.WriteFile(pol, []byte(`{"policies": [{"name": "cms-pq-1024", "format": "cms", "kem": "ML-KEM-1024", "secrecy_years": 25}]}`), 0o600)
+	r = cli(t, "", "migrate", data, "--policies", pol, "--policy", "cms-pq-1024", "--cms-key", old, "--cms-key", kp+".key", "--cms-recipient", kp+".pub", "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "1 done") {
+		t.Fatalf("migrate cms-pq-1024: %+v", r)
+	}
+	if r := cli(t, "", "scan", data, "--format", "json"); !strings.Contains(r.stdout, "ML-KEM-1024") {
 		t.Fatalf("rescan: %s", r.stdout)
 	}
 }
@@ -750,8 +889,103 @@ func TestMigrateZip(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, "1 done") || !strings.Contains(r.stdout, "were 1 ZipCrypto") {
 		t.Fatalf("migrate zip: %+v", r)
 	}
+	// QA CRYPTO-8: a broken ZipCrypto copy can reveal the password, which
+	// still opens the upgraded archive: say so when it is kept.
+	if !strings.Contains(r.stdout, "password is unchanged") || !strings.Contains(r.stderr, "warning: ZIP archives upgraded from ZipCrypto keep their current password") {
+		t.Fatalf("no warning about the kept password: %+v", r)
+	}
 	r = cli(t, "", "scan", data)
 	if strings.Contains(r.stdout, "ZipCrypto") || !strings.Contains(r.stdout, "WinZip AES-256") {
 		t.Fatalf("scan after: %s", r.stdout)
+	}
+	// With a new password there is nothing to warn about.
+	c = exec.Command(zipBin, "-q", "-P", "hunter2", filepath.Join(data, "payroll2.zip"), "a.txt")
+	c.Dir = dir
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("zip: %v %s", err, out)
+	}
+	newPw := filepath.Join(dir, "new.txt")
+	os.WriteFile(newPw, []byte("correct horse battery staple\n"), 0o600)
+	os.Remove(filepath.Join(data, "payroll.zip"))
+	r = cli(t, "", "migrate", data, "--policy", "zip-aes256", "--zip-password-file", pw, "--zip-new-password-file", newPw, "--yes")
+	if r.code != 0 || !strings.Contains(r.stdout, "1 done") || strings.Contains(r.stdout+r.stderr, "unchanged") {
+		t.Fatalf("migrate zip with a new password: %+v", r)
+	}
+}
+
+// QA SCAN-21: a negative secrecy horizon is refused, and one object is
+// "1 object".
+func TestSecrecyYearsAndSummaryWording(t *testing.T) {
+	dir := t.TempDir()
+	if r := cli(t, "", "scan", dir, "--secrecy-years", "-5"); r.code == 0 || !strings.Contains(r.stderr, "0 or more years") {
+		t.Errorf("negative secrecy accepted: %+v", r)
+	}
+	os.WriteFile(filepath.Join(dir, "a.enc"), []byte("Salted__12345678xxxxxxxxxxxxxxxx"), 0o600)
+	if r := cli(t, "", "scan", dir); !strings.Contains(r.stdout, ": 1 object, 1 with cryptography") {
+		t.Errorf("summary: %s", r.stdout)
+	}
+}
+
+// QA MIG-11: "decrypt -o" into a path it cannot rename onto (a folder) must
+// fail without leaving the plaintext behind in a hidden staging file.
+func TestDecryptOutputFailureLeavesNoPlaintext(t *testing.T) {
+	dir := t.TempDir()
+	kr := filepath.Join(dir, "keyring.json")
+	if r := cli(t, "", "keygen", "--keyring", kr); r.code != 0 {
+		t.Fatalf("keygen: %+v", r)
+	}
+	in := filepath.Join(dir, "plain.txt")
+	os.WriteFile(in, []byte("first secret"), 0o644)
+	out := filepath.Join(dir, "out")
+	os.Mkdir(out, 0o755)
+	enc := filepath.Join(out, "s.rwp")
+	if r := cli(t, "", "encrypt", "--keyring", kr, "-o", enc, in); r.code != 0 {
+		t.Fatalf("encrypt: %+v", r)
+	}
+	if fi, err := os.Stat(enc); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("encrypted output should be private: %v %v", fi, err)
+	}
+	os.Mkdir(filepath.Join(out, "existing-dir"), 0o755)
+	if r := cli(t, "", "decrypt", "--keyring", kr, "-o", filepath.Join(out, "existing-dir"), enc); r.code == 0 {
+		t.Fatalf("decrypt onto a folder should fail: %+v", r)
+	}
+	ents, _ := os.ReadDir(out)
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), ".rewrap-") {
+			b, _ := os.ReadFile(filepath.Join(out, e.Name()))
+			t.Fatalf("staging file %s left behind holding %q", e.Name(), b)
+		}
+	}
+}
+
+// QA MIG-16: an OpenPGP message without integrity protection (MDC) is
+// refused with a plain explanation, not as a key problem.
+func TestPGPWithoutMDCIsExplained(t *testing.T) {
+	gpg, err := exec.LookPath("gpg")
+	if err != nil {
+		t.Skip("gpg not installed")
+	}
+	dir := t.TempDir()
+	home := filepath.Join(dir, "g")
+	os.Mkdir(home, 0o700)
+	t.Cleanup(func() { exec.Command("gpgconf", "--homedir", home, "--kill", "gpg-agent").Run() })
+	g := func(args ...string) {
+		c := exec.Command(gpg, append([]string{"--homedir", home, "-q", "--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--trust-model", "always"}, args...)...)
+		c.Dir = dir
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Skipf("gpg %v: %v %s", args, err, out)
+		}
+	}
+	g("--quick-gen-key", "t <t@example.com>", "rsa2048", "encr,sign", "never")
+	g("-a", "-o", "sec.asc", "--export-secret-keys", "t@example.com")
+	os.WriteFile(filepath.Join(dir, "m"), []byte("legacy"), 0o600)
+	data := filepath.Join(dir, "data")
+	os.Mkdir(data, 0o700)
+	g("--rfc2440", "--cipher-algo", "CAST5", "-e", "-r", "t@example.com", "-o", "data/old.gpg", "m")
+	kr := filepath.Join(dir, "k.json")
+	cli(t, "", "keygen", "--keyring", kr)
+	r := cli(t, "", "migrate", "--yes", "--keyring", kr, "--pgp-key", filepath.Join(dir, "sec.asc"), data)
+	if r.code == 0 || !strings.Contains(r.stdout, "no integrity protection") {
+		t.Fatalf("message without MDC: %+v", r)
 	}
 }

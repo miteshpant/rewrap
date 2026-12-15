@@ -414,6 +414,10 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/rewrap-server" ./cmd/rewrap-server
           scripts/test-upgrade.sh "$RUNNER_TEMP/rewrap-server"
+      - name: Rolling upgrade (the latest release and this build on one database)
+        env:
+          REWRAP_TEST_POSTGRES: postgres://rewrap@127.0.0.1:5432/postgres
+        run: scripts/test-rolling-upgrade.sh "$RUNNER_TEMP/rewrap-server"
 
   ecosystem:
     # Tested examples for the tools buyers already run: a CBOM round trip

@@ -440,3 +440,104 @@ func TestFilesystemMigrationAvoidsTmpdir(t *testing.T) {
 		return nil
 	})
 }
+
+// QA MIG-9: after a key is rotated, files still wrapped to the retired key
+// are rekeyed to the active one, not counted as compliant.
+func TestRetiredKeyIsNotCompliant(t *testing.T) {
+	root := t.TempDir()
+	kr, _ := keyring.Open(filepath.Join(t.TempDir(), "keyring.json"))
+	old, _ := kr.Generate(kem.NameHybrid, "pq")
+	c := rewrap.New(kr, policy.Builtin())
+	ct, err := c.Encrypt([]byte("payroll"), "pq-hybrid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(root, "f.rwp"), ct, 0o644)
+	active, err := kr.Rotate(kem.NameHybrid, "rotated")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := store.Open(context.Background(), root)
+	rep, err := Run(context.Background(), st, c, Options{Target: "pq-hybrid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Counts[StatusDone] != 1 || !strings.Contains(rep.Items[0].Reason, old.KID) {
+		t.Fatalf("counts %v, items %+v", rep.Counts, rep.Items)
+	}
+	h, err := rwp.ReadHeader(bytes.NewReader(read(t, &fixture{root: root}, "f.rwp")))
+	if err != nil || len(h.Recipients) != 1 || h.Recipients[0].KID != active.KID {
+		t.Fatalf("recipients %+v, %v", h, err)
+	}
+	rep, _ = Run(context.Background(), st, c, Options{Target: "pq-hybrid"})
+	if rep.Counts[StatusSkipped] != 1 {
+		t.Fatalf("second run: %v", rep.Counts)
+	}
+}
+
+// QA MIG-10: a journal entry stops counting when the target policy is
+// redefined or a key is retired.
+func TestJournalFollowsPolicyDefinitionAndRetiredKeys(t *testing.T) {
+	root := t.TempDir()
+	kr, _ := keyring.Open(filepath.Join(t.TempDir(), "keyring.json"))
+	kr.Generate(kem.NameX25519, "legacy")
+	kr.Generate(kem.NameHybrid, "pq")
+	ps := policy.Builtin()
+	c := rewrap.New(kr, ps)
+	ct, _ := c.Encrypt([]byte("x"), "legacy-x25519")
+	os.WriteFile(filepath.Join(root, "a.rwp"), ct, 0o644)
+	st, _ := store.Open(context.Background(), root)
+	journal := filepath.Join(t.TempDir(), "j.jsonl")
+	run := func() string {
+		rep, err := Run(context.Background(), st, c, Options{Target: "pq-hybrid", Journal: journal})
+		if err != nil || len(rep.Items) != 1 {
+			t.Fatalf("%v %+v", err, rep)
+		}
+		return rep.Items[0].Reason
+	}
+	run()
+	if r := run(); r != "already migrated (journal)" {
+		t.Fatalf("unchanged rerun: %q", r)
+	}
+	kr.Rotate(kem.NameHybrid, "rotated")
+	if r := run(); r == "already migrated (journal)" {
+		t.Fatal("journal trusted after a key was retired")
+	}
+	for i := range ps.Policies {
+		if ps.Policies[i].Name == "pq-hybrid" {
+			ps.Policies[i].Description += " (redefined)"
+		}
+	}
+	if r := run(); r == "already migrated (journal)" {
+		t.Fatal("journal trusted after the policy was redefined")
+	}
+}
+
+// QA MIG-11: a staging file left by an interrupted run is reported, not
+// hidden and not migrated; a user's own file named ".rewrap-…" is migrated
+// like any other.
+func TestLeftoverStagingFilesAreReported(t *testing.T) {
+	f := setup(t)
+	weak, _ := f.client.Encrypt([]byte("weak copy"), "legacy-x25519")
+	os.WriteFile(filepath.Join(f.root, "backups", ".rewrap-957788829"), weak, 0o600)
+	os.WriteFile(filepath.Join(f.root, "backups", ".rewrap-settings.rwp"), weak, 0o600)
+	rep, err := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var leftover, user *Item
+	for i, it := range rep.Items {
+		switch it.Key {
+		case "backups/.rewrap-957788829":
+			leftover = &rep.Items[i]
+		case "backups/.rewrap-settings.rwp":
+			user = &rep.Items[i]
+		}
+	}
+	if leftover == nil || leftover.Status != StatusSkipped || !strings.Contains(leftover.Reason, "interrupted") {
+		t.Fatalf("leftover staging file not reported: %+v", leftover)
+	}
+	if user == nil || user.Status != StatusPlanned {
+		t.Fatalf("user file named .rewrap-… not migrated: %+v", user)
+	}
+}

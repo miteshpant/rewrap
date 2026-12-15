@@ -4,7 +4,9 @@ package tickets
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -225,7 +227,7 @@ func TestRender(t *testing.T) {
 			t.Errorf("body lacks %q:\n%s", want, c.Body)
 		}
 	}
-	if c.Priority != 1 || c.Digest != Digest(g.Items) {
+	if c.Priority != 1 || c.Digest != g.Digest() {
 		t.Fatalf("content: %+v", c)
 	}
 	if j := (&Jira{}).keyLabel("rewrap:unowned:host:shadow.corp"); strings.ContainsAny(j, " :") {
@@ -350,5 +352,85 @@ func TestRenderShared(t *testing.T) {
 	s := Render(gs, Options{}).Body
 	if !strings.Contains(s, "What to fix") || !strings.Contains(s, "[shared with Billing]") {
 		t.Fatalf("storage ticket:\n%s", s)
+	}
+}
+
+// Ticket groups built while the plan streams match those built from the
+// whole plan, and keep only the findings a ticket lists, however many are
+// at risk (C2 follow-up: ticket sync at scale).
+func TestStreamedGroupsMatchAndStayBounded(t *testing.T) {
+	var fs []scan.Finding
+	for i := range 20000 {
+		r := algo.RiskHigh
+		if i%7 == 0 {
+			r = algo.RiskCritical
+		}
+		fs = append(fs, finding(fmt.Sprintf("tls://pay-01:%d", 1000+i), r))
+		fs = append(fs, finding(fmt.Sprintf("tls://orphan-%d.example:443", i%50), r))
+	}
+	results := []*scan.Result{{Source: "x", Findings: fs}}
+	full := Groups(plan.Build(results, systems, nil, time.Now()), true)
+	col := NewCollector(true, 25)
+	p := plan.BuildSeq(slices.Values(results), systems, nil, time.Now(), plan.BuildOptions{MaxItems: 1, OnItem: col.Add})
+	streamed := col.Groups(p)
+	if len(p.Items) != 1 {
+		t.Fatalf("the streamed plan kept %d items", len(p.Items))
+	}
+	if len(full) != len(streamed) {
+		t.Fatalf("%d groups from the plan, %d streamed", len(full), len(streamed))
+	}
+	for i := range full {
+		a, b := Render(full[i], Options{}), Render(streamed[i], Options{})
+		if a != b {
+			t.Errorf("group %s differs:\n%s\n---\n%s", full[i].Key, a.Body, b.Body)
+		}
+		if len(streamed[i].Own) > 25 || len(streamed[i].Shared) > 25 {
+			t.Errorf("group %s kept %d items", streamed[i].Key, len(streamed[i].Own))
+		}
+	}
+	if pay := streamed[0]; pay.Key != "rewrap:payments" || pay.Total() != 20000 {
+		t.Fatalf("payments group: %s %d", pay.Key, pay.Total())
+	}
+}
+
+// A ticket written with a digest from before v2 digests is refreshed once
+// with a note that does not claim the findings changed, then left alone.
+func TestLegacyDigestRefreshedOnce(t *testing.T) {
+	f := &trackertest.Jira{Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	j := &Jira{BaseURL: srv.URL, Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	p := build(finding("tls://pay-01:443", algo.RiskCritical))
+	st := State{}
+	if _, err := Sync(context.Background(), j, p, st, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	// As earlier versions wrote them: a 16-hex digest, in state and label.
+	for k, e := range st {
+		e.Digest = "0123456789abcdef"
+		st[k] = e
+	}
+	f.Lock()
+	for _, i := range f.Issues {
+		for n, l := range i.Labels {
+			if strings.HasPrefix(l, "rewrap-digest-") {
+				i.Labels[n] = "rewrap-digest-0123456789abcdef"
+			}
+		}
+	}
+	f.Unlock()
+	acts, err := Sync(context.Background(), j, p, st, Options{})
+	if err != nil || len(acts) != 1 || acts[0].Kind != "update" || !strings.Contains(acts[0].Reason, "after a Rewrap upgrade") {
+		t.Fatalf("first sync after the upgrade: %v %+v", err, acts)
+	}
+	f.Lock()
+	note := strings.Join(f.Issues[0].Comments, " ")
+	f.Unlock()
+	if strings.Contains(note, "Rewrap: findings changed") || !strings.Contains(note, "does not by itself mean the findings changed") {
+		t.Fatalf("comment: %q", note)
+	}
+	acts, _ = Sync(context.Background(), j, p, st, Options{})
+	if strings.Contains(kinds(acts), "update") {
+		t.Fatalf("refreshed twice: %s", kinds(acts))
 	}
 }

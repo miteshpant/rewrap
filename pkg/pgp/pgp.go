@@ -30,11 +30,17 @@ type Key struct {
 	PublicArmored  []byte
 }
 
+// config is used to generate keys and to encrypt. AEADConfig makes new keys
+// advertise SEIPDv2 (RFC 9580 AEAD encryption, OCB), as v6 keys should, and
+// makes messages to keys that advertise it use a v6 PKESK and SEIPDv2. Keys
+// made by earlier versions do not advertise it, so messages to them keep
+// using SEIPDv1, which their readers expect (QA CRYPTO-7).
 func config() *packet.Config {
 	return &packet.Config{
 		Algorithm:     packet.PubKeyAlgoMldsa65Ed25519,
 		V6Keys:        true,
 		DefaultCipher: packet.CipherAES256,
+		AEADConfig:    &packet.AEADConfig{DefaultMode: packet.AEADModeOCB},
 	}
 }
 
@@ -209,16 +215,79 @@ func Encrypt(dst io.Writer, src io.Reader, recipients openpgp.EntityList, o Encr
 }
 
 // Decrypt opens an armored or binary OpenPGP message. Read the body fully:
-// integrity is checked at the end of the stream.
+// integrity is checked at the end of the stream. It does not check that the
+// input holds nothing else: a migration, which replaces the file, uses
+// OpenMessage and Finish instead.
 func Decrypt(r io.Reader, keys openpgp.EntityList) (*openpgp.MessageDetails, error) {
+	m, err := OpenMessage(r, keys)
+	if err != nil {
+		return nil, err
+	}
+	return m.Details, nil
+}
+
+// ErrNotOneMessage reports input that holds more than one OpenPGP message,
+// or text around the armor: rewriting it from the first message alone would
+// silently drop the rest.
+var ErrNotOneMessage = errors.New("pgp: the file holds more than one OpenPGP message, or text around it; rewriting it would drop the rest: not changed")
+
+// Message is one OpenPGP message being read.
+type Message struct {
+	Details *openpgp.MessageDetails
+	Armored bool // the input is ASCII-armored
+	outer   *bufio.Reader
+	inner   io.Reader // the packets: outer itself, or the armor's body
+}
+
+// OpenMessage starts reading an OpenPGP message that must be the whole
+// input: armored (only whitespace may surround the armor) or binary. After
+// reading Details.UnverifiedBody to the end, call Finish.
+func OpenMessage(r io.Reader, keys openpgp.EntityList) (*Message, error) {
 	br := bufio.NewReader(r)
-	var in io.Reader = br
-	if peek, _ := br.Peek(64); bytes.Contains(peek, []byte("-----BEGIN PGP")) {
+	m := &Message{outer: br, inner: br}
+	peek, _ := br.Peek(64)
+	lead := bytes.TrimLeft(peek, " \t\r\n")
+	switch {
+	case bytes.HasPrefix(lead, []byte("-----BEGIN PGP")):
 		blk, err := armor.Decode(br)
 		if err != nil {
 			return nil, err
 		}
-		in = blk.Body
+		if blk.Type != "PGP MESSAGE" {
+			return nil, fmt.Errorf("pgp: armored %s, not an encrypted message", blk.Type)
+		}
+		m.Armored, m.inner = true, blk.Body
+	case bytes.Contains(peek, []byte("-----BEGIN PGP")):
+		return nil, ErrNotOneMessage // text before the armor
 	}
-	return openpgp.ReadMessage(in, keys, nil, nil)
+	md, err := openpgp.ReadMessage(m.inner, keys, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	m.Details = md
+	return m, nil
+}
+
+// Finish checks, once the body was read to the end, that nothing follows the
+// message: no further packets, and after the armor only whitespace.
+func (m *Message) Finish() error {
+	var one [1]byte
+	if n, _ := io.ReadFull(m.inner, one[:]); n > 0 {
+		return ErrNotOneMessage
+	}
+	if m.Armored {
+		// The armor reader stops before its END line: allow that line, then
+		// only whitespace. Anything longer than a page is not whitespace
+		// worth keeping a file for, so it is refused unread.
+		rest, err := io.ReadAll(io.LimitReader(m.outer, 64<<10))
+		if err != nil {
+			return err
+		}
+		rest = bytes.TrimLeft(rest, " \t\r\n")
+		rest = bytes.TrimPrefix(rest, []byte("-----END PGP MESSAGE-----"))
+		if len(bytes.TrimSpace(rest)) > 0 || len(rest) >= 64<<10 {
+			return ErrNotOneMessage
+		}
+	}
+	return nil
 }

@@ -105,7 +105,9 @@ func (m *ScopeMatcher) Reaches(loc, host string) bool {
 					}
 				}
 			default:
-				if strings.HasPrefix(literalPrefix(p), loc) {
+				// Under loc, not beside it: /srv/pay does not reach
+				// /srv/payroll (QA SRV-1).
+				if prefixAtBoundary(literalPrefix(p), loc) {
 					return true
 				}
 			}

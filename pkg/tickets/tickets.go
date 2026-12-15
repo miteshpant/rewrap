@@ -13,6 +13,7 @@ package tickets
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"sort"
@@ -77,103 +78,186 @@ type Options struct {
 	Now        time.Time
 }
 
-// Group is the work for one ticket.
+// Group is the work for one ticket. It holds what the ticket shows, not
+// every finding: the highest-priority findings up to the listing limit,
+// counts, and a digest of all of them, so ticket sync over millions of
+// findings needs memory for the tickets only.
 type Group struct {
 	Key      string
 	System   plan.System
-	Items    []plan.Item // at risk, not excepted
-	Evidence bool        // the system's places were scanned (so "no findings" means fixed)
+	Evidence bool // the system's places were scanned (so "no findings" means fixed)
 	// Names maps system IDs to names, for findings shared with others.
 	Names map[string]string
+
+	Own, Shared           []plan.Item // highest priority first, at most the listing limit
+	OwnCount, SharedCount int
+	Counts                map[algo.Risk]int
+	digest                digestSum
+	kept                  int
+	seq                   int
 }
 
-// Groups collects a plan's findings at risk into ticket groups: one per
-// system, and with unassigned, one per unowned place.
-func Groups(p *plan.Plan, unassigned bool) []Group {
-	bySys := map[string]*Group{}
-	var order []string
+// Total is the number of findings at risk on the ticket.
+func (g *Group) Total() int { return g.OwnCount + g.SharedCount }
+
+// Digest identifies the group's findings, so unchanged tickets are left alone.
+func (g *Group) Digest() string { return g.digest.String() }
+
+func (g *Group) add(it plan.Item, limit int) {
+	if g.Counts == nil {
+		g.Counts = map[algo.Risk]int{}
+	}
+	g.Counts[it.Finding.Risk]++
+	g.digest.add(it)
+	g.seq++
+	if it.System == "" || it.System == g.System.ID {
+		g.OwnCount++
+		g.Own = keepTop(g.Own, it, limit)
+	} else {
+		g.SharedCount++
+		g.Shared = keepTop(g.Shared, it, limit)
+	}
+}
+
+// keepTop keeps the limit highest-priority items, earlier ones first on a
+// tie, as a sorted list (limits are small: tens of items).
+func keepTop(items []plan.Item, it plan.Item, limit int) []plan.Item {
+	i := sort.Search(len(items), func(i int) bool { return items[i].Priority.Score < it.Priority.Score })
+	if i >= limit {
+		return items
+	}
+	items = append(items, plan.Item{})
+	copy(items[i+1:], items[i:])
+	items[i] = it
+	if len(items) > limit {
+		items = items[:limit]
+	}
+	return items
+}
+
+// Collector builds ticket groups from plan items as they stream (pass
+// Add as plan.BuildOptions.OnItem), then Groups finishes them.
+type Collector struct {
+	unassigned bool
+	limit      int
+	bySys      map[string]*Group
+	gaps       map[string]*Group
+}
+
+// NewCollector starts collecting; limit is the findings listed per ticket
+// (default 25).
+func NewCollector(unassigned bool, limit int) *Collector {
+	if limit <= 0 {
+		limit = 25
+	}
+	return &Collector{unassigned: unassigned, limit: limit, bySys: map[string]*Group{}, gaps: map[string]*Group{}}
+}
+
+// Add takes one plan item and the place an unowned one is grouped under
+// (plan.BuildOptions.OnItem gives both; "" derives it from the location).
+// Every finding of one place lands on one ticket.
+func (c *Collector) Add(it plan.Item, place string) {
+	if it.Exception != "" || (it.Finding.Risk == algo.RiskNone && !it.Finding.QuantumVulnerable) {
+		return
+	}
+	if it.System != "" {
+		// A shared place is on every claiming application's ticket, so
+		// none is closed while it is still at risk.
+		for _, id := range append([]string{it.System}, it.SharedWith...) {
+			g := c.bySys[id]
+			if g == nil {
+				g = &Group{Key: "rewrap:" + id, System: plan.System{ID: id}}
+				c.bySys[id] = g
+			}
+			g.add(it, c.limit)
+		}
+		return
+	}
+	if !c.unassigned {
+		return
+	}
+	if place == "" {
+		place = plan.GapKey(it.Finding.Location, "")
+	}
+	if c.gaps[place] == nil {
+		c.gaps[place] = &Group{Key: "rewrap:unowned:" + place, System: plan.System{ID: "unowned:" + place, Name: "Unowned: " + place}, Evidence: true}
+	}
+	c.gaps[place].add(it, c.limit)
+}
+
+// Groups returns one group per system of the plan, in the plan's order,
+// then one per unowned place.
+func (c *Collector) Groups(p *plan.Plan) []Group {
 	names := map[string]string{}
 	for _, st := range p.Systems {
 		names[st.System.ID] = st.System.Name
 	}
-	for _, st := range p.Systems {
-		g := &Group{Key: "rewrap:" + st.System.ID, System: st.System, Evidence: !st.NoEvidence, Names: names}
-		bySys[st.System.ID] = g
-		order = append(order, st.System.ID)
-	}
-	gaps := map[string]*Group{}
-	var gapOrder []string
-	for _, it := range p.Items {
-		if it.Exception != "" || (it.Finding.Risk == algo.RiskNone && !it.Finding.QuantumVulnerable) {
-			continue
-		}
-		if it.System != "" {
-			if g := bySys[it.System]; g != nil {
-				g.Items = append(g.Items, it)
-			}
-			// A shared place is on every claiming application's ticket, so
-			// none is closed while it is still at risk.
-			for _, o := range it.SharedWith {
-				if g := bySys[o]; g != nil {
-					g.Items = append(g.Items, it)
-				}
-			}
-			continue
-		}
-		if !unassigned {
-			continue
-		}
-		where := gapOf(p, it)
-		if gaps[where] == nil {
-			gaps[where] = &Group{Key: "rewrap:unowned:" + where, System: plan.System{ID: "unowned:" + where, Name: "Unowned: " + where}, Evidence: true}
-			gapOrder = append(gapOrder, where)
-		}
-		gaps[where].Items = append(gaps[where].Items, it)
-	}
 	var out []Group
-	for _, id := range order {
-		out = append(out, *bySys[id])
+	for _, st := range p.Systems {
+		g := c.bySys[st.System.ID]
+		if g == nil {
+			g = &Group{Key: "rewrap:" + st.System.ID}
+		}
+		g.System, g.Evidence, g.Names = st.System, !st.NoEvidence, names
+		out = append(out, *g)
 	}
-	sort.Strings(gapOrder)
-	for _, w := range gapOrder {
-		out = append(out, *gaps[w])
+	places := make([]string, 0, len(c.gaps))
+	for w := range c.gaps {
+		places = append(places, w)
+	}
+	sort.Strings(places)
+	for _, w := range places {
+		out = append(out, *c.gaps[w])
 	}
 	return out
 }
 
-// gapOf names the unowned place of an item as the plan's gap list does.
-func gapOf(p *plan.Plan, it plan.Item) string {
-	for _, g := range p.Unowned {
-		if g.Example == it.Finding.Location {
-			return g.Where
-		}
+// Groups collects a plan's findings at risk into ticket groups: one per
+// system, and with unassigned, one per unowned place. It reads p.Items, so
+// the plan must keep every item; ticket sync over a large inventory uses a
+// Collector instead.
+func Groups(p *plan.Plan, unassigned bool) []Group {
+	c := NewCollector(unassigned, 0)
+	for _, it := range p.Items {
+		c.Add(it, "")
 	}
-	loc := it.Finding.Location
-	if i := strings.Index(loc, "://"); i >= 0 {
-		rest := loc[i+3:]
-		if j := strings.IndexAny(rest, "/:"); j >= 0 {
-			rest = rest[:j]
-		}
-		if k := strings.LastIndex(rest, "@"); k >= 0 {
-			rest = rest[k+1:]
-		}
-		return strings.ToLower(rest)
-	}
-	return "local"
+	return c.Groups(p)
 }
 
-// Digest identifies a group's findings, so unchanged tickets are left alone.
+// digestSum is an order-independent digest of a set of findings: the sum,
+// lane by lane, of each finding's hash. It takes constant memory, unlike
+// hashing a sorted list. Digests start with "v2-"; tickets written with an
+// earlier digest are refreshed once.
+type digestSum struct {
+	lanes [4]uint64
+	n     uint64
+}
+
+func (d *digestSum) add(it plan.Item) {
+	h := sha256.Sum256([]byte(it.Finding.Location + "\x00" + it.Finding.Risk.String()))
+	for i := range d.lanes {
+		d.lanes[i] += binary.BigEndian.Uint64(h[i*8:])
+	}
+	d.n++
+}
+
+func (d digestSum) String() string {
+	var b [40]byte
+	for i, l := range d.lanes {
+		binary.BigEndian.PutUint64(b[i*8:], l)
+	}
+	binary.BigEndian.PutUint64(b[32:], d.n)
+	h := sha256.Sum256(b[:])
+	return "v2-" + hex.EncodeToString(h[:8])
+}
+
+// Digest identifies a set of findings as a group's digest does.
 func Digest(items []plan.Item) string {
-	keys := make([]string, 0, len(items))
+	var d digestSum
 	for _, it := range items {
-		keys = append(keys, it.Finding.Location+"\x00"+it.Finding.Risk.String())
+		d.add(it)
 	}
-	sort.Strings(keys)
-	h := sha256.New()
-	for _, k := range keys {
-		h.Write([]byte(k + "\n"))
-	}
-	return hex.EncodeToString(h.Sum(nil))[:16]
+	return d.String()
 }
 
 // Render writes a group's ticket.
@@ -182,12 +266,11 @@ func Render(g Group, o Options) Content {
 	if maxListed <= 0 {
 		maxListed = 25
 	}
-	items := append([]plan.Item(nil), g.Items...)
-	sort.SliceStable(items, func(i, j int) bool { return items[i].Priority.Score > items[j].Priority.Score })
-	counts := map[algo.Risk]int{}
-	for _, it := range items {
-		counts[it.Finding.Risk]++
+	counts := g.Counts
+	if counts == nil {
+		counts = map[algo.Risk]int{}
 	}
+	total := g.Total()
 	prio := 4
 	switch {
 	case counts[algo.RiskCritical] > 0:
@@ -198,7 +281,7 @@ func Render(g Group, o Options) Content {
 		prio = 3
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Rewrap found %d place(s) in %s protected by cryptography that is broken today or that a quantum computer will break", len(items), g.System.Name)
+	fmt.Fprintf(&b, "Rewrap found %d place(s) in %s protected by cryptography that is broken today or that a quantum computer will break", total, g.System.Name)
 	if n := counts[algo.RiskCritical]; n > 0 {
 		fmt.Fprintf(&b, " (%d critical)", n)
 	}
@@ -212,14 +295,7 @@ func Render(g Group, o Options) Content {
 	if g.System.TargetDate != "" {
 		fmt.Fprintf(&b, "Target date: %s\n", g.System.TargetDate)
 	}
-	var own, shared []plan.Item
-	for _, it := range items {
-		if it.System == "" || it.System == g.System.ID {
-			own = append(own, it)
-		} else {
-			shared = append(shared, it)
-		}
-	}
+	own, shared := g.Own, g.Shared
 	name := func(id string) string {
 		if n := g.Names[id]; n != "" {
 			return n
@@ -245,25 +321,24 @@ func Render(g Group, o Options) Content {
 		}
 		b.WriteString("\n")
 	}
-	listed := 0
+	if len(own) > maxListed {
+		own = own[:maxListed]
+	}
+	if len(shared) > maxListed {
+		shared = shared[:maxListed]
+	}
 	if len(own) > 0 {
 		b.WriteString("\nWhat to fix, highest priority first:\n")
 		for _, it := range own {
-			if listed == maxListed {
-				fmt.Fprintf(&b, "- … and %d more (see the full plan)\n", len(own)-listed)
-				break
-			}
 			line(it)
-			listed++
+		}
+		if g.OwnCount > len(own) {
+			fmt.Fprintf(&b, "- … and %d more (see the full plan)\n", g.OwnCount-len(own))
 		}
 	}
 	if len(shared) > 0 {
 		b.WriteString("\nShared with other applications. Their accountable owner fixes these; this ticket closes once a rescan shows them fixed:\n")
-		for i, it := range shared {
-			if i == maxListed {
-				fmt.Fprintf(&b, "- … and %d more (see the full plan)\n", len(shared)-i)
-				break
-			}
+		for _, it := range shared {
 			f := it.Finding
 			fmt.Fprintf(&b, "- [%s] %s: fixed by %s", f.Risk, f.Location, name(it.System))
 			if it.Owner != "" {
@@ -271,20 +346,26 @@ func Render(g Group, o Options) Content {
 			}
 			b.WriteString("\n")
 		}
+		if g.SharedCount > len(shared) {
+			fmt.Fprintf(&b, "- … and %d more (see the full plan)\n", g.SharedCount-len(shared))
+		}
 	}
 	if o.ReportURL != "" {
 		fmt.Fprintf(&b, "\nFull plan: %s\n", o.ReportURL)
 	}
 	fmt.Fprintf(&b, "\nThis ticket is managed by Rewrap (%s). It is updated when the findings change and resolved automatically when a rescan shows them fixed.\n", g.Key)
-	sum := fmt.Sprintf("Quantum-vulnerable cryptography in %s: %d finding(s)", g.System.Name, len(items))
-	if len(shared) > 0 {
-		sum += fmt.Sprintf(" (%d shared)", len(shared))
+	sum := fmt.Sprintf("Quantum-vulnerable cryptography in %s: %d finding(s)", g.System.Name, total)
+	if g.SharedCount > 0 {
+		sum += fmt.Sprintf(" (%d shared)", g.SharedCount)
 	}
 	if n := counts[algo.RiskCritical]; n > 0 {
 		sum += fmt.Sprintf(", %d critical", n)
 	}
-	return Content{Key: g.Key, Summary: sum, Body: b.String(), Owner: g.System.Owner, Team: g.System.Team, Priority: prio, Digest: Digest(items)}
+	return Content{Key: g.Key, Summary: sum, Body: b.String(), Owner: g.System.Owner, Team: g.System.Team, Priority: prio, Digest: g.Digest()}
 }
+
+// legacyDigest reports a digest written before "v2-" digests.
+func legacyDigest(d string) bool { return d != "" && !strings.HasPrefix(d, "v2-") }
 
 // State remembers what each ticket was last written with, so a sync does
 // not touch tickets whose findings are unchanged. It is a cache: losing it
@@ -300,6 +381,11 @@ type StateEntry struct {
 
 // Sync brings the tracker in line with the plan and returns what it did.
 func Sync(ctx context.Context, tr Tracker, p *plan.Plan, st State, o Options) ([]Action, error) {
+	return SyncGroups(ctx, tr, Groups(p, o.Unassigned), st, o)
+}
+
+// SyncGroups is Sync for groups a Collector built while the plan streamed.
+func SyncGroups(ctx context.Context, tr Tracker, groups []Group, st State, o Options) ([]Action, error) {
 	if o.MaxNew <= 0 {
 		o.MaxNew = 25
 	}
@@ -308,7 +394,6 @@ func Sync(ctx context.Context, tr Tracker, p *plan.Plan, st State, o Options) ([
 	}
 	var actions []Action
 	created := 0
-	groups := Groups(p, o.Unassigned)
 	current := map[string]bool{}
 	for _, g := range groups {
 		current[g.Key] = true
@@ -326,11 +411,11 @@ func Sync(ctx context.Context, tr Tracker, p *plan.Plan, st State, o Options) ([
 		}
 		last := st[g.Key]
 		switch {
-		case len(g.Items) == 0 && (t == nil || !t.Open):
+		case g.Total() == 0 && (t == nil || !t.Open):
 			continue // nothing to do, nothing open
-		case len(g.Items) == 0 && !g.Evidence:
+		case g.Total() == 0 && !g.Evidence:
 			a.Kind, a.Reason = "unchanged", "no scan covers this application yet, so the ticket stays open"
-		case len(g.Items) == 0:
+		case g.Total() == 0:
 			a.Kind, a.Reason = "close", "the latest scans show no findings at risk"
 			if !o.DryRun {
 				err = tr.Close(ctx, t, fmt.Sprintf("Rewrap: resolved automatically. The latest scans (%s) show no findings at risk in %s.", o.Now.UTC().Format("2006-01-02 15:04 UTC"), g.System.Name))
@@ -341,9 +426,9 @@ func Sync(ctx context.Context, tr Tracker, p *plan.Plan, st State, o Options) ([
 				break
 			}
 			created++
-			a.Kind, a.Reason = "create", fmt.Sprintf("%d finding(s) at risk", len(g.Items))
+			a.Kind, a.Reason = "create", fmt.Sprintf("%d finding(s) at risk", g.Total())
 			if t != nil {
-				a.Kind, a.Reason = "reopen", fmt.Sprintf("%s was closed, but %d finding(s) are still at risk", t.Ref, len(g.Items))
+				a.Kind, a.Reason = "reopen", fmt.Sprintf("%s was closed, but %d finding(s) are still at risk", t.Ref, g.Total())
 				c.Body = fmt.Sprintf("Follows %s, which was closed while findings remained.\n\n", t.Ref) + c.Body
 			}
 			if !o.DryRun {
@@ -356,10 +441,20 @@ func Sync(ctx context.Context, tr Tracker, p *plan.Plan, st State, o Options) ([
 		case last.Digest == c.Digest && last.Ticket == t.Ref, t.Digest != "" && t.Digest == c.Digest:
 			a.Kind, a.Reason = "unchanged", "same findings as last time"
 			continue
-		default:
-			a.Kind, a.Reason = "update", fmt.Sprintf("findings changed: now %d at risk", len(g.Items))
+		case legacyDigest(last.Digest) || legacyDigest(t.Digest):
+			// Written before digests were "v2-": the findings may well be
+			// the same, so refresh the ticket once without saying they
+			// changed.
+			a.Kind, a.Reason = "update", "refreshed once after a Rewrap upgrade (new findings digest)"
 			if !o.DryRun {
-				if err = tr.Update(ctx, t, c, fmt.Sprintf("Rewrap: findings changed (%s): %d at risk now.", o.Now.UTC().Format("2006-01-02"), len(g.Items))); err == nil {
+				if err = tr.Update(ctx, t, c, fmt.Sprintf("Rewrap: ticket refreshed after an upgrade of Rewrap (%s); this does not by itself mean the findings changed. %d at risk now.", o.Now.UTC().Format("2006-01-02"), g.Total())); err == nil {
+					st[g.Key] = StateEntry{Ticket: t.Ref, Digest: c.Digest, Synced: o.Now}
+				}
+			}
+		default:
+			a.Kind, a.Reason = "update", fmt.Sprintf("findings changed: now %d at risk", g.Total())
+			if !o.DryRun {
+				if err = tr.Update(ctx, t, c, fmt.Sprintf("Rewrap: findings changed (%s): %d at risk now.", o.Now.UTC().Format("2006-01-02"), g.Total())); err == nil {
 					st[g.Key] = StateEntry{Ticket: t.Ref, Digest: c.Digest, Synced: o.Now}
 				}
 			}

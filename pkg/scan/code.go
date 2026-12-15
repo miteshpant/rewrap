@@ -116,6 +116,17 @@ var codeRules = map[string][]codeRule{
 
 var hardcodedKey = regexp.MustCompile(`-----BEGIN (?:(RSA|EC|DSA|OPENSSH|ENCRYPTED) )?PRIVATE KEY-----`)
 
+var base64Run = regexp.MustCompile(`[A-Za-z0-9+/]{40,}`)
+
+// keyBodyFollows reports whether text after a PEM header holds what looks
+// like a key's base64 body.
+func keyBodyFollows(after string) bool {
+	if i := strings.Index(after, "-----BEGIN"); i >= 0 {
+		after = after[:i] // the next header: this one had no body
+	}
+	return base64Run.MatchString(after)
+}
+
 var codeLang = map[string]string{
 	".go": "go", ".py": "python", ".java": "java", ".kt": "java", ".scala": "java",
 	".js": "js", ".mjs": "js", ".cjs": "js", ".ts": "js", ".tsx": "js", ".jsx": "js",
@@ -160,6 +171,12 @@ func detectCode(name string, data []byte, o Options) *Finding {
 	}
 	var hardcoded int
 	for _, idx := range hardcodedKey.FindAllStringSubmatchIndex(src, 20) {
+		// Code that names the header to recognise PEM ("starts with
+		// -----BEGIN PRIVATE KEY-----") holds no key: a key's body,
+		// base64 in lines of 64, follows its header (QA SCAN-7).
+		if !keyBodyFollows(src[idx[1]:min(len(src), idx[1]+400)]) {
+			continue
+		}
 		kind := ""
 		if idx[2] >= 0 {
 			kind = src[idx[2]:idx[3]]

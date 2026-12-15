@@ -15,7 +15,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
    memory, and truncation is detected.
 
 Non-goals: hiding who a file is encrypted to (key IDs are visible on
-purpose), compression, signatures (planned as a separate format).
+purpose), compression, signatures (a separate format, RWS v1, in `spec/RWS-v1.md`).
 
 ## Layout
 
@@ -123,10 +123,16 @@ key = P-256 scalar (32) || ML-KEM-768 seed (64); `enc` = ephemeral point (65)
 || ML-KEM-768 ciphertext (1088);
 `kek = SHA3-256("rewrap/v1/kem/P256MLKEM768" || ss_M || ss_P || eph_pk || pk_P)`.
 
-### `MLKEM1024` (CNSA 2.0)
+### `MLKEM1024` (the CNSA 2.0 KEM)
 
 Public key = ML-KEM-1024 encapsulation key (1568); private key = seed (64);
 `enc` = ciphertext (1568); `kek = SHA3-256("rewrap/v1/kem/MLKEM1024" || ss || enc)`.
+
+ML-KEM-1024 and AES-256 are the CNSA 2.0 choices, but a file using this
+type is not fully CNSA 2.0 conformant: CNSA 2.0 allows only SHA-384 and
+SHA-512, and RWP v1 uses SHA3-256 in this combiner and HKDF-SHA256 and
+HMAC-SHA256 for the payload key and header MAC under every recipient type.
+A format revision is needed to change that.
 
 ### `kms:<provider>`
 
@@ -173,7 +179,11 @@ hybrid signatures: `rewrap sign`).
 
 A reader SHOULD refuse a header whose JSON has two keys in one object that
 differ only in letter case or repeat, more than 1024 recipients, or more than
-256 `meta` entries. A writer MUST refuse an X25519 public key that is not in
+256 `meta` entries. Letter case here is Unicode simple case folding, as some
+JSON decoders match member names to fields: `recipientſ` (with U+017F) and
+`recipients` are the same key to them. A reader SHOULD also refuse a key
+that case folding changes into a different lower-case string, since such a
+key is a known member to one reader and an unknown one to another. A writer MUST refuse an X25519 public key that is not in
 canonical form (top bit set, or not below 2^255 - 19).
 
 ## Compliance
@@ -185,4 +195,14 @@ makes the whole file quantum-vulnerable.
 ## Test vectors
 
 `spec/vectors/` holds files produced by the reference implementation with
-the keys needed to open them. Every SDK runs them in CI.
+the keys needed to open them:
+
+- `rwp-v1.json`: `X25519MLKEM768` and `X25519` recipients. Every SDK runs
+  them in CI.
+- `rwp-v1-p256mlkem768-mlkem1024.json`: `P256MLKEM768` (`pq-fips`) and
+  `MLKEM1024` (`cnsa2`) recipients, for implementations that support those
+  types (today the Go implementation). Its KIDs follow the formula in
+  [Key IDs](#key-ids); those in `rwp-v1.json` are fixed labels.
+
+Both files are frozen: a change to the format gets a new format version
+and new vectors.

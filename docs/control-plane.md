@@ -241,7 +241,13 @@ length-prefixed. The newest entry is sealed with a key kept outside the
 database (`<db>.audit-key`, mode 0600), so editing, deleting or truncating
 entries is detected by `GET /api/v1/audit/verify`. Someone holding both the
 database and the key can still rewrite history: forward the log to a SIEM
-(see [Team features](team-features.md)) to keep an independent copy. Entries name the actor by display
+(see [Team features](team-features.md)) to keep an independent copy.
+Deleting the whole log together with its sealed head cannot be told from a
+database that never logged anything; when the server starts and finds the
+log and its head missing in a database that already holds data, it logs a
+warning, seals the log again with a first entry `audit.resealed`, and
+`GET /api/v1/audit/verify` returns `"resealed": true` with `resealed_at`
+and a `note`: entries before that time may have been erased. Entries name the actor by display
 name and immutable ID (`alice <usr_…>`). If audit writes fail, `/healthz`
 reports `503 degraded`. Repeated reads of reports and exports are recorded
 once per minute per person.
@@ -255,7 +261,7 @@ All endpoints take `Authorization: Bearer <token>`.
 
 | Method and path | Role |
 | --- | --- |
-| `GET /api/v1/overview`, `/inventory?risk=&q=&quantum_vulnerable=`, `/scans`, `/scans/{id}`, `/scans/{id}/report?format=html\|json\|sarif\|csv`, `/jobs`, `/agents`, `/policies` | viewer |
+| `GET /api/v1/overview`, `/inventory?risk=&q=&quantum_vulnerable=&limit=` (highest risk first; at most 5,000, the default), `/scans`, `/scans/{id}`, `/scans/{id}/report?format=html\|json\|sarif\|csv`, `/jobs`, `/agents`, `/policies` | viewer |
 | `POST /api/v1/jobs`, `POST /api/v1/jobs/{id}/cancel`, `POST /api/v1/scans/import` (scans made outside an agent, such as `rewrap libs` in CI) | operator |
 | `POST /api/v1/agents`, `DELETE /api/v1/agents/{id}`, `PUT /api/v1/policies`, `GET /api/v1/audit`, `GET /api/v1/audit/verify` | admin |
 | `POST /api/v1/agent/heartbeat`, `POST /api/v1/agent/jobs/claim`, `POST /api/v1/agent/jobs/{id}/complete`, `GET /api/v1/agent/policies` | agent token |

@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"text/tabwriter"
@@ -317,6 +318,14 @@ func cmdVersion(e *env, args []string) error {
 	mode := "off"
 	if fips140.Enabled() {
 		mode = "on (Go Cryptographic Module " + fips140.Version() + ")"
+		if !strings.HasPrefix(fips140.Version(), "v") {
+			// Built without GOFIPS140: the module is the toolchain's own
+			// source, not a validated snapshot (QA CRYPTO-4).
+			mode += "; not a validated module version: build with `make fips` (GOFIPS140=v1.0.0)"
+		}
+		if fips140.Enforced() {
+			mode += "; strict mode (fips140=only) is not supported: RWP encryption and decryption are refused"
+		}
 	}
 	fmt.Fprintf(e.stdout, "FIPS 140-3 mode: %s\n", mode)
 	if *verify {
@@ -461,16 +470,24 @@ func openOut(e *env, path string) (io.Writer, func(ok bool) error, error) {
 	if path == "" || path == "-" {
 		return e.stdout, func(bool) error { return nil }, nil
 	}
+	// Private (0600) until complete, and removed on every failure: for
+	// decrypt it holds plaintext (QA MIG-11).
 	tmp, err := os.CreateTemp(dirOf(path), ".rewrap-out-*")
 	if err != nil {
 		return nil, nil, err
 	}
 	return tmp, func(ok bool) error {
-		tmp.Close()
+		cerr := tmp.Close()
 		if !ok {
 			return os.Remove(tmp.Name())
 		}
-		return os.Rename(tmp.Name(), path)
+		if cerr == nil {
+			cerr = os.Rename(tmp.Name(), path)
+		}
+		if cerr != nil {
+			os.Remove(tmp.Name())
+		}
+		return cerr
 	}, nil
 }
 
@@ -494,6 +511,15 @@ func cmdEncrypt(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	name := *pol
+	if name == "" {
+		name = cl.Policies.Default
+	}
+	// The spec says new data SHOULD NOT use classical-only recipients; the
+	// file is written as asked, with a warning (QA CRYPTO-10).
+	if p, ok := cl.Policies.Get(name); ok && (p.Deprecated || !p.PostQuantum()) {
+		fmt.Fprintf(e.stderr, "warning: policy %q is not post-quantum: a quantum computer could decrypt this file. Use a post-quantum policy such as pq-hybrid for new data.\n", p.Name)
+	}
 	in, err := openIn(e, pos)
 	if err != nil {
 		return err
@@ -513,7 +539,7 @@ func cmdEncrypt(e *env, args []string) error {
 func cmdDecrypt(e *env, args []string) error {
 	fs := newFlags(e, "decrypt")
 	c := addCommon(fs)
-	out := fs.String("o", "", "output file (default stdout)")
+	out := fs.String("o", "", "output file, written only if the whole file decrypts (default stdout, which streams: on a damaged file the chunks verified so far are written before the error, so check the exit code)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -579,7 +605,7 @@ func cmdScan(e *env, args []string) error {
 	c := addCommon(fs)
 	format := fs.String("format", "", "output format: html, json, sarif, csv, cyclonedx (default: from -o extension, else a text summary)")
 	out := fs.String("o", "", "write the report to this file")
-	secrecy := fs.Int("secrecy-years", 10, "how long the data must stay confidential (10+ makes quantum-vulnerable findings critical)")
+	secrecy := secrecyFlag(fs, 10, "how long the data must stay confidential (10+ makes quantum-vulnerable findings critical)")
 	shallow := fs.Bool("shallow", false, "read only the first 256 KiB of each object: faster, but misses archive members and keys further into text files")
 	minRisk := fs.String("min-risk", "none", "only list findings at or above this risk")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -677,8 +703,8 @@ func emit(e *env, res *scan.Result, format, out string) error {
 		err = cerr
 	}
 	if err == nil && out != "" {
-		fmt.Fprintf(e.stderr, "Scanned %d objects: %d with cryptography, %d quantum-vulnerable, score %d/100. Report: %s\n",
-			res.Summary.Objects, res.Summary.Findings, res.Summary.QuantumVulnerable, res.Score, out)
+		fmt.Fprintf(e.stderr, "Scanned %s: %d with cryptography, %d quantum-vulnerable, score %d/100. Report: %s\n",
+			plural(res.Summary.Objects, "object"), res.Summary.Findings, res.Summary.QuantumVulnerable, res.Score, out)
 	}
 	return err
 }
@@ -691,7 +717,7 @@ func summary(w io.Writer, res *scan.Result) {
 		summaryTable(w, res)
 		return
 	}
-	fmt.Fprintf(w, "Scanned %s: %d objects, %d with cryptography, %d quantum-vulnerable\n", res.Source, s.Objects, s.Findings, s.QuantumVulnerable)
+	fmt.Fprintf(w, "Scanned %s: %s, %d with cryptography, %d quantum-vulnerable\n", res.Source, plural(s.Objects, "object"), s.Findings, s.QuantumVulnerable)
 	switch res.Assessment {
 	case scan.AssessmentNone:
 		fmt.Fprintf(w, "Not assessed: nothing could be read (%d errors). This is not a clean result.\n\n", s.Errors)
@@ -890,7 +916,7 @@ func cmdAWS(e *env, args []string) error {
 	fs := newFlags(e, "aws")
 	var regions multiFlag
 	fs.Var(&regions, "region", "AWS region to inventory (repeatable)")
-	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	secrecy := secrecyFlag(fs, 10, "how long the protected data must stay confidential")
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -933,7 +959,7 @@ func cmdAzure(e *env, args []string) error {
 	var subs, vaults multiFlag
 	fs.Var(&subs, "subscription", "subscription ID: inventory its key vaults and application gateways (repeatable)")
 	fs.Var(&vaults, "vault", "key vault URL, https://NAME.vault.azure.net (repeatable)")
-	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	secrecy := secrecyFlag(fs, 10, "how long the protected data must stay confidential")
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -955,7 +981,7 @@ func cmdGCP(e *env, args []string) error {
 	var projects, locations multiFlag
 	fs.Var(&projects, "project", "project ID (repeatable)")
 	fs.Var(&locations, "location", "Cloud KMS location to list (repeatable; default: all)")
-	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	secrecy := secrecyFlag(fs, 10, "how long the protected data must stay confidential")
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -978,7 +1004,7 @@ func cmdK8s(e *env, args []string) error {
 	kubeconfig := fs.String("kubeconfig", "", "kubeconfig file (default: kubectl's; a JSON kubeconfig needs no kubectl)")
 	inCluster := fs.Bool("in-cluster", false, "use the pod's service account (when running inside the cluster)")
 	fs.Var(&namespaces, "namespace", "namespace to scan (repeatable; default: all)")
-	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	secrecy := secrecyFlag(fs, 10, "how long the protected data must stay confidential")
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -1002,7 +1028,7 @@ func cmdK8s(e *env, args []string) error {
 // the TLS and SSH endpoints in use and what they negotiate.
 func cmdTraffic(e *env, args []string) error {
 	fs := newFlags(e, "traffic")
-	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	secrecy := secrecyFlag(fs, 10, "how long the protected data must stay confidential")
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -1031,7 +1057,7 @@ func cmdWindows(e *env, args []string) error {
 	fs.Var(&templates, "templates", "AD CS templates exported with ldifde (repeatable; any system)")
 	ad := fs.Bool("ad", false, "also read the forest's AD CS templates from Active Directory (domain-joined Windows)")
 	noStores := fs.Bool("no-stores", false, "do not read certificate stores (templates only)")
-	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	secrecy := secrecyFlag(fs, 10, "how long the protected data must stay confidential")
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -1353,13 +1379,14 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	var cmsKeys, cmsRecipients multiFlag
 	fs.Var(&cmsKeys, "cms-key", "PEM private key file (repeatable; cms policies): current RSA or EC keys to decrypt, and the new ML-KEM key to verify")
 	fs.Var(&cmsRecipients, "cms-recipient", "ML-KEM public key or certificate, PEM (repeatable; cms policies)")
+	cmsAuthAttrs := fs.Bool("cms-auth-attrs", false, "cms policies: authenticate the content type of signed or other non-data content (RFC 5083 authAttrs); OpenSSL cannot read such messages")
 	zipPassFile := fs.String("zip-password-file", "", "file holding the archives' current password (zip policies; or set REWRAP_ZIP_PASSWORD)")
 	zipNewPassFile := fs.String("zip-new-password-file", "", "file holding a new password for the upgraded archives (zip policies; default: keep the current one)")
 	journal := fs.String("journal", "", "progress journal (JSONL) used to resume interrupted runs")
 	replace := fs.Bool("replace-original", false, "delete imported originals after a verified write")
 	fewer := fs.Bool("allow-fewer-recipients", false, "let an upgrade encrypt to fewer recipients than the original (off: such files are refused)")
 	headerOnly := fs.Bool("header-only", false, "RWP: rewrite only the header (fast; the data key stays the same, so older copies of each file stay exposed once the old key is broken). Default: re-encrypt with a fresh data key")
-	keep := fs.Bool("keep-original", false, "openpgp policies: write the post-quantum copy next to the original (name.pq.gpg) instead of replacing it")
+	keep := fs.Bool("keep-original", false, "openpgp, age, cms and zip policies: write the upgraded copy next to the original (name.pq.gpg) instead of replacing it")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	jsonOut := fs.Bool("json", false, "print the migration report as JSON")
 	workers := fs.Int("workers", 4, "concurrent objects")
@@ -1444,7 +1471,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	}
 	rep, err := migrate.Run(e.ctx, st, cl, migrate.Options{
 		Target: *pol, DryRun: dryRun, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: *keep, HeaderOnly: *headerOnly, AgeIdentities: ageIdentities, AgeRecipients: ageRcpts, Journal: *journal,
-		CMSKeys: cmsPrivate, CMSRecipients: cmsRcpts, ZipPassword: zipPass, ZipNewPassword: zipNewPass,
+		CMSKeys: cmsPrivate, CMSRecipients: cmsRcpts, CMSAuthAttrs: *cmsAuthAttrs, ZipPassword: zipPass, ZipNewPassword: zipNewPass,
 		ReplaceOriginal: *replace, Workers: *workers, AllowFewerRecipients: *fewer,
 	})
 	if err != nil {
@@ -1460,7 +1487,9 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	for _, it := range rep.Items {
 		note := it.Reason
 		if it.Output != "" && it.Output != it.Location {
-			note = "-> " + it.Output
+			// Keep the reason: it can be a warning (signature dropped,
+			// original kept, recipients added) that must not be hidden.
+			note = strings.TrimSuffix("-> "+it.Output+"; "+it.Reason, "; ")
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Status, it.Action, it.Location, note)
 	}
@@ -1470,8 +1499,11 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	for _, w := range rep.Warnings {
 		fmt.Fprintf(e.stderr, "warning: %s\n", w)
 	}
-	if rep.Counts[migrate.StatusFailed] > 0 {
-		return exitError{exitErr, fmt.Sprintf("%d objects failed (originals left untouched)", rep.Counts[migrate.StatusFailed])}
+	if n := rep.Counts[migrate.StatusFailed]; n > 0 {
+		if dryRun {
+			return exitError{exitErr, fmt.Sprintf("%d objects would fail (see the notes above); nothing was changed", n)}
+		}
+		return exitError{exitErr, fmt.Sprintf("%d objects failed (originals left untouched)", n)}
 	}
 	return nil
 }
@@ -1609,7 +1641,8 @@ func cmdSign(e *env, args []string) error {
 func cmdVerify(e *env, args []string) error {
 	fs := newFlags(e, "verify")
 	c := addCommon(fs)
-	embedded := fs.Bool("embedded-key", false, "verify with the public key inside the signature when the signer is not in the keyring (proves integrity, not identity)")
+	embedded := fs.Bool("embedded-key", false, "verify with the public key inside the signature when the signer is not in the keyring: without --signer this detects accidental corruption only, since anyone can re-sign a changed document with a new key")
+	signer := fs.String("signer", "", "the signer's key ID (rk_…), learned from the signer out of band: the signature must be by this key; with --embedded-key the embedded key is trusted only if it has this ID")
 	requirePQ := fs.Bool("require-pq", false, "fail unless the signature is post-quantum (reject classical-only algorithms such as Ed25519)")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -1634,16 +1667,31 @@ func cmdVerify(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	pub, trust := []byte(nil), "keyring"
+	if *signer != "" && env.KID != *signer {
+		return exitError{exitErr, fmt.Sprintf("INVALID: signed by key %s, not %s (--signer)", env.KID, *signer)}
+	}
+	// An embedded public key proves only that the document matches some
+	// key's signature: anyone can change a document and sign it again with
+	// a new key. It authenticates the signer only when its ID is one the
+	// person verifying named (QA MIG-15).
+	pub, trust, authenticated := []byte(nil), "keyring", true
 	if k, ok := kr.Get(env.KID); ok {
 		if k.Scheme != env.Alg {
 			return exitError{exitErr, fmt.Sprintf("INVALID: the signature says %s but key %s has scheme %s", env.Alg, k.KID, k.Scheme)}
 		}
 		pub = k.Public
 	} else if *embedded && len(env.Public) > 0 {
-		pub, trust = env.Public, "embedded key (integrity only: the signer is not in your keyring)"
+		pub = env.Public
+		if *signer != "" {
+			if got := keyring.KIDFor(env.Alg, env.Public); got != *signer {
+				return exitError{exitErr, fmt.Sprintf("INVALID: the embedded key is %s, not %s (--signer)", got, *signer)}
+			}
+			trust = "embedded key with the ID named by --signer"
+		} else {
+			authenticated = false
+		}
 	} else {
-		return fmt.Errorf("signer %s is not in the keyring (import its public key, or pass --embedded-key to check integrity only)", env.KID)
+		return fmt.Errorf("signer %s is not in the keyring (import its public key, or pass --embedded-key with --signer <key ID>)", env.KID)
 	}
 	doc, err := os.Open(docPath)
 	if err != nil {
@@ -1652,6 +1700,12 @@ func cmdVerify(e *env, args []string) error {
 	defer doc.Close()
 	anchors := map[string][]byte{}
 	for _, a := range env.Anchors {
+		// Anchors live next to the envelope. A name that leaves that folder
+		// ("../..", an absolute path) is not read, so a crafted envelope
+		// cannot probe the hashes of other local files.
+		if !filepath.IsLocal(a.Name) {
+			continue
+		}
 		if b, err := os.ReadFile(filepath.Join(filepath.Dir(pos[0]), a.Name)); err == nil {
 			anchors[a.Name] = b
 		}
@@ -1669,6 +1723,16 @@ func cmdVerify(e *env, args []string) error {
 			return exitError{exitErr, fmt.Sprintf("INVALID: %s is a classical signature, not quantum-safe (--require-pq)", res.Alg)}
 		}
 		kind = "classical, not quantum-safe: a quantum attacker could forge it"
+	}
+	if !authenticated {
+		fmt.Fprintf(e.stdout, "unauthenticated: %s matches its signature by the key embedded in it (%s, %s, %s); %d anchor(s) checked, %d not found. "+
+			"The signer is NOT authenticated: anyone can change the document and sign it again with a new key, so this detects accidental corruption only. "+
+			"To check who signed, import the signer's public key or pass --signer with the key ID the signer gave you\n",
+			docPath, res.KID, res.Alg, kind, res.AnchorsChecked, res.AnchorsUnchecked)
+		if *requirePQ {
+			return exitError{exitErr, "NOT VERIFIED: --require-pq needs a signer you trust; the embedded key is not authenticated (import the signer's public key, or pass --signer <key ID>)"}
+		}
+		return nil
 	}
 	fmt.Fprintf(e.stdout, "valid: %s signed %s by %s (%s, %s); %d anchor(s) checked, %d not found; trusted via %s\n",
 		docPath, res.Signed, res.KID, res.Alg, kind, res.AnchorsChecked, res.AnchorsUnchecked, trust)
@@ -2057,4 +2121,30 @@ func cmdAge(e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Created %s age identity in %s\nRecipient: %s\n", kind, *out, recipient)
 	return nil
+}
+
+// secrecyFlag defines --secrecy-years, refusing a negative number of years
+// (QA SCAN-21).
+func secrecyFlag(fs *flag.FlagSet, def int, usage string) *int {
+	v := def
+	fs.Func("secrecy-years", usage+fmt.Sprintf(" (default %d)", def), func(s string) error {
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return err
+		}
+		if n < 0 {
+			return fmt.Errorf("must be 0 or more years, not %d", n)
+		}
+		v = n
+		return nil
+	})
+	return &v
+}
+
+// plural writes "1 object", "2 objects".
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return fmt.Sprintf("%d %ss", n, word)
 }

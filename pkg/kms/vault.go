@@ -3,9 +3,11 @@ package kms
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 
+	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/rwp"
 )
 
@@ -85,6 +87,11 @@ func (v *Vault) Wrap(dek []byte) (rwp.Recipient, error) {
 	err := doJSON(c, "POST", v.url("encrypt"), v.headers(), map[string]string{"plaintext": base64.StdEncoding.EncodeToString(dek)}, &out)
 	if err != nil {
 		return rwp.Recipient{}, err
+	}
+	// Transit also encrypts with RSA keys, which a quantum computer breaks.
+	// kms:vault is rated quantum-safe, so refuse to write one that is not.
+	if policy.VaultWrapIsRSA([]byte(out.Data.Ciphertext)) {
+		return rwp.Recipient{}, fmt.Errorf("vault: transit key %q wraps with RSA, which is quantum-vulnerable: use an aes256-gcm96 key", v.Key)
 	}
 	return rwp.Recipient{Type: v.Type(), KID: v.kid(), Wrapped: []byte(out.Data.Ciphertext)}, nil
 }

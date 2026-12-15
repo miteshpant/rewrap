@@ -458,7 +458,10 @@ func shortErr(err error) string {
 // ---------------------------------------------------------------- SSH
 
 var sshKex = map[string]algo.Info{
-	"mlkem768x25519-sha256":              algo.Classify("ML-KEM-768+X25519"),
+	"mlkem768x25519-sha256": algo.Classify("ML-KEM-768+X25519"),
+	// draft-ietf-sshm-mlkem-hybrid-kex (QA SCAN-17).
+	"mlkem768nistp256-sha256":            algo.Classify("ML-KEM-768+P256"),
+	"mlkem1024nistp384-sha384":           algo.Classify("ML-KEM-1024+P384"),
 	"sntrup761x25519-sha512":             algo.Classify("sntrup761+X25519"),
 	"sntrup761x25519-sha512@openssh.com": algo.Classify("sntrup761+X25519"),
 	"curve25519-sha256":                  algo.Classify("X25519"),
@@ -473,25 +476,26 @@ var sshKex = map[string]algo.Info{
 
 // weakSSH lists algorithms that are broken or deprecated today.
 var weakSSH = map[string]algo.Info{
-	"diffie-hellman-group1-sha1":  {Name: "DH group1 (1024-bit) with SHA-1", Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskCritical, Advice: "Disable diffie-hellman-group1-sha1: 1024-bit DH is within reach of well-funded attackers."},
-	"diffie-hellman-group14-sha1": {Name: "DH group14 with SHA-1", Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskHigh, Advice: "Disable SHA-1 key exchange."},
-	"ssh-rsa":                     {Name: "RSA with SHA-1 signature", Kind: algo.Signature, QuantumVulnerable: true, Risk: algo.RiskHigh, Advice: "Disable ssh-rsa (SHA-1) host key signatures; use rsa-sha2-512 or Ed25519."},
-	"ssh-dss":                     algo.Classify("DSA"),
-	"3des-cbc":                    algo.Classify("3DES"),
-	"arcfour":                     algo.Classify("RC4"),
-	"arcfour128":                  algo.Classify("RC4"),
-	"arcfour256":                  algo.Classify("RC4"),
-	"aes128-cbc":                  algo.Classify("AES-128-CBC"),
-	"aes256-cbc":                  algo.Classify("AES-256-CBC"),
-	"aes192-cbc":                  algo.Classify("AES-192-CBC"),
-	"blowfish-cbc":                algo.Classify("Blowfish"),
-	"cast128-cbc":                 algo.Classify("CAST128"),
-	"hmac-md5":                    {Name: "hmac-md5", Kind: algo.Hash, Risk: algo.RiskHigh, Advice: "Disable MD5-based MACs; use hmac-sha2-256-etm@openssh.com."},
-	"hmac-md5-96":                 {Name: "hmac-md5-96", Kind: algo.Hash, Risk: algo.RiskHigh, Advice: "Disable MD5-based MACs; use hmac-sha2-256-etm@openssh.com."},
-	"hmac-sha1":                   {Name: "hmac-sha1", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "Prefer hmac-sha2-256-etm@openssh.com over SHA-1 MACs."},
-	"hmac-sha1-96":                {Name: "hmac-sha1-96", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "Prefer hmac-sha2-256-etm@openssh.com over SHA-1 MACs."},
-	"umac-64@openssh.com":         {Name: "umac-64", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "64-bit MAC tags are short: prefer umac-128-etm or hmac-sha2-256-etm."},
-	"hmac-ripemd160":              {Name: "hmac-ripemd160", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "Prefer hmac-sha2-256-etm@openssh.com."},
+	"diffie-hellman-group1-sha1":         {Name: "DH group1 (1024-bit) with SHA-1", Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskCritical, Advice: "Disable diffie-hellman-group1-sha1: 1024-bit DH is within reach of well-funded attackers."},
+	"diffie-hellman-group14-sha1":        {Name: "DH group14 with SHA-1", Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskHigh, Advice: "Disable SHA-1 key exchange."},
+	"diffie-hellman-group-exchange-sha1": {Name: "DH group exchange with SHA-1", Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskHigh, Advice: "Disable diffie-hellman-group-exchange-sha1: SHA-1 key exchange (RFC 9142)."},
+	"ssh-rsa":                            {Name: "RSA with SHA-1 signature", Kind: algo.Signature, QuantumVulnerable: true, Risk: algo.RiskHigh, Advice: "Disable ssh-rsa (SHA-1) host key signatures; use rsa-sha2-512 or Ed25519."},
+	"ssh-dss":                            algo.Classify("DSA"),
+	"3des-cbc":                           algo.Classify("3DES"),
+	"arcfour":                            algo.Classify("RC4"),
+	"arcfour128":                         algo.Classify("RC4"),
+	"arcfour256":                         algo.Classify("RC4"),
+	"aes128-cbc":                         algo.Classify("AES-128-CBC"),
+	"aes256-cbc":                         algo.Classify("AES-256-CBC"),
+	"aes192-cbc":                         algo.Classify("AES-192-CBC"),
+	"blowfish-cbc":                       algo.Classify("Blowfish"),
+	"cast128-cbc":                        algo.Classify("CAST128"),
+	"hmac-md5":                           {Name: "hmac-md5", Kind: algo.Hash, Risk: algo.RiskHigh, Advice: "Disable MD5-based MACs; use hmac-sha2-256-etm@openssh.com."},
+	"hmac-md5-96":                        {Name: "hmac-md5-96", Kind: algo.Hash, Risk: algo.RiskHigh, Advice: "Disable MD5-based MACs; use hmac-sha2-256-etm@openssh.com."},
+	"hmac-sha1":                          {Name: "hmac-sha1", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "Prefer hmac-sha2-256-etm@openssh.com over SHA-1 MACs."},
+	"hmac-sha1-96":                       {Name: "hmac-sha1-96", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "Prefer hmac-sha2-256-etm@openssh.com over SHA-1 MACs."},
+	"umac-64@openssh.com":                {Name: "umac-64", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "64-bit MAC tags are short: prefer umac-128-etm or hmac-sha2-256-etm."},
+	"hmac-ripemd160":                     {Name: "hmac-ripemd160", Kind: algo.Hash, Risk: algo.RiskMedium, Advice: "Prefer hmac-sha2-256-etm@openssh.com."},
 }
 
 var sshHostKeys = map[string]string{

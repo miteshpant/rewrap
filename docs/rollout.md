@@ -23,7 +23,7 @@ For each endpoint it makes two handshakes from where you run it:
 | --- | --- |
 | `ok` | The path carries the large ClientHello. If the server also negotiated X25519MLKEM768, you are done; if not, enabling it on the server is safe *for this path*. |
 | `broken` | The classical handshake works and the post-quantum one fails: something on the path, or the server, mishandles large ClientHellos. Fix or bypass it before enabling post-quantum key exchange for clients on this path. Exit code 3. |
-| `unreachable` | Not even the classical handshake works, so nothing can be concluded. |
+| `unreachable` | No handshake works, classical (X25519, P-256, P-384 or P-521, TLS 1.2 RSA key transport included) or post-quantum-only, so nothing can be concluded. A server that accepts only post-quantum key exchange is `ok`. |
 
 The large handshake tests the path even when the server has no post-quantum
 support yet (it simply picks X25519), so you can test before changing the

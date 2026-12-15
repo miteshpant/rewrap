@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/flate"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -215,5 +216,92 @@ func TestWrongPasswordPassingCheckByte(t *testing.T) {
 		if !errors.Is(err, ErrPassword) {
 			t.Fatalf("password %q: %v", pw, err)
 		}
+	}
+}
+
+// QA MIG-8: an entry is hashed as it inflates, and inflating more or less
+// than its declared size is refused.
+func TestContentHashStreamsAndChecksSize(t *testing.T) {
+	var buf bytes.Buffer
+	fw, _ := flate.NewWriter(&buf, flate.BestCompression)
+	const n = 64 << 20 // 64 MiB of zeros, ~64 KiB compressed
+	fw.Write(make([]byte, n))
+	fw.Close()
+	want := sha256.Sum256(make([]byte, n))
+	crc := crc32.ChecksumIEEE(make([]byte, n))
+	got, err := contentHash("z", buf.Bytes(), zip.Deflate, n, crc, true)
+	if err != nil || got != want {
+		t.Fatalf("hash %x, %v", got[:4], err)
+	}
+	for _, size := range []uint64{100, n - 1, n + 1} {
+		if _, err := contentHash("z", buf.Bytes(), zip.Deflate, size, crc, false); err == nil || !strings.Contains(err.Error(), "size differs") {
+			t.Errorf("declared %d: %v", size, err)
+		}
+	}
+	if _, err := contentHash("z", buf.Bytes(), zip.Deflate, n, crc+1, true); err == nil {
+		t.Error("a wrong CRC passed")
+	}
+}
+
+// QA MIG-7: archives with bytes outside their entries are refused; normal
+// ones, ZIP64 included, pass.
+func TestCheckLayout(t *testing.T) {
+	build := func(n int, comment string) []byte {
+		var b bytes.Buffer
+		zw := zip.NewWriter(&b)
+		for i := range n {
+			w, _ := zw.Create(fmt.Sprintf("f%d", i))
+			fmt.Fprintf(w, "content %d", i)
+		}
+		zw.SetComment(comment)
+		zw.Close()
+		return b.Bytes()
+	}
+	check := func(data []byte) error {
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return err
+		}
+		return CheckLayout(bytes.NewReader(data), int64(len(data)), zr)
+	}
+	a, b := build(3, "hello"), build(2, "")
+	for name, data := range map[string][]byte{
+		"plain":   a,
+		"empty":   build(0, ""),
+		"zip64":   build(70000, ""), // more than 65535 entries: ZIP64 end records
+		"comment": build(1, "a comment"),
+	} {
+		if err := check(data); err != nil {
+			t.Errorf("%s refused: %v", name, err)
+		}
+	}
+	for name, data := range map[string][]byte{
+		"concatenated": append(append([]byte{}, a...), b...),
+		"trailing":     append(append([]byte{}, a...), "TRAILING"...),
+		"prepended":    append([]byte("STUB"), a...),
+	} {
+		if err := check(data); !errors.Is(err, ErrLayout) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// QA MIG-16: an entry in a compression method Rewrap cannot verify is
+// reported as such, not as a wrong password.
+func TestUnsupportedMethodIsNotAWrongPassword(t *testing.T) {
+	in := zipCryptoArchive(t, "pw", map[string][]byte{"a.bin": []byte("bzip2 data, really")}, nil)
+	// Mark the stored entry as BZip2 (method 12) in the local header
+	// (method at offset 8) and the central directory (offset 10).
+	for i := 0; i+12 < len(in); i++ {
+		switch string(in[i : i+4]) {
+		case "PK\x03\x04":
+			in[i+8] = 12
+		case "PK\x01\x02":
+			in[i+10] = 12
+		}
+	}
+	_, err := Upgrade(io.Discard, bytes.NewReader(in), int64(len(in)), []byte("pw"), nil)
+	if !errors.Is(err, ErrMethod) || errors.Is(err, ErrPassword) {
+		t.Fatalf("got %v, want an unsupported method error", err)
 	}
 }

@@ -221,7 +221,10 @@ Rewrap keeps no passwords; accounts are created at first sign-in, and roles
 | Google | `https://accounts.google.com` | None sent: use `admins` and `default_role`. |
 
 `default_role` left empty refuses anyone without a mapped group;
-`allowed_domains` keeps out accounts from other organizations. People the
+`allowed_domains` keeps out accounts from other organizations (with Google
+as the provider, anyone with a Google account could otherwise sign in). The
+server refuses a `default_role` of `operator` or `admin` without
+`allowed_domains`. People the
 provider stops granting a role are disabled at their next sign-in. Serve
 Rewrap over HTTPS for single sign-on (a quick local trial on
 `http://localhost` works with most providers). Every option:

@@ -132,3 +132,35 @@ func TestClassicalEnvelopeIsMarked(t *testing.T) {
 		t.Fatalf("hybrid: %+v", res)
 	}
 }
+
+// QA CRYPTO-5: the statement writes a newline in a name as a space, so an
+// attacker could rename the anchor "old sig.asc" to "old\nsig.asc" without
+// breaking the signature. The verifier then failed to find the file and still
+// reported the signature valid. A renamed anchor must make it INVALID.
+func TestRenamedAnchorIsInvalid(t *testing.T) {
+	h := Hybrid{}
+	pub, priv, _ := h.GenerateKey(rand.Reader)
+	env, err := SignDocument(SignRequest{Scheme: h, KID: "k", Private: priv, Public: pub, Name: "doc.txt",
+		Document: strings.NewReader("d"), Anchors: []Anchor{NewAnchor("old sig.asc", []byte("classical"))}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.Anchors[0].Name = "old\nsig.asc"
+	res, err := env.Verify(strings.NewReader("d"), pub, map[string][]byte{"old\nsig.asc": []byte("FORGED")})
+	if err != nil || res.Valid {
+		t.Fatalf("renamed anchor verified: %+v %v", res, err)
+	}
+	if res, _ := env.Verify(strings.NewReader("d"), pub, nil); res.Valid {
+		t.Fatalf("renamed, missing anchor verified: %+v", res)
+	}
+	env.Anchors[0].Name = "old sig.asc"
+	env.Name = "doc\ntxt"
+	if res, _ := env.Verify(strings.NewReader("d"), pub, nil); res.Valid {
+		t.Fatalf("renamed document verified: %+v", res)
+	}
+	// Signing refuses a name that the statement cannot carry.
+	if _, err := SignDocument(SignRequest{Scheme: h, KID: "k", Private: priv, Public: pub, Document: strings.NewReader("d"),
+		Anchors: []Anchor{NewAnchor("a\nb", []byte("x"))}}); err == nil {
+		t.Fatal("signed an anchor name with a line break")
+	}
+}

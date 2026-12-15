@@ -321,43 +321,150 @@ func KeyName(c *x509.Certificate) string {
 	return c.PublicKeyAlgorithm.String()
 }
 
-// Install writes the new certificate chain and key over the old files,
-// atomically, after copying the old ones to name.bak-YYYYMMDDHHMMSS. The
-// key file is written readable by its owner only.
+// Install writes the new certificate chain and key over the old files after
+// copying the old ones to name.bak-YYYYMMDDHHMMSS. It stages both files
+// completely (written, synced, owner and mode set) before replacing either,
+// and puts the first back if the second cannot be replaced, so the
+// certificate and key never mismatch. A path that is a symbolic link (the
+// certbot live/ layout) is written at its target and the link kept. The
+// files keep their owner, group and mode (a new key file is 0600). Backups
+// are created exclusively, never over an existing file. If nothing could
+// be installed, the new chain and key are saved in a private folder that
+// the error names, so the newly issued key is not lost.
 func Install(certPath, keyPath string, is *Issued) (backups []string, err error) {
 	stamp := time.Now().UTC().Format("20060102150405")
-	for _, f := range []struct {
-		path string
-		data []byte
-		mode os.FileMode
-	}{{certPath, is.ChainPEM, 0o644}, {keyPath, is.KeyPEM, 0o600}} {
-		if f.path == "" {
-			continue
+	type file struct {
+		path, target string
+		data         []byte
+		mode         os.FileMode
+		old          []byte
+		had          bool
+		tmp          string
+	}
+	var files []*file
+	for _, f := range []*file{{path: certPath, data: is.ChainPEM, mode: 0o644}, {path: keyPath, data: is.KeyPEM, mode: 0o600}} {
+		if f.path != "" {
+			files = append(files, f)
 		}
-		if old, err := os.ReadFile(f.path); err == nil {
-			b := f.path + ".bak-" + stamp
-			if err := os.WriteFile(b, old, 0o600); err != nil {
-				return backups, err
+	}
+	cleanup := func() {
+		for _, f := range files {
+			if f.tmp != "" {
+				os.Remove(f.tmp)
+			}
+		}
+	}
+	rescue := func(cause error) error {
+		cleanup()
+		dir, derr := os.MkdirTemp("", "rewrap-renewed-*")
+		if derr == nil {
+			os.WriteFile(filepath.Join(dir, "chain.pem"), is.ChainPEM, 0o600)
+			if werr := os.WriteFile(filepath.Join(dir, "key.pem"), is.KeyPEM, 0o600); werr == nil {
+				return fmt.Errorf("%w; nothing was replaced, and the newly issued certificate and key are saved in %s", cause, dir)
+			}
+		}
+		return fmt.Errorf("%w; nothing was replaced", cause)
+	}
+
+	// 1. Stage everything; replace nothing yet.
+	for _, f := range files {
+		f.target = f.path
+		if t, err := filepath.EvalSymlinks(f.path); err == nil {
+			f.target = t
+		}
+		fi, statErr := os.Stat(f.target)
+		if statErr == nil {
+			f.mode, f.had = fi.Mode().Perm(), true
+			if f.old, err = os.ReadFile(f.target); err != nil {
+				return backups, rescue(err)
+			}
+			b, err := writeBackup(f.target, stamp, f.old)
+			if err != nil {
+				return backups, rescue(err)
 			}
 			backups = append(backups, b)
 		}
-		tmp, err := os.CreateTemp(filepath.Dir(f.path), ".rewrap-cert-*")
+		tmp, err := os.CreateTemp(filepath.Dir(f.target), ".rewrap-cert-*")
 		if err != nil {
-			return backups, err
+			return backups, rescue(err)
 		}
-		if _, err := tmp.Write(f.data); err != nil {
-			tmp.Close()
-			os.Remove(tmp.Name())
-			return backups, err
+		f.tmp = tmp.Name()
+		_, werr := tmp.Write(f.data)
+		if werr == nil {
+			werr = tmp.Chmod(f.mode)
 		}
-		tmp.Chmod(f.mode)
+		if werr == nil && statErr == nil {
+			werr = keepOwner(tmp, fi)
+		}
+		if werr == nil {
+			werr = tmp.Sync()
+		}
 		tmp.Close()
-		if err := os.Rename(tmp.Name(), f.path); err != nil {
-			os.Remove(tmp.Name())
-			return backups, err
+		if werr != nil {
+			return backups, rescue(werr)
 		}
 	}
+
+	// 2. Replace, putting back what was replaced if a later step fails.
+	for i, f := range files {
+		if err := os.Rename(f.tmp, f.target); err != nil {
+			for _, done := range files[:i] {
+				if done.had {
+					restore(done.target, done.old, done.mode)
+				}
+			}
+			return backups, rescue(err)
+		}
+		f.tmp = ""
+	}
 	return backups, nil
+}
+
+// writeBackup copies the old file next to it under a name that did not
+// exist: created exclusively and without following links, so nobody who can
+// write the folder can have the old key written into a file of theirs.
+func writeBackup(path, stamp string, data []byte) (string, error) {
+	for n := 0; n < 100; n++ {
+		name := path + ".bak-" + stamp
+		if n > 0 {
+			name += fmt.Sprintf("-%d", n)
+		}
+		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL|noFollow, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, werr := f.Write(data)
+		if werr == nil {
+			werr = f.Sync()
+		}
+		if cerr := f.Close(); werr == nil {
+			werr = cerr
+		}
+		if werr != nil {
+			os.Remove(name)
+			return "", werr
+		}
+		return name, nil
+	}
+	return "", fmt.Errorf("certlife: no free backup name for %s", path)
+}
+
+// restore puts an old file's content back after a failed replace.
+func restore(path string, old []byte, mode os.FileMode) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".rewrap-cert-*")
+	if err != nil {
+		return
+	}
+	tmp.Write(old)
+	tmp.Chmod(mode)
+	tmp.Sync()
+	tmp.Close()
+	if os.Rename(tmp.Name(), path) != nil {
+		os.Remove(tmp.Name())
+	}
 }
 
 // DecodeHMAC decodes an EAB HMAC key, which CAs hand out base64url-encoded.

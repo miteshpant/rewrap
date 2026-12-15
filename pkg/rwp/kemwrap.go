@@ -25,6 +25,9 @@ func wrapAAD(typ string) []byte { return []byte("rewrap/v1/wrap/" + typ) }
 // Wrap implements Wrapper. The KEM shared secret is fresh for every wrap, so
 // a fixed all-zero nonce is safe.
 func (k *KEMRecipient) Wrap(dek []byte) (Recipient, error) {
+	if err := checkFIPS(); err != nil {
+		return Recipient{}, err
+	}
 	ss, enc, err := k.Scheme.Encapsulate(rand.Reader, k.Public)
 	if err != nil {
 		return Recipient{}, err
@@ -36,6 +39,9 @@ func (k *KEMRecipient) Wrap(dek []byte) (Recipient, error) {
 
 // Unwrap implements Unwrapper.
 func (k *KEMIdentity) Unwrap(r Recipient) ([]byte, error) {
+	if err := checkFIPS(); err != nil {
+		return nil, err
+	}
 	if r.Type != k.Scheme.Name() || (k.KID != "" && r.KID != "" && r.KID != k.KID) {
 		return nil, ErrNotForMe
 	}

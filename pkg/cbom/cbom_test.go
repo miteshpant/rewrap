@@ -159,3 +159,26 @@ func TestMerge(t *testing.T) {
 		t.Fatalf("merging two identical scans should not duplicate files: %d", files)
 	}
 }
+
+// QA SCAN-14: post-quantum parameter sets and levels; no parameter set
+// read from a curve or cipher name.
+func TestPQParameterSetsAndLevels(t *testing.T) {
+	for _, c := range []struct {
+		name, set string
+		level     int
+	}{
+		{"ML-DSA-44", "44", 2}, {"ML-DSA-65", "65", 3}, {"ML-DSA-87", "87", 5},
+		{"ML-KEM-512", "512", 1}, {"ML-KEM-768", "768", 3}, {"ML-KEM-1024", "1024", 5},
+		{"SLH-DSA-SHA2-128s", "SHA2-128s", 1}, {"SLH-DSA-SHAKE-192f", "SHAKE-192f", 3}, {"SLH-DSA-SHA2-256s", "SHA2-256s", 5},
+		{"ML-DSA hybrid", "", 2}, {"ML-KEM hybrid", "", 3},
+		{"Ed25519", "", 0}, {"ChaCha20-Poly1305", "", 5},
+	} {
+		a := algo.Classify(c.name)
+		if got := paramSet(c.name); got != c.set {
+			t.Errorf("%s: parameter set %q, want %q", c.name, got, c.set)
+		}
+		if got := Level(a); got != c.level {
+			t.Errorf("%s: level %d, want %d", c.name, got, c.level)
+		}
+	}
+}

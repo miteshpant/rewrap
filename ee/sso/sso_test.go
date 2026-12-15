@@ -305,3 +305,41 @@ func TestEntraVerifiedEmailClaim(t *testing.T) {
 		}
 	}
 }
+
+// QA SRV-3: a default role above viewer with no domain list hands
+// organization-wide access to any account on the identity provider, so the
+// server refuses to start with it unless told the provider admits only the
+// organization's people.
+func TestOpenDoorDefaultRoleIsRefused(t *testing.T) {
+	base := Config{Issuer: "https://idp.example.com", ClientID: "rewrap", RedirectURL: "https://rewrap.example.com/auth/oidc/callback"}
+	for _, tc := range []struct {
+		role    string
+		domains []string
+		anyDom  bool
+		ok      bool
+	}{
+		{"", nil, false, true},
+		{api.RoleViewer, nil, false, true},
+		{api.RoleOperator, nil, false, false},
+		{api.RoleAdmin, nil, false, false},
+		{api.RoleAdmin, []string{"example.com"}, false, true},
+		{api.RoleOperator, nil, true, true},
+	} {
+		c := base
+		c.DefaultRole, c.AllowedDomains, c.AllowAnyDomain = tc.role, tc.domains, tc.anyDom
+		db, key := servertest.DB(t)
+		s, err := server.New(server.Config{DBPath: db, AuditKeyFile: key, AdminToken: "admin"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		u := users.New(users.Config{})
+		err = s.Use(u, New(c, u))
+		s.Close()
+		if (err == nil) != tc.ok {
+			t.Errorf("default_role %q, allowed_domains %v, allow_any_domain %v: err = %v", tc.role, tc.domains, tc.anyDom, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "allowed_domains") {
+			t.Errorf("unclear error: %v", err)
+		}
+	}
+}

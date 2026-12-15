@@ -6,11 +6,16 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
 )
 
 // Deep scanning finds what a look at the first bytes of a file misses: keys
@@ -35,12 +40,13 @@ func isText(data []byte) bool {
 }
 
 // isArchive reports the archive kind of data, or "".
-func isArchive(name string, data []byte) string {
-	n := strings.ToLower(name)
+// Detection is by content, never by name: a ZIP named .jar or .docx and a
+// gzip with no extension are opened too (QA SCAN-13).
+func isArchive(_ string, data []byte) string {
 	switch {
-	case bytes.HasPrefix(data, []byte("PK\x03\x04")) && !strings.HasSuffix(n, ".jar") && !strings.HasSuffix(n, ".docx") && !strings.HasSuffix(n, ".xlsx"):
+	case bytes.HasPrefix(data, []byte("PK\x03\x04")):
 		return "zip"
-	case len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b && (strings.HasSuffix(n, ".tgz") || strings.HasSuffix(n, ".tar.gz")):
+	case len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b:
 		return "tgz"
 	case len(data) > 262 && string(data[257:262]) == "ustar":
 		return "tar"
@@ -117,24 +123,59 @@ func deepFindings(name string, data []byte, primary *Finding, o Options, depth i
 			return nil
 		}
 		b, _ := io.ReadAll(io.LimitReader(zr, MaxDeepSize))
-		return tarMembers(name, b, o, depth)
+		if len(b) > 262 && string(b[257:262]) == "ustar" {
+			return tarMembers(name, b, o, depth)
+		}
+		// A gzip of one file: look at what it holds.
+		inner := strings.TrimSuffix(path.Base(name), ".gz")
+		if inner == path.Base(name) {
+			inner += ".gunzip"
+		}
+		return member(name, inner, b, o, depth)
 	case "tar":
 		return tarMembers(name, data, o, depth)
 	}
 	if !isText(data) {
 		return nil
 	}
-	keys := embeddedKeys(data)
-	for i, k := range keys {
-		// The head detector already reported a key that is the whole file.
-		if i == 0 && primary != nil && primary.Format == FormatPrivateKey && bytes.HasPrefix(bytes.TrimSpace(data), []byte("-----BEGIN")) && len(keys) == 1 {
-			break
+	// Keys the head detector already decoded are not reported again, and
+	// a key in source code adds its algorithm to the code finding instead
+	// of a second finding: one key, one finding (QA SCAN-8).
+	seen := map[string]bool{}
+	if primary != nil && (primary.Format == FormatPrivateKey || primary.Format == FormatSSHKey) {
+		for rest := data[:min(len(data), HeadSize)]; ; {
+			b, r := pem.Decode(rest)
+			if b == nil {
+				break
+			}
+			seen[string(b.Bytes)] = true
+			rest = r
 		}
-		if f := Detect("embedded.pem", k, o); f != nil {
-			f.note("private key embedded in %s", name)
-			f.label("embedded", "yes")
-			out = append(out, *f)
+	}
+	for _, k := range embeddedKeys(data) {
+		if b, _ := pem.Decode(k); b != nil {
+			if seen[string(b.Bytes)] {
+				continue
+			}
+			seen[string(b.Bytes)] = true
 		}
+		f := Detect("embedded.pem", k, o)
+		if f == nil {
+			continue
+		}
+		if primary != nil && primary.Format == FormatCode {
+			for _, a := range f.Algorithms {
+				if !slices.ContainsFunc(primary.Algorithms, func(x algo.Info) bool { return x.Name == a.Name }) {
+					primary.addInfo(a)
+				}
+			}
+			primary.minRisk = max(primary.minRisk, f.minRisk)
+			primary.finalize(o)
+			continue
+		}
+		f.note("private key embedded in %s", name)
+		f.label("embedded", "yes")
+		out = append(out, *f)
 	}
 	return out
 }

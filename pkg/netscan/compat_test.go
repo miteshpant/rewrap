@@ -2,10 +2,18 @@ package netscan
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
 	"net"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // brokenMiddlebox forwards to backend but drops any connection whose
@@ -114,5 +122,50 @@ func TestCompatUnreachable(t *testing.T) {
 	ln.Close()
 	if r := Compat(context.Background(), target(t, "tls://"+addr)); r.Verdict != CompatUnreachable {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// QA SCAN-16: servers that accept only P-384, only post-quantum key
+// exchange, or only TLS 1.2 RSA key transport are reachable, not
+// "unreachable".
+func TestCompatUnusualServersAreReachable(t *testing.T) {
+	for name, mutate := range map[string]func(*tls.Config){
+		"P-384 only": func(c *tls.Config) { c.CurvePreferences = []tls.CurveID{tls.CurveP384} },
+		"PQ only": func(c *tls.Config) {
+			c.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
+			c.MinVersion = tls.VersionTLS13
+		},
+		"TLS 1.2 RSA key transport only": func(c *tls.Config) {
+			c.MaxVersion = tls.VersionTLS12
+			c.CipherSuites = []uint16{tls.TLS_RSA_WITH_AES_128_GCM_SHA256}
+		},
+	} {
+		r := Compat(context.Background(), target(t, tlsServer(t, mutate)))
+		if r.Verdict != CompatOK {
+			t.Errorf("%s: %s: %s", name, r.Verdict, r.Summary)
+		}
+	}
+}
+
+// QA SCAN-16: a server that supports post-quantum key exchange but picks
+// X25519 whenever the client offers it is reported as supporting it, not
+// as "does not offer post-quantum key exchange".
+func TestCompatServerPreferringClassical(t *testing.T) {
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "x"}, NotAfter: time.Now().Add(time.Hour)}
+	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: k}
+	srv := tlsServer(t, func(c *tls.Config) {
+		c.Certificates = []tls.Certificate{cert}
+		c.GetConfigForClient = func(h *tls.ClientHelloInfo) (*tls.Config, error) {
+			if slices.Contains(h.SupportedCurves, tls.X25519) {
+				return &tls.Config{Certificates: []tls.Certificate{cert}, CurvePreferences: []tls.CurveID{tls.X25519}}, nil
+			}
+			return nil, nil
+		}
+	})
+	r := Compat(context.Background(), target(t, srv))
+	if r.Verdict != CompatOK || r.PQOnly == nil || !r.PQOnly.OK || !strings.Contains(r.Summary, "supports X25519MLKEM768 but prefers X25519") {
+		t.Errorf("%s: %s (classical: %+v)", r.Verdict, r.Summary, r.Classical)
 	}
 }

@@ -68,6 +68,19 @@ the security of third-party KMS and HSM services themselves.
 - Signed OpenPGP messages lose the sender's signature when re-encrypted; the
   migration reports this per file, and `--keep-original` keeps originals.
 
+### Signatures
+
+- `rewrap verify` trusts a signer only through a key you hold (the keyring)
+  or a key ID you name with `--signer`, learned from the signer out of band.
+  The public key embedded in an `.rws` file is a convenience: anyone can
+  change a document and sign it again with a new key, which then embeds
+  itself. `--embedded-key` on its own therefore prints `unauthenticated:`,
+  not `valid:`, detects accidental corruption only, and never satisfies
+  `--require-pq` (the command then exits 1). With `--signer rk_…` the
+  embedded key must have that ID. A key ID is a 64-bit fingerprint of the
+  key; importing the signer's public key into the keyring is the stronger
+  check.
+
 ### Scanner
 
 - All parsers treat input as hostile: they read a bounded head of each object,
@@ -116,7 +129,11 @@ The agent assumes the server may be compromised.
   putting back an older copy of the whole database (a rollback) still
   verifies: forward the log to a SIEM (audit forwarding) to keep an
   external copy. A missing head is reported as tampering: every server
-  seals the log when it starts.
+  seals the log when it starts. Deleting the whole log and its head while
+  the server is stopped cannot be detected from the database alone; the
+  server then seals the log again with an `audit.resealed` entry and the
+  verify endpoint reports `resealed` and when, instead of a plain valid
+  chain. Removing that entry later breaks the chain.
 - Backups carry an HMAC under the audit key, and a restore checks it and the
   restored audit log before it commits anything; restores are audited.
 - Policy and planning files are validated strictly; uploads are size-limited.
@@ -149,8 +166,8 @@ The agent assumes the server may be compromised.
   header-only rewrap only where that is understood.
 - **Decryption streams.** Plaintext is written as chunks are authenticated;
   a truncated or tampered file fails, but only after earlier chunks were
-  written. Migrations, and the CLI writing to a file, use a temporary file
-  kept only if decryption succeeds; decrypting to standard output streams,
+  written. Migrations, and the CLI writing to a file, use a private
+  temporary file kept only if decryption succeeds and removed on failure; decrypting to standard output streams,
   so a pipeline must check the exit code before using the output.
 
 - **No external cryptographic audit yet.** The format and code have not been
@@ -166,8 +183,11 @@ The agent assumes the server may be compromised.
   supports them yet (see [Migrating](migrating.md)).
 - The scanner reports what it can identify from file contents and metadata;
   absence of findings is not proof of absence of cryptography.
-- FIPS mode runs Rewrap's cryptography in the Go Cryptographic Module but
-  strict `fips140=only` is not supported yet (see [FIPS 140-3](fips.md)).
+- FIPS mode runs Rewrap's cryptography in the Go Cryptographic Module (the
+  validated v1.0.0 module only in a `make fips` build, not in the release
+  binaries). The algorithms are approved, but RWP's GCM nonces and hybrid
+  combiner are not approved constructions, and strict `fips140=only` is
+  refused (see [FIPS 140-3](fips.md)).
 
 ## Continuous fuzzing and crash triage
 

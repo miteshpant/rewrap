@@ -4,6 +4,106 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+### Added
+
+- Rolling upgrades: servers can be upgraded one at a time from the
+  previous release while the others serve. CI runs the latest release's
+  server and the new build on one PostgreSQL database on every change
+  (`scripts/test-rolling-upgrade.sh`); skip releases with all servers
+  stopped, as before.
+- `GET /api/v1/inventory` takes an optional `limit` (highest risk first;
+  default and maximum 5,000, as before).
+- The load test (`scripts/loadtest -tickets`, and `scripts/test-load.sh` in
+  CI) syncs tickets to a fake Jira over the whole inventory and fails if
+  the sync does.
+
+### Performance
+
+- Inventory search is faster: on PostgreSQL the trigram index is looked
+  up with the search term's most selective word, and findings are sent
+  as stored instead of being decoded and re-encoded. On 3 million
+  findings a search went from 198 to 67 ms typically, the first
+  inventory page from 69 to 17 ms. The web UI asks for the 500
+  highest-risk matches and says when there are more.
+- Ticket sync to Jira or ServiceNow builds tickets while the scans
+  stream, keeping only what each ticket lists: on 200,000 findings the
+  server peaked at 72 MB instead of 473 MB, and 1,000,000 findings synced
+  in 1.9 s.
+
+### Security
+
+An independent review of v0.7.1 found 54 issues; all are fixed or, where a
+fix needs a format change, stated precisely in the docs.
+
+- Migration no longer acts on a staging file by name: a user who could write
+  a folder in a migrated tree could have a root migration change the mode of
+  any file.
+- OpenPGP upgrade and import refuse files holding more than one message, or
+  text around the armor, instead of keeping only the first message and
+  deleting the rest with `--replace-original`.
+- A recipient named twice is refused, and every upgrade reports when the
+  file becomes readable by more keys than before.
+- `rewrap cert renew` stages the certificate and key before replacing
+  either, keeps symlinks (certbot `live/`), owner and mode, writes backups
+  exclusively, and saves the new pair if it cannot install it.
+- An RWP header whose member names differ only by Unicode case folding is
+  refused, so a classical recipient cannot hide beside a post-quantum one.
+- A CMS message with an AES-GCM nonce and tag Go cannot combine is refused
+  instead of crashing the run.
+- Access scopes match a location prefix only at a path separator:
+  `/srv/payroll` no longer covers `/srv/payroll-archive`.
+- A tampered signature anchor is INVALID, not "not found".
+- ZIP upgrades refuse archives with data outside their entries and no
+  longer hold whole entries in memory.
+
+### Fixed
+
+- Detection: post-quantum, composite, Ed448/X448, DSA, RSA-PSS and
+  secp256k1/brainpool keys and certificates in PEM and DER are named and
+  rated; age identities, PuTTY keys, SSH public keys and certificates,
+  CSRs, CRLs, 7z AES, detached S/MIME and `gpg -s` messages are found;
+  archives are recognised by content (JAR, Office, gzip without a suffix);
+  one key gives one finding.
+- Ratings: S/MIME capability lists and hash sizes are no longer read as
+  ciphers and key sizes; SSH keys and signing-only certificates rate as
+  signatures; encrypting a key never raises its rating; JWE CBC-HMAC is
+  authenticated; placeholder keys and code that names a PEM header are not
+  keys; KMS recipients are quantum-safe only for symmetric keys.
+- Migration: files on a retired key are rekeyed; the journal follows the
+  policy definition; `plan` makes the decisions `migrate` makes; new files
+  keep the original's owner and mode; leftover staging files are reported.
+- `pqcheck` reaches P-384-only, post-quantum-only and RSA-transport servers,
+  and notices post-quantum support a server does not prefer. `traffic`
+  keeps reading past a malformed line and recognises the SSH ML-KEM/NIST
+  hybrids.
+- CBOM export carries ML-DSA, ML-KEM and SLH-DSA parameter sets and levels.
+- Strict FIPS mode is refused with an error instead of a crash, and the
+  `pq-fips` and `cnsa2` descriptions say exactly what they meet.
+
+### Changed
+
+- Ticket sync opens one ticket per unowned place, keyed as the migration
+  plan names it (`host:NAME`, `bucket:NAME` or a folder). Before, only each
+  place's first finding used that key, so a place could get a second
+  ticket keyed by its bare host name; such tickets are closed on the next
+  sync as now covered by the place's ticket. Every open ticket is
+  refreshed once after the upgrade (its findings digest changed format),
+  with a comment saying the refresh does not by itself mean the findings
+  changed.
+- `rewrap verify --embedded-key` without a trusted key prints
+  `unauthenticated:` instead of `valid:`, and no longer satisfies
+  `--require-pq` (exit code 1): anyone can change a document and sign it
+  again with a new key, which the signature then embeds. Name the signer's
+  key ID with the new `--signer rk_…` flag, or import its public key, to
+  verify who signed.
+- `rewrap-server` refuses to start when single sign-on has a
+  `default_role` of `operator` or `admin` and no `allowed_domains`: every
+  account on the identity provider would get that role. List your domains,
+  or set `"allow_any_domain": true` if the provider admits only your
+  people.
+
+## v0.7.1
+
 ### Fixed
 
 - `rewrap up` could wait forever for its agent ("waiting for the agent to

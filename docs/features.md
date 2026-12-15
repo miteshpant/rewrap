@@ -58,7 +58,7 @@ targets.
 | `rewrap cert renew \| acm-request \| k8s-renew` | Reissue certificates with a new key ([guide](certificates.md)) |
 | `rewrap windows [--store S] [--templates f.ldf] [--ad]` | Windows certificate stores and AD CS templates ([guide](windows.md)) |
 | `rewrap traffic <logs>` | Passive discovery from Zeek ssl/ssh/x509 logs and firewall TLS logs ([guide](traffic.md)) |
-| `rewrap sign [--anchor old.sig] <file>` / `rewrap verify <file.rws>` | Hybrid Ed25519 + ML-DSA-65 signatures; re-anchor classical signatures |
+| `rewrap sign [--anchor old.sig] <file>` / `rewrap verify <file.rws>` | Hybrid Ed25519 + ML-DSA-65 signatures; re-anchor classical signatures. `verify` trusts signers in the keyring or named with `--signer`; the key embedded in a signature alone (`--embedded-key`) does not authenticate anyone ([why](threat-model.md#signatures)) |
 | `rewrap plan <location>` | What `migrate` would do |
 | `rewrap migrate <location>` | Upgrade to `--policy`; `--pgp-key` to import OpenPGP, `--journal` to resume, `--replace-original` |
 | `rewrap encrypt` / `decrypt` | Files or stdin/stdout |

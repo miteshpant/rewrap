@@ -14,23 +14,31 @@ import (
 // are swapped atomically and the file swapped out is checked: if a writer
 // changed or replaced it meanwhile, it is swapped back, so their content is
 // never lost. Filesystems without the swap fall back to check-then-rename.
-func replaceIf(tmp, p, version string) error {
+func replaceIf(tmp, p, version string, want os.FileInfo) error {
 	err := unix.Renameat2(unix.AT_FDCWD, tmp, unix.AT_FDCWD, p, unix.RENAME_EXCHANGE)
 	switch {
 	case errors.Is(err, unix.EINVAL), errors.Is(err, unix.ENOSYS), errors.Is(err, unix.ENOTSUP), errors.Is(err, unix.EOPNOTSUPP):
-		return replaceIfPortable(tmp, p, version)
+		return replaceIfPortable(tmp, p, version, want)
 	case errors.Is(err, unix.ENOENT):
 		return ErrChanged // the original was removed meanwhile
 	case err != nil:
 		return err
 	}
-	if old, err := os.Lstat(tmp); err == nil && old.Mode().IsRegular() {
-		if v, err := fileVersion(old); err == nil && v == version {
-			return os.Remove(tmp)
+	// What went in must be the file Rewrap wrote, and what came out the
+	// version that was read; otherwise swap back, so nothing is lost.
+	mine := landed(p, want) == nil
+	if mine {
+		if old, err := os.Lstat(tmp); err == nil && old.Mode().IsRegular() {
+			if v, err := fileVersion(old); err == nil && v == version {
+				return os.Remove(tmp)
+			}
 		}
 	}
 	if err := unix.Renameat2(unix.AT_FDCWD, tmp, unix.AT_FDCWD, p, unix.RENAME_EXCHANGE); err != nil {
 		return fmt.Errorf("store: %s changed during the replace and could not be swapped back; the changed version is at %s: %w", p, tmp, err)
+	}
+	if !mine {
+		return ErrStagingReplaced
 	}
 	return ErrChanged
 }

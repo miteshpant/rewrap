@@ -110,3 +110,16 @@ func TestHardcodedKeyInSource(t *testing.T) {
 		t.Fatalf("hardcoded key in source: %+v", f)
 	}
 }
+
+// QA SCAN-7: naming a PEM header is not a hardcoded key; a header followed
+// by a key body is.
+func TestHardcodedKeyNeedsABody(t *testing.T) {
+	parse := "package p\n\nimport \"strings\"\n\nfunc isKey(s string) bool {\n\treturn strings.HasPrefix(s, \"-----BEGIN PRIVATE KEY-----\") || strings.HasPrefix(s, \"-----BEGIN RSA PRIVATE KEY-----\")\n}\n"
+	if f := detectCode("pemparse.go", []byte(parse), Options{}); f != nil {
+		t.Errorf("PEM-parsing code reported: %+v", f)
+	}
+	embedded := "package p\n\nconst key = `-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\nVTLw7onLRnrq0/IzW7yWR7QkrmBL7jTKEn5u+qKhbwKfBstIs+bMY2Zkp18gnTxK\n-----END RSA PRIVATE KEY-----`\n"
+	if f := detectCode("key.go", []byte(embedded), Options{}); f == nil {
+		t.Error("an embedded key was missed")
+	}
+}
