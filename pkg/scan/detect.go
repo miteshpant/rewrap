@@ -1516,15 +1516,27 @@ func detectPKCS12(name string, data []byte, _ Options) *Finding {
 	}
 	f := &Finding{Format: FormatPKCS12, Migrate: MigrateManual}
 	oidScan(f, data)
-	f.note("password-protected keystore (contains private keys)")
-	if bytes.Contains(data, oidShroudedKeyBag) || bytes.Contains(data, oidKeyBag) {
+	f.minRisk = algo.RiskMedium
+	// Say only what the file shows (QA SCAN-20): a shrouded key bag is an
+	// encrypted private key, a plain key bag an unencrypted one; with
+	// neither, the contents are encrypted and nothing says keys are there.
+	switch {
+	case bytes.Contains(data, oidKeyBag):
+		f.note("keystore with an unencrypted private key (no key encryption)")
+		f.label("key_unencrypted", "yes")
+		f.minRisk = algo.RiskHigh
+		f.Advice = "The keystore's private key is not encrypted: re-export it with AES-256 (PBES2) or move the key into a KMS/HSM, then rotate it."
+	case bytes.Contains(data, oidShroudedKeyBag):
+		f.note("password-protected keystore (contains private keys)")
 		// As for encrypted PKCS#8: the key type is hidden by the password,
 		// but keys in PKCS#12 files are RSA or elliptic-curve in practice.
 		f.addInfo(algo.Info{Name: "private key (algorithm hidden by encryption)", Kind: algo.Unknown, QuantumVulnerable: true, Risk: algo.RiskHigh,
 			Advice: "Encrypted private key: open the keystore once to inventory its algorithm; RSA and elliptic-curve keys are quantum-vulnerable."})
+		f.Advice = "Keystores with private keys: re-export with AES-256 (PBES2) or move the keys into a KMS/HSM."
+	default:
+		f.note("password-protected keystore; no private key visible, contents encrypted (certificates' algorithms hidden)")
+		f.Advice = "Open the keystore once to inventory the certificates it holds; re-export it with AES-256 (PBES2)."
 	}
-	f.minRisk = algo.RiskMedium
-	f.Advice = "Keystores with private keys: re-export with AES-256 (PBES2) or move the keys into a KMS/HSM."
 	return f
 }
 

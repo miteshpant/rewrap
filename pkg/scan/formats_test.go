@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -80,3 +81,25 @@ func TestFormatsAddedAfterQA(t *testing.T) {
 type nopWriteCloser struct{ *bytes.Buffer }
 
 func (nopWriteCloser) Close() error { return nil }
+
+// QA SCAN-20: a PKCS#12 file is described by what it shows: a plain key
+// bag is an unencrypted key, a shrouded one an encrypted key, and with
+// neither the file does not claim to hold private keys.
+func TestPKCS12Descriptions(t *testing.T) {
+	encData := []byte{0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x06}
+	p12 := func(parts ...[]byte) []byte {
+		return append([]byte{0x30, 0x82, 0x01, 0x00}, bytes.Join(parts, make([]byte, 8))...)
+	}
+	plain := Detect("k.p12", p12(oidKeyBag), Options{})
+	if plain == nil || plain.Labels["key_unencrypted"] != "yes" || strings.Contains(plain.Detail, "hidden") {
+		t.Errorf("plain key bag: %+v", plain)
+	}
+	shrouded := Detect("k.p12", p12(oidShroudedKeyBag, encData), Options{})
+	if shrouded == nil || !strings.Contains(shrouded.Detail, "contains private keys") || shrouded.Labels["key_unencrypted"] != "" {
+		t.Errorf("shrouded key bag: %+v", shrouded)
+	}
+	certOnly := Detect("c.p12", p12(encData), Options{})
+	if certOnly == nil || strings.Contains(certOnly.Detail, "contains private keys") {
+		t.Errorf("certificates only: %+v", certOnly)
+	}
+}
