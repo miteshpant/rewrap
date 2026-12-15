@@ -541,6 +541,11 @@ func detectPEM(name string, data []byte, o Options) *Finding {
 		case "OPENSSH PRIVATE KEY":
 			setFormat(FormatSSHKey)
 			sshKeyInfo(f, b.Bytes)
+		case "RSA PUBLIC KEY": // PKCS#1 (QA SCAN-2)
+			if k, err := x509.ParsePKCS1PublicKey(b.Bytes); err == nil {
+				setFormat(FormatPublicKey)
+				f.add(keyAlgo(k))
+			}
 		case "PUBLIC KEY":
 			if k, err := x509.ParsePKIXPublicKey(b.Bytes); err == nil {
 				setFormat(FormatPublicKey)
@@ -749,6 +754,11 @@ func privateKeyInfo(f *Finding, b *pem.Block) {
 	case "PRIVATE KEY":
 		if k, err := x509.ParsePKCS8PrivateKey(b.Bytes); err == nil {
 			name = keyAlgo(k)
+			if strings.HasPrefix(name, "*") { // a key type with no name here (ML-DSA): name it by its OID (QA SCAN-2)
+				if n := pkcs8OIDName(b.Bytes); n != "" {
+					name = n
+				}
+			}
 			if ek, ok := k.(*ecdsa.PrivateKey); ok {
 				f.addInfo(ecPrivateKey(ek.Curve.Params().Name))
 				name = ""
@@ -1286,7 +1296,7 @@ func detectDERCert(_ string, data []byte, _ Options) *Finding {
 
 // detectDERKey finds unencrypted private keys stored as DER (PKCS#8,
 // PKCS#1 or SEC 1), as Java and many cloud tools write them.
-func detectDERKey(_ string, data []byte, _ Options) *Finding {
+func detectDERKey(name string, data []byte, o Options) *Finding {
 	if len(data) < 32 || data[0] != 0x30 {
 		return nil
 	}
@@ -1303,12 +1313,83 @@ func detectDERKey(_ string, data []byte, _ Options) *Finding {
 		typ = "RSA PRIVATE KEY"
 	case parses(x509.ParseECPrivateKey, der):
 		typ = "EC PRIVATE KEY"
+	case knownPKCS8(der):
+		// ML-KEM and ML-DSA keys in the forms Go does not parse
+		// (expanded, seed and expanded both) (QA SCAN-2).
+		typ = "PRIVATE KEY"
+	case encryptedPKCS8(der):
+		typ = "ENCRYPTED PRIVATE KEY"
 	default:
+		// A DER SubjectPublicKeyInfo: a public key file (QA SCAN-2).
+		if n := publicKeyName(der); n != "" {
+			f := &Finding{Format: FormatPublicKey, Migrate: MigrateManual}
+			f.add(n)
+			return f
+		}
 		return nil
+	}
+	if typ == "ENCRYPTED PRIVATE KEY" {
+		return detectPEM(name, pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: der}), o)
 	}
 	f := &Finding{Format: FormatPrivateKey, Migrate: MigrateManual}
 	privateKeyInfo(f, &pem.Block{Type: typ, Bytes: der})
 	return f
+}
+
+// knownPKCS8 reports whether der is a PKCS#8 / OneAsymmetricKey structure
+// whose algorithm is one this scanner names.
+func knownPKCS8(der []byte) bool {
+	var k struct {
+		Version   int
+		Algorithm pkix.AlgorithmIdentifier
+		Key       []byte
+		Attrs     asn1.RawValue `asn1:"optional,tag:0"`
+		Public    asn1.RawValue `asn1:"optional,tag:1"`
+	}
+	rest, err := asn1.Unmarshal(der, &k)
+	return err == nil && len(rest) == 0 && k.Version <= 1 && spkiOIDs[k.Algorithm.Algorithm.String()] != ""
+}
+
+// pkcs8OIDName names a PKCS#8 key by its algorithm OID, or returns "".
+func pkcs8OIDName(der []byte) string {
+	var k struct {
+		Version   int
+		Algorithm pkix.AlgorithmIdentifier
+	}
+	if _, err := asn1.Unmarshal(der, &k); err != nil {
+		return ""
+	}
+	return spkiOIDs[k.Algorithm.Algorithm.String()]
+}
+
+// encryptedPKCS8 reports whether der is an EncryptedPrivateKeyInfo under a
+// PKCS#5 or PKCS#12 password-based scheme.
+func encryptedPKCS8(der []byte) bool {
+	var k struct {
+		Algorithm pkix.AlgorithmIdentifier
+		Data      []byte
+	}
+	rest, err := asn1.Unmarshal(der, &k)
+	if err != nil || len(rest) != 0 || len(k.Data) == 0 {
+		return false
+	}
+	oid := k.Algorithm.Algorithm.String()
+	return strings.HasPrefix(oid, "1.2.840.113549.1.5.") || strings.HasPrefix(oid, "1.2.840.113549.1.12.1.")
+}
+
+// publicKeyName names a DER SubjectPublicKeyInfo, or returns "".
+func publicKeyName(der []byte) string {
+	var spki struct {
+		Algorithm pkix.AlgorithmIdentifier
+		Key       asn1.BitString
+	}
+	if rest, err := asn1.Unmarshal(der, &spki); err != nil || len(rest) != 0 || spki.Key.BitLength == 0 {
+		return ""
+	}
+	if k, err := x509.ParsePKIXPublicKey(der); err == nil {
+		return keyName(k, der)
+	}
+	return spkiAlgo(der)
 }
 
 func parses[T any](parse func([]byte) (T, error), der []byte) bool {

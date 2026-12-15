@@ -719,3 +719,51 @@ func TestRSACertificateRatedByKeyUsage(t *testing.T) {
 		}
 	}
 }
+
+// QA SCAN-2: public keys in DER and PKCS#1 PEM, post-quantum private keys
+// in the DER forms Go does not parse, and DER encrypted PKCS#8 are found.
+func TestKeyEncodingsGoDoesNotParse(t *testing.T) {
+	for file, want := range map[string]string{
+		"mlkem768-pub.der":      "ML-KEM-768",
+		"mldsa65-pub.der":       "ML-DSA-65",
+		"rsa2048-pub.der":       "RSA-2048",
+		"rsa2048-pub-pkcs1.pem": "RSA-2048",
+	} {
+		data, err := os.ReadFile(filepath.Join("testdata", "pq", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := Detect(file, data, Options{})
+		if f == nil || f.Format != FormatPublicKey || len(f.Algorithms) == 0 || f.Algorithms[0].Name != want {
+			t.Errorf("%s: %+v", file, f)
+		}
+	}
+	pkcs8 := func(oid asn1.ObjectIdentifier, key []byte) []byte {
+		der, _ := asn1.Marshal(struct {
+			Version   int
+			Algorithm pkix.AlgorithmIdentifier
+			Key       []byte
+		}{0, pkix.AlgorithmIdentifier{Algorithm: oid}, key})
+		return der
+	}
+	rnd := func(n int) []byte { b := make([]byte, n); rand.Read(b); return b }
+	for name, c := range map[string]struct {
+		der  []byte
+		want string
+	}{
+		"mlkem768 expanded": {pkcs8(asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 2}, rnd(2400)), "ML-KEM-768"},
+		"mldsa65 expanded":  {pkcs8(asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 18}, rnd(4032)), "ML-DSA-65"},
+	} {
+		f := Detect("k.der", c.der, Options{})
+		if f == nil || f.Format != FormatPrivateKey || len(f.Algorithms) == 0 || f.Algorithms[0].Name != c.want {
+			t.Errorf("%s: %+v", name, f)
+		}
+	}
+	enc, _ := asn1.Marshal(struct {
+		Algorithm pkix.AlgorithmIdentifier
+		Data      []byte
+	}{pkix.AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 5, 13}, Parameters: asn1.NullRawValue}, rnd(1200)})
+	if f := Detect("k.der", enc, Options{}); f == nil || f.Format != FormatPrivateKey {
+		t.Errorf("DER encrypted PKCS#8: %+v", f)
+	}
+}
