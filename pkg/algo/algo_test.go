@@ -150,3 +150,41 @@ func TestUnknownKindIsNotRaisedForSecrecy(t *testing.T) {
 		t.Errorf("X25519 for 25 years: %v", r)
 	}
 }
+
+// QA SCAN-5: hash sizes are not key sizes, composite and SSH post-quantum
+// names are recognised, and common KDF, protocol and national algorithm
+// names are classified.
+func TestClassifierNamesFromQA(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		kind Kind
+		qv   bool
+		risk Risk
+	}{
+		{"SHA256withRSA", Signature, true, RiskHigh},
+		{"sha256WithRSAEncryption", Signature, true, RiskHigh},
+		{"rsa_pss_rsae_sha256", Signature, true, RiskHigh},
+		{"RSA-PSS-SHA512", Signature, true, RiskHigh},
+		{"RSA-OAEP-256", Asymmetric, true, RiskHigh},
+		{"RSA-1024", Asymmetric, true, RiskCritical},
+		{"MLDSA87-RSA3072-PSS-SHA512", Signature, false, RiskNone},
+		{"id-MLDSA65-ECDSA-P256-SHA512", Signature, false, RiskNone},
+		{"mlkem768x25519-sha256", Asymmetric, false, RiskNone},
+		{"mlkem1024nistp384-sha384", Asymmetric, false, RiskNone},
+		{"HMAC-SHA1", Hash, false, RiskLow},
+		{"PBKDF2", Hash, false, RiskNone},
+		{"Argon2id", Hash, false, RiskNone},
+		{"DTLS 1.2", Protocol, false, RiskNone},
+		{"DTLS 1.0", Protocol, false, RiskCritical},
+		{"ffdhe2048", Asymmetric, true, RiskHigh},
+		{"SM2", Asymmetric, true, RiskHigh},
+		{"GOST R 34.10-2012", Signature, true, RiskHigh},
+		{"HS256", Hash, false, RiskNone},
+		{"ES256", Signature, true, RiskHigh},
+	} {
+		i := Classify(c.name)
+		if i.Kind != c.kind || i.QuantumVulnerable != c.qv || i.Risk != c.risk {
+			t.Errorf("%s: %s qv=%v %v, want %s qv=%v %v", c.name, i.Kind, i.QuantumVulnerable, i.Risk, c.kind, c.qv, c.risk)
+		}
+	}
+}

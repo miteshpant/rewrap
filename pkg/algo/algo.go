@@ -113,9 +113,21 @@ var nonAlnum = regexp.MustCompile(`[^A-Z0-9]`)
 var (
 	pqKEM      = regexp.MustCompile(`MLKEM\d*|KYBER\d*(DRAFT\d*)?`)
 	hybridRest = map[string]bool{"": true, "X25519": true, "X448": true, "SECP256R1": true, "SECP384R1": true, "P256": true, "P384": true,
-		"HYBRIDX25519": true, "HYBRID": true}
+		"HYBRIDX25519": true, "HYBRID": true,
+		// SSH key exchange names: mlkem768x25519-sha256, mlkem768nistp256-sha256, mlkem1024nistp384-sha384.
+		"X25519SHA256": true, "NISTP256SHA256": true, "NISTP384SHA384": true}
+	// hashSize matches a hash or MAC name with its size, which is not a key
+	// size: SHA256withRSA is RSA of unknown size, not RSA-256.
+	hashSize = regexp.MustCompile(`SHA3?\d+|SHAKE\d+|OAEP\d+|MD\d|HS\d+|PS\d+|RS\d+|MLDSA\d+|MLKEM\d+|SLHDSA\w*|P\d{3}|SECP\d+[RK]\d|BRAINPOOL\w*`)
 )
 var digits = regexp.MustCompile(`\d+`)
+
+// jwsAlg matches the JWS signature and MAC algorithm names.
+var jwsAlg = regexp.MustCompile(`^(HS|RS|PS|ES)(256|384|512)K?$`)
+
+// compositeSig matches composite ML-DSA names: the ML-DSA part first, then
+// the classical one.
+var compositeSig = regexp.MustCompile(`^(ID)?MLDSA(44|65|87)(RSA\d+|ECDSA|ED25519|ED448)`)
 
 // Classify returns the classification of a free-form algorithm name such as
 // "RSA-2048", "rsaEncryption", "AES-256-GCM" or "X25519MLKEM768".
@@ -184,11 +196,48 @@ func Classify(name string) Info {
 		return set(Asymmetric, false, RiskNone, "")
 	case has("MLDSA", "DILITHIUM", "SLHDSA", "SPHINCS", "FNDSA", "FALCON", "XMSS", "LMS") && !has("RSA", "ECDSA"):
 		return set(Signature, false, RiskNone, "")
+	case compositeSig.MatchString(n):
+		// A composite signature (draft-ietf-lamps-pq-composite-sigs:
+		// MLDSA65-ECDSA-P256-SHA512, MLDSA87-RSA3072-PSS-SHA512) holds
+		// while either half does (QA SCAN-5).
+		return set(Signature, false, RiskNone, "")
+	}
+
+	switch {
+	// DTLS versions, like TLS's (QA SCAN-5).
+	case strings.HasPrefix(n, "DTLS"):
+		switch strings.TrimPrefix(strings.TrimPrefix(n, "DTLSV"), "DTLS") {
+		case "10", "1":
+			return set(Protocol, false, RiskCritical, adviceOldTLS)
+		case "12", "13":
+			return set(Protocol, false, RiskNone, "")
+		}
+	// JWS algorithm names (RFC 7518): HMAC, RSA, RSA-PSS and ECDSA.
+	case jwsAlg.MatchString(n):
+		if strings.HasPrefix(n, "HS") {
+			return set(Hash, false, RiskNone, "")
+		}
+		return set(Signature, true, RiskHigh, adviceQuantumSig)
+	// Password hashing and key derivation: not broken by quantum computers.
+	case has("PBKDF2", "SCRYPT", "ARGON2", "BCRYPT", "HKDF"):
+		return set(Hash, false, RiskNone, "")
+	// Finite-field Diffie-Hellman groups (RFC 7919).
+	case strings.HasPrefix(n, "FFDHE"):
+		return set(Asymmetric, true, RiskHigh, adviceQuantumKEM)
+	// Chinese and Russian national algorithms.
+	case strings.HasPrefix(n, "SM2"):
+		return set(Asymmetric, true, RiskHigh, adviceQuantumKEM)
+	case has("GOST3410", "GOSTR3410"):
+		return set(Signature, true, RiskHigh, adviceQuantumSig)
+	case strings.HasPrefix(n, "SM3"), has("GOST3411", "GOSTR3411", "STREEBOG"):
+		return set(Hash, false, RiskNone, "")
+	case strings.HasPrefix(n, "SM4"), has("KUZNYECHIK", "KUZNECHIK", "MAGMA"):
+		return set(Symmetric, false, RiskNone, "")
 	}
 
 	switch {
 	case has("RSA"):
-		bits := firstNumber(n)
+		bits := firstNumber(hashSize.ReplaceAllString(n, ""))
 		if bits > 0 && bits < 2048 {
 			return set(kindOf(n), true, RiskCritical, adviceSmallRSA)
 		}
@@ -233,7 +282,10 @@ func Classify(name string) Info {
 	switch {
 	case has("MD5", "MD4", "MD2"):
 		return set(Hash, false, RiskCritical, adviceWeakHash)
-	case n == "SHA1" || n == "SHA" || has("SHA1WITH", "HMACSHA1"):
+	case has("HMACSHA1", "HS1"):
+		// HMAC does not rely on collision resistance: HMAC-SHA1 still holds (QA SCAN-5).
+		return set(Hash, false, RiskLow, "HMAC-SHA1 is not broken, but SHA-1 is deprecated: prefer HMAC-SHA256.")
+	case n == "SHA1" || n == "SHA" || has("SHA1WITH"):
 		return set(Hash, false, RiskHigh, adviceWeakHash)
 	case has("SHA2", "SHA3", "SHA384", "SHA512", "BLAKE", "SHAKE"):
 		return set(Hash, false, RiskNone, "")
