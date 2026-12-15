@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -39,12 +40,13 @@ func isText(data []byte) bool {
 }
 
 // isArchive reports the archive kind of data, or "".
-func isArchive(name string, data []byte) string {
-	n := strings.ToLower(name)
+// Detection is by content, never by name: a ZIP named .jar or .docx and a
+// gzip with no extension are opened too (QA SCAN-13).
+func isArchive(_ string, data []byte) string {
 	switch {
-	case bytes.HasPrefix(data, []byte("PK\x03\x04")) && !strings.HasSuffix(n, ".jar") && !strings.HasSuffix(n, ".docx") && !strings.HasSuffix(n, ".xlsx"):
+	case bytes.HasPrefix(data, []byte("PK\x03\x04")):
 		return "zip"
-	case len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b && (strings.HasSuffix(n, ".tgz") || strings.HasSuffix(n, ".tar.gz")):
+	case len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b:
 		return "tgz"
 	case len(data) > 262 && string(data[257:262]) == "ustar":
 		return "tar"
@@ -121,7 +123,15 @@ func deepFindings(name string, data []byte, primary *Finding, o Options, depth i
 			return nil
 		}
 		b, _ := io.ReadAll(io.LimitReader(zr, MaxDeepSize))
-		return tarMembers(name, b, o, depth)
+		if len(b) > 262 && string(b[257:262]) == "ustar" {
+			return tarMembers(name, b, o, depth)
+		}
+		// A gzip of one file: look at what it holds.
+		inner := strings.TrimSuffix(path.Base(name), ".gz")
+		if inner == path.Base(name) {
+			inner += ".gunzip"
+		}
+		return member(name, inner, b, o, depth)
 	case "tar":
 		return tarMembers(name, data, o, depth)
 	}

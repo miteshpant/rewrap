@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"slices"
 	"strings"
 	"testing"
 
@@ -132,5 +133,46 @@ func TestOneFindingPerKey(t *testing.T) {
 	far := append(bytes.Repeat([]byte("# filler line\n"), HeadSize/14+10), key...)
 	if n, r := count("far.txt", far); n != 1 || r < algo.RiskHigh {
 		t.Errorf("key past the head: %d findings, risk %v", n, r)
+	}
+}
+
+// QA SCAN-13: archives are recognised by content: a ZIP named .jar or
+// .docx and a gzip with no extension (of a tar, or of a single file) are
+// opened.
+func TestArchivesByContentNotName(t *testing.T) {
+	k, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)})
+	zipOf := func() []byte {
+		var b bytes.Buffer
+		zw := zip.NewWriter(&b)
+		w, _ := zw.Create("server.key")
+		w.Write(key)
+		zw.Close()
+		return b.Bytes()
+	}
+	gz := func(data []byte) []byte {
+		var b bytes.Buffer
+		zw := gzip.NewWriter(&b)
+		zw.Write(data)
+		zw.Close()
+		return b.Bytes()
+	}
+	var tb bytes.Buffer
+	tw := tar.NewWriter(&tb)
+	tw.WriteHeader(&tar.Header{Name: "etc/key.pem", Mode: 0o600, Size: int64(len(key))})
+	tw.Write(key)
+	tw.Close()
+	files := map[string][]byte{"app.jar": zipOf(), "report.docx": zipOf(), "backup": gz(tb.Bytes()), "key.gz": gz(key)}
+	st, _ := store.Open(context.Background(), writeTree(t, files))
+	res, err := Run(context.Background(), st, RunOptions{Options: Options{SecrecyYears: 10}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"/app.jar!server.key", "/report.docx!server.key", "/backup!etc/key.pem", "/key.gz!key"} {
+		if !slices.ContainsFunc(res.Findings, func(f Finding) bool {
+			return strings.HasSuffix(f.Location, want) && f.Format == FormatPrivateKey
+		}) {
+			t.Errorf("%s not found", want)
+		}
 	}
 }

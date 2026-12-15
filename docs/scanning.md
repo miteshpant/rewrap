@@ -38,8 +38,10 @@ least **high**.
 
 Every object's first 256 KiB identify its format. Beyond that, a scan also:
 
-- opens ZIP, tar and tar.gz archives (two levels deep, members up to 64 MiB,
-  archives up to 256 MiB) and reports members as `archive.tgz!path/in/archive`;
+- opens ZIP (including JAR and Office files), tar, tar.gz and gzip files,
+  recognised by content whatever their name, three archive levels deep
+  (`outer.zip!mid.zip!inner.zip!key.pem`; members up to 64 MiB, archives up to
+  256 MiB) and reports members as `archive.tgz!path/in/archive`;
 - finds encrypted entries anywhere in a ZIP, not only the first;
 - reads text files in full (up to 256 MiB) for private keys further in, keys
   embedded in JSON with escaped newlines (cloud service-account files), and
