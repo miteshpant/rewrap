@@ -2,7 +2,9 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.7.6
+
+A fix for the web UI's Inventory page.
 
 ### Fixed
 
