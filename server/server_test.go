@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -1105,5 +1106,60 @@ func TestNewAuditLogIsNotResealed(t *testing.T) {
 	h.json("GET", "/api/v1/audit/verify", admin, nil, &v, 200)
 	if v["valid"] != true || v["resealed"] != false || v["resealed_at"] != nil {
 		t.Fatalf("verify on a new database: %v", v)
+	}
+}
+
+// Inventory search matches the whole term wherever it looks the index up
+// (PostgreSQL uses the term's most selective word), and limit caps the
+// rows, highest risk first (C2 follow-up: faster inventory search).
+func TestInventorySearchAndLimit(t *testing.T) {
+	h := newHarness(t)
+	var fs []scan.Finding
+	for i := range 60 {
+		r := []algo.Risk{algo.RiskLow, algo.RiskHigh, algo.RiskCritical}[i%3]
+		fs = append(fs, scan.Finding{Location: fmt.Sprintf("/srv/host-%04d/dept-%02d/file-%03d.pem", i%7, i%5, i), Format: "Private key", Risk: r, QuantumVulnerable: true})
+	}
+	fs = append(fs, scan.Finding{Location: "/srv/other/0003-host.pem", Format: "Private key", Risk: algo.RiskCritical, QuantumVulnerable: true})
+	res := scan.Result{Tool: "rewrap", Source: "/srv", Finished: time.Now().UTC(), Findings: fs, Summary: scan.Summary{Findings: len(fs)}}
+	h.json("POST", "/api/v1/scans/import", admin, res, nil, 201)
+	count := func(term string) int {
+		n := 0
+		for _, f := range fs {
+			if strings.Contains(strings.ToLower(f.Location), term) {
+				n++
+			}
+		}
+		return n
+	}
+	for _, term := range []string{"host-0003", "dept-02/file-0", "0003", "file-01", "pem"} {
+		var inv []scan.Finding
+		h.json("GET", "/api/v1/inventory?q="+url.QueryEscape(term), admin, nil, &inv, 200)
+		if len(inv) != count(term) {
+			t.Errorf("%q: %d findings, want %d", term, len(inv), count(term))
+		}
+		for _, f := range inv {
+			if !strings.Contains(f.Location, term) {
+				t.Errorf("%q matched %s", term, f.Location)
+			}
+		}
+	}
+	var inv []scan.Finding
+	h.json("GET", "/api/v1/inventory?limit=5", admin, nil, &inv, 200)
+	if len(inv) != 5 || inv[0].Risk != algo.RiskCritical || inv[4].Risk != algo.RiskCritical {
+		t.Fatalf("limit 5: %d findings, first %v", len(inv), inv)
+	}
+	if code, _ := h.do("GET", "/api/v1/inventory?limit=0", admin, nil); code != 400 {
+		t.Fatalf("limit=0: %d", code)
+	}
+}
+
+func TestSearchToken(t *testing.T) {
+	for term, want := range map[string]string{
+		"host-0042": "0042", "rsa-2048": "2048", "payroll": "payroll", "dept-03/project-1": "project",
+		"ab": "ab", "file-000123.pem": "000123", "a-b": "a-b",
+	} {
+		if got := searchToken(term); got != want {
+			t.Errorf("searchToken(%q) = %q, want %q", term, got, want)
+		}
 	}
 }

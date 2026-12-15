@@ -140,7 +140,7 @@ func (s *Server) scopedOverview(w http.ResponseWriter, sc Scoper) {
 
 // scopedInventory walks the newest findings in risk order, keeping those in
 // scope, until the page is full.
-func (s *Server) scopedInventory(w http.ResponseWriter, r *http.Request, sc Scoper, where []string, args []any) {
+func (s *Server) scopedInventory(w http.ResponseWriter, r *http.Request, sc Scoper, where []string, args []any, limit int) {
 	hosts, err := s.scanHosts()
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -154,7 +154,7 @@ func (s *Server) scopedInventory(w http.ResponseWriter, r *http.Request, sc Scop
 	}
 	defer rows.Close()
 	out := []scan.Finding{}
-	for rows.Next() && len(out) < 5000 {
+	for rows.Next() && len(out) < limit {
 		var id, loc, raw string
 		var f scan.Finding
 		if rows.Scan(&id, &loc, &raw) != nil || !sc.Finding(loc, hosts[id]) {

@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bufio"
 	"database/sql"
 	"embed"
 	"encoding/json"
@@ -10,8 +11,10 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/plan"
@@ -1143,28 +1146,79 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request, p *api.Princi
 		where = append(where, `f.qv = 1`)
 	}
 	if v := strings.ToLower(q.Get("q")); v != "" {
-		where, args = append(where, `f.search LIKE ? ESCAPE '\'`), append(args, "%"+likeEscape(v)+"%")
+		// On PostgreSQL the trigram index is looked up with the term's most
+		// selective word only: words found in nearly every finding ("host",
+		// "file") cost the index time in step with the inventory. The whole
+		// term is then checked on the rows found (the || '' keeps the index
+		// out of that check), so results are the same.
+		if tok := searchToken(v); s.db.Postgres() && tok != v {
+			where = append(where, `f.search LIKE ? ESCAPE '\'`, `(f.search || '') LIKE ? ESCAPE '\'`)
+			args = append(args, "%"+likeEscape(tok)+"%", "%"+likeEscape(v)+"%")
+		} else {
+			where, args = append(where, `f.search LIKE ? ESCAPE '\'`), append(args, "%"+likeEscape(v)+"%")
+		}
+	}
+	limit := 5000
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			writeErr(w, 400, "limit must be a positive number")
+			return
+		}
+		limit = min(n, 5000)
 	}
 	if sc != nil {
-		s.scopedInventory(w, r, sc, where, args)
+		s.scopedInventory(w, r, sc, where, args, limit)
 		return
 	}
 	rows, err := s.db.Query(`SELECT f.data FROM findings f WHERE `+strings.Join(where, " AND ")+
-		` ORDER BY f.risk DESC, f.location LIMIT 5000`, args...)
+		` ORDER BY f.risk DESC, f.location LIMIT `+strconv.Itoa(limit), args...)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
 	defer rows.Close()
-	out := []scan.Finding{}
+	// The stored findings are written out as they are: decoding and
+	// encoding thousands of them was half of a search's time.
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	bw := bufio.NewWriterSize(w, 64<<10)
+	bw.WriteByte('[')
+	first := true
 	for rows.Next() {
-		var raw string
-		var f scan.Finding
-		if rows.Scan(&raw) == nil && json.Unmarshal([]byte(raw), &f) == nil {
-			out = append(out, f)
+		var raw []byte
+		if rows.Scan(&raw) != nil || !json.Valid(raw) {
+			continue
+		}
+		if !first {
+			bw.WriteByte(',')
+		}
+		first = false
+		bw.Write(raw)
+	}
+	bw.WriteString("]\n")
+	bw.Flush()
+}
+
+// searchToken picks the part of a search term to look up in the trigram
+// index: the longest word with a digit in it (an identifier, a port, a key
+// size), else the longest word, if it has at least three characters (a
+// trigram); else the whole term.
+func searchToken(term string) string {
+	words := strings.FieldsFunc(term, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	best, bestDigit := "", false
+	for _, w := range words {
+		digit := strings.ContainsFunc(w, unicode.IsDigit)
+		switch {
+		case len(w) < 3:
+		case digit && !bestDigit, digit == bestDigit && len(w) > len(best):
+			best, bestDigit = w, digit
 		}
 	}
-	writeJSON(w, 200, out)
+	if best == "" {
+		return term
+	}
+	return best
 }
 
 // ---------------------------------------------------------------- policies & audit

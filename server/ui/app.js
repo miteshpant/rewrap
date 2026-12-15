@@ -185,10 +185,12 @@ const views = {
     const state = { risk: 'low', q: '', qv: false };
     const results = h('div');
     const load = async () => {
-      const qs = new URLSearchParams({ risk: state.risk, q: state.q });
+      const limit = 500;
+      const qs = new URLSearchParams({ risk: state.risk, q: state.q, limit });
       if (state.qv) qs.set('quantum_vulnerable', 'true');
       const rows = await api('GET', '/api/v1/inventory?' + qs);
-      results.replaceChildren(h('p', { class: 'muted' }, `${rows.length} findings`), table([
+      const count = rows.length < limit ? `${rows.length} findings` : `The ${limit} highest-risk findings shown; search or filter to narrow them down, or download a source's report for all of them.`;
+      results.replaceChildren(h('p', { class: 'muted' }, count), table([
         { label: 'Risk', render: f => [pill(f.risk, 'c-' + f.risk), f.quantum_vulnerable ? h('div', { class: 'muted', style: 'font-size:12px' }, 'quantum-vulnerable') : null] },
         { label: 'Location', cls: 'wrap', render: f => [h('code', {}, f.location), f.detail ? h('div', { class: 'muted', style: 'font-size:12px' }, f.detail) : null] },
         { label: 'Format', render: f => f.format },
