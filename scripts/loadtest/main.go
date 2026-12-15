@@ -19,6 +19,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"runtime"
 	"sort"
@@ -30,6 +31,7 @@ import (
 
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/pkg/tickets/trackertest"
 	"github.com/miteshpant/rewrap/server/api"
 )
 
@@ -41,6 +43,7 @@ type config struct {
 	uploads                   int
 	maxMem                    int
 	maxAgentP99               float64
+	tickets                   bool
 }
 
 func main() {
@@ -60,6 +63,7 @@ func main() {
 	flag.StringVar(&c.label, "label", "", "a name for this run, kept in the results")
 	flag.IntVar(&c.maxMem, "max-mem-mb", 0, "fail if the server's peak memory exceeds this (with -server-pid)")
 	flag.Float64Var(&c.maxAgentP99, "max-agent-p99-ms", 0, "fail if agent heartbeats or claims are slower than this at the 99th percentile")
+	flag.BoolVar(&c.tickets, "tickets", false, "sync tickets to a fake Jira (one per agent's host) while agents poll, and time it")
 	flag.Parse()
 	if c.token == "" {
 		fail("an admin token is required (-token or REWRAP_ADMIN_TOKEN)")
@@ -81,6 +85,9 @@ func main() {
 	}
 	if !res.Inventory.Match {
 		failed = append(failed, "the inventory does not hold every uploaded object")
+	}
+	if ts := res.TicketSync; ts != nil && (ts.Error != "" || ts.Tickets < c.agents) {
+		failed = append(failed, fmt.Sprintf("ticket sync: %d tickets for %d hosts %s", ts.Tickets, c.agents, ts.Error))
 	}
 	if c.maxMem > 0 && res.ServerMemMB > c.maxMem {
 		failed = append(failed, fmt.Sprintf("server peak memory %d MB > %d MB", res.ServerMemMB, c.maxMem))
@@ -116,9 +123,18 @@ type Results struct {
 	Ingest       []Round            `json:"ingest"`
 	Calls        map[string]*Series `json:"calls"`
 	Inventory    InventoryCheck     `json:"inventory"`
+	TicketSync   *TicketSync        `json:"ticket_sync,omitempty"`
 	ServerMemMB  int                `json:"server_peak_rss_mb,omitempty"`
 	Errors       int                `json:"errors"`
 	ErrorSamples []string           `json:"error_samples,omitempty"`
+}
+
+// TicketSync is one ticket sync over the full inventory.
+type TicketSync struct {
+	Seconds float64 `json:"seconds"`
+	Tickets int     `json:"tickets"` // groups the sync went through
+	Created int     `json:"created"`
+	Error   string  `json:"error,omitempty"`
 }
 
 // Round is one full scan of every agent's source.
@@ -383,6 +399,13 @@ func run(ctx context.Context, c config) (*Results, error) {
 	}
 	res.Inventory = InventoryCheck{Sources: ov.Sources, Objects: ov.Objects, Findings: ov.Findings}
 	res.Inventory.Match = ov.Sources >= c.agents && ov.Findings >= c.objects
+
+	// Ticket sync over the whole inventory, while agents keep polling, so
+	// the server's peak memory covers it.
+	if c.tickets {
+		res.TicketSync = t.ticketSync(ctx)
+		logf("ticket sync: %d tickets in %.1f s%s", res.TicketSync.Tickets, res.TicketSync.Seconds, map[bool]string{true: ", error: " + res.TicketSync.Error}[res.TicketSync.Error != ""])
+	}
 
 	stopPolling()
 	wg.Wait()
@@ -654,4 +677,37 @@ func printResults(r *Results) {
 	for _, e := range r.ErrorSamples {
 		fmt.Println("  ", e)
 	}
+}
+
+// ticketSync connects the server to a fake Jira served here and syncs:
+// one ticket per agent's host, as no application claims the inventory.
+func (t *tester) ticketSync(ctx context.Context) *TicketSync {
+	out := &TicketSync{}
+	jira := &trackertest.Jira{Email: "bot@example.com", Token: "loadtest", Project: "SEC"}
+	srv := httptest.NewServer(jira)
+	defer srv.Close()
+	settings := map[string]any{"tracker": "jira", "url": srv.URL, "project": "SEC", "email": "bot@example.com", "token": "loadtest", "unassigned": true}
+	if _, err := t.call(ctx, "", "PUT", "/api/v1/ee/tickets/settings", t.c.token, settings, nil); err != nil {
+		out.Error = "settings: " + err.Error()
+		return out
+	}
+	var run struct {
+		Actions []struct{ Kind string } `json:"actions"`
+		Error   string                  `json:"error"`
+	}
+	start := time.Now()
+	if _, err := t.call(ctx, "ticket sync", "POST", "/api/v1/ee/tickets/sync?apply=true", t.c.token, nil, &run); err != nil {
+		out.Error = err.Error()
+	}
+	out.Seconds = round1(time.Since(start).Seconds())
+	out.Tickets = len(run.Actions)
+	for _, a := range run.Actions {
+		if a.Kind == "create" {
+			out.Created++
+		}
+	}
+	if run.Error != "" {
+		out.Error = run.Error
+	}
+	return out
 }

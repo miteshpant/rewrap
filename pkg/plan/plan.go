@@ -603,6 +603,11 @@ type BuildOptions struct {
 	// totals, systems and top risks still count every finding, so a plan
 	// over millions of findings fits in memory.
 	MaxItems int
+	// OnItem, when set, receives every item as it is built, with the place
+	// an unowned one is grouped under (as in Unowned). It lets callers that
+	// need every item (ticket sync) stream them instead of keeping the
+	// plan's full item list.
+	OnItem func(it Item, place string)
 }
 
 // SharedPlace is a place several systems claim equally.
@@ -627,6 +632,11 @@ type Gap struct {
 
 // gapKey names where an unowned finding lives, as a pattern that would
 // claim it.
+// GapKey names the place an unowned finding is grouped under, as in
+// Plan.Unowned: host:NAME, bucket:NAME, or a local folder. host is the
+// scanning machine of a local path, if known.
+func GapKey(loc, host string) string { return gapKey(loc, host) }
+
 func gapKey(loc, host string) string {
 	if h := locationHost(loc); h != "" {
 		return "host:" + h
@@ -771,6 +781,9 @@ func BuildSeq(results iter.Seq[*scan.Result], systems []System, exceptions []Exc
 			}
 			seq++
 			p.ItemsTotal++
+			if o.OnItem != nil {
+				o.OnItem(it, gapKey(f.Location, r.Host))
+			}
 			ranked := rankedItem{it, seq}
 			if o.MaxItems <= 0 {
 				p.Items = append(p.Items, it)

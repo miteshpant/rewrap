@@ -152,15 +152,17 @@ func (x *Extension) SyncTickets(ctx context.Context, by string, dryRun bool) (*T
 	if err != nil {
 		return nil, err
 	}
-	// Tickets list and fingerprint every finding at risk, so the plan keeps
-	// all its items; the scans are still read one at a time.
+	// Ticket groups are built while the scans stream: each keeps the
+	// findings its ticket lists, counts and a digest, never the whole
+	// inventory, so memory follows the number of tickets, not findings.
 	var pl *plan.Plan
+	col := tickets.NewCollector(tc.Unassigned, 0)
 	x.s.Heavy(func() {
 		var l *server.Latest
 		if l, err = x.s.Latest(); err != nil {
 			return
 		}
-		pl = plan.BuildSeq(l.Results(), c.Systems, c.Exceptions, x.Now(), plan.BuildOptions{}, c.Vendors...)
+		pl = plan.BuildSeq(l.Results(), c.Systems, c.Exceptions, x.Now(), plan.BuildOptions{MaxItems: 1, OnItem: col.Add}, c.Vendors...)
 		err = l.Err
 	})
 	if err != nil {
@@ -170,7 +172,7 @@ func (x *Extension) SyncTickets(ctx context.Context, by string, dryRun bool) (*T
 	if v, _ := x.s.Setting(ticketStateKey); v != "" {
 		json.Unmarshal([]byte(v), &st)
 	}
-	run.Actions, err = tickets.Sync(ctx, tr, pl, st, tickets.Options{DryRun: dryRun, MaxNew: tc.MaxNew, Unassigned: tc.Unassigned, ReportURL: tc.ReportURL, Now: x.Now()})
+	run.Actions, err = tickets.SyncGroups(ctx, tr, col.Groups(pl), st, tickets.Options{DryRun: dryRun, MaxNew: tc.MaxNew, Unassigned: tc.Unassigned, ReportURL: tc.ReportURL, Now: x.Now()})
 	if err != nil {
 		run.Error = err.Error()
 	}
