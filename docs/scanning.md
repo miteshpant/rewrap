@@ -41,7 +41,10 @@ crypto is **high**, raised to **critical** with a secrecy horizon of 10+
 years; broken ciphers (3DES, RC4, ZipCrypto, RSA below 2048) are
 **critical**; unauthenticated modes are **medium**; AES-128 is **low**;
 AES-256-GCM, ML-KEM and ML-DSA are **none**. Unencrypted private keys are at
-least **high**.
+least **high**. The secrecy horizon (`--secrecy-years`, 0 or more) only moves
+quantum-vulnerable key exchange and encryption from high to critical, at 10
+years or more; signatures are not raised (forging later does not expose
+recorded data), and AES-128 stays low at any horizon.
 
 ## How deep a scan looks
 

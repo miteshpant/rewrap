@@ -755,3 +755,16 @@ func TestMigrateZip(t *testing.T) {
 		t.Fatalf("scan after: %s", r.stdout)
 	}
 }
+
+// QA SCAN-21: a negative secrecy horizon is refused, and one object is
+// "1 object".
+func TestSecrecyYearsAndSummaryWording(t *testing.T) {
+	dir := t.TempDir()
+	if r := cli(t, "", "scan", dir, "--secrecy-years", "-5"); r.code == 0 || !strings.Contains(r.stderr, "0 or more years") {
+		t.Errorf("negative secrecy accepted: %+v", r)
+	}
+	os.WriteFile(filepath.Join(dir, "a.enc"), []byte("Salted__12345678xxxxxxxxxxxxxxxx"), 0o600)
+	if r := cli(t, "", "scan", dir); !strings.Contains(r.stdout, ": 1 object, 1 with cryptography") {
+		t.Errorf("summary: %s", r.stdout)
+	}
+}

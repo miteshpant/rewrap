@@ -1152,8 +1152,10 @@ func detectOpenSSL(_ string, data []byte, _ Options) *Finding {
 		return nil
 	}
 	f := &Finding{Format: FormatOpenSSL, Migrate: MigrateWithKey}
-	f.addInfo(algo.Info{Name: "OpenSSL EVP_BytesToKey (password KDF)", Kind: algo.Hash, Risk: algo.RiskMedium,
-		Advice: "Password-encrypted with `openssl enc`: the legacy key derivation is weak and the cipher is not recorded. Re-encrypt with Rewrap."})
+	// The format records neither the cipher nor the key derivation: say so
+	// rather than assert EVP_BytesToKey (QA SCAN-21).
+	f.addInfo(algo.Info{Name: "OpenSSL password KDF (not recorded: EVP_BytesToKey unless -pbkdf2 was used)", Kind: algo.Hash, Risk: algo.RiskMedium,
+		Advice: "Password-encrypted with `openssl enc`: the file records neither the cipher nor the key derivation (the legacy EVP_BytesToKey unless -pbkdf2 was used). Re-encrypt with Rewrap."})
 	f.note("password-based; cipher not recorded in the file")
 	return f
 }

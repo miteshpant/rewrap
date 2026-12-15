@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"text/tabwriter"
@@ -579,7 +580,7 @@ func cmdScan(e *env, args []string) error {
 	c := addCommon(fs)
 	format := fs.String("format", "", "output format: html, json, sarif, csv, cyclonedx (default: from -o extension, else a text summary)")
 	out := fs.String("o", "", "write the report to this file")
-	secrecy := fs.Int("secrecy-years", 10, "how long the data must stay confidential (10+ makes quantum-vulnerable findings critical)")
+	secrecy := secrecyFlag(fs, 10, "how long the data must stay confidential (10+ makes quantum-vulnerable findings critical)")
 	shallow := fs.Bool("shallow", false, "read only the first 256 KiB of each object: faster, but misses archive members and keys further into text files")
 	minRisk := fs.String("min-risk", "none", "only list findings at or above this risk")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -677,8 +678,8 @@ func emit(e *env, res *scan.Result, format, out string) error {
 		err = cerr
 	}
 	if err == nil && out != "" {
-		fmt.Fprintf(e.stderr, "Scanned %d objects: %d with cryptography, %d quantum-vulnerable, score %d/100. Report: %s\n",
-			res.Summary.Objects, res.Summary.Findings, res.Summary.QuantumVulnerable, res.Score, out)
+		fmt.Fprintf(e.stderr, "Scanned %s: %d with cryptography, %d quantum-vulnerable, score %d/100. Report: %s\n",
+			plural(res.Summary.Objects, "object"), res.Summary.Findings, res.Summary.QuantumVulnerable, res.Score, out)
 	}
 	return err
 }
@@ -691,7 +692,7 @@ func summary(w io.Writer, res *scan.Result) {
 		summaryTable(w, res)
 		return
 	}
-	fmt.Fprintf(w, "Scanned %s: %d objects, %d with cryptography, %d quantum-vulnerable\n", res.Source, s.Objects, s.Findings, s.QuantumVulnerable)
+	fmt.Fprintf(w, "Scanned %s: %s, %d with cryptography, %d quantum-vulnerable\n", res.Source, plural(s.Objects, "object"), s.Findings, s.QuantumVulnerable)
 	switch res.Assessment {
 	case scan.AssessmentNone:
 		fmt.Fprintf(w, "Not assessed: nothing could be read (%d errors). This is not a clean result.\n\n", s.Errors)
@@ -890,7 +891,7 @@ func cmdAWS(e *env, args []string) error {
 	fs := newFlags(e, "aws")
 	var regions multiFlag
 	fs.Var(&regions, "region", "AWS region to inventory (repeatable)")
-	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	secrecy := secrecyFlag(fs, 10, "how long the protected data must stay confidential")
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -933,7 +934,7 @@ func cmdAzure(e *env, args []string) error {
 	var subs, vaults multiFlag
 	fs.Var(&subs, "subscription", "subscription ID: inventory its key vaults and application gateways (repeatable)")
 	fs.Var(&vaults, "vault", "key vault URL, https://NAME.vault.azure.net (repeatable)")
-	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	secrecy := secrecyFlag(fs, 10, "how long the protected data must stay confidential")
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -955,7 +956,7 @@ func cmdGCP(e *env, args []string) error {
 	var projects, locations multiFlag
 	fs.Var(&projects, "project", "project ID (repeatable)")
 	fs.Var(&locations, "location", "Cloud KMS location to list (repeatable; default: all)")
-	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	secrecy := secrecyFlag(fs, 10, "how long the protected data must stay confidential")
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -978,7 +979,7 @@ func cmdK8s(e *env, args []string) error {
 	kubeconfig := fs.String("kubeconfig", "", "kubeconfig file (default: kubectl's; a JSON kubeconfig needs no kubectl)")
 	inCluster := fs.Bool("in-cluster", false, "use the pod's service account (when running inside the cluster)")
 	fs.Var(&namespaces, "namespace", "namespace to scan (repeatable; default: all)")
-	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	secrecy := secrecyFlag(fs, 10, "how long the protected data must stay confidential")
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -1002,7 +1003,7 @@ func cmdK8s(e *env, args []string) error {
 // the TLS and SSH endpoints in use and what they negotiate.
 func cmdTraffic(e *env, args []string) error {
 	fs := newFlags(e, "traffic")
-	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	secrecy := secrecyFlag(fs, 10, "how long the protected data must stay confidential")
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -1031,7 +1032,7 @@ func cmdWindows(e *env, args []string) error {
 	fs.Var(&templates, "templates", "AD CS templates exported with ldifde (repeatable; any system)")
 	ad := fs.Bool("ad", false, "also read the forest's AD CS templates from Active Directory (domain-joined Windows)")
 	noStores := fs.Bool("no-stores", false, "do not read certificate stores (templates only)")
-	secrecy := fs.Int("secrecy-years", 10, "how long the protected data must stay confidential")
+	secrecy := secrecyFlag(fs, 10, "how long the protected data must stay confidential")
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
@@ -2059,4 +2060,30 @@ func cmdAge(e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Created %s age identity in %s\nRecipient: %s\n", kind, *out, recipient)
 	return nil
+}
+
+// secrecyFlag defines --secrecy-years, refusing a negative number of years
+// (QA SCAN-21).
+func secrecyFlag(fs *flag.FlagSet, def int, usage string) *int {
+	v := def
+	fs.Func("secrecy-years", usage+fmt.Sprintf(" (default %d)", def), func(s string) error {
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return err
+		}
+		if n < 0 {
+			return fmt.Errorf("must be 0 or more years, not %d", n)
+		}
+		v = n
+		return nil
+	})
+	return &v
+}
+
+// plural writes "1 object", "2 objects".
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return fmt.Sprintf("%d %ss", n, word)
 }
