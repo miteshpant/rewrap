@@ -175,6 +175,11 @@ var (
 	tlsWeak   pred = func(f scan.Finding) bool { return f.Format == "TLS endpoint" && f.Risk >= algo.RiskHigh }
 	isTLS     pred = func(f scan.Finding) bool { return f.Format == "TLS endpoint" }
 	lifecycle pred = func(f scan.Finding) bool { return expiredCert(f) || unencryptedKey(f) }
+	// rwpV1 matches Rewrap's own files. RWP v1 derives its keys and header
+	// MAC with HKDF-SHA256 and HMAC-SHA256 and combines KEM secrets with
+	// SHA3-256, whatever the policy (cnsa2 included); a scan lists only the
+	// KEM and the AEAD, so CNSA-4 counts these files here (QA CRYPTO-3).
+	rwpV1 pred = func(f scan.Finding) bool { return f.Format == scan.FormatRWP }
 )
 
 // Checks are the predicates findings are counted by.
@@ -183,6 +188,7 @@ var (
 	cQvSignature        = check{"qvSignature", qvSignature}
 	cBroken             = check{"broken", broken}
 	cWeakHash           = check{"weakHash", weakHash}
+	cRWPv1              = check{"rwpV1", rwpV1}
 	cNonCNSAKem         = check{"nonCNSAKem", nonCNSAKem}
 	cNonAES256          = check{"nonAES256", nonAES256}
 	cNonCNSASig         = check{"nonCNSASig", nonCNSASig}
@@ -194,7 +200,7 @@ var (
 	cIsTLS              = check{"isTLS", isTLS}
 )
 
-var checks = []check{cQvKeyEstablishment, cQvSignature, cBroken, cWeakHash, cNonCNSAKem, cNonAES256, cNonCNSASig, cBrokenStorage, cUnencryptedKey, cTlsWeak, cQuantumVulnerable, cLifecycle, cIsTLS}
+var checks = []check{cQvKeyEstablishment, cQvSignature, cBroken, cWeakHash, cRWPv1, cNonCNSAKem, cNonAES256, cNonCNSASig, cBrokenStorage, cUnencryptedKey, cTlsWeak, cQuantumVulnerable, cLifecycle, cIsTLS}
 
 func norm(s string) string {
 	return strings.ToUpper(strings.NewReplacer("-", "", "_", "", " ", "").Replace(s))
@@ -377,6 +383,14 @@ func nistPQC(in Input) []Control {
 func cnsa(in Input) []Control {
 	hash := failIf(in, "CNSA-4", "Hashing uses SHA-384 or SHA-512", "CNSA 2.0: SHA-384/512", cWeakHash,
 		"%d objects use broken hashes (MD5, SHA-1).", "")
+	if n, ex := matching(in, cRWPv1); n > 0 {
+		msg := fmt.Sprintf("%d RWP files use SHA-256 and SHA3-256: RWP v1 derives keys and the header MAC with HKDF-SHA256 and HMAC-SHA256 and combines KEM secrets with SHA3-256, under every policy including cnsa2.", n)
+		if hash.Status == StatusFail {
+			msg = hash.Detail + " " + msg
+		}
+		hash.Status, hash.Detail, hash.Count = StatusFail, msg, hash.Count+n
+		hash.Examples = append(hash.Examples, ex...)[:min(5, len(hash.Examples)+len(ex))]
+	}
 	if hash.Status == StatusPass {
 		hash.Status, hash.Detail = StatusNA, "File scans cannot observe every hash choice; no broken hashes were found."
 	}

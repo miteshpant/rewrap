@@ -194,6 +194,9 @@ scan evidence to requirements to help assessors; they are not an attestation.
 
 Note: CNSA 2.0 requires **ML-KEM-1024**. Rewrap's default hybrid
 (X25519 + ML-KEM-768) is post-quantum but is reported as not meeting CNSA 2.0.
+CNSA 2.0 also requires SHA-384 or SHA-512, and every RWP v1 file, `cnsa2`
+included, uses SHA-256 and SHA3-256 internally, so CNSA-4 fails while RWP
+files are in scope (see [FIPS 140-3](fips.md#cnsa-20)).
 
 ## HSM (PKCS#11)
 

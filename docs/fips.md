@@ -42,7 +42,8 @@ Policies for regulated environments:
   the combination is Rewrap's own (see the table), so describe it as "uses
   only FIPS-approved algorithms", not as an approved key-establishment
   scheme.
-- `cnsa2`: pure ML-KEM-1024 and AES-256.
+- `cnsa2`: pure ML-KEM-1024 and AES-256. **Not full CNSA 2.0**, see
+  [below](#cnsa-20).
 
 ## Limits (stated plainly)
 
@@ -66,3 +67,26 @@ Policies for regulated environments:
   needs to detect (X25519-only servers, TLS 1.0/1.1, weak SSH key exchange).
 - `P256MLKEM768` and `MLKEM1024` are implemented in the Go SDK and CLI; the
   Python and TypeScript SDKs read and write `X25519MLKEM768` and `X25519`.
+
+## CNSA 2.0
+
+The `cnsa2` policy uses the CNSA 2.0 key establishment (ML-KEM-1024) and
+cipher (AES-256). The file format does not meet the rest of CNSA 2.0
+(CNSSP 15):
+
+| CNSA 2.0 requirement | What a `cnsa2` file uses |
+| --- | --- |
+| ML-KEM-1024 | ML-KEM-1024 |
+| AES-256 | AES-256-GCM |
+| SHA-384 or SHA-512 for hashing | SHA3-256 in the KEM combiner, HKDF-SHA256 for the payload key, HMAC-SHA256 for the header MAC |
+| ML-DSA-87 for signatures | Rewrap signs with Ed25519 + ML-DSA-65 only |
+
+None of these is a practical weakness: SHA-256 and SHA3-256 give 128-bit
+post-quantum security here. They are still not what CNSA 2.0 lists, so a
+National Security System that must meet CNSA 2.0 to the letter cannot rely
+on `cnsa2` files yet. The hash functions are fixed by RWP v1 for every
+recipient type and are covered by the file's header MAC; changing them for
+new files needs a format revision that existing readers would reject. The
+CNSA 2.0 compliance pack reports this: CNSA-4 fails for every RWP file in
+scope.
+

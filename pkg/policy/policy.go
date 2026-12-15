@@ -146,7 +146,7 @@ func Builtin() *Set {
 			{Name: "pq-fips", KEM: kem.NameP256Hybrid, SecrecyYears: 10,
 				Description: "Hybrid ECDH P-256 + ML-KEM-768: every algorithm is FIPS-approved, but the hybrid combiner is Rewrap's own, not an SP 800-56C KDF (see docs/fips.md)."},
 			{Name: "cnsa2", KEM: kem.NameMLKEM1024, SecrecyYears: 25,
-				Description: "ML-KEM-1024, as CNSA 2.0 requires for National Security Systems."},
+				Description: "ML-KEM-1024 and AES-256, the CNSA 2.0 key establishment and cipher. Not full CNSA 2.0: RWP v1 hashes with SHA-256 and SHA3-256, not SHA-384/512 (see docs/fips.md)."},
 			{Name: "openpgp-pq", Format: FormatOpenPGP, KEM: "ML-KEM-768+X25519", SecrecyYears: 10,
 				Description: "Keep OpenPGP, upgrade the keys: messages encrypted to post-quantum OpenPGP keys (ML-KEM-768 + X25519)."},
 			{Name: "age-pq", Format: FormatAge, KEM: "mlkem768x25519", SecrecyYears: 10,

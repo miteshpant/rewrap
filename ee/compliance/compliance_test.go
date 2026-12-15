@@ -2,6 +2,7 @@ package compliance
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +103,32 @@ func TestCNSAFlagsMLKEM768Honestly(t *testing.T) {
 	r, _ = Evaluate("cnsa-2.0", input(finding("/data/k", scan.FormatRWP, "AES-128-GCM")))
 	if c := control(t, r, "CNSA-2"); c.Status != StatusFail {
 		t.Fatalf("AES-128 under CNSA 2.0: %+v", c)
+	}
+}
+
+// QA CRYPTO-3: a cnsa2 file uses ML-KEM-1024 and AES-256, but RWP v1
+// derives keys with HKDF-SHA256, MACs with HMAC-SHA256 and combines KEM
+// secrets with SHA3-256. CNSA 2.0 requires SHA-384/512, so CNSA-4 must fail
+// rather than report "not assessed".
+func TestCNSAHashSeesRWPv1(t *testing.T) {
+	r, _ := Evaluate("cnsa-2.0", input(finding("/data/a.rwp", scan.FormatRWP, "MLKEM1024", "AES-256-GCM")))
+	if c := control(t, r, "CNSA-1"); c.Status != StatusPass {
+		t.Fatalf("ML-KEM-1024 fails CNSA-1: %+v", c)
+	}
+	c := control(t, r, "CNSA-4")
+	if c.Status != StatusFail || c.Count != 1 || !strings.Contains(c.Detail, "SHA-256") {
+		t.Fatalf("cnsa2 RWP file passes CNSA-4: %+v", c)
+	}
+	// Counted in one pass (the server's path) the result is the same.
+	in := input()
+	in.Counts = Count(slices.Values([]scan.Finding{finding("/data/a.rwp", scan.FormatRWP, "MLKEM1024", "AES-256-GCM")}))
+	r, _ = Evaluate("cnsa-2.0", in)
+	if c := control(t, r, "CNSA-4"); c.Status != StatusFail {
+		t.Fatalf("counted: %+v", c)
+	}
+	r, _ = Evaluate("cnsa-2.0", input(finding("/data/c.crt", scan.FormatCertificate, "ML-DSA-87")))
+	if c := control(t, r, "CNSA-4"); c.Status != StatusNA {
+		t.Fatalf("no RWP files, no broken hashes: %+v", c)
 	}
 }
 
