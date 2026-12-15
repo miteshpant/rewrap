@@ -52,6 +52,15 @@ and SIEM forwarding.
 - The OIDC client secret comes from `REWRAP_OIDC_CLIENT_SECRET` (keep it out
   of the file). Register the redirect URL with your IdP.
 - Leave `default_role` empty to refuse sign-in to users without a mapped group.
+- The default role is organization-wide, and without `allowed_domains` it
+  goes to **any account the identity provider signs in**: with a public or
+  multi-tenant provider such as Google, that is anyone with an account.
+  The server therefore refuses to start with a `default_role` of
+  `operator` or `admin` and an empty `allowed_domains`. List your email
+  domains, or, only if your identity provider admits your own people and
+  no one else, set `"allow_any_domain": true`. A `viewer` default role is
+  accepted without a domain list, but it still shows the whole inventory
+  to everyone the provider signs in: set `allowed_domains` with it too.
 - Sign-in requires a verified email address: the claim named by
   `email_verified_claim` (default `email_verified`) must be true.
   **Microsoft Entra ID** sends no `email_verified`, and its `email` claim can

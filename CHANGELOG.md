@@ -23,6 +23,11 @@ All notable changes to Rewrap. Dates are release dates.
   again with a new key, which the signature then embeds. Name the signer's
   key ID with the new `--signer rk_…` flag, or import its public key, to
   verify who signed.
+- `rewrap-server` refuses to start when single sign-on has a
+  `default_role` of `operator` or `admin` and no `allowed_domains`: every
+  account on the identity provider would get that role. List your domains,
+  or set `"allow_any_domain": true` if the provider admits only your
+  people.
 
 ## v0.7.0
 
