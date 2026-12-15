@@ -4,16 +4,55 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+### Security
+
+An independent review of v0.7.1 found 54 issues; all are fixed or, where a
+fix needs a format change, stated precisely in the docs.
+
+- Migration no longer acts on a staging file by name: a user who could write
+  a folder in a migrated tree could have a root migration change the mode of
+  any file.
+- OpenPGP upgrade and import refuse files holding more than one message, or
+  text around the armor, instead of keeping only the first message and
+  deleting the rest with `--replace-original`.
+- A recipient named twice is refused, and every upgrade reports when the
+  file becomes readable by more keys than before.
+- `rewrap cert renew` stages the certificate and key before replacing
+  either, keeps symlinks (certbot `live/`), owner and mode, writes backups
+  exclusively, and saves the new pair if it cannot install it.
+- An RWP header whose member names differ only by Unicode case folding is
+  refused, so a classical recipient cannot hide beside a post-quantum one.
+- A CMS message with an AES-GCM nonce and tag Go cannot combine is refused
+  instead of crashing the run.
+- Access scopes match a location prefix only at a path separator:
+  `/srv/payroll` no longer covers `/srv/payroll-archive`.
+- A tampered signature anchor is INVALID, not "not found".
+- ZIP upgrades refuse archives with data outside their entries and no
+  longer hold whole entries in memory.
+
 ### Fixed
 
-- `rewrap up` could wait forever for its agent ("waiting for the agent to
-  connect") when the installation's database had been deleted, for example
-  with `docker compose down -v`, but its saved agent token kept: the agent
-  started with a token the server no longer knew. The saved token is now
-  checked, and the agent registered again when the server rejects it.
-- `rewrap up` says when an existing installation runs an older image than
-  the `rewrap` command, and how to upgrade it (`--image`); it never upgrades
-  one unasked.
+- Detection: post-quantum, composite, Ed448/X448, DSA, RSA-PSS and
+  secp256k1/brainpool keys and certificates in PEM and DER are named and
+  rated; age identities, PuTTY keys, SSH public keys and certificates,
+  CSRs, CRLs, 7z AES, detached S/MIME and `gpg -s` messages are found;
+  archives are recognised by content (JAR, Office, gzip without a suffix);
+  one key gives one finding.
+- Ratings: S/MIME capability lists and hash sizes are no longer read as
+  ciphers and key sizes; SSH keys and signing-only certificates rate as
+  signatures; encrypting a key never raises its rating; JWE CBC-HMAC is
+  authenticated; placeholder keys and code that names a PEM header are not
+  keys; KMS recipients are quantum-safe only for symmetric keys.
+- Migration: files on a retired key are rekeyed; the journal follows the
+  policy definition; `plan` makes the decisions `migrate` makes; new files
+  keep the original's owner and mode; leftover staging files are reported.
+- `pqcheck` reaches P-384-only, post-quantum-only and RSA-transport servers,
+  and notices post-quantum support a server does not prefer. `traffic`
+  keeps reading past a malformed line and recognises the SSH ML-KEM/NIST
+  hybrids.
+- CBOM export carries ML-DSA, ML-KEM and SLH-DSA parameter sets and levels.
+- Strict FIPS mode is refused with an error instead of a crash, and the
+  `pq-fips` and `cnsa2` descriptions say exactly what they meet.
 
 ### Changed
 
@@ -28,6 +67,19 @@ All notable changes to Rewrap. Dates are release dates.
   account on the identity provider would get that role. List your domains,
   or set `"allow_any_domain": true` if the provider admits only your
   people.
+
+## v0.7.1
+
+### Fixed
+
+- `rewrap up` could wait forever for its agent ("waiting for the agent to
+  connect") when the installation's database had been deleted, for example
+  with `docker compose down -v`, but its saved agent token kept: the agent
+  started with a token the server no longer knew. The saved token is now
+  checked, and the agent registered again when the server rejects it.
+- `rewrap up` says when an existing installation runs an older image than
+  the `rewrap` command, and how to upgrade it (`--image`); it never upgrades
+  one unasked.
 
 ## v0.7.0
 
