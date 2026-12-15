@@ -20,6 +20,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"math/big"
 	"path/filepath"
 	"strings"
 	"time"
@@ -565,7 +566,16 @@ func isDERSequence(b []byte) bool {
 }
 
 func certInfo(f *Finding, c *x509.Certificate) {
-	f.add(keyName(c.PublicKey, c.RawSubjectPublicKeyInfo))
+	// A certificate whose key usage allows only signing cannot carry key
+	// transport (TLS 1.2 RSA key exchange, S/MIME encryption): rate it as
+	// a signature key. Without that restriction an RSA key may encrypt,
+	// and recorded traffic is exposed (QA SCAN-12).
+	const encrypts = x509.KeyUsageKeyEncipherment | x509.KeyUsageDataEncipherment | x509.KeyUsageKeyAgreement
+	if name := keyName(c.PublicKey, c.RawSubjectPublicKeyInfo); c.KeyUsage != 0 && c.KeyUsage&encrypts == 0 {
+		f.addInfo(signingKey(name))
+	} else {
+		f.add(name)
+	}
 	sig := c.SignatureAlgorithm.String()
 	switch {
 	case strings.Contains(sig, "MD5"):
@@ -855,17 +865,28 @@ func sshKeyInfo(f *Finding, b []byte) {
 			keyType = string(pr[4 : 4+n])
 		}
 	}
+	// SSH keys only sign (user and host authentication): rated as
+	// signatures, which harvest-now-decrypt-later does not reach (QA SCAN-12).
+	sk := strings.HasPrefix(keyType, "sk-")
 	switch {
 	case keyType == "ssh-rsa":
-		f.add("RSA")
+		f.addInfo(signingKey(sshRSAName(pr)))
 	case keyType == "ssh-ed25519", keyType == "sk-ssh-ed25519@openssh.com":
-		f.add("Ed25519")
-	case strings.HasPrefix(keyType, "ecdsa-sha2-nistp"), strings.HasPrefix(keyType, "sk-ecdsa"):
-		f.add("ECDSA-P" + strings.TrimPrefix(keyType, "ecdsa-sha2-nistp"))
+		f.addInfo(signingKey("Ed25519"))
+	case strings.HasPrefix(keyType, "ecdsa-sha2-nistp"), strings.HasPrefix(keyType, "sk-ecdsa-sha2-nistp"):
+		// sk-ecdsa-sha2-nistp256@openssh.com is ECDSA-P256 (QA SCAN-19).
+		curve, _, _ := strings.Cut(keyType[strings.Index(keyType, "nistp")+len("nistp"):], "@")
+		f.addInfo(signingKey("ECDSA-P" + curve))
 	case keyType == "ssh-dss":
 		f.add("DSA")
 	case keyType != "":
 		f.add(keyType)
+	}
+	if sk {
+		// A FIDO key file holds a handle; the private key never leaves the
+		// security key, so nothing secret is at rest here (QA SCAN-19).
+		f.note("FIDO security-key handle (%s): the private key stays on the token", keyType)
+		return
 	}
 	if cipher == "none" {
 		f.note("unencrypted private key at rest")
@@ -876,6 +897,36 @@ func sshKeyInfo(f *Finding, b []byte) {
 		f.add(strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(cipher, "aes256", "AES-256"), "aes128", "AES-128")))
 		f.note("passphrase-protected (%s)", cipher)
 	}
+}
+
+// signingKey classifies a key that can only sign: its quantum exposure is
+// forgery, not decryption of recorded data, so the long-secrecy rule does
+// not raise it (QA SCAN-12).
+func signingKey(name string) algo.Info {
+	i := algo.Classify(name)
+	if i.Kind == algo.Asymmetric {
+		i.Kind = algo.Signature
+		if i.Risk < algo.RiskCritical {
+			i.Advice = "Quantum-vulnerable signature: plan a move to ML-DSA or a hybrid signature."
+		}
+	}
+	return i
+}
+
+// sshRSAName names an ssh-rsa public key blob with its modulus size.
+func sshRSAName(blob []byte) string {
+	var parts [][]byte
+	for range 3 { // key type, e, n
+		if len(blob) < 4 {
+			return "RSA"
+		}
+		n := binary.BigEndian.Uint32(blob)
+		if int(n) > len(blob)-4 {
+			return "RSA"
+		}
+		parts, blob = append(parts, blob[4:4+n]), blob[4+n:]
+	}
+	return fmt.Sprintf("RSA-%d", new(big.Int).SetBytes(parts[2]).BitLen())
 }
 
 // ---------------------------------------------------------------- CMS & OIDs

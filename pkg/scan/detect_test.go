@@ -673,3 +673,49 @@ func TestPlaceholderPEMIsNotAKey(t *testing.T) {
 		}
 	}
 }
+
+// QA SCAN-12, SCAN-19: SSH keys only sign, so RSA ones rate like ECDSA and
+// Ed25519 and carry their size; a FIDO sk- file is a handle, named by its
+// curve, and not an unencrypted private key.
+func TestSSHKeysAreSigningKeys(t *testing.T) {
+	rk, _ := rsa.GenerateKey(rand.Reader, 2048)
+	blk, err := ssh.MarshalPrivateKey(rk, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := Detect("id_rsa", pem.EncodeToMemory(blk), Options{SecrecyYears: 25}).finalize(Options{SecrecyYears: 25})
+	if len(f.Algorithms) == 0 || f.Algorithms[0].Name != "RSA-2048" || f.Algorithms[0].Kind != algo.Signature || f.Risk != algo.RiskHigh {
+		t.Errorf("ssh-rsa: %+v risk %v", f.Algorithms, f.Risk)
+	}
+	// An sk-ecdsa key file, built by hand: the key type and the
+	// unencrypted marker are all the detector reads.
+	str := func(b []byte) []byte { return append(binary.BigEndian.AppendUint32(nil, uint32(len(b))), b...) }
+	typ := []byte("sk-ecdsa-sha2-nistp256@openssh.com")
+	body := append([]byte("openssh-key-v1\x00"), str([]byte("none"))...)
+	body = append(body, str([]byte("none"))...)
+	body = append(body, str(nil)...)
+	body = binary.BigEndian.AppendUint32(body, 1)
+	body = append(body, str(append(str(typ), str([]byte("nistp256"))...))...)
+	sk := Detect("id_ecdsa_sk", pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: body}), Options{})
+	if sk == nil || len(sk.Algorithms) == 0 || sk.Algorithms[0].Name != "ECDSA-P256" || sk.Labels["key_unencrypted"] != "" {
+		t.Errorf("sk-ecdsa: %+v", sk)
+	}
+}
+
+// QA SCAN-12: an RSA certificate limited to signing rates as a signature
+// key; one that may encrypt keeps the long-secrecy rating.
+func TestRSACertificateRatedByKeyUsage(t *testing.T) {
+	k, _ := rsa.GenerateKey(rand.Reader, 2048)
+	for ku, want := range map[x509.KeyUsage]algo.Risk{
+		x509.KeyUsageDigitalSignature:                                algo.RiskHigh,
+		x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment: algo.RiskCritical,
+		0: algo.RiskCritical,
+	} {
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "x"}, NotAfter: time.Now().Add(time.Hour), KeyUsage: ku}
+		der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+		f := Detect("c.pem", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), Options{}).finalize(Options{SecrecyYears: 25})
+		if f.Risk != want {
+			t.Errorf("key usage %b: %v, want %v", ku, f.Risk, want)
+		}
+	}
+}
