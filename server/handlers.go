@@ -68,7 +68,19 @@ func (s *Server) routes() {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		writeJSON(w, 200, map[string]any{"valid": ok, "first_invalid_seq": bad})
+		out := map[string]any{"valid": ok, "first_invalid_seq": bad, "resealed": false}
+		// A valid chain proves nothing before a re-seal: the log and its
+		// head were missing then, and may have been erased (QA SRV-2).
+		ts, err := s.AuditResealed()
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if ts != "" {
+			out["resealed"], out["resealed_at"] = true, ts
+			out["note"] = "the audit log was found missing with its sealed head and sealed again at resealed_at: entries before then may have been erased; compare with an external copy of the log"
+		}
+		writeJSON(w, 200, out)
 	})
 
 	// Agents.

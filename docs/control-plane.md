@@ -241,7 +241,13 @@ length-prefixed. The newest entry is sealed with a key kept outside the
 database (`<db>.audit-key`, mode 0600), so editing, deleting or truncating
 entries is detected by `GET /api/v1/audit/verify`. Someone holding both the
 database and the key can still rewrite history: forward the log to a SIEM
-(see [Team features](team-features.md)) to keep an independent copy. Entries name the actor by display
+(see [Team features](team-features.md)) to keep an independent copy.
+Deleting the whole log together with its sealed head cannot be told from a
+database that never logged anything; when the server starts and finds the
+log and its head missing in a database that already holds data, it logs a
+warning, seals the log again with a first entry `audit.resealed`, and
+`GET /api/v1/audit/verify` returns `"resealed": true` with `resealed_at`
+and a `note`: entries before that time may have been erased. Entries name the actor by display
 name and immutable ID (`alice <usr_…>`). If audit writes fail, `/healthz`
 reports `503 degraded`. Repeated reads of reports and exports are recorded
 once per minute per person.

@@ -129,7 +129,11 @@ The agent assumes the server may be compromised.
   putting back an older copy of the whole database (a rollback) still
   verifies: forward the log to a SIEM (audit forwarding) to keep an
   external copy. A missing head is reported as tampering: every server
-  seals the log when it starts.
+  seals the log when it starts. Deleting the whole log and its head while
+  the server is stopped cannot be detected from the database alone; the
+  server then seals the log again with an `audit.resealed` entry and the
+  verify endpoint reports `resealed` and when, instead of a plain valid
+  chain. Removing that entry later breaks the chain.
 - Backups carry an HMAC under the audit key, and a restore checks it and the
   restored audit log before it commits anything; restores are audited.
 - Policy and planning files are validated strictly; uploads are size-limited.

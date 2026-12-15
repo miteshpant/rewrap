@@ -1049,3 +1049,61 @@ func TestCleanLocation(t *testing.T) {
 		}
 	}
 }
+
+// QA SRV-2: erasing the whole audit log and its sealed head, then
+// restarting, cannot be told from a database that never logged anything,
+// but it is not reported as a plain valid chain: the server seals the log
+// again with an entry saying so, and the verify endpoint reports when.
+func TestErasedAuditLogIsReportedAsResealed(t *testing.T) {
+	db, key := servertest.DB(t)
+	s, err := New(Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ts, _ := s.AuditResealed(); ts != "" {
+		t.Fatalf("a new database reported as re-sealed at %s", ts)
+	}
+	s.Audit("alice", "policies.update", "", "")
+	s.DB().Exec(`DELETE FROM audit`)
+	s.DB().Exec(`DELETE FROM settings WHERE key = 'audit_head'`)
+	s.Close()
+
+	re, err := New(Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(re.Handler())
+	t.Cleanup(func() { srv.Close(); re.Close() })
+	h := &harness{t, re, srv}
+	var v struct {
+		Valid      bool   `json:"valid"`
+		Resealed   bool   `json:"resealed"`
+		ResealedAt string `json:"resealed_at"`
+		Note       string `json:"note"`
+	}
+	h.json("GET", "/api/v1/audit/verify", admin, nil, &v, 200)
+	if !v.Valid || !v.Resealed || v.ResealedAt == "" || !strings.Contains(v.Note, "erased") {
+		t.Fatalf("verify after erasing the log: %+v", v)
+	}
+	var action string
+	re.DB().QueryRow(`SELECT action FROM audit WHERE seq = 1`).Scan(&action)
+	if action != ActionAuditResealed {
+		t.Fatalf("first entry %q, want %s", action, ActionAuditResealed)
+	}
+	// Removing the re-seal entry breaks the chain.
+	re.DB().Exec(`DELETE FROM audit WHERE seq = 1`)
+	if ok, _, _ := re.VerifyAudit(); ok {
+		t.Fatal("removing the re-seal entry went undetected")
+	}
+}
+
+// A fresh database is sealed silently, and its verify result says it was
+// never re-sealed.
+func TestNewAuditLogIsNotResealed(t *testing.T) {
+	h := newHarness(t)
+	var v map[string]any
+	h.json("GET", "/api/v1/audit/verify", admin, nil, &v, 200)
+	if v["valid"] != true || v["resealed"] != false || v["resealed_at"] != nil {
+		t.Fatalf("verify on a new database: %v", v)
+	}
+}

@@ -550,16 +550,51 @@ func loadAuditKey(cfg Config, existing int) ([]byte, error) {
 // log gets a sealed empty head, and a log written by a version before
 // sealing is adopted with an entry saying so (which a forwarded copy of the
 // log shows). From then on VerifyAudit treats a missing head as tampering.
+//
+// An empty log without a head in a database that already holds data is
+// what erasing the log and its head looks like (QA SRV-2). Sealing cannot
+// tell that from a database that never logged anything, so the log is
+// sealed again, loudly: a warning, and a first entry, audit.resealed, that
+// VerifyAudit reports.
 func (s *Server) ensureAuditHead(entries int) error {
 	head, err := s.setting("audit_head")
 	if err != nil || head != "" {
 		return err
 	}
 	if entries == 0 {
-		_, err := s.db.Exec(`INSERT INTO settings(key, value) VALUES('audit_head', ?) ON CONFLICT(key) DO NOTHING`, s.headSeal(0, zeroHash))
-		return err
+		var data int
+		if err := s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM scans) + (SELECT COUNT(*) FROM agents) + (SELECT COUNT(*) FROM jobs) + (SELECT COUNT(*) FROM settings)`).Scan(&data); err != nil {
+			return err
+		}
+		// Another server sharing the database may have just sealed it, and
+		// it writes the head before anything else: check again.
+		if head, err := s.setting("audit_head"); err != nil || head != "" {
+			return err
+		}
+		if data == 0 {
+			_, err := s.db.Exec(`INSERT INTO settings(key, value) VALUES('audit_head', ?) ON CONFLICT(key) DO NOTHING`, s.headSeal(0, zeroHash))
+			return err
+		}
+		s.log.Warn("the audit log and its sealed head are missing, but the database holds data: the log may have been erased. It is sealed again from now on; compare with an external copy (SIEM) of the log")
+		return s.appendAudit("rewrap-server", ActionAuditResealed, "", "the audit log and its sealed head were missing while the database held data: earlier entries, if there were any, are not here; compare with an external copy of the log")
 	}
 	return s.appendAudit("rewrap-server", "audit.sealed", "", fmt.Sprintf("sealing started; %d earlier entries adopted", entries))
+}
+
+// ActionAuditResealed is the audit action recorded when the log had to be
+// sealed again because it and its head were missing (see ensureAuditHead).
+const ActionAuditResealed = "audit.resealed"
+
+// AuditResealed returns when the audit log was last sealed again after it
+// and its head were found missing, or "" if it never was. The entry is part
+// of the hash chain, so removing it breaks VerifyAudit.
+func (s *Server) AuditResealed() (string, error) {
+	var ts string
+	err := s.db.QueryRow(`SELECT ts FROM audit WHERE action = ? ORDER BY seq DESC LIMIT 1`, ActionAuditResealed).Scan(&ts)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return ts, err
 }
 
 // headSeal authenticates the newest audit entry with the audit key.
