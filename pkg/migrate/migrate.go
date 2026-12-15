@@ -90,6 +90,10 @@ type Options struct {
 	// left as it is: an escrow or colleague's key would otherwise be dropped
 	// silently.
 	AllowFewerRecipients bool
+	// CMSAuthAttrs writes the RFC 5083 authenticated content-type
+	// attribute for content other than id-data (see cmsx.Options). Off by
+	// default: OpenSSL cannot read such messages.
+	CMSAuthAttrs bool
 	// HeaderOnly upgrades RWP files by rewriting only the header: fast, but
 	// the data key and payload stay the same, so anyone holding an older copy
 	// of the file (backups, previous object versions, an attacker's
@@ -1069,7 +1073,7 @@ func (r *runner) upgradeCMS(ctx context.Context, it Item) Item {
 		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, skip
 		return it
 	}
-	out, content, err := cmsx.Upgrade(m.Data, r.o.CMSKeys, r.o.CMSRecipients)
+	out, content, err := cmsx.UpgradeWith(m.Data, r.o.CMSKeys, r.o.CMSRecipients, cmsx.Options{AuthAttrs: r.o.CMSAuthAttrs})
 	if err != nil {
 		return fail(it, fmt.Errorf("cms: cannot decrypt with the keys given: %w", err))
 	}

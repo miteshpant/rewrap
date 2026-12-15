@@ -269,6 +269,14 @@ rewrap migrate /data/mail --policy cms-pq \
   files, not mailboxes people read every day.
 - A signed-then-encrypted message keeps its inner signature unchanged;
   re-anchoring classical signatures is separate (`rewrap sign --anchor`).
+- **The inner content type is not authenticated by default.** RFC 5083
+  requires authenticated attributes, holding the content type, when the
+  content is not plain data (for example a signed message inside), so that
+  the type cannot be changed without the GCM tag failing. OpenSSL 3.6
+  cannot parse AuthEnvelopedData with authenticated attributes and refuses
+  the whole message, so Rewrap leaves them out unless you pass
+  `--cms-auth-attrs` (for readers other than OpenSSL). When reading, Rewrap
+  checks the content-type attribute of any message that has one.
 - Agents use `cms_keys`, `cms_recipients` and `keep_original`.
 
 ## Re-encrypting password-protected ZIP archives

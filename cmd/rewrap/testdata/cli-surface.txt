@@ -112,6 +112,7 @@ rewrap migrate
 rewrap migrate -age-identity
 rewrap migrate -age-recipient
 rewrap migrate -allow-fewer-recipients
+rewrap migrate -cms-auth-attrs
 rewrap migrate -cms-key
 rewrap migrate -cms-recipient
 rewrap migrate -dry-run
@@ -156,6 +157,7 @@ rewrap plan
 rewrap plan -age-identity
 rewrap plan -age-recipient
 rewrap plan -allow-fewer-recipients
+rewrap plan -cms-auth-attrs
 rewrap plan -cms-key
 rewrap plan -cms-recipient
 rewrap plan -dry-run

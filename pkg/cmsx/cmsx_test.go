@@ -9,6 +9,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
@@ -314,4 +315,88 @@ func TestParseRefusesExtraPEM(t *testing.T) {
 	if _, err := Parse([]byte(msg + "-----BEGIN CERTIFICATE-----\nMAA=\n-----END CERTIFICATE-----\n")); err == nil || !strings.Contains(err.Error(), "more than the message") {
 		t.Fatalf("extra block: %v", err)
 	}
+}
+
+// QA CRYPTO-6: RFC 5083 requires authAttrs, with a content-type attribute,
+// when the content type is not id-data, and authenticates them as the GCM
+// AAD, so that the content type cannot be changed (signedData to data)
+// unnoticed. OpenSSL 3.6 cannot parse authAttrs in AuthEnvelopedData, so
+// they are an option; by default the output stays readable by OpenSSL.
+func TestAuthAttrsForNonDataContent(t *testing.T) {
+	signedData := asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 2}
+	priv, pub, _ := GenerateKEMKey("ML-KEM-768")
+	rs, _ := ParseRecipients(pub)
+	keys, err := ParsePrivateKeys(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := []byte("inner signed message")
+	der, err := EncryptWith(content, signedData, rs, Options{AuthAttrs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := Parse(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var attrs []attribute
+	if _, err := asn1.UnmarshalWithParams(m.aenv.AuthAttrs.FullBytes, &attrs, "set,tag:1"); err != nil || len(attrs) != 1 || !attrs[0].Type.Equal(oidContentTypeAttr) {
+		t.Fatalf("authAttrs %x: %v %+v", m.aenv.AuthAttrs.FullBytes, err, attrs)
+	}
+	var ct asn1.ObjectIdentifier
+	if _, err := asn1.Unmarshal(attrs[0].Values[0].FullBytes, &ct); err != nil || !ct.Equal(signedData) {
+		t.Fatalf("content-type attribute %v: %v", ct, err)
+	}
+	got, gotType, err := m.Decrypt(keys)
+	if err != nil || !bytes.Equal(got, content) || !gotType.Equal(signedData) {
+		t.Fatalf("decrypt: %q %v %v", got, gotType, err)
+	}
+	// Changing the content type of EncryptedContentInfo to id-data is
+	// detected: it no longer matches the authenticated attribute.
+	oid := []byte{0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02}
+	i := bytes.Index(der, oid)
+	if i < 0 {
+		t.Fatal("content type not found")
+	}
+	forged := bytes.Clone(der)
+	forged[i+10] = 0x01
+	if m, err := Parse(forged); err == nil {
+		if _, _, err := m.Decrypt(keys); err == nil {
+			t.Fatal("changed content type decrypted")
+		}
+	}
+	// Removing the attributes breaks the tag.
+	m.aenv.AuthAttrs = asn1.RawValue{}
+	if _, _, err := m.Decrypt(keys); err == nil {
+		t.Fatal("message without its authenticated attributes decrypted")
+	}
+	// id-data needs no authAttrs and gets none; neither does the default.
+	for _, d := range [][]byte{must(EncryptWith(content, nil, rs, Options{AuthAttrs: true})), must(Encrypt(content, signedData, rs))} {
+		if m, _ := Parse(d); len(m.aenv.AuthAttrs.FullBytes) != 0 {
+			t.Fatal("unexpected authAttrs")
+		}
+	}
+
+	bin := openssl(t, "3.6")
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "k.key"), priv, 0o600)
+	os.WriteFile(filepath.Join(dir, "s.der"), must(Encrypt(content, signedData, rs)), 0o600)
+	if got := run(t, dir, bin, "cms", "-decrypt", "-inform", "DER", "-in", "s.der", "-inkey", "k.key", "-binary"); !bytes.Equal(got, content) {
+		t.Fatalf("openssl decrypted %q", got)
+	}
+	// If OpenSSL learns to read authAttrs, the option can become the
+	// default: this tells us.
+	os.WriteFile(filepath.Join(dir, "a.der"), der, 0o600)
+	cmd := exec.Command(bin, "cms", "-decrypt", "-inform", "DER", "-in", "a.der", "-inkey", "k.key", "-binary")
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), "OPENSSL_CONF=/dev/null")
+	if out, err := cmd.CombinedOutput(); err == nil && bytes.Equal(out, content) {
+		t.Log("this OpenSSL reads RFC 5083 authAttrs: consider making Options.AuthAttrs the default")
+	}
+}
+
+func must(b []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return b
 }

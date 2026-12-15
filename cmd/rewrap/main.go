@@ -1370,6 +1370,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	var cmsKeys, cmsRecipients multiFlag
 	fs.Var(&cmsKeys, "cms-key", "PEM private key file (repeatable; cms policies): current RSA or EC keys to decrypt, and the new ML-KEM key to verify")
 	fs.Var(&cmsRecipients, "cms-recipient", "ML-KEM public key or certificate, PEM (repeatable; cms policies)")
+	cmsAuthAttrs := fs.Bool("cms-auth-attrs", false, "cms policies: authenticate the content type of signed or other non-data content (RFC 5083 authAttrs); OpenSSL cannot read such messages")
 	zipPassFile := fs.String("zip-password-file", "", "file holding the archives' current password (zip policies; or set REWRAP_ZIP_PASSWORD)")
 	zipNewPassFile := fs.String("zip-new-password-file", "", "file holding a new password for the upgraded archives (zip policies; default: keep the current one)")
 	journal := fs.String("journal", "", "progress journal (JSONL) used to resume interrupted runs")
@@ -1461,7 +1462,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 	}
 	rep, err := migrate.Run(e.ctx, st, cl, migrate.Options{
 		Target: *pol, DryRun: dryRun, PGPKeys: keys, PGPRecipients: recipients, KeepOriginal: *keep, HeaderOnly: *headerOnly, AgeIdentities: ageIdentities, AgeRecipients: ageRcpts, Journal: *journal,
-		CMSKeys: cmsPrivate, CMSRecipients: cmsRcpts, ZipPassword: zipPass, ZipNewPassword: zipNewPass,
+		CMSKeys: cmsPrivate, CMSRecipients: cmsRcpts, CMSAuthAttrs: *cmsAuthAttrs, ZipPassword: zipPass, ZipNewPassword: zipNewPass,
 		ReplaceOriginal: *replace, Workers: *workers, AllowFewerRecipients: *fewer,
 	})
 	if err != nil {
