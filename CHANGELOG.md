@@ -2,7 +2,11 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.7.5
+
+Fixes for all 54 findings of an independent review of v0.7.1 (two
+critical, in migration), and the scale follow-ups: rolling upgrades,
+faster inventory search and ticket sync over millions of findings.
 
 ### Added
 
