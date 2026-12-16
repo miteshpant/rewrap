@@ -2,6 +2,16 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+### Fixed
+
+- Detection: a legacy encrypted PEM key (`Proc-Type: 4,ENCRYPTED`) now
+  names its family from the PEM type (RSA, EC or DSA) and counts as
+  quantum-vulnerable. Before, only its cipher and MD5 key derivation were
+  reported, so it was rated critical but not quantum-vulnerable. Its size or
+  curve stays hidden by the encryption and the finding says so.
+
 ## v0.7.6
 
 A fix for the web UI's Inventory page.
