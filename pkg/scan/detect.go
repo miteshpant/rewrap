@@ -770,6 +770,21 @@ func privateKeyInfo(f *Finding, b *pem.Block) {
 			f.add(strings.ReplaceAll(cipher, "DES-EDE3", "3DES"))
 		}
 		f.add("MD5") // legacy PEM key derivation is MD5-based
+		// The key is encrypted, but the PEM type still names its family:
+		// report it, so the finding counts as quantum-vulnerable. Its size
+		// or curve is inside the ciphertext.
+		switch b.Type {
+		case "RSA PRIVATE KEY":
+			f.add("RSA")
+			f.note("RSA key, size hidden by encryption")
+		case "EC PRIVATE KEY":
+			i := algo.Classify("ECDH")
+			i.Name = "EC private key (ECDH or ECDSA)"
+			f.addInfo(i)
+			f.note("EC key, curve hidden by encryption")
+		case "DSA PRIVATE KEY":
+			f.add("DSA")
+		}
 		return
 	}
 	var name string

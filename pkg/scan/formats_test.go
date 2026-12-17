@@ -103,3 +103,29 @@ func TestPKCS12Descriptions(t *testing.T) {
 		t.Errorf("certificates only: %+v", certOnly)
 	}
 }
+
+// QA follow-up: a legacy encrypted PEM key (Proc-Type: 4,ENCRYPTED) hides
+// its size or curve, but its PEM type still names the family, so the
+// finding names it and counts as quantum-vulnerable.
+func TestLegacyEncryptedPEMKeyFamily(t *testing.T) {
+	for typ, want := range map[string]string{
+		"RSA PRIVATE KEY": "RSA",
+		"EC PRIVATE KEY":  "EC private key (ECDH or ECDSA)",
+		"DSA PRIVATE KEY": "DSA",
+	} {
+		b := pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: bytes.Repeat([]byte{0x5a}, 64),
+			Headers: map[string]string{"Proc-Type": "4,ENCRYPTED", "DEK-Info": "AES-256-CBC,00112233445566778899AABBCCDDEEFF"}})
+		f := Detect("k.pem", b, Options{})
+		if f == nil || f.Format != FormatPrivateKey || !f.QuantumVulnerable {
+			t.Errorf("%s: %+v", typ, f)
+			continue
+		}
+		var names []string
+		for _, a := range f.Algorithms {
+			names = append(names, a.Name)
+		}
+		if !strings.Contains(strings.Join(names, ","), want) || !strings.Contains(strings.Join(names, ","), "AES-256-CBC") {
+			t.Errorf("%s: algorithms %v, want %q and the PEM cipher", typ, names, want)
+		}
+	}
+}
