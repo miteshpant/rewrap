@@ -1,0 +1,1689 @@
+[
+ {
+  "id": 1,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "NIST PKITS test EE certificate, RSA-2048, sha256WithRSA",
+  "repository": "golang/go",
+  "commit": "197c608183d28429934f096f378eb53239472ce7",
+  "path": "src/crypto/x509/testdata/nist-pkits/certs/ValidBasicSelfIssuedOldWithNewTest1EE.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 2,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "ecdsa.GenerateKey P256 for test CSR server",
+  "repository": "kubernetes/kubernetes",
+  "commit": "0e29604183f53c11154cbe6d48b7a4ab79f06fd4",
+  "path": "pkg/kubelet/certificate/kubelet_test.go",
+  "lines": [
+   621
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 3,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "production",
+  "note": "Embedded OpenPGP public key, ECDSA P-521, used to verify plugin signatures",
+  "repository": "grafana/grafana",
+  "commit": "7b66d77db415cd7be8ce138bc33ff6050c038f34",
+  "path": "pkg/plugins/manager/signature/statickey/static_retriever.go",
+  "lines": [],
+  "scanner_algorithms": [
+   "ECDSA",
+   "ECDH"
+  ]
+ },
+ {
+  "id": 4,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "NIST PKITS test certificate, RSA-2048",
+  "repository": "golang/go",
+  "commit": "197c608183d28429934f096f378eb53239472ce7",
+  "path": "src/crypto/x509/testdata/nist-pkits/certs/InvalidUnknownCRLEntryExtensionTest8EE.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 5,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test fixture certificate, RSA-2048 self-signed",
+  "repository": "kubernetes/kubernetes",
+  "commit": "0e29604183f53c11154cbe6d48b7a4ab79f06fd4",
+  "path": "staging/src/k8s.io/apiserver/pkg/server/options/testdata/localhost__10.0.0.1,127.0.0.1/test.com__10.0.0.1/cert",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 6,
+  "fetched": true,
+  "real_qv": true,
+  "family": "mixed",
+  "context": "test-or-dev",
+  "note": "ECDSAWithSHA1 template, ecdsa.GenerateKey P256, rsa.GenerateKey 2048 in tests",
+  "repository": "netdata/netdata",
+  "commit": "faddeb15734deb7d970d34a0193866f1b077354d",
+  "path": "src/go/plugin/go.d/collector/x509check/revocation_test.go",
+  "lines": [
+   177,
+   824,
+   932
+  ],
+  "scanner_algorithms": [
+   "SHA-1",
+   "ECDSA-P256",
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 7,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "NIST PKITS test CA certificate, RSA-2048",
+  "repository": "golang/go",
+  "commit": "197c608183d28429934f096f378eb53239472ce7",
+  "path": "src/crypto/x509/testdata/nist-pkits/certs/deltaCRLIndicatorNoBaseCACert.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 8,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "NIST PKITS test certificate, RSA-2048",
+  "repository": "golang/go",
+  "commit": "197c608183d28429934f096f378eb53239472ce7",
+  "path": "src/crypto/x509/testdata/nist-pkits/certs/InvalidDNnameConstraintsTest16EE.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 9,
+  "fetched": true,
+  "real_qv": true,
+  "family": "mixed",
+  "context": "production",
+  "note": "ed25519.Verify proof-of-possession and ECDSA curve check in CSR validation",
+  "repository": "kubernetes/kubernetes",
+  "commit": "0e29604183f53c11154cbe6d48b7a4ab79f06fd4",
+  "path": "pkg/apis/certificates/validation/validation.go",
+  "lines": [
+   739,
+   745,
+   745
+  ],
+  "scanner_algorithms": [
+   "Ed25519",
+   "ECDSA-P256",
+   "ECDSA-P384",
+   "ECDSA-P521",
+   "ECDSA",
+   "RSA-PSS"
+  ]
+ },
+ {
+  "id": 10,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "NIST PKITS test certificate, RSA-2048",
+  "repository": "golang/go",
+  "commit": "197c608183d28429934f096f378eb53239472ce7",
+  "path": "src/crypto/x509/testdata/nist-pkits/certs/InvalidLongSerialNumberTest18EE.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 11,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "NIST PKITS test certificate, RSA-2048",
+  "repository": "golang/go",
+  "commit": "197c608183d28429934f096f378eb53239472ce7",
+  "path": "src/crypto/x509/testdata/nist-pkits/certs/InvalidkeyUsageCriticalkeyCertSignFalseTest1EE.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 12,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Unencrypted RSA-2048 private key, test fixture",
+  "repository": "syncthing/syncthing",
+  "commit": "f685b987280a4f07578ace610671947b80dd022d",
+  "path": "test/h2/https-key.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 13,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Pebble minica root CA cert, RSA-2048, integration fixture",
+  "repository": "traefik/traefik",
+  "commit": "80b1f12b3d148de757b62ea04b8e95b052e19f2e",
+  "path": "integration/fixtures/acme/ssl/pebble.minica.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 14,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Embedded PEM private keys in test (PKCS1 RSA, PKCS8 RSA; one encrypted PKCS8)",
+  "repository": "grafana/grafana",
+  "commit": "7b66d77db415cd7be8ce138bc33ff6050c038f34",
+  "path": "pkg/api/http_server_test.go",
+  "lines": [
+   176,
+   243,
+   289
+  ],
+  "scanner_algorithms": [
+   "RSA",
+   "AES-256-CBC",
+   "private key (algorithm hidden by encryption)",
+   "MD5",
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 15,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "production",
+  "note": "Parses/marshals RSA private keys for Vertex service account auth",
+  "repository": "router-for-me/CLIProxyAPI",
+  "commit": "b2b8f863e3a867de90e219f162b455b4d41f7bae",
+  "path": "internal/auth/vertex/keyutil.go",
+  "lines": [
+   93,
+   108,
+   113
+  ],
+  "scanner_algorithms": [
+   "RSA"
+  ]
+ },
+ {
+  "id": 16,
+  "fetched": true,
+  "real_qv": true,
+  "family": "mixed",
+  "context": "production",
+  "note": "Generates RSA-3072/4096 and ECDSA P256 keys for pod certificates",
+  "repository": "kubernetes/kubernetes",
+  "commit": "0e29604183f53c11154cbe6d48b7a4ab79f06fd4",
+  "path": "pkg/kubelet/podcertificate/podcertificatemanager.go",
+  "lines": [
+   1040,
+   1046,
+   1052
+  ],
+  "scanner_algorithms": [
+   "RSA-3072",
+   "RSA-4096",
+   "ECDSA-P256",
+   "ECDSA-P384",
+   "ECDSA-P521",
+   "Ed25519"
+  ]
+ },
+ {
+  "id": 17,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "CSR with RSA-2048 key, test data",
+  "repository": "rclone/rclone",
+  "commit": "ef60470c51e7256375de14f0cf7276f2b32e230a",
+  "path": "lib/http/testdata/emptyclient.csr",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 18,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "Test certificate, ECDSA P-256",
+  "repository": "golang/go",
+  "commit": "197c608183d28429934f096f378eb53239472ce7",
+  "path": "src/crypto/x509/testdata/policy_leaf_any.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "ECDSA-P-256"
+  ]
+ },
+ {
+  "id": 19,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "NIST PKITS test certificate, RSA-2048",
+  "repository": "golang/go",
+  "commit": "197c608183d28429934f096f378eb53239472ce7",
+  "path": "src/crypto/x509/testdata/nist-pkits/certs/ValiddeltaCRLTest2EE.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 20,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "rsa.GenerateKey 2048 for RSASSA-PSS JWT signing in test",
+  "repository": "grafana/grafana",
+  "commit": "7b66d77db415cd7be8ce138bc33ff6050c038f34",
+  "path": "pkg/login/social/connectors/azuread_oauth_test.go",
+  "lines": [
+   809,
+   991
+  ],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 21,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test root CA certificate, RSA-2048",
+  "repository": "traefik/traefik",
+  "commit": "80b1f12b3d148de757b62ea04b8e95b052e19f2e",
+  "path": "integration/fixtures/tlsclientheaders/root.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 22,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDH",
+  "context": "production",
+  "note": "HPKE DHKEM over ecdh P-256/P-384/P-521 in Go stdlib",
+  "repository": "golang/go",
+  "commit": "197c608183d28429934f096f378eb53239472ce7",
+  "path": "src/crypto/hpke/kem.go",
+  "lines": [
+   49,
+   51,
+   53
+  ],
+  "scanner_algorithms": [
+   "ECDH-P256",
+   "ECDH-P384",
+   "ECDH-P521",
+   "X25519"
+  ]
+ },
+ {
+  "id": 23,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "RSA-2048 private key, kubeadm test data",
+  "repository": "kubernetes/kubernetes",
+  "commit": "0e29604183f53c11154cbe6d48b7a4ab79f06fd4",
+  "path": "cmd/kubeadm/app/util/pkiutil/testing/testdata/16.rsa.key",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 24,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "Lines 99/105 are ML-KEM (not QV); line 117 ecdsa.ParseRawPrivateKey P-384",
+  "repository": "golang/go",
+  "commit": "197c608183d28429934f096f378eb53239472ce7",
+  "path": "src/testing/cryptotest/rand_test.go",
+  "lines": [
+   99,
+   105,
+   117
+  ],
+  "scanner_algorithms": [
+   "ML-KEM-768",
+   "ECDSA-P384"
+  ]
+ },
+ {
+  "id": 25,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "NIST PKITS test CA certificate, RSA-2048",
+  "repository": "golang/go",
+  "commit": "197c608183d28429934f096f378eb53239472ce7",
+  "path": "src/crypto/x509/testdata/nist-pkits/certs/inhibitPolicyMapping1P1SelfIssuedCACert.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 26,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "ec.generate_private_key P-256 for fake CA and leaf certs",
+  "repository": "NousResearch/hermes-agent",
+  "commit": "5601d5b880629ceee86d3b1e53f530e5b8b118f3",
+  "path": "tests/fakes/providers/gemini_native.py",
+  "lines": [
+   404,
+   415
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 27,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "P-256 key for ES256 JWT test",
+  "repository": "Significant-Gravitas/AutoGPT",
+  "commit": "e4d7dee23e84a49a16044a880ffdcbb00fbe9a22",
+  "path": "autogpt_platform/autogpt_libs/autogpt_libs/auth/service_test.py",
+  "lines": [
+   54
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 28,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "P-256 key for test certificate",
+  "repository": "langflow-ai/langflow",
+  "commit": "b9ba7fa3c00f41809ed0ba8e012e84b2f302e741",
+  "path": "src/bundles/lfx-bundles/tests/test_nvidia_component.py",
+  "lines": [
+   360
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 29,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "RSA-2048 key for RS256 JWKS test",
+  "repository": "NousResearch/hermes-agent",
+  "commit": "5601d5b880629ceee86d3b1e53f530e5b8b118f3",
+  "path": "tests/plugins/dashboard_auth/test_opaque_bearer_not_unreachable.py",
+  "lines": [
+   88
+  ],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 30,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "RSA-2048 key generation in test",
+  "repository": "langflow-ai/langflow",
+  "commit": "b9ba7fa3c00f41809ed0ba8e012e84b2f302e741",
+  "path": "src/lfx/tests/unit/services/settings/test_rsa_keys.py",
+  "lines": [
+   19
+  ],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 31,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "EC P-256 private key, test client key",
+  "repository": "yt-dlp/yt-dlp",
+  "commit": "484e9d210aa1133f5dd59c27276526089cdf71c2",
+  "path": "test/testdata/certificate/client.key",
+  "lines": [],
+  "scanner_algorithms": [
+   "EC P-256 private key (ECDH or ECDSA)"
+  ]
+ },
+ {
+  "id": 32,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "RSA-2048 key for test OIDC server",
+  "repository": "NousResearch/hermes-agent",
+  "commit": "5601d5b880629ceee86d3b1e53f530e5b8b118f3",
+  "path": "tests/gateway/fixtures/hosted_auth_probe.py",
+  "lines": [
+   154
+  ],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 33,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "RSA-2048 keygen in test fixtures",
+  "repository": "NousResearch/hermes-agent",
+  "commit": "5601d5b880629ceee86d3b1e53f530e5b8b118f3",
+  "path": "tests/plugins/dashboard_auth/test_self_hosted_provider.py",
+  "lines": [
+   59,
+   886
+  ],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 34,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "RSA-2048 keys for JWT validation test",
+  "repository": "langgenius/dify",
+  "commit": "e20644ed16fa33588988457270bdfbee076b07ac",
+  "path": "api/tests/unit_tests/core/human_input_v2/im_provider/test_ms_teams_adapter.py",
+  "lines": [
+   1753,
+   1754
+  ],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 35,
+  "fetched": true,
+  "real_qv": true,
+  "family": "Ed25519",
+  "context": "test-or-dev",
+  "note": "Ed25519 key generation in tests",
+  "repository": "Comfy-Org/ComfyUI",
+  "commit": "de699d5f3fe0152b516a6542982941bd95267da8",
+  "path": "tests-unit/governance_test/test_verify.py",
+  "lines": [
+   89,
+   141
+  ],
+  "scanner_algorithms": [
+   "Ed25519"
+  ]
+ },
+ {
+  "id": 36,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "RSA-2048 keys for OAuth assertion tests",
+  "repository": "langflow-ai/langflow",
+  "commit": "b9ba7fa3c00f41809ed0ba8e012e84b2f302e741",
+  "path": "src/backend/tests/unit/services/connection/test_oauth_providers.py",
+  "lines": [
+   296,
+   332,
+   363
+  ],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 37,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "production",
+  "note": "Generates RSA-2048 keypair for settings (JWT signing)",
+  "repository": "langflow-ai/langflow",
+  "commit": "b9ba7fa3c00f41809ed0ba8e012e84b2f302e741",
+  "path": "src/lfx/src/lfx/services/settings/utils.py",
+  "lines": [
+   77
+  ],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 38,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "RSA-2048 key fixture in test",
+  "repository": "NousResearch/hermes-agent",
+  "commit": "5601d5b880629ceee86d3b1e53f530e5b8b118f3",
+  "path": "tests/plugins/dashboard_auth/test_jwt_clock_skew_leeway.py",
+  "lines": [
+   50
+  ],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 39,
+  "fetched": true,
+  "real_qv": true,
+  "family": "mixed",
+  "context": "test-or-dev",
+  "note": "EC P-256, RSA-2048 and Ed25519 keys in JWT tests",
+  "repository": "Significant-Gravitas/AutoGPT",
+  "commit": "e4d7dee23e84a49a16044a880ffdcbb00fbe9a22",
+  "path": "autogpt_platform/autogpt_libs/autogpt_libs/auth/jwt_utils_test.py",
+  "lines": [
+   49,
+   428,
+   429
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256",
+   "RSA-2048",
+   "Ed25519",
+   "ECDSA-P384",
+   "RSA-3072"
+  ]
+ },
+ {
+  "id": 40,
+  "fetched": true,
+  "real_qv": true,
+  "family": "EC (unspecified)",
+  "context": "test-or-dev",
+  "note": "P-256 keys for VAPID / web-push (ECDSA/ECDH) in tests",
+  "repository": "Significant-Gravitas/AutoGPT",
+  "commit": "e4d7dee23e84a49a16044a880ffdcbb00fbe9a22",
+  "path": "autogpt_platform/backend/backend/data/push_sender_test.py",
+  "lines": [
+   426,
+   433
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 41,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "RSA-2048 key for test self-signed cert",
+  "repository": "NousResearch/hermes-agent",
+  "commit": "5601d5b880629ceee86d3b1e53f530e5b8b118f3",
+  "path": "tests/agent/test_ssl_verify.py",
+  "lines": [
+   216
+  ],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 42,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Embedded RSA PKCS8 private key and RSA keygen in test",
+  "repository": "langgenius/dify",
+  "commit": "e20644ed16fa33588988457270bdfbee076b07ac",
+  "path": "api/tests/unit_tests/services/test_knowledge_fs_capability.py",
+  "lines": [
+   40,
+   74
+  ],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 43,
+  "fetched": true,
+  "real_qv": true,
+  "family": "mixed",
+  "context": "test-or-dev",
+  "note": "RSA-2048 and EC P-256 keygen in tests",
+  "repository": "langflow-ai/langflow",
+  "commit": "b9ba7fa3c00f41809ed0ba8e012e84b2f302e741",
+  "path": "src/lfx/tests/unit/cli/test_serve_identity.py",
+  "lines": [
+   47,
+   58
+  ],
+  "scanner_algorithms": [
+   "RSA-2048",
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 44,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "P-256 key for ES256 in test",
+  "repository": "Significant-Gravitas/AutoGPT",
+  "commit": "e4d7dee23e84a49a16044a880ffdcbb00fbe9a22",
+  "path": "autogpt_platform/backend/backend/api/features/subscription_trial_routes_test.py",
+  "lines": [
+   388
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 45,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "P-256 key for ES256 JWK in test",
+  "repository": "Significant-Gravitas/AutoGPT",
+  "commit": "e4d7dee23e84a49a16044a880ffdcbb00fbe9a22",
+  "path": "autogpt_platform/autogpt_libs/autogpt_libs/auth/dependencies_test.py",
+  "lines": [
+   188
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 46,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "P-256 keys for ES256 tokens in test",
+  "repository": "Significant-Gravitas/AutoGPT",
+  "commit": "e4d7dee23e84a49a16044a880ffdcbb00fbe9a22",
+  "path": "autogpt_platform/backend/backend/api/utils/client_ip_test.py",
+  "lines": [
+   35,
+   74
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 47,
+  "fetched": true,
+  "real_qv": true,
+  "family": "EC (unspecified)",
+  "context": "production",
+  "note": "Generates P-256 key (likely VAPID) in runtime config",
+  "repository": "Significant-Gravitas/AutoGPT",
+  "commit": "e4d7dee23e84a49a16044a880ffdcbb00fbe9a22",
+  "path": "autogpt_platform/single-container/runtime_config.py",
+  "lines": [
+   996
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 48,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "CSR with EC P-256 key",
+  "repository": "yt-dlp/yt-dlp",
+  "commit": "484e9d210aa1133f5dd59c27276526089cdf71c2",
+  "path": "test/testdata/certificate/client.csr",
+  "lines": [],
+  "scanner_algorithms": [
+   "ECDSA-P-256"
+  ]
+ },
+ {
+  "id": 49,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "Test client certificate, ECDSA P-256",
+  "repository": "yt-dlp/yt-dlp",
+  "commit": "484e9d210aa1133f5dd59c27276526089cdf71c2",
+  "path": "test/testdata/certificate/client.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "ECDSA-P-256"
+  ]
+ },
+ {
+  "id": 50,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "P-256 key for ES256 JWKS in test",
+  "repository": "Significant-Gravitas/AutoGPT",
+  "commit": "e4d7dee23e84a49a16044a880ffdcbb00fbe9a22",
+  "path": "autogpt_platform/backend/backend/api/session_auth_test.py",
+  "lines": [
+   57
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 51,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "JKS with private key entry; cleartext cert RSA-2048",
+  "repository": "elastic/elasticsearch",
+  "commit": "0dd8e85ee1a567ed99703f01daaa7210db690047",
+  "path": "x-pack/plugin/core/src/test/resources/org/elasticsearch/xpack/security/transport/ssl/certs/simple/testnode-ip-only.jks",
+  "lines": [],
+  "scanner_algorithms": [
+   "JKS key protection",
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 52,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "localhost certificate, ECDSA P-256, test material",
+  "repository": "SeleniumHQ/selenium",
+  "commit": "4e6cf7eea9c860147dba2cfd54ead8195b5e622f",
+  "path": "common/certificates/localhost.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "ECDSA-P-256"
+  ]
+ },
+ {
+  "id": 53,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test transport CA certificate, RSA-2048",
+  "repository": "elastic/elasticsearch",
+  "commit": "0dd8e85ee1a567ed99703f01daaa7210db690047",
+  "path": "x-pack/plugin/security/qa/multi-cluster/src/javaRestTest/resources/ssl/transport-ca.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 54,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "JKS (pw secret) private key entry, RSA-4096",
+  "repository": "keycloak/keycloak",
+  "commit": "115dd2f4d407bd92f5a3982010078fc029d061ff",
+  "path": "testsuite/integration-arquillian/servers/auth-server/common/keystore/client-ca.jks",
+  "lines": [],
+  "scanner_algorithms": [
+   "JKS key protection",
+   "RSA-4096"
+  ]
+ },
+ {
+  "id": 55,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Unencrypted PKCS8 RSA-2048 private key, test",
+  "repository": "spring-projects/spring-boot",
+  "commit": "79499f0653fc3e0416565577f463e8e6f3a03781",
+  "path": "module/spring-boot-mail/src/dockerTest/resources/org/springframework/boot/mail/autoconfigure/ssl/test-client.key",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 56,
+  "fetched": true,
+  "real_qv": true,
+  "family": "hidden",
+  "context": "test-or-dev",
+  "note": "PKCS12 keystore with one private key entry; password unknown",
+  "repository": "elastic/elasticsearch",
+  "commit": "0dd8e85ee1a567ed99703f01daaa7210db690047",
+  "path": "x-pack/plugin/sql/qa/jdbc/src/javaRestTest/resources/test-node.jks",
+  "lines": [],
+  "scanner_algorithms": [
+   "3DES",
+   "RC2",
+   "private key (algorithm hidden by encryption)"
+  ]
+ },
+ {
+  "id": 57,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Bundle of 3 test certificates, RSA-2048",
+  "repository": "elastic/elasticsearch",
+  "commit": "0dd8e85ee1a567ed99703f01daaa7210db690047",
+  "path": "x-pack/plugin/security/src/test/resources/org/elasticsearch/xpack/security/authc/saml/saml-three-certs.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048",
+   "RSA-2048",
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 58,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "JKS (pw store123) with RSA-2048 private key and cert",
+  "repository": "keycloak/keycloak",
+  "commit": "115dd2f4d407bd92f5a3982010078fc029d061ff",
+  "path": "adapters/saml/core/src/test/resources/keystores/keystore.jks",
+  "lines": [],
+  "scanner_algorithms": [
+   "JKS key protection",
+   "RSA-2048",
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 59,
+  "fetched": true,
+  "real_qv": true,
+  "family": "hidden",
+  "context": "test-or-dev",
+  "note": "PKCS12 keystore with one private key entry; password unknown",
+  "repository": "elastic/elasticsearch",
+  "commit": "0dd8e85ee1a567ed99703f01daaa7210db690047",
+  "path": "x-pack/plugin/sql/qa/jdbc/src/javaRestTest/resources/test-client.jks",
+  "lines": [],
+  "scanner_algorithms": [
+   "3DES",
+   "RC2",
+   "private key (algorithm hidden by encryption)"
+  ]
+ },
+ {
+  "id": 60,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Signature.getInstance SHA256withRSA in QUIC test",
+  "repository": "netty/netty",
+  "commit": "0d91cbc7fd745b1ea69da8d9d7ec0f0a3ba2582e",
+  "path": "codec-native-quic/src/test/java/io/netty/handler/codec/quic/QuicChannelConnectTest.java",
+  "lines": [
+   1944
+  ],
+  "scanner_algorithms": [
+   "RSA signature"
+  ]
+ },
+ {
+  "id": 61,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "JKS (pw secret) with RSA-2048 private key",
+  "repository": "spring-projects/spring-boot",
+  "commit": "79499f0653fc3e0416565577f463e8e6f3a03781",
+  "path": "module/spring-boot-cloudfoundry/src/test/resources/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/reactive/test.jks",
+  "lines": [],
+  "scanner_algorithms": [
+   "JKS key protection",
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 62,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "SAML test certificate, ECDSA P-384",
+  "repository": "elastic/elasticsearch",
+  "commit": "0dd8e85ee1a567ed99703f01daaa7210db690047",
+  "path": "x-pack/plugin/security/src/test/resources/org/elasticsearch/xpack/security/authc/saml/saml_EC_384.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "ECDSA-P-384"
+  ]
+ },
+ {
+  "id": 63,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test node certificate, RSA-2048",
+  "repository": "elastic/elasticsearch",
+  "commit": "0dd8e85ee1a567ed99703f01daaa7210db690047",
+  "path": "x-pack/plugin/core/src/test/resources/org/elasticsearch/xpack/security/transport/ssl/certs/simple/nodes/ca-signed/n2.c5.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 64,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "SAML test certificate, RSA-2048",
+  "repository": "elastic/elasticsearch",
+  "commit": "0dd8e85ee1a567ed99703f01daaa7210db690047",
+  "path": "x-pack/plugin/security/src/test/resources/org/elasticsearch/xpack/security/authc/saml/saml.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 65,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test CA certificate, RSA-2048",
+  "repository": "elastic/elasticsearch",
+  "commit": "0dd8e85ee1a567ed99703f01daaa7210db690047",
+  "path": "x-pack/plugin/security/qa/multi-cluster/src/javaRestTest/resources/ssl/remote-cluster-ca.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 66,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Encrypted RSA PRIVATE KEY (PEM header), test PKI",
+  "repository": "keycloak/keycloak",
+  "commit": "115dd2f4d407bd92f5a3982010078fc029d061ff",
+  "path": "testsuite/integration-arquillian/servers/auth-server/common/pki/root/ca/intermediate/private/intermediate.key.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "AES-256-CBC",
+   "MD5",
+   "RSA"
+  ]
+ },
+ {
+  "id": 67,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test node certificate, RSA-2048",
+  "repository": "elastic/elasticsearch",
+  "commit": "0dd8e85ee1a567ed99703f01daaa7210db690047",
+  "path": "x-pack/plugin/core/src/test/resources/org/elasticsearch/xpack/security/transport/ssl/certs/simple/nodes/self-signed/n1.c5.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 68,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "KeyPairGenerator EC secp256r1 for mdoc test signing",
+  "repository": "keycloak/keycloak",
+  "commit": "115dd2f4d407bd92f5a3982010078fc029d061ff",
+  "path": "tests/base/src/test/java/org/keycloak/tests/oid4vc/MdocTestSigningKey.java",
+  "lines": [
+   60
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 69,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test node certificate, RSA-2048",
+  "repository": "elastic/elasticsearch",
+  "commit": "0dd8e85ee1a567ed99703f01daaa7210db690047",
+  "path": "x-pack/plugin/core/src/test/resources/org/elasticsearch/xpack/security/transport/ssl/certs/simple/nodes/self-signed/n1.c6.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 70,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Unencrypted PKCS8 RSA-1024 private key, test",
+  "repository": "apache/dubbo",
+  "commit": "c65865be42caae21e5e69d696c28853afa7e6486",
+  "path": "dubbo-common/src/test/resources/certs/key.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-1024"
+  ]
+ },
+ {
+  "id": 71,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test transport certificate, RSA-2048",
+  "repository": "elastic/elasticsearch",
+  "commit": "0dd8e85ee1a567ed99703f01daaa7210db690047",
+  "path": "x-pack/plugin/security/qa/basic-enable-security/src/javaRestTest/resources/ssl/transport.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 72,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Example k8s TLS Secret: RSA-4096 key and cert, operator test resource",
+  "repository": "keycloak/keycloak",
+  "commit": "115dd2f4d407bd92f5a3982010078fc029d061ff",
+  "path": "operator/src/test/resources/example-mtls-secret.yaml",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-4096"
+  ]
+ },
+ {
+  "id": 73,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test node certificate, RSA-2048",
+  "repository": "elastic/elasticsearch",
+  "commit": "0dd8e85ee1a567ed99703f01daaa7210db690047",
+  "path": "x-pack/plugin/core/src/test/resources/org/elasticsearch/xpack/security/transport/ssl/certs/simple/nodes/ca-signed/n4.c5.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 74,
+  "fetched": true,
+  "real_qv": true,
+  "family": "hidden",
+  "context": "test-or-dev",
+  "note": "PKCS12 keystore with one private key entry; password unknown",
+  "repository": "keycloak/keycloak",
+  "commit": "115dd2f4d407bd92f5a3982010078fc029d061ff",
+  "path": "quarkus/tests/integration/src/test/resources/server.keystore.pkcs12",
+  "lines": [],
+  "scanner_algorithms": [
+   "AES-256-CBC",
+   "private key (algorithm hidden by encryption)"
+  ]
+ },
+ {
+  "id": 75,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test client certificate, RSA-2048",
+  "repository": "spring-projects/spring-boot",
+  "commit": "79499f0653fc3e0416565577f463e8e6f3a03781",
+  "path": "module/spring-boot-mail/src/dockerTest/resources/org/springframework/boot/mail/autoconfigure/ssl/test-client.crt",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 76,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test fixture certificate chain, RSA-2048",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/fixtures/keys/agent6-cert.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048",
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 77,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test certificate, RSA-4096",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/fixtures/x509-escaping/alt-30-cert.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-4096"
+  ]
+ },
+ {
+  "id": 78,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Fake CNNIC root test certificate, RSA-2048",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/fixtures/keys/fake-cnnic-root-cert.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 79,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "RSA-OAEP encrypt/decrypt via WebCrypto",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/parallel/test-webcrypto-encrypt-decrypt.js",
+  "lines": [
+   19,
+   20,
+   26
+  ],
+  "scanner_algorithms": [
+   "RSA-OAEP",
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 80,
+  "fetched": true,
+  "real_qv": true,
+  "family": "mixed",
+  "context": "test-or-dev",
+  "note": "EC P-256 and RSA keygen, certificate verify",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/parallel/test-crypto-x509-errors.js",
+  "lines": [
+   18,
+   43,
+   47
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256",
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 81,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "vendored",
+  "note": "OpenSSL demo CSR, RSA-1024 (vendored openssl apps)",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "deps/openssl/openssl/apps/pca-req.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-1024"
+  ]
+ },
+ {
+  "id": 82,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "vendored",
+  "note": "Vendored OpenSSL RSA private-key decrypt (EVP_PKEY_RSA check)",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "deps/openssl/openssl/crypto/evp/p_dec.c",
+  "lines": [
+   27
+  ],
+  "scanner_algorithms": [
+   "RSA"
+  ]
+ },
+ {
+  "id": 83,
+  "fetched": true,
+  "real_qv": true,
+  "family": "EC (unspecified)",
+  "context": "test-or-dev",
+  "note": "generateKeyPair ec prime256v1",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/parallel/test-crypto-keygen-async-named-elliptic-curve.js",
+  "lines": [
+   20
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 84,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "RSA-PSS generateKey/importKey via WebCrypto",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/parallel/test-webcrypto-export-import.js",
+  "lines": [
+   371,
+   401,
+   405
+  ],
+  "scanner_algorithms": [
+   "RSA-PSS",
+   "ECDSA-P384"
+  ]
+ },
+ {
+  "id": 85,
+  "fetched": true,
+  "real_qv": true,
+  "family": "EC (unspecified)",
+  "context": "test-or-dev",
+  "note": "EC P-256 public key, test fixture",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/fixtures/keys/ec_p256_public.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "ECDSA-P-256"
+  ]
+ },
+ {
+  "id": 86,
+  "fetched": true,
+  "real_qv": true,
+  "family": "DH",
+  "context": "test-or-dev",
+  "note": "createDiffieHellman key agreement test",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/parallel/test-crypto-dh.js",
+  "lines": [
+   17,
+   19,
+   33
+  ],
+  "scanner_algorithms": [
+   "Diffie-Hellman",
+   "AES-128-ECB"
+  ]
+ },
+ {
+  "id": 87,
+  "fetched": true,
+  "real_qv": true,
+  "family": "ECDSA",
+  "context": "test-or-dev",
+  "note": "Test CA certificate, ECDSA P-256",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/fixtures/keys/ca6-cert.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "ECDSA-P-256"
+  ]
+ },
+ {
+  "id": 88,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test certificate, RSA-4096",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/fixtures/x509-escaping/alt-16-cert.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-4096"
+  ]
+ },
+ {
+  "id": 89,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "RSA-2048 private key, test fixture",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/fixtures/keys/agent7-key.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 90,
+  "fetched": true,
+  "real_qv": "unclear",
+  "family": "mixed",
+  "context": "vendored",
+  "note": "Vendored openssl app prints key/sig type names; diagnostic, not a crypto operation",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "deps/openssl/openssl/apps/lib/s_cb.c",
+  "lines": [
+   238,
+   247,
+   426
+  ],
+  "scanner_algorithms": [
+   "RSA",
+   "ECDSA"
+  ]
+ },
+ {
+  "id": 91,
+  "fetched": true,
+  "real_qv": true,
+  "family": "DH",
+  "context": "test-or-dev",
+  "note": "createDiffieHellman in secure-heap test",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/parallel/test-crypto-secure-heap.js",
+  "lines": [
+   49,
+   51
+  ],
+  "scanner_algorithms": [
+   "Diffie-Hellman"
+  ]
+ },
+ {
+  "id": 92,
+  "fetched": true,
+  "real_qv": true,
+  "family": "DH",
+  "context": "test-or-dev",
+  "note": "getDiffieHellman modp14 / createDiffieHellman; lines 49/51 themselves are AES",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "benchmark/crypto/class-construction.js",
+  "lines": [
+   11,
+   49,
+   51
+  ],
+  "scanner_algorithms": [
+   "Diffie-Hellman",
+   "AES-256-CTR",
+   "ECDH-P256"
+  ]
+ },
+ {
+  "id": 93,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Unencrypted PKCS8 RSA-2048 private key, e2e test",
+  "repository": "vercel/next.js",
+  "commit": "f0efc31e164cd41737740eaeb962ab1e4e62b61a",
+  "path": "test/e2e/cli/certificates/localhost-key.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 94,
+  "fetched": true,
+  "real_qv": true,
+  "family": "DSA",
+  "context": "test-or-dev",
+  "note": "generateKeyPairSync dsa (expected to throw on bad encoding)",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/parallel/test-crypto-keygen-invalid-parameter-encoding-dsa.js",
+  "lines": [
+   22
+  ],
+  "scanner_algorithms": [
+   "DSA-1024"
+  ]
+ },
+ {
+  "id": 95,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test fixture certificate, RSA-2048",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/fixtures/keys/agent5-cert.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 96,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "RSA-PSS WebCrypto algorithm in e2e test middleware",
+  "repository": "vercel/next.js",
+  "commit": "f0efc31e164cd41737740eaeb962ab1e4e62b61a",
+  "path": "test/e2e/middleware-general/app/middleware-node.js",
+  "lines": [
+   162
+  ],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 97,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "Test fixture loopback certificate, RSA-2048",
+  "repository": "Ebony-Vinyl/dsh-our-free-model",
+  "commit": "913ed9e5ee3839ea5095d01d117fb847f75b9a6c",
+  "path": "test-fixtures/transport/loopback-cert.pem",
+  "lines": [],
+  "scanner_algorithms": [
+   "RSA-2048"
+  ]
+ },
+ {
+  "id": 98,
+  "fetched": true,
+  "real_qv": "unclear",
+  "family": "mixed",
+  "context": "test-or-dev",
+  "note": "Benchmark: ECDSA/RSA-PSS dicts for WebIDL normalization, little/no real crypto",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "benchmark/misc/webcrypto-webidl.js",
+  "lines": [
+   40,
+   77,
+   130
+  ],
+  "scanner_algorithms": [
+   "ECDSA",
+   "RSA-2048",
+   "RSA signature"
+  ]
+ },
+ {
+  "id": 99,
+  "fetched": true,
+  "real_qv": true,
+  "family": "EC (unspecified)",
+  "context": "test-or-dev",
+  "note": "generateKeyPair ec prime256v1 explicit params",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/parallel/test-crypto-keygen-async-explicit-elliptic-curve-encrypted.js.js",
+  "lines": [
+   26
+  ],
+  "scanner_algorithms": [
+   "ECDSA-P256"
+  ]
+ },
+ {
+  "id": 100,
+  "fetched": true,
+  "real_qv": true,
+  "family": "RSA",
+  "context": "test-or-dev",
+  "note": "generateKeyPair rsa in test",
+  "repository": "nodejs/node",
+  "commit": "fcd9b9261b1d92b7c78ee4815388cafb8b523424",
+  "path": "test/parallel/test-crypto-keygen-key-object-without-encoding.js",
+  "lines": [
+   20,
+   39
+  ],
+  "scanner_algorithms": [
+   "RSA"
+  ]
+ }
+]
