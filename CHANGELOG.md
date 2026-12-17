@@ -2,7 +2,10 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.7.7
+
+A detection fix: legacy encrypted PEM keys are named and counted as
+quantum-vulnerable.
 
 ### Fixed
 
