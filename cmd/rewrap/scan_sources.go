@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/cloudauth"
 	"github.com/miteshpant/rewrap/pkg/cloudscan"
 	"github.com/miteshpant/rewrap/pkg/k8sscan"
 	"github.com/miteshpant/rewrap/pkg/netscan"
@@ -21,8 +22,6 @@ import (
 // otherCommand names the command that scans a source type scan --sources
 // does not handle yet.
 var otherCommand = map[string]string{
-	sources.TypeAzure:   "azure",
-	sources.TypeGCP:     "gcp",
 	sources.TypeImage:   "libs",
 	sources.TypeWindows: "windows",
 }
@@ -99,6 +98,12 @@ func scanSources(ctx context.Context, path string, opts scan.Options, workers, m
 				continue
 			}
 			merge(all, cloudscan.ScanAWS(ctx, regs, opts), s, "")
+		case sources.TypeAzure:
+			merge(all, cloudscan.ScanAzure(ctx, cloudscan.AzureConfig{Subscriptions: []string{strings.TrimPrefix(s.Location, "azure://")},
+				ARMToken: cloudauth.AzureManagementToken, VaultToken: cloudauth.AzureDefaultToken}, opts), s, "")
+		case sources.TypeGCP:
+			merge(all, cloudscan.ScanGCP(ctx, cloudscan.GCPConfig{Projects: []string{strings.TrimPrefix(s.Location, "gcp://")},
+				Token: cloudauth.GCPDefaultToken}, opts), s, "")
 		case sources.TypeK8s:
 			if s.Credential != "" {
 				all.AddError(name + ": not scanned: Kubernetes sources use the kubeconfig's own credentials; remove credential")

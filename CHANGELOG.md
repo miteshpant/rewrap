@@ -25,8 +25,11 @@ All notable changes to Rewrap. Dates are release dates.
   Organization (assuming a read-only role in member accounts), with its S3
   buckets, RDS and Aurora PostgreSQL/MySQL endpoints, and the TLS host
   names of load balancers, API Gateway domains and CloudFront; `--dns`
-  adds every Route 53 record name. `scan --sources` now also scans `k8s`,
-  `logs` and `aws` sources (through the same role), and checks a
+  adds every Route 53 record name. `--azure` and `--gcp` add every
+  subscription or project (or those under a management group, organization
+  or folder) with their PostgreSQL and MySQL servers and Azure web app
+  names. `scan --sources` now also scans `k8s`, `logs`, `aws`, `azure` and
+  `gcp` sources (through the same role), and checks a
   database's connection TLS even when it has no credential yet.
 - **Source lists** ([spec/SOURCES-v1.md](spec/SOURCES-v1.md), `pkg/sources`):
   an open JSON format saying what to scan, with references to secrets

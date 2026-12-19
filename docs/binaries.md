@@ -6,7 +6,7 @@ deploy the part that holds keys to fewer machines.
 
 | Binary | What it does | What it may touch |
 | --- | --- | --- |
-| `rewrap-finder` | Lists what should be scanned, as a source list: AWS accounts, Kubernetes contexts, servers seen in traffic logs, and what a CMDB export names | Reads the records it is pointed at. Writes its source list. Connects to nothing it lists. |
+| `rewrap-finder` | Lists what should be scanned, as a source list: AWS, Azure and Google Cloud accounts, Kubernetes contexts, servers seen in traffic logs, and what a CMDB export names | Reads the records it is pointed at. Writes its source list. Connects to nothing it lists. |
 | `rewrap-scanner` | Finds and rates cryptography: files and S3, databases, code, TLS and SSH endpoints, cloud accounts, Kubernetes, Windows, traffic logs, libraries in software | Reads only. Writes its own report. Holds no keys. |
 | `rewrap-remediator` | Upgrades it: re-encrypts files, reissues certificates, prints server settings, signs | The keys you give it, and write access to what it upgrades |
 | `rewrap` | Every command of the others, plus planning (`board`, `owners`, `tickets`), `up`, `demo` and `index` | Everything above |
@@ -166,6 +166,29 @@ The scanner uses the same role for the account's `aws` sources. A database
 found this way has no user or password in its location; until a credential
 reference is added, the scanner still checks its connection's TLS, which
 needs none.
+
+### Azure and Google Cloud
+
+```bash
+rewrap-finder discover --azure-management-group corp --gcp-parent organizations/123456 -o sources.json
+```
+
+`--azure` adds every subscription the identity can read (or those under
+`--azure-management-group`, or `--azure-subscription`), each as an `azure`
+source the scanner reads for Key Vaults and Application Gateways, plus every
+PostgreSQL and MySQL flexible server and every web app host name. It needs
+Reader on the subscriptions or the management group; the token comes from
+`AZURE_MANAGEMENT_TOKEN` or the machine's managed identity.
+
+`--gcp` adds every active project the identity can read (or those under
+`--gcp-parent organizations/ID` or `folders/ID`, or `--gcp-project`), each
+as a `gcp` source the scanner reads for Cloud KMS and SSL policies, plus the
+address of every Cloud SQL PostgreSQL and MySQL instance. It needs
+`roles/browser` on the organization or folder and `roles/cloudsql.viewer`;
+the token comes from `GOOGLE_OAUTH_ACCESS_TOKEN` or the metadata server.
+
+Azure storage accounts and Cloud Storage buckets are counted in a note, not
+listed: the scanner does not read Azure Blob or Google Cloud Storage yet.
 
 ## Scanning a source list
 

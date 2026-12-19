@@ -95,3 +95,40 @@ func MetadataToken(ctx context.Context, url string, headers map[string]string) (
 	tokenCache[url] = cachedToken{v.AccessToken, time.Now().Add(ttl)}
 	return v.AccessToken, nil
 }
+
+// GetJSON GETs url with a bearer token from token and decodes the JSON
+// response into out. Error bodies are cut to 200 characters.
+func GetJSON(ctx context.Context, c *http.Client, url string, token func(context.Context) (string, error), out any) error {
+	if c == nil {
+		c = http.DefaultClient
+	}
+	tok, err := token(ctx)
+	if err != nil {
+		return fmt.Errorf("token: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode/100 != 2 {
+		msg := strings.TrimSpace(string(body))
+		if len(msg) > 200 {
+			msg = msg[:200] + "…"
+		}
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, msg)
+	}
+	return json.Unmarshal(body, out)
+}

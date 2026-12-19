@@ -37,13 +37,21 @@ func cmdDiscover(e *env, args []string) error {
 	fs.Var(&awsAccounts, "aws-account", "AWS account ID to add (repeatable; default: all)")
 	fs.Var(&awsRegions, "aws-region", "AWS region to cover (repeatable; default: every enabled region)")
 	dns := fs.Bool("dns", false, "also add every Route 53 record name as a TLS endpoint (with --aws)")
+	azureOn := fs.Bool("azure", false, "add every Azure subscription the identity can read, with its databases and web apps (read-only; token from AZURE_MANAGEMENT_TOKEN or managed identity; access: "+finder.AzurePermissions+")")
+	azureMG := fs.String("azure-management-group", "", "only the subscriptions under this management group (implies --azure)")
+	var azureSubs multiFlag
+	fs.Var(&azureSubs, "azure-subscription", "Azure subscription ID to add (repeatable; implies --azure)")
+	gcpOn := fs.Bool("gcp", false, "add every Google Cloud project the identity can read, with its Cloud SQL instances (read-only; token from GOOGLE_OAUTH_ACCESS_TOKEN or the metadata server; access: "+finder.GCPPermissions+")")
+	gcpParent := fs.String("gcp-parent", "", "only the projects under organizations/ID or folders/ID (implies --gcp)")
+	var gcpProjects multiFlag
+	fs.Var(&gcpProjects, "gcp-project", "Google Cloud project ID to add (repeatable; implies --gcp)")
 	out := fs.String("o", "", "write the source list to this file (default stdout)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 0 {
-		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes, --traffic, --cmdb or --aws"}
+		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes, --traffic, --cmdb, --aws, --azure or --gcp"}
 	}
 	f := finder.New()
 	ran := false
@@ -85,8 +93,20 @@ func cmdDiscover(e *env, args []string) error {
 			return err
 		}
 	}
+	if *azureOn || *azureMG != "" || len(azureSubs) > 0 {
+		ran = true
+		if err := f.Azure(e.ctx, finder.AzureOptions{ManagementGroup: *azureMG, Subscriptions: azureSubs}); err != nil {
+			return err
+		}
+	}
+	if *gcpOn || *gcpParent != "" || len(gcpProjects) > 0 {
+		ran = true
+		if err := f.GCP(e.ctx, finder.GCPOptions{Parent: *gcpParent, Projects: gcpProjects}); err != nil {
+			return err
+		}
+	}
 	if !ran {
-		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes, --traffic, --cmdb or --aws"}
+		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes, --traffic, --cmdb, --aws, --azure or --gcp"}
 	}
 	return writeSources(e, f, *out)
 }

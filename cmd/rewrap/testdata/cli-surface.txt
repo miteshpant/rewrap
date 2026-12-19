@@ -62,9 +62,15 @@ rewrap discover -aws-account
 rewrap discover -aws-organization
 rewrap discover -aws-region
 rewrap discover -aws-role
+rewrap discover -azure
+rewrap discover -azure-management-group
+rewrap discover -azure-subscription
 rewrap discover -cmdb
 rewrap discover -context
 rewrap discover -dns
+rewrap discover -gcp
+rewrap discover -gcp-parent
+rewrap discover -gcp-project
 rewrap discover -host-ports
 rewrap discover -kubeconfig
 rewrap discover -kubernetes

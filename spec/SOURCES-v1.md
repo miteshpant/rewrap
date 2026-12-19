@@ -54,8 +54,8 @@ value after the first, and documents over 64 MiB.
 | `tls` | `tls://host:port`, `https://host` or `host:port` | yes |
 | `ssh` | `ssh://host:port` | yes |
 | `aws` | `aws://account/region` (the `role-arn` label names a read-only role to assume in another account) | yes |
-| `azure` | `azure://subscription` | no: `azure` |
-| `gcp` | `gcp://project` | no: `gcp` |
+| `azure` | `azure://subscription` | yes |
+| `gcp` | `gcp://project` | yes |
 | `k8s` | `k8s://<kubeconfig context>` (the name as written, `:` and `/` included; the `kubeconfig` label names the file) | yes |
 | `logs` | a local file or folder of Zeek or firewall TLS logs | yes |
 | `image` | a `docker save` archive or root filesystem | no: `libs` |
