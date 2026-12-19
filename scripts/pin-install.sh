@@ -12,8 +12,10 @@ out=${3:?usage: pin-install.sh VERSION SHA256SUMS OUT}
 src="$(cd "$(dirname "$0")/.." && pwd)/install.sh"
 
 # Only the Linux and macOS archives, one "<sha256>  <file>" per line.
-pinned=$(grep -E "^[0-9a-f]{64}  rewrap_${version#v}_(linux|darwin)_(amd64|arm64)\.tar\.gz$" "$sums" || true)
-[ "$(printf '%s\n' "$pinned" | grep -c .)" -eq 4 ] || { echo "expected 4 Linux and macOS archives in $sums" >&2; exit 1; }
+pinned=$(grep -E "^[0-9a-f]{64}  rewrap(-finder|-scanner|-remediator)?_${version#v}_(linux|darwin)_(amd64|arm64)\.tar\.gz$" "$sums" || true)
+n=$(printf '%s\n' "$pinned" | grep -c .)
+# 4 archives (rewrap) before the split binaries, 16 since.
+[ "$n" -eq 4 ] || [ "$n" -eq 16 ] || { echo "expected 4 or 16 Linux and macOS archives in $sums, found $n" >&2; exit 1; }
 
 grep -q '^PINNED_VERSION=""$' "$src" && grep -q '^PINNED_SUMS=""$' "$src" \
   || { echo "install.sh has no empty PINNED_VERSION and PINNED_SUMS lines" >&2; exit 1; }

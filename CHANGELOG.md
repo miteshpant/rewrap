@@ -2,6 +2,89 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+### Added
+
+- **Separate binaries** ([docs/binaries.md](docs/binaries.md)). `rewrap-scanner`
+  is read-only: it finds and rates cryptography and holds no keys.
+  `rewrap-remediator` holds keys and makes changes. `rewrap` keeps every
+  command, so nothing existing changes. Each release adds a signed,
+  reproducible archive per binary and platform. CI fails if the scanner
+  links code that changes data, reissues certificates, manages keys or
+  writes tickets (`make split`, `scripts/check-split.sh`); in the scanner,
+  `misuse` reports and never rewrites code.
+- **rewrap-finder**: `discover` writes a source list from records an
+  organization already keeps. `--kubernetes` adds every kubeconfig
+  context; `--traffic` adds every TLS and SSH server seen in Zeek or
+  firewall logs (PAN-OS included) and the logs themselves; `--cmdb` adds
+  the hosts, buckets and databases a CMDB export names, with their
+  application and owner. A source found more than once is listed once,
+  with every discovery in `found_by`. It connects to nothing it lists.
+  `--aws` / `--aws-organization` add every account and region of an AWS
+  Organization (assuming a read-only role in member accounts), with its S3
+  buckets, RDS and Aurora PostgreSQL/MySQL endpoints, and the TLS host
+  names of load balancers, API Gateway domains and CloudFront; `--dns`
+  adds every Route 53 record name. `--azure` and `--gcp` add every
+  subscription or project (or those under a management group, organization
+  or folder) with their PostgreSQL and MySQL servers and Azure web app
+  names. `--range CIDR` probes IP ranges for TLS and SSH services nobody
+  listed: opt-in, rate-limited, TCP connect only, and capped in size.
+  `--ct-domain` adds every name in public certificate transparency logs;
+  `--from-scan` adds the host names of certificates an earlier scan found.
+  `reconcile --cmdb` compares a source list with the CMDB: coverage, what
+  the CMDB lacks (shadow IT) and what nothing found. Certificate findings
+  now carry their host names in a `dns_names` label. `assign --agents`
+  splits a source list into one list per agent by labels and types, and
+  agents read locally installed lists (`source_lists` in `agent.json`), so
+  routing never lets the server widen what an agent touches. `--path` adds a
+  local folder or share. The install script takes `REWRAP_BINARY` to install
+  any of the binaries. On the web UI's Jobs page, Migrate is greyed out for
+  scan-only agents. `scan
+  --sources` now also scans `k8s`, `logs`, `aws`, `azure` and
+  `gcp` sources (through the same role), and checks a
+  database's connection TLS even when it has no credential yet.
+- **Source lists** ([spec/SOURCES-v1.md](spec/SOURCES-v1.md), `pkg/sources`):
+  an open JSON format saying what to scan, with references to secrets
+  (`env:NAME`, `file:/path`) and never the secrets themselves. `scan
+  --sources list.json` scans every source in one run, labels findings with
+  the source's id and system, and lists any source it did not scan.
+
+### Improved detection
+
+Gaps found by the 100-project study, closed. Rerun on the same 100
+projects: 94.4% of known crypto call sites found, up from 81%
+(research/oss-pq-readiness-2026-12).
+
+- **Node.js:** `publicEncrypt`, `privateDecrypt`, `privateEncrypt` and
+  `publicDecrypt` (RSA); `createSign` and `createVerify` (an RSA, ECDSA or
+  DSA signature, named precisely when the algorithm string says so); the
+  one-shot `crypto.sign` and `crypto.verify`.
+- **Key types set at run time:** `generateKeyPair(type)` in Node and
+  `KeyPairGenerator.getInstance(algorithm)` in Java, when the algorithm is a
+  variable, are reported as "key pair (algorithm set at run time)" (medium,
+  not counted as quantum-vulnerable) instead of being skipped; a constant
+  such as `KeyType.EC` is read as its algorithm.
+- **Wrappers:** a project's own `generateKeyPair()` and `genKeyPair()`
+  calls in Java; jose's `generateKeyPair("ES256")` and other JWS/JWE names;
+  Signal-protocol `Curve.generateKeyPair()` (X25519); Hutool
+  (`SecureUtil.generateKeyPair`, `SecureUtil.rsa`, `new RSA`, `SecureUtil.sign`,
+  SM2); Bouncy Castle's lightweight API (`RSAKeyPairGenerator`, `RSAEngine`,
+  `ECDSASigner`, `ECKeyPairGenerator`, `Ed25519Signer`, `DSASigner`,
+  `X25519Agreement` and others).
+- **Go:** calls through the standard library's own implementation packages
+  (`crypto/internal/fips140/...`) and `golang.org/x/crypto` copies of
+  `ed25519` and friends.
+- **Test code:** findings in test code and test data carry a
+  `test_code: yes` label, by Go, Java, Python and JavaScript naming
+  conventions. They are still reported: test keys leak and get copied.
+
+### Changed
+
+- The cloud token helpers used by the read-only Azure and Google Cloud
+  inventories moved to `pkg/cloudauth`; `pkg/kms` keeps its functions as
+  thin wrappers, so existing callers are unaffected.
+
 ## v0.7.7
 
 A detection fix: legacy encrypted PEM keys are named and counted as

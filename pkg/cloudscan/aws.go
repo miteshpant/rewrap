@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/acm"
 	acmtypes "github.com/aws/aws-sdk-go-v2/service/acm/types"
 	apigw "github.com/aws/aws-sdk-go-v2/service/apigateway"
@@ -21,6 +22,7 @@ import (
 	elbtypes "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -70,11 +72,33 @@ type AWSRegion struct {
 // NewAWS builds clients for the given regions from the default credential
 // chain (environment, profile, SSO, instance role).
 func NewAWS(ctx context.Context, regions []string) ([]AWSRegion, error) {
+	return NewAWSWithRole(ctx, regions, "")
+}
+
+// NewAWSWithRole is NewAWS in another account: the default credentials
+// assume roleARN (a read-only role) first. An empty roleARN uses the
+// default credentials as they are.
+func NewAWSWithRole(ctx context.Context, regions []string, roleARN string) ([]AWSRegion, error) {
+	base, err := config.LoadDefaultConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var creds aws.CredentialsProvider
+	if roleARN != "" {
+		stsCfg := base.Copy()
+		if stsCfg.Region == "" {
+			stsCfg.Region = "us-east-1"
+		}
+		creds = aws.NewCredentialsCache(stscreds.NewAssumeRoleProvider(sts.NewFromConfig(stsCfg), roleARN, func(o *stscreds.AssumeRoleOptions) {
+			o.RoleSessionName = "rewrap-scanner"
+		}))
+	}
 	var out []AWSRegion
 	for _, r := range regions {
-		cfg, err := config.LoadDefaultConfig(ctx, config.WithRegion(r))
-		if err != nil {
-			return nil, err
+		cfg := base.Copy()
+		cfg.Region = r
+		if creds != nil {
+			cfg.Credentials = creds
 		}
 		reg := AWSRegion{Region: r, KMS: kms.NewFromConfig(cfg), ACM: acm.NewFromConfig(cfg), ELB: elb.NewFromConfig(cfg),
 			CLB: clb.NewFromConfig(cfg), APIGateway: apigw.NewFromConfig(cfg), APIGatewayV2: apigw2.NewFromConfig(cfg)}

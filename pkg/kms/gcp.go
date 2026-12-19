@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"os"
 	"strings"
 
+	"github.com/miteshpant/rewrap/pkg/cloudauth"
 	"github.com/miteshpant/rewrap/pkg/rwp"
 )
 
@@ -30,15 +30,6 @@ func NewGCP(c GCPConfig) (*GCP, error) {
 		return nil, errors.New("gcp kms: key_name is required")
 	}
 	return &GCP{KeyName: c.KeyName, Endpoint: c.Endpoint, Token: GCPDefaultToken}, nil
-}
-
-// GCPDefaultToken reads GOOGLE_OAUTH_ACCESS_TOKEN or asks the GCE metadata server.
-func GCPDefaultToken(ctx context.Context) (string, error) {
-	if t := os.Getenv("GOOGLE_OAUTH_ACCESS_TOKEN"); t != "" {
-		return t, nil
-	}
-	return cachedMetadataToken(ctx, "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
-		map[string]string{"Metadata-Flavor": "Google"})
 }
 
 // Type implements Provider.
@@ -91,3 +82,6 @@ func (g *GCP) Unwrap(r rwp.Recipient) ([]byte, error) {
 	}
 	return base64.StdEncoding.DecodeString(out.Plaintext)
 }
+
+// GCPDefaultToken reads GOOGLE_OAUTH_ACCESS_TOKEN or asks the GCE metadata server.
+func GCPDefaultToken(ctx context.Context) (string, error) { return cloudauth.GCPDefaultToken(ctx) }

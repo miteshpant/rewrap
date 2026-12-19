@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Runs docs/demo-guide.md steps 2-10 and 12 (everything that needs no
+# Runs docs/demo-guide.md steps 2-10, 12 and 13 (everything that needs no
 # internet, Docker or cluster) in a temporary home, so the guide's commands
-# and the results it promises stay true release after release.
+# and the results it promises stay true release after release. Step 13 runs
+# when the folder holding rewrap also holds rewrap-finder, rewrap-scanner
+# and rewrap-remediator (make build).
 #   scripts/test-demo-guide.sh <rewrap binary>
 set -euo pipefail
 rewrap=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -9,6 +11,10 @@ src=$(cd "$(dirname "$0")/.." && pwd)
 export HOME=$(mktemp -d)
 trap 'rm -rf "$HOME"' EXIT
 bin="$HOME/bin"; mkdir -p "$bin"; ln -s "$rewrap" "$bin/rewrap"; export PATH="$bin:$PATH"
+split=yes
+for b in rewrap-finder rewrap-scanner rewrap-remediator; do
+  if [ -x "$(dirname "$rewrap")/$b" ]; then ln -s "$(dirname "$rewrap")/$b" "$bin/$b"; else split=""; fi
+done
 fail() { echo "FAIL: $*"; exit 1; }
 has() { grep -q -- "$2" <<<"$1" || fail "$3: expected \"$2\""; }
 
@@ -64,8 +70,28 @@ rewrap keygen --scheme Ed25519MLDSA65 --label demo >/dev/null
 rewrap sign data/docs/README.txt >/dev/null
 has "$(rewrap verify --require-pq data/docs/README.txt.rws data/docs/README.txt)" "post-quantum" "step 12"
 
+# 13. Three binaries.
+if [ -n "$split" ]; then
+  mkdir -p split && (cd split && rewrap demo . >/dev/null)
+  has "$(rewrap-finder discover --path split/data -o sources.json 2>&1)" "Found 1 source: path 1" "step 13 discover"
+  out=$(rewrap-scanner scan --sources sources.json); has "$out" "OpenPGP message" "step 13 scan"
+  b13=$(sed -n 's/^Exposure score: \([0-9]*\).*/\1/p' <<<"$out")
+  has "$(rewrap-scanner migrate split/data 2>&1 || true)" 'unknown command "migrate"' "step 13 boundary"
+  rewrap-remediator plan split/data --keyring split/keys/keyring.json --pgp-key split/keys/pgp-private.asc >/dev/null
+  has "$(rewrap-remediator migrate split/data --keyring split/keys/keyring.json --pgp-key split/keys/pgp-private.asc --yes)" "5 done" "step 13 migrate"
+  a13=$(rewrap-scanner scan --sources sources.json | sed -n 's/^Exposure score: \([0-9]*\).*/\1/p')
+  [ "$a13" -gt "$b13" ] || fail "step 13: score $b13 -> $a13 did not rise"
+  printf 'Application,Owner,Host name\nCustomer portal,Ana Ruiz,fw.example.com\nLegacy site,Tom Becker,old.example.com\nHR,Priya Shah,hr.example.com\n' > cmdb.csv
+  rewrap-finder discover --traffic kit/pkg/netscan/testdata/traffic --cmdb cmdb.csv -o found.json 2>/dev/null
+  out=$(rewrap-finder reconcile --cmdb cmdb.csv found.json); has "$out" "coverage 67%" "step 13 reconcile"; has "$out" "host:hr.example.com" "step 13 reconcile"
+else
+  echo "step 13 skipped: build rewrap-finder, rewrap-scanner and rewrap-remediator next to rewrap (make build)"
+fi
+
 # The guide's commands, as written, are the ones run here.
-for c in "rewrap demo ." "rewrap scan data -o report.html" "rewrap migrate zipdemo --policy zip-aes256 --zip-password-file zip-password.txt --yes" \
+for c in "rewrap demo ." "rewrap scan data -o report.html" "rewrap-finder discover --path split/data -o sources.json" \
+         "rewrap-scanner scan --sources sources.json" "rewrap-remediator migrate split/data --keyring split/keys/keyring.json --pgp-key split/keys/pgp-private.asc --yes" \
+         "rewrap-finder reconcile --cmdb cmdb.csv found.json" "rewrap migrate zipdemo --policy zip-aes256 --zip-password-file zip-password.txt --yes" \
          "rewrap migrate maildemo --policy cms-pq --cms-key old-mail.key --cms-key pq-mail.key --cms-recipient pq-mail.pub --yes" \
          "rewrap windows --no-stores --templates kit/pkg/winstore/testdata/templates.ldf" "rewrap traffic kit/pkg/netscan/testdata/traffic -o traffic.html"; do
   grep -qF -- "$c" "$src/docs/demo-guide.md" || fail "docs/demo-guide.md no longer shows: $c"

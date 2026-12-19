@@ -1,6 +1,10 @@
 rewrap age
 rewrap age keygen -classical
 rewrap age keygen -o
+rewrap assign
+rewrap assign -agents
+rewrap assign -all
+rewrap assign -dir
 rewrap aws
 rewrap aws -fail-on
 rewrap aws -format
@@ -56,6 +60,33 @@ rewrap decrypt -o
 rewrap decrypt -policies
 rewrap demo
 rewrap demo -upload
+rewrap discover
+rewrap discover -aws
+rewrap discover -aws-account
+rewrap discover -aws-organization
+rewrap discover -aws-region
+rewrap discover -aws-role
+rewrap discover -azure
+rewrap discover -azure-management-group
+rewrap discover -azure-subscription
+rewrap discover -cmdb
+rewrap discover -context
+rewrap discover -ct-domain
+rewrap discover -dns
+rewrap discover -from-scan
+rewrap discover -gcp
+rewrap discover -gcp-parent
+rewrap discover -gcp-project
+rewrap discover -host-ports
+rewrap discover -kubeconfig
+rewrap discover -kubernetes
+rewrap discover -max-hosts
+rewrap discover -o
+rewrap discover -path
+rewrap discover -range
+rewrap discover -range-ports
+rewrap discover -rate
+rewrap discover -traffic
 rewrap encrypt
 rewrap encrypt -keyring
 rewrap encrypt -kms-config
@@ -182,6 +213,9 @@ rewrap policies -kms-config
 rewrap policies -policies
 rewrap pqcheck
 rewrap pqcheck -json
+rewrap reconcile
+rewrap reconcile -cmdb
+rewrap reconcile -o
 rewrap remediate
 rewrap remediate -json
 rewrap report
@@ -200,6 +234,7 @@ rewrap scan -o
 rewrap scan -policies
 rewrap scan -secrecy-years
 rewrap scan -shallow
+rewrap scan -sources
 rewrap scan -target
 rewrap scan -targets
 rewrap scan -workers

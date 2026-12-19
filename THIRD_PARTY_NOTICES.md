@@ -15,31 +15,35 @@ notice MPL-2.0 requires for its Source Code Form.
 | `filippo.io/edwards25519` | v1.2.0 | BSD-3-Clause |
 | `filippo.io/hpke` | v0.4.0 | BSD-3-Clause |
 | `github.com/ProtonMail/go-crypto` | v1.5.2 | BSD-3-Clause |
-| `github.com/aws/aws-sdk-go-v2` | v1.49.0 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2` | v1.51.1 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream` | v1.7.29 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/config` | v1.33.26 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/credentials` | v1.21.7 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/feature/ec2/imds` | v1.20.12 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/internal/configsources` | v1.5.15 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2` | v2.8.15 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/internal/v4a` | v1.5.15 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/credentials` | v1.22.2 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/feature/ec2/imds` | v1.20.16 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/internal/configsources` | v1.5.19 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2` | v2.8.19 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/internal/v4a` | v1.5.19 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/acm` | v1.53.1 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/apigateway` | v1.53.3 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/apigatewayv2` | v1.46.12 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/cloudfront` | v1.78.3 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/ec2` | v1.356.1 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing` | v1.42.3 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2` | v1.65.3 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding` | v1.13.27 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding` | v1.13.31 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/internal/checksum` | v1.11.16 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url` | v1.14.15 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url` | v1.14.19 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/internal/s3shared` | v1.20.15 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/kms` | v1.63.3 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/organizations` | v1.66.2 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/rds` | v1.139.1 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/route53` | v1.76.1 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/s3` | v1.117.1 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/signin` | v1.14.3 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/sso` | v1.39.8 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/ssooidc` | v1.44.8 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/sts` | v1.54.0 | Apache-2.0 |
-| `github.com/aws/smithy-go` | v1.28.11 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/signin` | v1.16.2 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/sso` | v1.41.2 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/ssooidc` | v1.46.2 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/sts` | v1.57.2 | Apache-2.0 |
+| `github.com/aws/smithy-go` | v1.31.2 | Apache-2.0 |
 | `github.com/cloudflare/circl` | v1.6.5 | BSD-3-Clause |
 | `github.com/coreos/go-oidc/v3` | v3.22.0 | Apache-2.0 |
 | `github.com/dustin/go-humanize` | v1.1.0 | MIT |
@@ -163,7 +167,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### `github.com/aws/aws-sdk-go-v2`, `github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream`, `github.com/aws/aws-sdk-go-v2/config`, `github.com/aws/aws-sdk-go-v2/credentials`, `github.com/aws/aws-sdk-go-v2/feature/ec2/imds`, `github.com/aws/aws-sdk-go-v2/internal/configsources`, `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2`, `github.com/aws/aws-sdk-go-v2/internal/v4a`, `github.com/aws/aws-sdk-go-v2/service/acm`, `github.com/aws/aws-sdk-go-v2/service/apigateway`, `github.com/aws/aws-sdk-go-v2/service/apigatewayv2`, `github.com/aws/aws-sdk-go-v2/service/cloudfront`, `github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing`, `github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2`, `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding`, `github.com/aws/aws-sdk-go-v2/service/internal/checksum`, `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url`, `github.com/aws/aws-sdk-go-v2/service/internal/s3shared`, `github.com/aws/aws-sdk-go-v2/service/kms`, `github.com/aws/aws-sdk-go-v2/service/s3`, `github.com/aws/aws-sdk-go-v2/service/signin`, `github.com/aws/aws-sdk-go-v2/service/sso`, `github.com/aws/aws-sdk-go-v2/service/ssooidc`, `github.com/aws/aws-sdk-go-v2/service/sts`
+### `github.com/aws/aws-sdk-go-v2`, `github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream`, `github.com/aws/aws-sdk-go-v2/config`, `github.com/aws/aws-sdk-go-v2/credentials`, `github.com/aws/aws-sdk-go-v2/feature/ec2/imds`, `github.com/aws/aws-sdk-go-v2/internal/configsources`, `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2`, `github.com/aws/aws-sdk-go-v2/internal/v4a`, `github.com/aws/aws-sdk-go-v2/service/acm`, `github.com/aws/aws-sdk-go-v2/service/apigateway`, `github.com/aws/aws-sdk-go-v2/service/apigatewayv2`, `github.com/aws/aws-sdk-go-v2/service/cloudfront`, `github.com/aws/aws-sdk-go-v2/service/ec2`, `github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing`, `github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2`, `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding`, `github.com/aws/aws-sdk-go-v2/service/internal/checksum`, `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url`, `github.com/aws/aws-sdk-go-v2/service/internal/s3shared`, `github.com/aws/aws-sdk-go-v2/service/kms`, `github.com/aws/aws-sdk-go-v2/service/organizations`, `github.com/aws/aws-sdk-go-v2/service/rds`, `github.com/aws/aws-sdk-go-v2/service/route53`, `github.com/aws/aws-sdk-go-v2/service/s3`, `github.com/aws/aws-sdk-go-v2/service/signin`, `github.com/aws/aws-sdk-go-v2/service/sso`, `github.com/aws/aws-sdk-go-v2/service/ssooidc`, `github.com/aws/aws-sdk-go-v2/service/sts`
 
 ```text
 Apache License

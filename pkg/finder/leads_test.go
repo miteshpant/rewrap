@@ -1,0 +1,80 @@
+package finder
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/miteshpant/rewrap/pkg/sources"
+)
+
+func TestCTLog(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("q") != "%.example.com" || r.URL.Query().Get("output") != "json" {
+			http.Error(w, "bad query", 400)
+			return
+		}
+		w.Write([]byte(`[{"name_value":"shop.example.com\n*.example.com","common_name":"shop.example.com"},
+		  {"name_value":"VPN.example.com.","common_name":"vpn.example.com"},
+		  {"name_value":"other.test","common_name":"other.test"}]`))
+	}))
+	defer srv.Close()
+	f := New()
+	if err := f.CTLog(context.Background(), []string{"example.com"}, CTOptions{Base: srv.URL}); err != nil {
+		t.Fatal(err)
+	}
+	got := byLocation(f.List("test"))
+	if len(got) != 2 || got["tls://shop.example.com:443"].FoundBy != "ct-log" || got["tls://vpn.example.com:443"].Labels["domain"] != "example.com" {
+		t.Fatalf("%v", got)
+	}
+	if !strings.Contains(strings.Join(f.Notes(), "\n"), "1 wildcard names") {
+		t.Errorf("notes: %v", f.Notes())
+	}
+	if err := f.CTLog(context.Background(), []string{"bad/domain"}, CTOptions{Base: srv.URL}); err == nil {
+		t.Error("a bad domain was accepted")
+	}
+}
+
+func TestFromScan(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "scan.json")
+	os.WriteFile(p, []byte(`{"findings":[{"location":"/etc/ssl/site.pem","labels":{"dns_names":"www.example.com,*.example.com,api.example.com"}},{"location":"x"}]}`), 0o644)
+	f := New()
+	if err := f.FromScan(p); err != nil {
+		t.Fatal(err)
+	}
+	got := byLocation(f.List("test"))
+	if s := got["tls://api.example.com:443"]; s.FoundBy != "scan-lead" || s.Labels["lead-from"] != "/etc/ssl/site.pem" {
+		t.Fatalf("%v", got)
+	}
+	if len(got) != 2 {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestReconcile(t *testing.T) {
+	cmdb := []byte("Application,Owner,Host name,S3 bucket\nPay,Ana,pay.example.com,pay-archive\nHR,Tom,hr.example.com,\nLake,Li,,lake-raw\n")
+	l := &sources.List{Version: 1, Sources: []sources.Source{
+		{Type: "tls", Location: "tls://pay.example.com:443", FoundBy: "cmdb,traffic"},
+		{Type: "tls", Location: "tls://hr.example.com:443", FoundBy: "cmdb"}, // only the CMDB: not found
+		{Type: "s3", Location: "s3://pay-archive/2026/", FoundBy: "aws"},
+		{Type: "tls", Location: "tls://shadow.example.com:8443", FoundBy: "traffic"},
+		{Type: "aws", Location: "aws://1/eu-west-1", FoundBy: "aws"},
+	}}
+	r, err := Reconcile(cmdb, "cmdb.csv", l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.CMDBAssets != 4 || r.Seen != 2 || r.Coverage != 0.5 {
+		t.Fatalf("%+v", r)
+	}
+	if strings.Join(r.NotInCMDB, ",") != "host:shadow.example.com" || strings.Join(r.NotFound, ",") != "bucket:lake-raw,host:hr.example.com" {
+		t.Fatalf("%+v", r)
+	}
+	if !strings.Contains(r.String(10), "coverage 50%") {
+		t.Error(r.String(10))
+	}
+}

@@ -30,6 +30,19 @@ jobs:
       - name: End-to-end demo
         run: make demo
 
+  binaries:
+    # rewrap-scanner and rewrap-remediator (docs/binaries.md): each has
+    # exactly its own commands, and the scanner links no code that changes
+    # data, reissues certificates, manages keys or files tickets.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Tests and boundary check
+        run: make split
+
   kubernetes:
     # `rewrap k8s` on a real cluster (kind, preinstalled on the runner):
     # seeded secrets, Ingresses, cert-manager and Istio objects, scanned as
@@ -143,6 +156,7 @@ jobs:
           go-version-file: go.mod
       - run: |
           go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap
+          for b in finder scanner remediator; do go build -tags "rewrap_$b" -o "$RUNNER_TEMP/rewrap-$b" ./cmd/rewrap; done
           scripts/test-demo-guide.sh "$RUNNER_TEMP/rewrap"
 
   tool-made-corpus:

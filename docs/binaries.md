@@ -1,0 +1,293 @@
+# Binaries: finder, scanner, remediator
+
+Rewrap's command line is built from one source tree into separate binaries,
+so a security team can approve the parts that only read on their own, and
+deploy the part that holds keys to fewer machines.
+
+| Binary | What it does | What it may touch |
+| --- | --- | --- |
+| `rewrap-finder` | Lists what should be scanned, as a source list: AWS, Azure and Google Cloud accounts, Kubernetes contexts, servers seen in traffic logs, what a CMDB export names, and (when asked) services in IP ranges | Reads the records and cloud APIs it is pointed at. Writes its source list. Connects to nothing it lists, except the addresses of a `--range` you ask it to probe. |
+| `rewrap-scanner` | Finds and rates cryptography: files and S3, databases, code, TLS and SSH endpoints, cloud accounts, Kubernetes, Windows, traffic logs, libraries in software | Reads only. Writes its own report. Holds no keys. |
+| `rewrap-remediator` | Upgrades it: re-encrypts files, reissues certificates, prints server settings, signs | The keys you give it, and write access to what it upgrades |
+| `rewrap` | Every command of the others, plus planning (`board`, `owners`, `tickets`), `up`, `demo` and `index` | Everything above |
+
+`rewrap` stays the all-in-one binary for individual users, demos and existing
+scripts: no command changes. The finder and scanner meet in a source list
+([spec/SOURCES-v1.md](https://github.com/miteshpant/rewrap/blob/main/spec/SOURCES-v1.md)),
+which you can also write by hand or export from an inventory you already
+keep.
+
+## Commands in each
+
+| | `rewrap-finder` | `rewrap-scanner` | `rewrap-remediator` | `rewrap` |
+| --- | :---: | :---: | :---: | :---: |
+| `discover`, `reconcile` | yes | no | no | yes |
+| `scan`, `report`, `import-cbom`, `libs`, `misuse` (report only) | no | yes | no | yes |
+| `aws`, `azure`, `gcp`, `k8s`, `windows`, `traffic` | no | yes | no | yes |
+| `plan`, `migrate`, `pgp`, `age`, `cms`, `cert`, `remediate` | no | no | yes | yes |
+| `keygen`, `keys`, `encrypt`, `decrypt`, `sign` | no | no | yes | yes |
+| `inspect`, `verify`, `policies`, `pqcheck` | no | yes | yes | yes |
+| `version` | yes | yes | yes | yes |
+| `misuse --fix` | no | no | no | yes |
+| `board`, `owners`, `tickets`, `up`, `demo`, `index` | no | no | no | yes |
+
+A command that belongs to another binary is refused as unknown, with that
+binary's help.
+
+## The boundary is checked, not promised
+
+On every change, CI (`make split`):
+
+- runs each binary's tests, which check that it has exactly its own commands
+  and that `rewrap-scanner misuse` cannot rewrite code;
+- fails if `rewrap-scanner` or `rewrap-finder` links any package that re-encrypts or replaces
+  data (`pkg/migrate`, `pkg/agex`, `pkg/cmsx`, `pkg/zipx`), reissues
+  certificates (`pkg/certlife`), wraps keys with a KMS or HSM (`pkg/kms`,
+  `ee/`), creates OpenPGP keys (`pkg/pgp`) or writes tickets
+  (`pkg/tickets`) (`scripts/check-split.sh`).
+
+The scanner's cloud inventory gets its read-only tokens from
+`pkg/cloudauth`, which holds no keys.
+
+## Getting them
+
+Each release has an archive per binary and platform, built reproducibly and
+signed like the rest:
+
+```
+rewrap_<version>_<os>_<arch>             rewrap, rewrap-server, rewrap-agent
+rewrap-finder_<version>_<os>_<arch>      rewrap-finder
+rewrap-scanner_<version>_<os>_<arch>     rewrap-scanner
+rewrap-remediator_<version>_<os>_<arch>  rewrap-remediator
+```
+
+From source:
+
+```bash
+go build -tags rewrap_scanner -o rewrap-scanner ./cmd/rewrap
+```
+
+```bash
+go build -tags rewrap_remediator -o rewrap-remediator ./cmd/rewrap
+```
+
+```bash
+go build -tags rewrap_finder -o rewrap-finder ./cmd/rewrap
+```
+
+`make build` builds all four into `bin/`. Linux packages, the Homebrew
+formula, the Windows installer and container images still carry the
+all-in-one `rewrap` only.
+
+## Finding what to scan
+
+```bash
+rewrap-finder discover --path /srv/share --kubernetes --traffic /var/log/zeek --cmdb cmdb.csv -o sources.json
+```
+
+`--path` adds a local folder or share. `--kubernetes` adds one `k8s` source per context of the kubeconfig
+(kubectl's, or `--kubeconfig`; `--context` limits it to the contexts
+named). Each source records its cluster and API server as labels, and the
+kubeconfig file when one was named, so the scanner uses the same one. No
+credential from the kubeconfig is copied into the list.
+
+`--traffic <logs>` reads Zeek `ssl.log` and `ssh.log` and firewall TLS or
+decryption logs exported as CSV (PAN-OS included), and adds every TLS and
+SSH server they show connections to, whether or not anyone listed it, with
+how many connections and clients it had and how many used a post-quantum
+key exchange (`observed_*` labels). The logs themselves are added as a
+`logs` source, so the scanner also reports what those connections
+negotiated. Nothing is contacted.
+
+`--cmdb <export>` reads a CMDB or spreadsheet export (CSV, or ServiceNow
+JSON) the way `rewrap owners import` does, matching column names loosely,
+and adds what it names with its application as `system` and its owner (or
+support group) as `owner`: buckets become `s3` sources, database, TLS and
+SSH URLs become sources of their type, and each host becomes one source per
+`--host-ports` entry (`tls:443` by default; `tls:443,ssh:22` adds SSH),
+since a CMDB says a machine exists, not which ports it serves. Local paths,
+wildcards, retired rows and rows without an application are skipped and
+counted in the summary, never guessed. A host that is both in the CMDB and
+in the traffic logs is one source carrying both, so the list shows what is
+in use and who owns it. A source found by
+more than one discovery is listed once, with every discovery in `found_by`.
+
+### AWS
+
+```bash
+rewrap-finder discover --aws-organization --dns -o sources.json
+```
+
+`--aws` covers the account the credentials belong to (the SDK's usual
+chain: environment, profile, SSO or instance role). `--aws-organization`
+lists every active account of the organization (run it with credentials
+for the management account or a delegated administrator) and assumes a
+read-only role in each member account: `RewrapReadOnly` unless
+`--aws-role` names another. `--aws-account` and `--aws-region` narrow it;
+by default every region enabled in each account is covered.
+
+For each account and region it adds:
+
+- an `aws` source, which the scanner reads for KMS keys, certificates and
+  TLS policies (in a member account, through the same role, recorded in the
+  `role-arn` label);
+- every S3 bucket;
+- every RDS instance and Aurora cluster endpoint running PostgreSQL or
+  MySQL/MariaDB (other engines are counted in a note);
+- the TLS host names of load balancer listeners, API Gateway custom domains
+  and CloudFront distributions, aliases included;
+- with `--dns`, every Route 53 `A`, `AAAA` and `CNAME` record name, as a
+  TLS endpoint on port 443: names nobody listed. Wildcards are counted, not
+  listed.
+
+A missing permission hides only that part and is named in the summary. The
+calls are all list and describe calls; the member-account role needs:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": [
+      "ec2:DescribeRegions", "s3:ListAllMyBuckets",
+      "rds:DescribeDBInstances", "rds:DescribeDBClusters",
+      "elasticloadbalancing:DescribeLoadBalancers", "elasticloadbalancing:DescribeListeners",
+      "elasticloadbalancing:DescribeSSLPolicies", "elasticloadbalancing:DescribeLoadBalancerPolicies",
+      "apigateway:GET", "cloudfront:ListDistributions", "acm:ListCertificates",
+      "kms:ListKeys", "kms:DescribeKey",
+      "route53:ListHostedZones", "route53:ListResourceRecordSets"
+    ],
+    "Resource": "*"
+  }]
+}
+```
+
+The scanner uses the same role for the account's `aws` sources. A database
+found this way has no user or password in its location; until a credential
+reference is added, the scanner still checks its connection's TLS, which
+needs none.
+
+### Azure and Google Cloud
+
+```bash
+rewrap-finder discover --azure-management-group corp --gcp-parent organizations/123456 -o sources.json
+```
+
+`--azure` adds every subscription the identity can read (or those under
+`--azure-management-group`, or `--azure-subscription`), each as an `azure`
+source the scanner reads for Key Vaults and Application Gateways, plus every
+PostgreSQL and MySQL flexible server and every web app host name. It needs
+Reader on the subscriptions or the management group; the token comes from
+`AZURE_MANAGEMENT_TOKEN` or the machine's managed identity.
+
+`--gcp` adds every active project the identity can read (or those under
+`--gcp-parent organizations/ID` or `folders/ID`, or `--gcp-project`), each
+as a `gcp` source the scanner reads for Cloud KMS and SSL policies, plus the
+address of every Cloud SQL PostgreSQL and MySQL instance. It needs
+`roles/browser` on the organization or folder and `roles/cloudsql.viewer`;
+the token comes from `GOOGLE_OAUTH_ACCESS_TOKEN` or the metadata server.
+
+Azure storage accounts and Cloud Storage buckets are counted in a note, not
+listed: the scanner does not read Azure Blob or Google Cloud Storage yet.
+
+### IP ranges
+
+```bash
+rewrap-finder discover --range 10.20.0.0/16 --range-ports tls:443,tls:8443,ssh:22 --rate 50 -o sources.json
+```
+
+`--range` finds TLS and SSH services on networks no inventory covers. It is
+the one discovery that connects: for each address and port it opens a TCP
+connection, sends nothing, and closes it. It runs only when asked, only
+inside the ranges given, at most `--rate` attempts a second (100 by
+default), and refuses range sets over `--max-hosts` addresses (65,536 by
+default). Ask the network's owner before probing it: an intrusion detection
+system will see the attempts.
+
+### Sources nobody listed
+
+No inventory is complete, so the finder starts from records that are hard
+to hide from and grows outward:
+
+- **Cloud organizations and DNS:** `--aws-organization`, Azure management
+  groups, Google Cloud organizations, and `--dns` for every Route 53 name.
+- **Certificate transparency:** `--ct-domain example.com` searches the
+  public logs (through crt.sh) for every certificate ever issued under the
+  domain, and adds each name as a TLS endpoint. Only the search service is
+  contacted.
+- **Traffic:** `--traffic` adds every server that clients actually use.
+- **Leads from scans:** `--from-scan scan.json` adds the host names the
+  certificates an earlier scan found were issued for. Run discovery, scan,
+  and discover again from the scan, and the estate is uncovered step by
+  step.
+- **IP ranges**, when asked (`--range`).
+
+Then compare the result with the CMDB:
+
+```bash
+rewrap-finder reconcile --cmdb cmdb.csv -o reconcile.json sources.json
+```
+
+It reports how many of the hosts and buckets the CMDB names were found by a
+discovery other than the CMDB itself (its coverage), what discovery found
+that the CMDB does not name (shadow IT), and what the CMDB names that
+nothing found (stale records or blind spots). A coverage figure is the
+honest answer to "did you find everything": no tool does, and the figure
+shows the gap closing.
+
+## Who scans what
+
+An agent scans only what its own configuration lists, so a compromised
+server cannot point it anywhere new. Routing therefore happens offline:
+`assign` splits a source list into one list per agent, by what each agent
+can reach.
+
+```json
+{"agents": [
+  {"name": "dc-east-db", "labels": {"zone": "dc-east"}, "types": ["postgres", "mysql"]},
+  {"name": "dc-east",    "labels": {"zone": "dc-east"}},
+  {"name": "aws-prod",   "labels": {"account": "123456789012"}}
+]}
+```
+
+```bash
+rewrap-finder assign --agents agents.json --dir lists sources.json
+```
+
+A source goes to the first agent (in file order) whose labels all match the
+source's labels and whose `types`, if given, include the source's type;
+`--all` gives it to every agent that matches. An agent must name labels or
+types, so none silently takes everything. Agents scan paths, repositories,
+S3, PostgreSQL, MySQL, TLS and SSH; accounts, clusters, logs and images, and
+sources no agent reaches, go to `unassigned.json` for `rewrap-scanner`.
+
+Install each list on its agent, `"source_lists": ["dc-east.json"]` in
+`agent.json` ([control plane](control-plane.md)). Discovery labels sources
+with what it knows (`account`, `region`, `cluster`, `subscription`,
+`project`); add your own, such as `zone`, before assigning.
+
+## In the web UI
+
+The control plane (`rewrap-server`) works the same whichever programs you
+use: it shows what agents and uploads report. Scanning works with every
+agent; planning and migrating only through an agent whose own `agent.json`
+sets `allow_migrate`. On **Jobs**, the Migrate choice is greyed out for a
+scan-only agent, and the server refuses such a job anyway. Discovery runs
+outside the server, with `rewrap-finder`; lists installed on agents
+(`source_lists`) appear as those agents' sources.
+
+![New job: Migrate is greyed out for a scan-only agent](assets/ui-scan-only-agent.png)
+
+## Scanning a source list
+
+```bash
+rewrap-scanner scan --sources sources.json -o report.html
+```
+
+Each source is scanned by its type; findings carry the source's `id` and
+`system` as the `source_id` and `system` labels. A source the command does
+not scan yet (for example an `aws` account, which `rewrap-scanner aws`
+scans) is listed in the report's errors with the command to use, so the
+result is never marked complete when part of the list was skipped. Database
+passwords are named by reference (`"credential": "env:PAYROLL_DB_PASSWORD"`)
+and never appear in the list, the report or an error.

@@ -798,3 +798,16 @@ func TestKeyEncodingsGoDoesNotParse(t *testing.T) {
 		t.Errorf("DER encrypted PKCS#8: %+v", f)
 	}
 }
+
+func TestIsTestPath(t *testing.T) {
+	for p, want := range map[string]bool{
+		"pkg/rsa/rsa_test.go": true, "src/test/java/A.java": true, "web/__tests__/x.ts": true, "a/b.spec.ts": true,
+		"testdata/key.pem": true, "fixtures/k.pem": true, "src/main/java/A.java": false, "cmd/server/main.go": false,
+		"latest/notes.md": false, `C:\repo\test\k.pem`: true, "src/TestSslUtils.java": true, "a/RsaTest.java": true,
+		"contest/main.go": false, "attestation/rsa.go": false,
+	} {
+		if IsTestPath(p) != want {
+			t.Errorf("%s: %v", p, !want)
+		}
+	}
+}
