@@ -2,10 +2,13 @@ package finder
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/miteshpant/rewrap/pkg/sources"
 )
@@ -143,5 +146,52 @@ func TestParseHostPorts(t *testing.T) {
 		if _, err := ParseHostPorts(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+func TestRanges(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+	closed, _ := net.Listen("tcp", "127.0.0.1:0")
+	closedPort := closed.Addr().(*net.TCPAddr).Port
+	closed.Close()
+	f := New()
+	err = f.Ranges(context.Background(), []string{"127.0.0.1/32"}, RangeOptions{Ports: []HostPort{{"tls", port}, {"ssh", closedPort}}, Rate: 1000, Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := byLocation(f.List("test"))
+	want := fmt.Sprintf("tls://127.0.0.1:%d", port)
+	if s, ok := got[want]; !ok || s.FoundBy != "range-probe" || s.Labels["range"] != "127.0.0.1/32" {
+		t.Fatalf("got %v", got)
+	}
+	if len(got) != 1 {
+		t.Errorf("a closed port was listed: %v", got)
+	}
+}
+
+func TestRangesRefusesLargeRanges(t *testing.T) {
+	f := New()
+	if err := f.Ranges(context.Background(), []string{"10.0.0.0/8"}, RangeOptions{Ports: []HostPort{{"tls", 443}}}); err == nil {
+		t.Fatal("a /8 was accepted")
+	}
+	if err := f.Ranges(context.Background(), []string{"10.0.0.0/24", "10.0.1.0/24"}, RangeOptions{Ports: []HostPort{{"tls", 443}}, MaxHosts: 300}); err == nil {
+		t.Fatal("two ranges over the limit together were accepted")
+	}
+	if err := f.Ranges(context.Background(), []string{"not-a-range"}, RangeOptions{Ports: []HostPort{{"tls", 443}}}); err == nil {
+		t.Fatal("a bad range was accepted")
 	}
 }

@@ -74,7 +74,11 @@ rewrap discover -gcp-project
 rewrap discover -host-ports
 rewrap discover -kubeconfig
 rewrap discover -kubernetes
+rewrap discover -max-hosts
 rewrap discover -o
+rewrap discover -range
+rewrap discover -range-ports
+rewrap discover -rate
 rewrap discover -traffic
 rewrap encrypt
 rewrap encrypt -keyring

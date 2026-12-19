@@ -6,7 +6,7 @@ deploy the part that holds keys to fewer machines.
 
 | Binary | What it does | What it may touch |
 | --- | --- | --- |
-| `rewrap-finder` | Lists what should be scanned, as a source list: AWS, Azure and Google Cloud accounts, Kubernetes contexts, servers seen in traffic logs, and what a CMDB export names | Reads the records it is pointed at. Writes its source list. Connects to nothing it lists. |
+| `rewrap-finder` | Lists what should be scanned, as a source list: AWS, Azure and Google Cloud accounts, Kubernetes contexts, servers seen in traffic logs, what a CMDB export names, and (when asked) services in IP ranges | Reads the records and cloud APIs it is pointed at. Writes its source list. Connects to nothing it lists, except the addresses of a `--range` you ask it to probe. |
 | `rewrap-scanner` | Finds and rates cryptography: files and S3, databases, code, TLS and SSH endpoints, cloud accounts, Kubernetes, Windows, traffic logs, libraries in software | Reads only. Writes its own report. Holds no keys. |
 | `rewrap-remediator` | Upgrades it: re-encrypts files, reissues certificates, prints server settings, signs | The keys you give it, and write access to what it upgrades |
 | `rewrap` | Every command of the others, plus planning (`board`, `owners`, `tickets`), `up`, `demo` and `index` | Everything above |
@@ -189,6 +189,20 @@ the token comes from `GOOGLE_OAUTH_ACCESS_TOKEN` or the metadata server.
 
 Azure storage accounts and Cloud Storage buckets are counted in a note, not
 listed: the scanner does not read Azure Blob or Google Cloud Storage yet.
+
+### IP ranges
+
+```bash
+rewrap-finder discover --range 10.20.0.0/16 --range-ports tls:443,tls:8443,ssh:22 --rate 50 -o sources.json
+```
+
+`--range` finds TLS and SSH services on networks no inventory covers. It is
+the one discovery that connects: for each address and port it opens a TCP
+connection, sends nothing, and closes it. It runs only when asked, only
+inside the ranges given, at most `--rate` attempts a second (100 by
+default), and refuses range sets over `--max-hosts` addresses (65,536 by
+default). Ask the network's owner before probing it: an intrusion detection
+system will see the attempts.
 
 ## Scanning a source list
 

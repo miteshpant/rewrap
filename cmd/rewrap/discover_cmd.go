@@ -45,13 +45,18 @@ func cmdDiscover(e *env, args []string) error {
 	gcpParent := fs.String("gcp-parent", "", "only the projects under organizations/ID or folders/ID (implies --gcp)")
 	var gcpProjects multiFlag
 	fs.Var(&gcpProjects, "gcp-project", "Google Cloud project ID to add (repeatable; implies --gcp)")
+	var ranges multiFlag
+	fs.Var(&ranges, "range", "IP range (CIDR) to probe for TLS and SSH services nobody listed (repeatable; the only discovery that connects: one TCP connection per address and port, nothing sent)")
+	rangePorts := fs.String("range-ports", "tls:443,ssh:22", "what to try on each address in --range, as tls:PORT and ssh:PORT")
+	rate := fs.Int("rate", 100, "--range connection attempts per second, at most")
+	maxHosts := fs.Int("max-hosts", 65536, "refuse --range sets larger than this many addresses")
 	out := fs.String("o", "", "write the source list to this file (default stdout)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 0 {
-		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes, --traffic, --cmdb, --aws, --azure or --gcp"}
+		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes, --traffic, --cmdb, --aws, --azure, --gcp or --range"}
 	}
 	f := finder.New()
 	ran := false
@@ -105,8 +110,18 @@ func cmdDiscover(e *env, args []string) error {
 			return err
 		}
 	}
+	if len(ranges) > 0 {
+		ran = true
+		hp, err := finder.ParseHostPorts(*rangePorts)
+		if err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+		if err := f.Ranges(e.ctx, ranges, finder.RangeOptions{Ports: hp, Rate: *rate, MaxHosts: *maxHosts}); err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+	}
 	if !ran {
-		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes, --traffic, --cmdb, --aws, --azure or --gcp"}
+		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes, --traffic, --cmdb, --aws, --azure, --gcp or --range"}
 	}
 	return writeSources(e, f, *out)
 }

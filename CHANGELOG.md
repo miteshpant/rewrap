@@ -28,7 +28,9 @@ All notable changes to Rewrap. Dates are release dates.
   adds every Route 53 record name. `--azure` and `--gcp` add every
   subscription or project (or those under a management group, organization
   or folder) with their PostgreSQL and MySQL servers and Azure web app
-  names. `scan --sources` now also scans `k8s`, `logs`, `aws`, `azure` and
+  names. `--range CIDR` probes IP ranges for TLS and SSH services nobody
+  listed: opt-in, rate-limited, TCP connect only, and capped in size. `scan
+  --sources` now also scans `k8s`, `logs`, `aws`, `azure` and
   `gcp` sources (through the same role), and checks a
   database's connection TLS even when it has no credential yet.
 - **Source lists** ([spec/SOURCES-v1.md](spec/SOURCES-v1.md), `pkg/sources`):

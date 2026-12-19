@@ -4,7 +4,8 @@ package main
 
 // rewrap-finder lists what should be scanned, as a source list
 // (spec/SOURCES-v1.md). It only reads the records it is pointed at
-// (kubeconfig files, logs, CMDB exports) and connects to nothing it lists.
+// (kubeconfig files, logs, CMDB exports, cloud APIs) and connects to
+// nothing it lists, except the addresses of a --range it is asked to probe.
 const canWrite = false
 
 const progName = "rewrap-finder"
@@ -12,7 +13,8 @@ const progName = "rewrap-finder"
 const usage = `Usage: rewrap-finder <command> [flags] [args]
 
 List what should be scanned, as a source list for rewrap-scanner
-(spec/SOURCES-v1.md). Read-only: connects to nothing it lists.
+(spec/SOURCES-v1.md). Read-only: connects to nothing it lists, except
+the addresses of a --range you ask it to probe.
 
   discover --kubernetes [--kubeconfig f] [--context C]   Every Kubernetes context
            --traffic <logs>                              Every TLS and SSH server in Zeek or firewall logs
@@ -21,6 +23,8 @@ List what should be scanned, as a source list for rewrap-scanner
                                                          databases, TLS endpoints and DNS names
            --azure [--azure-management-group G]          Azure subscriptions, databases and web apps
            --gcp [--gcp-parent organizations/ID]         Google Cloud projects and Cloud SQL
+           --range CIDR [--range-ports tls:443,ssh:22] [--rate 100]   TLS and SSH services in an IP
+                                                         range (the only option that connects)
            -o sources.json                               Write the list (default stdout)
   version                          Print the version
 
