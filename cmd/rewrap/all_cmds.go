@@ -2,8 +2,8 @@
 
 package main
 
-// Commands only the all-in-one rewrap has: planning, demo data and the
-// readiness index.
+// Commands only the all-in-one rewrap has: planning and the readiness
+// index.
 
 import (
 	"encoding/json"
@@ -16,16 +16,13 @@ import (
 
 	"github.com/miteshpant/rewrap"
 
-	"github.com/miteshpant/rewrap/pkg/demo"
 	"github.com/miteshpant/rewrap/pkg/plan"
 	"github.com/miteshpant/rewrap/pkg/readiness"
 	"github.com/miteshpant/rewrap/pkg/scan"
-	"github.com/miteshpant/rewrap/pkg/store"
 )
 
 func init() {
 	register("board", cmdBoard)
-	register("demo", cmdDemo)
 	register("index", cmdIndex)
 }
 
@@ -122,63 +119,6 @@ func cmdBoard(e *env, args []string) error {
 			p.Totals.AtRisk, p.Totals.Ready, p.Totals.Excepted, p.Totals.Overdue, *out)
 	}
 	return err
-}
-
-func cmdDemo(e *env, args []string) error {
-	fs := newFlags(e, "demo")
-	upload := fs.String("upload", "", "also upload the demo data to this S3 location (creates the bucket)")
-	pos, err := parse(fs, args)
-	if err != nil {
-		return err
-	}
-	dir := "rewrap-demo"
-	if len(pos) > 0 {
-		dir = pos[0]
-	}
-	l, err := demo.Generate(dir)
-	if err != nil {
-		return err
-	}
-	if *upload != "" {
-		if err := uploadDemo(e, l, *upload); err != nil {
-			return err
-		}
-		l.Data = *upload
-	}
-	fmt.Fprintf(e.stdout, `Created %d demo files in %s
-
-Try:
-  rewrap scan %s                                   # what is at risk?
-  rewrap scan %s -o report.html                    # shareable report
-  rewrap plan %s --keyring %s --pgp-key %s
-  rewrap migrate %s --keyring %s --pgp-key %s --yes
-  rewrap scan %s                                   # score after the upgrade
-`, len(l.Files), l.Data, l.Data, l.Data, l.Data, l.Keyring, l.PGPKey, l.Data, l.Keyring, l.PGPKey, l.Data)
-	return nil
-}
-
-func uploadDemo(e *env, l *demo.Layout, location string) error {
-	dst, err := store.OpenS3(e.ctx, location)
-	if err != nil {
-		return err
-	}
-	if err := dst.CreateBucket(e.ctx); err != nil && !strings.Contains(err.Error(), "BucketAlready") {
-		return fmt.Errorf("create bucket: %w", err)
-	}
-	for _, rel := range l.Files {
-		f, err := os.Open(filepath.Join(l.Data, filepath.FromSlash(rel)))
-		if err != nil {
-			return err
-		}
-		st, _ := f.Stat()
-		err = dst.Put(e.ctx, rel, f, st.Size())
-		f.Close()
-		if err != nil {
-			return fmt.Errorf("upload %s: %w", rel, err)
-		}
-	}
-	fmt.Fprintf(e.stdout, "Uploaded %d demo files to %s\n", len(l.Files), location)
-	return nil
 }
 
 func cmdIndex(e *env, args []string) error {

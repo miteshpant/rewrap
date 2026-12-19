@@ -16,7 +16,7 @@ uploaded.
 ## 1. Install
 
 ```bash
-brew install miteshpant/tap/rewrap                              # macOS or Linux with Homebrew
+brew install miteshpant/tap/rewrap                              # macOS or Linux with Homebrew (all binaries)
 curl -fsSL https://miteshpant.github.io/rewrap/install.sh | sh   # or: macOS and Linux, no Homebrew
 ```
 
@@ -121,10 +121,25 @@ part that holds keys runs on fewer machines ([details](docs/binaries.md)):
 | `rewrap-scanner` | Finds and rates cryptography | Reads only; holds no keys; cannot change anything (checked in CI) |
 | `rewrap-remediator` | Upgrades data, reissues certificates, prints server settings, signs | The keys you give it, and write access to what it upgrades |
 
-**Install** any of them with the same signed install script (Linux, macOS),
-or download the `rewrap-finder_…`, `rewrap-scanner_…` and `rewrap-remediator_…`
-archives from a [release](https://github.com/miteshpant/rewrap/releases)
-(Windows too):
+**Install** only the ones you need. With Homebrew (macOS, Linux), each is
+its own formula; `brew install miteshpant/tap/rewrap` installs all of them
+(install either `rewrap` or the separate ones, not both):
+
+```bash
+brew install miteshpant/tap/rewrap-finder
+```
+
+```bash
+brew install miteshpant/tap/rewrap-scanner
+```
+
+```bash
+brew install miteshpant/tap/rewrap-remediator
+```
+
+Without Homebrew, use the same signed install script, or download the
+`rewrap-finder_…`, `rewrap-scanner_…` and `rewrap-remediator_…` archives from
+a [release](https://github.com/miteshpant/rewrap/releases) (Windows too):
 
 ```bash
 curl -fsSL https://miteshpant.github.io/rewrap/install.sh | REWRAP_BINARY=rewrap-finder sh

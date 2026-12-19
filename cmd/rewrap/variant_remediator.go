@@ -23,6 +23,7 @@ Data
   keys | policies                  List keys and policies
   encrypt [-p policy] [-o out] [file]   Encrypt a file or stdin by policy
   decrypt [-o out] [file]               Decrypt a file or stdin
+  demo [dir]                       Make sample data to scan and fix, with its keys
 
 Certificates
   cert renew | acm-request | k8s-renew   Reissue a certificate with a new key (ACME, AWS ACM, cert-manager)
