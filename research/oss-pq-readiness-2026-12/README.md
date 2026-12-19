@@ -25,6 +25,35 @@ blind manual review and an independent text search.
   only: Kubernetes, Keycloak, Netty, Node.js (ML-KEM or ML-DSA).
 - Results are reported by language. Per-project findings are not published.
 
+## Rerun after the detection fixes (December 19)
+
+The same 100 projects at the same commits, scanned with the scanner from
+[#64](https://github.com/miteshpant/rewrap/pull/64), which closes the gaps
+this study found (Node's `publicEncrypt`/`privateDecrypt`/`createSign`, key
+types set at run time, Hutool, jose, Signal libraries, Bouncy Castle's
+lightweight API, Go's internal crypto packages):
+
+| | First run (v0.7.7) | Rerun |
+| --- | --- | --- |
+| Known crypto call sites found (cross-check) | 1,519 of 1,882 (81%) | 1,777 of 1,882 (94.4%) |
+| Projects with quantum-vulnerable crypto in production code | 32 (34 with the two known misses) | 36 |
+| by language: Go, Java, Python, JavaScript | 15, 9, 4, 4 | 15, 11, 5, 5 |
+
+The four projects added are the two misses the first run disclosed (a Java
+project using Hutool, and create-react-app's `publicEncrypt`) and two more
+that use quantum-vulnerable crypto through a wrapper the first run did not
+read (Hutool's `new RSA` and `new Sign` in a Java project, and a Signal
+`Curve.generateKeyPair` in a Python project's JavaScript bridge). Each was
+checked by reading the code.
+
+Of the 105 call sites still unmatched, 63 are `subtle.generateKey` calls,
+mostly for AES, HMAC or KMAC keys that are not quantum-vulnerable, which the
+text search counts and the scanner rightly does not; most of the rest are
+text inside test snapshots and one minified vendored bundle. The recall
+figure is therefore a lower bound. Key generation whose algorithm is chosen
+at run time is now reported as "key pair (algorithm set at run time)",
+rated medium and not counted as quantum-vulnerable.
+
 ## How the results were checked
 
 | Check | Result |

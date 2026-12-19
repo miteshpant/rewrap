@@ -58,16 +58,24 @@ func cmdDiscover(e *env, args []string) error {
 	var ctDomains, fromScan multiFlag
 	fs.Var(&ctDomains, "ct-domain", "search public certificate transparency logs (crt.sh) for every certificate issued under this domain (repeatable)")
 	fs.Var(&fromScan, "from-scan", "add the host names certificates in this scan result (JSON) were issued for (repeatable)")
+	var paths multiFlag
+	fs.Var(&paths, "path", "local folder or file share to scan (repeatable)")
 	out := fs.String("o", "", "write the source list to this file (default stdout)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 0 {
-		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes, --traffic, --cmdb, --aws, --azure, --gcp, --range, --ct-domain or --from-scan"}
+		return exitError{exitUsage, "discover takes no arguments: say where to look with --path, --kubernetes, --traffic, --cmdb, --aws, --azure, --gcp, --range, --ct-domain or --from-scan"}
 	}
 	f := finder.New()
 	ran := false
+	for _, p := range paths {
+		ran = true
+		if err := f.Path(p); err != nil {
+			return err
+		}
+	}
 	if *kube || len(contexts) > 0 {
 		ran = true
 		if err := f.Kubernetes(e.ctx, *kubeconfig, contexts); err != nil {
@@ -141,7 +149,7 @@ func cmdDiscover(e *env, args []string) error {
 		}
 	}
 	if !ran {
-		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes, --traffic, --cmdb, --aws, --azure, --gcp, --range, --ct-domain or --from-scan"}
+		return exitError{exitUsage, "discover needs somewhere to look: --path, --kubernetes, --traffic, --cmdb, --aws, --azure, --gcp, --range, --ct-domain or --from-scan"}
 	}
 	return writeSources(e, f, *out)
 }

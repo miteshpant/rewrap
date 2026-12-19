@@ -82,6 +82,7 @@ rewrap discover -kubeconfig
 rewrap discover -kubernetes
 rewrap discover -max-hosts
 rewrap discover -o
+rewrap discover -path
 rewrap discover -range
 rewrap discover -range-ports
 rewrap discover -rate

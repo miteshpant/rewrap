@@ -82,10 +82,10 @@ all-in-one `rewrap` only.
 ## Finding what to scan
 
 ```bash
-rewrap-finder discover --kubernetes --traffic /var/log/zeek --cmdb cmdb.csv -o sources.json
+rewrap-finder discover --path /srv/share --kubernetes --traffic /var/log/zeek --cmdb cmdb.csv -o sources.json
 ```
 
-`--kubernetes` adds one `k8s` source per context of the kubeconfig
+`--path` adds a local folder or share. `--kubernetes` adds one `k8s` source per context of the kubeconfig
 (kubectl's, or `--kubeconfig`; `--context` limits it to the contexts
 named). Each source records its cluster and API server as labels, and the
 kubeconfig file when one was named, so the scanner uses the same one. No
@@ -265,6 +265,18 @@ Install each list on its agent, `"source_lists": ["dc-east.json"]` in
 `agent.json` ([control plane](control-plane.md)). Discovery labels sources
 with what it knows (`account`, `region`, `cluster`, `subscription`,
 `project`); add your own, such as `zone`, before assigning.
+
+## In the web UI
+
+The control plane (`rewrap-server`) works the same whichever programs you
+use: it shows what agents and uploads report. Scanning works with every
+agent; planning and migrating only through an agent whose own `agent.json`
+sets `allow_migrate`. On **Jobs**, the Migrate choice is greyed out for a
+scan-only agent, and the server refuses such a job anyway. Discovery runs
+outside the server, with `rewrap-finder`; lists installed on agents
+(`source_lists`) appear as those agents' sources.
+
+![New job: Migrate is greyed out for a scan-only agent](assets/ui-scan-only-agent.png)
 
 ## Scanning a source list
 

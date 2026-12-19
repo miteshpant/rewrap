@@ -209,7 +209,71 @@ rewrap verify --require-pq data/docs/README.txt.rws data/docs/README.txt
 
 You should see a line starting `valid:` that names the hybrid scheme (Ed25519 with ML-DSA-65).
 
-## 13. The control plane: a team's view (Docker)
+## 13. Three binaries: find, scan, fix, kept apart
+
+For a security team, show that the part that reads and the part that changes
+things are separate programs. Install the three (the same signed install
+script, one binary each):
+
+```bash
+for b in rewrap-finder rewrap-scanner rewrap-remediator; do
+  curl -fsSL https://miteshpant.github.io/rewrap/install.sh | REWRAP_BINARY=$b sh
+done
+```
+
+Then, in a fresh copy of the demo data:
+
+```bash
+mkdir -p split && (cd split && rewrap demo .)
+rewrap-finder discover --path split/data -o sources.json
+rewrap-scanner scan --sources sources.json
+rewrap-scanner migrate split/data
+```
+
+You should see `Found 1 source: path 1`, the same findings as step 3 (score
+near 19/100), and then `rewrap-scanner: unknown command "migrate"`.
+
+![The scanner scans from a source list and has no migrate command](assets/cli-scanner.png)
+
+ *"The finder lists what to scan, the scanner reads and rates it, and the
+scanner cannot change anything: it has no migrate command and CI checks it
+contains no code that re-encrypts, reissues certificates or holds keys.
+Approve it on its own; give the remediator to fewer machines."*
+
+Now the fix, with the remediator only:
+
+```bash
+rewrap-remediator plan split/data --keyring split/keys/keyring.json --pgp-key split/keys/pgp-private.asc
+rewrap-remediator migrate split/data --keyring split/keys/keyring.json --pgp-key split/keys/pgp-private.asc --yes
+rewrap-scanner scan --sources sources.json
+```
+
+You should see `5 done`, then the score rise.
+
+![The remediator: plan, migrate, and the score after](assets/cli-remediator.png)
+
+Finding what nobody listed, and comparing it with the CMDB:
+
+```bash
+printf 'Application,Owner,Host name\nCustomer portal,Ana Ruiz,fw.example.com\nLegacy site,Tom Becker,old.example.com\nHR,Priya Shah,hr.example.com\n' > cmdb.csv
+rewrap-finder discover --traffic kit/pkg/netscan/testdata/traffic --cmdb cmdb.csv -o found.json
+rewrap-finder reconcile --cmdb cmdb.csv found.json
+```
+
+You should see `coverage 67%`: two of the three CMDB hosts were seen in
+traffic, `hr.example.com` was not, and eleven servers in the logs are not in
+the CMDB at all.
+
+![The finder: discovery, then coverage against the CMDB](assets/cli-finder.png)
+
+ *"No tool finds everything, so it reports coverage. Point it at your
+cloud organization (`--aws-organization`, `--azure`, `--gcp`), DNS, public
+certificate logs and firewall logs, and the shadow-IT list is the work
+nobody knew about. `rewrap-finder assign` then splits the list per agent;
+each agent only scans what its own config lists, so the server can never
+widen it."*
+
+## 14. The control plane: a team's view (Docker)
 
 ```bash
 rewrap up --scan ~/rewrap-demo/data
@@ -226,6 +290,12 @@ Show:
   this page), shared components, the federal inventory and the M-26-15
   migration plan.
 - **Trends**, **Compliance** and the **Audit log**.
+- **Agents:** each agent's sources and whether it may migrate. The agent
+  `rewrap up` starts is scan-only, so on **New scan** the Migrate choice is
+  greyed out for it: only an agent whose own config sets `allow_migrate`
+  can change data, whatever the server asks.
+
+![New job: Migrate is greyed out for a scan-only agent](assets/ui-scan-only-agent.png)
 
 Talking points for a large company (configuration, not shown live):
 
@@ -304,9 +374,11 @@ renewed certificates make that switch a configuration change later."*
 cd ~ && rm -rf ~/rewrap-demo
 ```
 
-If you also ran step 13, delete `~/.rewrap/stack` after stopping it, and
+If you also ran step 14, delete `~/.rewrap/stack` after stopping it, and
 `~/.rewrap/keyring.json` if you made keys. To uninstall:
-`brew uninstall rewrap`, or delete `~/.local/bin/rewrap`.
+`brew uninstall rewrap`, or delete `~/.local/bin/rewrap` (and
+`rewrap-finder`, `rewrap-scanner`, `rewrap-remediator` if you installed
+them).
 
 ## If something goes wrong
 
@@ -316,6 +388,9 @@ If you also ran step 13, delete `~/.rewrap/stack` after stopping it, and
 - **`open` is not found:** on Linux use `xdg-open`; or just open the file
   from the file browser.
 - **No internet for step 11:** skip it; everything else works offline.
+- **`REWRAP_BINARY` is not recognised, or the download is not found:** the
+  separate binaries ship from the release after v0.7.7; with an older
+  release, use `rewrap` for every step.
 - **`rewrap up` fails:** check that Docker is running (`docker info`).
 - **`rewrap up` stops after "Registering the agent"** (fixed after v0.7.0):
   an agent token from an earlier installation was kept. Delete it with

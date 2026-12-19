@@ -10,6 +10,9 @@
 #                              uploaded; until then, the release before it)
 #   REWRAP_INSTALL_DIR=DIR     install here (default ~/.local/bin, or
 #                              /usr/local/bin when run as root)
+#   REWRAP_BINARY=NAME         rewrap (default, every command), or one of
+#                              rewrap-finder, rewrap-scanner (read-only) and
+#                              rewrap-remediator (docs/binaries.md)
 #
 # How the download is checked, strongest first:
 #   1. cosign installed: the Sigstore signature on SHA256SUMS must name this
@@ -39,6 +42,12 @@ need() { command -v "$1" >/dev/null 2>&1 || die "this script needs $1"; }
 need curl
 need tar
 need uname
+
+bin="${REWRAP_BINARY:-rewrap}"
+case "$bin" in
+  rewrap | rewrap-finder | rewrap-scanner | rewrap-remediator) ;;
+  *) die "REWRAP_BINARY must be rewrap, rewrap-finder, rewrap-scanner or rewrap-remediator" ;;
+esac
 
 case "$(uname -s)" in
   Linux) os=linux ;;
@@ -82,7 +91,7 @@ fi
 # whose archive and signature are already there, and say so. A version asked
 # for by name is never swapped.
 has_files() { # tag
-  for f in "rewrap_${1#v}_${os}_${arch}.tar.gz" SHA256SUMS SHA256SUMS.sigstore.json; do
+  for f in "${bin}_${1#v}_${os}_${arch}.tar.gz" SHA256SUMS SHA256SUMS.sigstore.json; do
     # GitHub answers a release file with a redirect to its storage, or 404.
     # The redirect is not followed: signed storage links can refuse HEAD.
     code=$(curl -sSI --proto '=https' --tlsv1.2 -o /dev/null -w '%{http_code}' "$base/$1/$f") || return 1
@@ -123,7 +132,7 @@ if [ -n "$latest" ] && { [ -n "$badtag" ] || ! has_files "$version"; }; then
   fi
 fi
 
-name="rewrap_${version#v}_${os}_${arch}"
+name="${bin}_${version#v}_${os}_${arch}"
 archive="$name.tar.gz"
 
 if command -v sha256sum >/dev/null 2>&1; then
@@ -159,7 +168,7 @@ else
   exit 1
 fi
 
-say "Downloading rewrap $version for $os/$arch..."
+say "Downloading $bin $version for $os/$arch..."
 fetch "$archive"
 fetch SHA256SUMS
 
@@ -193,7 +202,7 @@ fi
 [ "$(sha256 "$tmp/$archive")" = "$expected" ] || die "checksum mismatch for $archive. Not installing."
 
 tar -xzf "$tmp/$archive" -C "$tmp"
-[ -f "$tmp/$name/rewrap" ] || die "$archive does not contain rewrap"
+[ -f "$tmp/$name/$bin" ] || die "$archive does not contain $bin"
 
 dir="${REWRAP_INSTALL_DIR:-}"
 if [ -z "$dir" ]; then
@@ -202,15 +211,19 @@ fi
 mkdir -p "$dir"
 # Copy to a temporary name and rename, so a running rewrap is never left
 # half-written.
-cp "$tmp/$name/rewrap" "$dir/.rewrap.new"
-chmod 755 "$dir/.rewrap.new"
-mv -f "$dir/.rewrap.new" "$dir/rewrap"
+cp "$tmp/$name/$bin" "$dir/.$bin.new"
+chmod 755 "$dir/.$bin.new"
+mv -f "$dir/.$bin.new" "$dir/$bin"
 
-say "Installed rewrap $version to $dir/rewrap"
+say "Installed $bin $version to $dir/$bin"
 say "Checked with: $checked"
 case ":$PATH:" in
   *":$dir:"*) ;;
   *) say "Add $dir to your PATH, for example: export PATH=\"$dir:\$PATH\"" ;;
 esac
 say ""
-say "Try it:  rewrap scan ~/Documents -o report.html"
+case "$bin" in
+  rewrap-finder) say "Try it:  rewrap-finder discover --path ~/Documents -o sources.json" ;;
+  rewrap-remediator) say "Try it:  rewrap-remediator plan ~/Documents" ;;
+  *) say "Try it:  $bin scan ~/Documents -o report.html" ;;
+esac

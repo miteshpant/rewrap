@@ -25,10 +25,9 @@ Windows and other options: [Getting started](docs/getting-started.md).
 The install script checks that the release was built and signed by this
 project before installing it.
 
-Need a read-only scanner your security team can approve on its own? Each
-release also ships `rewrap-scanner`, which only reads and holds no keys, and
-`rewrap-remediator`, which makes the fixes: see
-[three binaries](docs/binaries.md).
+Need parts a security team can approve one by one? Rewrap also comes as
+three separate programs, a finder, a read-only scanner and a remediator:
+see [Three binaries](#three-binaries-finder-scanner-remediator) below.
 
 ## 2. Scan
 
@@ -109,6 +108,103 @@ rewrap scan demo/data                  # score after
 Scan again. Fixed findings drop out and the score goes up. To keep it that
 way, run Rewrap in CI: a [GitHub Action](docs/ci.md) and a GitLab template can
 fail a build when a critical finding appears.
+
+## Three binaries: finder, scanner, remediator
+
+`rewrap` does everything. For a company, the same commands also come as three
+programs, so the parts that only read can be approved on their own and the
+part that holds keys runs on fewer machines ([details](docs/binaries.md)):
+
+| Program | What it does | What it can touch |
+| --- | --- | --- |
+| `rewrap-finder` | Lists what should be scanned, as a [source list](spec/SOURCES-v1.md) | Reads inventories and cloud APIs; connects to nothing it lists, except IP ranges you ask it to probe |
+| `rewrap-scanner` | Finds and rates cryptography | Reads only; holds no keys; cannot change anything (checked in CI) |
+| `rewrap-remediator` | Upgrades data, reissues certificates, prints server settings, signs | The keys you give it, and write access to what it upgrades |
+
+**Install** any of them with the same signed install script (Linux, macOS),
+or download the `rewrap-finder_…`, `rewrap-scanner_…` and `rewrap-remediator_…`
+archives from a [release](https://github.com/miteshpant/rewrap/releases)
+(Windows too):
+
+```bash
+curl -fsSL https://miteshpant.github.io/rewrap/install.sh | REWRAP_BINARY=rewrap-finder sh
+```
+
+```bash
+curl -fsSL https://miteshpant.github.io/rewrap/install.sh | REWRAP_BINARY=rewrap-scanner sh
+```
+
+```bash
+curl -fsSL https://miteshpant.github.io/rewrap/install.sh | REWRAP_BINARY=rewrap-remediator sh
+```
+
+From source: `make build` puts all four in `bin/`.
+
+### rewrap-finder: what to scan
+
+```bash
+rewrap-finder discover --path /srv/share --kubernetes --traffic /var/log/zeek --cmdb cmdb.csv -o sources.json
+rewrap-finder discover --aws-organization --dns --azure --gcp -o cloud.json
+rewrap-finder reconcile --cmdb cmdb.csv sources.json
+rewrap-finder assign --agents agents.json --dir lists sources.json
+```
+
+| Option | Adds |
+| --- | --- |
+| `--path DIR` | a local folder or share |
+| `--kubernetes`, `--context` | every kubeconfig context |
+| `--traffic LOGS` | every TLS and SSH server seen in Zeek or firewall logs (PAN-OS included) |
+| `--cmdb FILE`, `--host-ports` | hosts, buckets and databases a CMDB export names, with owners |
+| `--aws`, `--aws-organization`, `--aws-region`, `--dns` | AWS accounts and regions, S3, RDS, TLS endpoints, Route 53 names |
+| `--azure`, `--gcp` (and `--azure-management-group`, `--gcp-parent`) | subscriptions and projects, their databases and web apps |
+| `--ct-domain`, `--from-scan` | names in certificate transparency logs, and in certificates an earlier scan found |
+| `--range CIDR` | TLS and SSH services in an IP range (opt-in, rate-limited) |
+
+`reconcile` reports the CMDB's coverage, what discovery found that the CMDB
+lacks, and what the CMDB names that nothing found. `assign` splits a list
+into one list per agent by labels; each agent reads its own list
+(`source_lists` in `agent.json`).
+
+![rewrap-finder: discovery and CMDB reconciliation](docs/assets/cli-finder.png)
+
+### rewrap-scanner: find and rate, read-only
+
+```bash
+rewrap-scanner scan --sources sources.json -o report.html
+rewrap-scanner scan /srv/share                      # or any single location, as with rewrap
+rewrap-scanner aws --region eu-west-1               # and azure, gcp, k8s, windows, traffic, libs, misuse
+```
+
+It has every scanning command of `rewrap` and none that changes data: there is
+no `migrate`, and `misuse` cannot rewrite code.
+
+![rewrap-scanner: a scan from a source list, and no migrate command](docs/assets/cli-scanner.png)
+
+### rewrap-remediator: fix, verified
+
+```bash
+rewrap-remediator plan /srv/share --keyring keys/keyring.json --pgp-key keys/pgp-private.asc
+rewrap-remediator migrate /srv/share --keyring keys/keyring.json --pgp-key keys/pgp-private.asc --yes
+rewrap-remediator cert renew --cert site.crt --key site.key
+rewrap-remediator remediate nginx
+```
+
+Every upgrade is previewed by `plan`, decrypted again and compared before it
+replaces anything, and journaled.
+
+![rewrap-remediator: plan, migrate and the score after](docs/assets/cli-remediator.png)
+
+### In the web UI
+
+The control plane works the same whichever programs you use: it shows what
+agents and uploads report. Scanning works with every agent. Planning and
+migrating work only through an agent whose own `agent.json` sets
+`allow_migrate`; for a scan-only agent the **Migrate** choice is greyed out,
+and the server refuses it anyway.
+
+![Agents: one allowed to migrate, one scan-only](docs/assets/ui-agents.png)
+
+![New job: Migrate is greyed out for a scan-only agent](docs/assets/ui-scan-only-agent.png)
 
 ## How fast and how accurate
 

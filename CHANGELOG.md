@@ -37,7 +37,10 @@ All notable changes to Rewrap. Dates are release dates.
   now carry their host names in a `dns_names` label. `assign --agents`
   splits a source list into one list per agent by labels and types, and
   agents read locally installed lists (`source_lists` in `agent.json`), so
-  routing never lets the server widen what an agent touches. `scan
+  routing never lets the server widen what an agent touches. `--path` adds a
+  local folder or share. The install script takes `REWRAP_BINARY` to install
+  any of the binaries. On the web UI's Jobs page, Migrate is greyed out for
+  scan-only agents. `scan
   --sources` now also scans `k8s`, `logs`, `aws`, `azure` and
   `gcp` sources (through the same role), and checks a
   database's connection TLS even when it has no credential yet.
@@ -49,7 +52,9 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Improved detection
 
-Gaps found by the 100-project study, closed:
+Gaps found by the 100-project study, closed. Rerun on the same 100
+projects: 94.4% of known crypto call sites found, up from 81%
+(research/oss-pq-readiness-2026-12).
 
 - **Node.js:** `publicEncrypt`, `privateDecrypt`, `privateEncrypt` and
   `publicDecrypt` (RSA); `createSign` and `createVerify` (an RSA, ECDSA or

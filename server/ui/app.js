@@ -223,8 +223,20 @@ const views = {
           const a = agents.find(x => x.id === agentSel.value);
           loc.replaceChildren(...(a.sources.length ? a.sources.map(s => h('option', { value: s }, s)) : [h('option', { value: '' }, 'agent has not reported sources yet')]));
         };
+        const migrateOpt = h('option', { value: 'migrate' }, 'Migrate');
+        const kind = h('select', { id: 'kind' }, h('option', { value: 'scan' }, 'Scan'), h('option', { value: 'plan' }, 'Plan migration (dry run)'), migrateOpt);
+        // A scan-only agent (allow_migrate off in its own config, as with
+        // rewrap-scanner deployments) cannot migrate: say so here instead of
+        // failing when the job is queued.
+        const fillKind = () => {
+          const a = agents.find(x => x.id === agentSel.value);
+          migrateOpt.disabled = !(a && a.can_migrate);
+          migrateOpt.textContent = migrateOpt.disabled ? 'Migrate (this agent is scan-only)' : 'Migrate';
+          if (migrateOpt.disabled && kind.value === 'migrate') kind.value = 'scan';
+        };
+        agentSel.addEventListener('change', fillKind);
         fillLoc();
-        const kind = h('select', { id: 'kind' }, h('option', { value: 'scan' }, 'Scan'), h('option', { value: 'plan' }, 'Plan migration (dry run)'), h('option', { value: 'migrate' }, 'Migrate'));
+        fillKind();
         const pol = h('select', { id: 'pol' }, policies.policies.map(p => h('option', { value: p.name, selected: p.name === policies.default }, p.name)));
         const years = h('input', { id: 'years', type: 'number', min: 0, max: 100, value: 10, style: 'width:90px' });
         v.append(h('form', { class: 'inline card', onsubmit: async e => {
