@@ -19,6 +19,7 @@ type Finder struct {
 	list    []sources.Source
 	index   map[string]int // type + location → position
 	skipped []string
+	notes   []string
 }
 
 // New returns an empty finder.
@@ -76,6 +77,12 @@ func contains(list, item string) bool {
 
 // Skip records something that was not turned into a source, and why.
 func (f *Finder) Skip(reason string) { f.skipped = append(f.skipped, reason) }
+
+// Note records something worth knowing that did not stop a source.
+func (f *Finder) Note(msg string) { f.notes = append(f.notes, msg) }
+
+// Notes lists the notes.
+func (f *Finder) Notes() []string { return f.notes }
 
 // Skipped lists what was not turned into a source.
 func (f *Finder) Skipped() []string { return f.skipped }

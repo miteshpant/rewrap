@@ -97,6 +97,9 @@ func writeSources(e *env, f *finder.Finder, out string) error {
 	for _, s := range f.Skipped() {
 		fmt.Fprintf(e.stderr, "  skipped: %s\n", s)
 	}
+	for _, s := range f.Notes() {
+		fmt.Fprintf(e.stderr, "  note: %s\n", s)
+	}
 	if out != "" {
 		fmt.Fprintf(e.stderr, "Scan them with: rewrap-scanner scan --sources %s\n", out)
 	}

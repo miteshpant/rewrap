@@ -105,7 +105,7 @@ func (f *Finder) CMDB(data []byte, name string, hostPorts []HostPort) error {
 		f.Skip(fmt.Sprintf("cmdb %s: %d %s", name, skipped[k], k))
 	}
 	for _, w := range imp.Warnings {
-		f.Skip(fmt.Sprintf("cmdb %s: %s", name, w))
+		f.Note(fmt.Sprintf("cmdb %s: %s", name, w))
 	}
 	return nil
 }
