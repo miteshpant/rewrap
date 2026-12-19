@@ -53,7 +53,7 @@ value after the first, and documents over 64 MiB.
 | `mysql` | `mysql://user@host:port/db` | yes |
 | `tls` | `tls://host:port`, `https://host` or `host:port` | yes |
 | `ssh` | `ssh://host:port` | yes |
-| `aws` | `aws://account/region` | no: `aws` |
+| `aws` | `aws://account/region` (the `role-arn` label names a read-only role to assume in another account) | yes |
 | `azure` | `azure://subscription` | no: `azure` |
 | `gcp` | `gcp://project` | no: `gcp` |
 | `k8s` | `k8s://<kubeconfig context>` (the name as written, `:` and `/` included; the `kubeconfig` label names the file) | yes |

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/cloudscan"
 	"github.com/miteshpant/rewrap/pkg/k8sscan"
 	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -20,7 +21,6 @@ import (
 // otherCommand names the command that scans a source type scan --sources
 // does not handle yet.
 var otherCommand = map[string]string{
-	sources.TypeAWS:     "aws",
 	sources.TypeAzure:   "azure",
 	sources.TypeGCP:     "gcp",
 	sources.TypeImage:   "libs",
@@ -64,8 +64,16 @@ func scanSources(ctx context.Context, path string, opts scan.Options, workers, m
 			}
 			r, err := scanStore(ctx, loc, opts, workers, maxObjects, minRisk)
 			if err != nil {
-				all.AddError(name + ": " + redactSecret(err.Error(), secret))
-				continue
+				if !store.IsDatabase(loc) {
+					all.AddError(name + ": " + redactSecret(err.Error(), secret))
+					continue
+				}
+				// The columns could not be read (often: no credential yet),
+				// but the connection's TLS needs none.
+				r = scan.NewResult(loc, opts)
+				r.AddError(redactSecret(err.Error(), secret))
+				netscan.AddDatabaseTLS(ctx, r, loc, opts)
+				r.Finish()
 			}
 			merge(all, r, s, secret)
 		case sources.TypeLogs:
@@ -75,6 +83,22 @@ func scanSources(ctx context.Context, path string, opts scan.Options, workers, m
 				continue
 			}
 			merge(all, r, s, "")
+		case sources.TypeAWS:
+			if s.Credential != "" {
+				all.AddError(name + ": not scanned: AWS sources use the AWS credential chain, or the role-arn label; remove credential")
+				continue
+			}
+			_, region, _ := strings.Cut(strings.TrimPrefix(s.Location, "aws://"), "/")
+			if region == "" {
+				all.AddError(name + ": not scanned: an aws source is aws://<account>/<region>")
+				continue
+			}
+			regs, err := cloudscan.NewAWSWithRole(ctx, []string{region}, s.Labels["role-arn"])
+			if err != nil {
+				all.AddError(name + ": " + err.Error())
+				continue
+			}
+			merge(all, cloudscan.ScanAWS(ctx, regs, opts), s, "")
 		case sources.TypeK8s:
 			if s.Credential != "" {
 				all.AddError(name + ": not scanned: Kubernetes sources use the kubeconfig's own credentials; remove credential")

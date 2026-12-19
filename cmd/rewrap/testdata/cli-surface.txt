@@ -57,8 +57,14 @@ rewrap decrypt -policies
 rewrap demo
 rewrap demo -upload
 rewrap discover
+rewrap discover -aws
+rewrap discover -aws-account
+rewrap discover -aws-organization
+rewrap discover -aws-region
+rewrap discover -aws-role
 rewrap discover -cmdb
 rewrap discover -context
+rewrap discover -dns
 rewrap discover -host-ports
 rewrap discover -kubeconfig
 rewrap discover -kubernetes

@@ -21,7 +21,13 @@ All notable changes to Rewrap. Dates are release dates.
   the hosts, buckets and databases a CMDB export names, with their
   application and owner. A source found more than once is listed once,
   with every discovery in `found_by`. It connects to nothing it lists.
-  `scan --sources` now also scans `k8s` and `logs` sources.
+  `--aws` / `--aws-organization` add every account and region of an AWS
+  Organization (assuming a read-only role in member accounts), with its S3
+  buckets, RDS and Aurora PostgreSQL/MySQL endpoints, and the TLS host
+  names of load balancers, API Gateway domains and CloudFront; `--dns`
+  adds every Route 53 record name. `scan --sources` now also scans `k8s`,
+  `logs` and `aws` sources (through the same role), and checks a
+  database's connection TLS even when it has no credential yet.
 - **Source lists** ([spec/SOURCES-v1.md](spec/SOURCES-v1.md), `pkg/sources`):
   an open JSON format saying what to scan, with references to secrets
   (`env:NAME`, `file:/path`) and never the secrets themselves. `scan

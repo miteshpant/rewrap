@@ -6,7 +6,7 @@ deploy the part that holds keys to fewer machines.
 
 | Binary | What it does | What it may touch |
 | --- | --- | --- |
-| `rewrap-finder` | Lists what should be scanned, as a source list: Kubernetes contexts, servers seen in traffic logs, and what a CMDB export names | Reads the records it is pointed at. Writes its source list. Connects to nothing it lists. |
+| `rewrap-finder` | Lists what should be scanned, as a source list: AWS accounts, Kubernetes contexts, servers seen in traffic logs, and what a CMDB export names | Reads the records it is pointed at. Writes its source list. Connects to nothing it lists. |
 | `rewrap-scanner` | Finds and rates cryptography: files and S3, databases, code, TLS and SSH endpoints, cloud accounts, Kubernetes, Windows, traffic logs, libraries in software | Reads only. Writes its own report. Holds no keys. |
 | `rewrap-remediator` | Upgrades it: re-encrypts files, reissues certificates, prints server settings, signs | The keys you give it, and write access to what it upgrades |
 | `rewrap` | Every command of the others, plus planning (`board`, `owners`, `tickets`), `up`, `demo` and `index` | Everything above |
@@ -111,6 +111,61 @@ counted in the summary, never guessed. A host that is both in the CMDB and
 in the traffic logs is one source carrying both, so the list shows what is
 in use and who owns it. A source found by
 more than one discovery is listed once, with every discovery in `found_by`.
+
+### AWS
+
+```bash
+rewrap-finder discover --aws-organization --dns -o sources.json
+```
+
+`--aws` covers the account the credentials belong to (the SDK's usual
+chain: environment, profile, SSO or instance role). `--aws-organization`
+lists every active account of the organization (run it with credentials
+for the management account or a delegated administrator) and assumes a
+read-only role in each member account: `RewrapReadOnly` unless
+`--aws-role` names another. `--aws-account` and `--aws-region` narrow it;
+by default every region enabled in each account is covered.
+
+For each account and region it adds:
+
+- an `aws` source, which the scanner reads for KMS keys, certificates and
+  TLS policies (in a member account, through the same role, recorded in the
+  `role-arn` label);
+- every S3 bucket;
+- every RDS instance and Aurora cluster endpoint running PostgreSQL or
+  MySQL/MariaDB (other engines are counted in a note);
+- the TLS host names of load balancer listeners, API Gateway custom domains
+  and CloudFront distributions, aliases included;
+- with `--dns`, every Route 53 `A`, `AAAA` and `CNAME` record name, as a
+  TLS endpoint on port 443: names nobody listed. Wildcards are counted, not
+  listed.
+
+A missing permission hides only that part and is named in the summary. The
+calls are all list and describe calls; the member-account role needs:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": [
+      "ec2:DescribeRegions", "s3:ListAllMyBuckets",
+      "rds:DescribeDBInstances", "rds:DescribeDBClusters",
+      "elasticloadbalancing:DescribeLoadBalancers", "elasticloadbalancing:DescribeListeners",
+      "elasticloadbalancing:DescribeSSLPolicies", "elasticloadbalancing:DescribeLoadBalancerPolicies",
+      "apigateway:GET", "cloudfront:ListDistributions", "acm:ListCertificates",
+      "kms:ListKeys", "kms:DescribeKey",
+      "route53:ListHostedZones", "route53:ListResourceRecordSets"
+    ],
+    "Resource": "*"
+  }]
+}
+```
+
+The scanner uses the same role for the account's `aws` sources. A database
+found this way has no user or password in its location; until a credential
+reference is added, the scanner still checks its connection's TLS, which
+needs none.
 
 ## Scanning a source list
 

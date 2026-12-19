@@ -30,13 +30,20 @@ func cmdDiscover(e *env, args []string) error {
 	var cmdb multiFlag
 	fs.Var(&cmdb, "cmdb", "CMDB or spreadsheet export (CSV, or ServiceNow JSON): add its hosts, buckets and databases with their application and owner (repeatable)")
 	hostPorts := fs.String("host-ports", "tls:443", "services to list for each CMDB host, as tls:PORT and ssh:PORT, comma-separated")
+	awsOn := fs.Bool("aws", false, "add the AWS account the credentials belong to: regions, buckets, databases and TLS endpoints (read-only; permissions: "+finder.AWSPermissions+")")
+	awsOrg := fs.Bool("aws-organization", false, "add every active account of the AWS Organization, assuming --aws-role in each (implies --aws)")
+	awsRole := fs.String("aws-role", finder.DefaultAWSRole, "read-only role to assume in member accounts")
+	var awsAccounts, awsRegions multiFlag
+	fs.Var(&awsAccounts, "aws-account", "AWS account ID to add (repeatable; default: all)")
+	fs.Var(&awsRegions, "aws-region", "AWS region to cover (repeatable; default: every enabled region)")
+	dns := fs.Bool("dns", false, "also add every Route 53 record name as a TLS endpoint (with --aws)")
 	out := fs.String("o", "", "write the source list to this file (default stdout)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 0 {
-		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes, --traffic or --cmdb"}
+		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes, --traffic, --cmdb or --aws"}
 	}
 	f := finder.New()
 	ran := false
@@ -68,8 +75,18 @@ func cmdDiscover(e *env, args []string) error {
 			}
 		}
 	}
+	if *awsOn || *awsOrg || len(awsAccounts) > 0 {
+		ran = true
+		access, err := finder.NewAWSAccess(e.ctx)
+		if err != nil {
+			return err
+		}
+		if err := f.AWS(e.ctx, access, finder.AWSOptions{Organization: *awsOrg, RoleName: *awsRole, Accounts: awsAccounts, Regions: awsRegions, DNS: *dns}); err != nil {
+			return err
+		}
+	}
 	if !ran {
-		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes, --traffic or --cmdb"}
+		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes, --traffic, --cmdb or --aws"}
 	}
 	return writeSources(e, f, *out)
 }

@@ -32,7 +32,7 @@ func TestScanSources(t *testing.T) {
 	}
 	list := `{"version":1,"sources":[
 	  {"id":"keys","type":"path","location":"` + data + `","system":"payroll"},
-	  {"id":"prod-eu","type":"aws","location":"aws://123456789012/eu-west-1"},
+	  {"id":"dc1","type":"windows","location":"windows://dc1.corp.example.com"},
 	  {"id":"db","type":"postgres","location":"postgres://scanner@127.0.0.1:1/app","credential":"env:REWRAP_TEST_UNSET_PG"}
 	]}`
 	lp := filepath.Join(dir, "sources.json")
@@ -62,7 +62,7 @@ func TestScanSources(t *testing.T) {
 		t.Fatalf("the RSA key was not found with its source labels: %s", b)
 	}
 	errs := strings.Join(res.ErrorList, "\n")
-	for _, want := range []string{"prod-eu (aws://123456789012/eu-west-1): not scanned: aws sources are scanned with `" + progName + " aws`", "db (postgres://scanner@127.0.0.1:1/app): not scanned: credential env:REWRAP_TEST_UNSET_PG"} {
+	for _, want := range []string{"dc1 (windows://dc1.corp.example.com): not scanned: windows sources are scanned with `" + progName + " windows`", "db (postgres://scanner@127.0.0.1:1/app): not scanned: credential env:REWRAP_TEST_UNSET_PG"} {
 		if !strings.Contains(errs, want) {
 			t.Errorf("errors do not say %q:\n%s", want, errs)
 		}
