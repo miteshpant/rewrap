@@ -86,8 +86,22 @@ brew install miteshpant/tap/rewrap-scanner     # the read-only scanner, and noth
 brew install miteshpant/tap/rewrap             # rewrap, the server, the agent and the three binaries
 ```
 
-Linux packages, the Windows installer and container images still carry the
-all-in-one `rewrap` only.
+Each also has its own container image, signed with Sigstore and built for
+amd64 and arm64, holding that one program and nothing else (checked in CI):
+
+```bash
+docker run --rm -v "$PWD:/data" ghcr.io/miteshpant/rewrap-scanner scan /data
+```
+
+| Image | Holds |
+| --- | --- |
+| `ghcr.io/miteshpant/rewrap` | `rewrap`, `rewrap-server`, `rewrap-agent` |
+| `ghcr.io/miteshpant/rewrap-finder` | `rewrap-finder` |
+| `ghcr.io/miteshpant/rewrap-scanner` | `rewrap-scanner` |
+| `ghcr.io/miteshpant/rewrap-remediator` | `rewrap-remediator` |
+
+Linux packages and the Windows installer still carry the all-in-one `rewrap`
+only.
 
 ## Finding what to scan
 
