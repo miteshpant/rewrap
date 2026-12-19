@@ -102,3 +102,15 @@ func TestDiscoverTrafficThenScan(t *testing.T) {
 }
 
 func hasCommand(name string) bool { _, ok := commands[name]; return ok }
+
+func TestDiscoverCMDB(t *testing.T) {
+	cmdb, _ := filepath.Abs("../../pkg/plan/testdata/cmdb.csv")
+	out := filepath.Join(t.TempDir(), "sources.json")
+	code, msg := runCLI("discover", "--cmdb", cmdb, "--host-ports", "tls:443", "-o", out)
+	if code != exitOK || !strings.Contains(msg, "s3 ") || !strings.Contains(msg, "tls ") || !strings.Contains(msg, "skipped: cmdb cmdb.csv:") {
+		t.Fatalf("exit %d\n%s", code, msg)
+	}
+	if code, _ := runCLI("discover", "--cmdb", cmdb, "--host-ports", "http:80"); code != exitUsage {
+		t.Fatalf("a bad --host-ports: exit %d", code)
+	}
+}

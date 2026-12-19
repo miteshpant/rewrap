@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/miteshpant/rewrap/pkg/sources"
@@ -80,5 +81,67 @@ func TestTraffic(t *testing.T) {
 	}
 	if err := l.Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCMDB(t *testing.T) {
+	data, err := os.ReadFile("../plan/testdata/cmdb.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hp, err := ParseHostPorts("tls:443,ssh:22")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := New()
+	if err := f.CMDB(data, "cmdb.csv", hp); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]sources.Source{}
+	for _, s := range f.List("test").Sources {
+		got[s.Location] = s
+	}
+	api := got["tls://pay-api-01.corp.example.com:443"]
+	if api.System != "Payments API" || api.Owner != "Priya Shah" || api.FoundBy != "cmdb" {
+		t.Fatalf("pay-api-01: %+v", api)
+	}
+	if _, ok := got["ssh://pay-api-01.corp.example.com:22"]; !ok {
+		t.Error("no ssh source for a CMDB host")
+	}
+	if s := got["s3://payments-archive/"]; s.Type != sources.TypeS3 || s.System != "Payments API" {
+		t.Errorf("bucket: %+v", s)
+	}
+	if _, ok := got["s3://datalake-curated/"]; !ok {
+		t.Error("the second bucket of a list cell is missing")
+	}
+	if s := got["tls://vpn.example.com:443"]; s.Owner != "Network" {
+		t.Errorf("a system with no owner should name its support group: %+v", s)
+	}
+	for loc := range got {
+		if strings.Contains(loc, "orphan") {
+			t.Error("a row without an application became a source")
+		}
+	}
+	if !strings.Contains(strings.Join(f.Skipped(), "\n"), "rows without an application") {
+		t.Errorf("skipped rows not reported: %v", f.Skipped())
+	}
+}
+
+// A host found in the CMDB and in traffic is one source with both.
+func TestCMDBAndTrafficMerge(t *testing.T) {
+	f := New()
+	f.Add(sources.Source{Type: "tls", Location: "tls://vpn.example.com:443", FoundBy: "traffic", Labels: map[string]string{"observed_connections": "9"}})
+	f.CMDB([]byte("Application,Owner,Host name\nLegacy VPN,Ops,vpn.example.com\n"), "c.csv", []HostPort{{"tls", 443}})
+	l := f.List("test")
+	if len(l.Sources) != 1 || l.Sources[0].FoundBy != "traffic,cmdb" || l.Sources[0].System != "Legacy VPN" || l.Sources[0].Labels["observed_connections"] != "9" {
+		t.Fatalf("%+v", l.Sources)
+	}
+}
+
+func TestParseHostPorts(t *testing.T) {
+	for _, bad := range []string{"http:80", "tls:0", "tls:70000", "tls", "ssh:x"} {
+		if _, err := ParseHostPorts(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
 	}
 }

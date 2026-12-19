@@ -6,7 +6,7 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Added
 
-- **Three binaries** ([docs/binaries.md](docs/binaries.md)). `rewrap-scanner`
+- **Separate binaries** ([docs/binaries.md](docs/binaries.md)). `rewrap-scanner`
   is read-only: it finds and rates cryptography and holds no keys.
   `rewrap-remediator` holds keys and makes changes. `rewrap` keeps every
   command, so nothing existing changes. Each release adds a signed,
@@ -14,6 +14,14 @@ All notable changes to Rewrap. Dates are release dates.
   links code that changes data, reissues certificates, manages keys or
   writes tickets (`make split`, `scripts/check-split.sh`); in the scanner,
   `misuse` reports and never rewrites code.
+- **rewrap-finder**: `discover` writes a source list from records an
+  organization already keeps. `--kubernetes` adds every kubeconfig
+  context; `--traffic` adds every TLS and SSH server seen in Zeek or
+  firewall logs (PAN-OS included) and the logs themselves; `--cmdb` adds
+  the hosts, buckets and databases a CMDB export names, with their
+  application and owner. A source found more than once is listed once,
+  with every discovery in `found_by`. It connects to nothing it lists.
+  `scan --sources` now also scans `k8s` and `logs` sources.
 - **Source lists** ([spec/SOURCES-v1.md](spec/SOURCES-v1.md), `pkg/sources`):
   an open JSON format saying what to scan, with references to secrets
   (`env:NAME`, `file:/path`) and never the secrets themselves. `scan

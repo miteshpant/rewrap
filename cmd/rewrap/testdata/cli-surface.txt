@@ -57,7 +57,9 @@ rewrap decrypt -policies
 rewrap demo
 rewrap demo -upload
 rewrap discover
+rewrap discover -cmdb
 rewrap discover -context
+rewrap discover -host-ports
 rewrap discover -kubeconfig
 rewrap discover -kubernetes
 rewrap discover -o

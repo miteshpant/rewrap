@@ -4,6 +4,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -25,13 +27,16 @@ func cmdDiscover(e *env, args []string) error {
 	fs.Var(&contexts, "context", "kubeconfig context to add (repeatable; implies --kubernetes)")
 	var traffic multiFlag
 	fs.Var(&traffic, "traffic", "Zeek or firewall TLS log file or folder: add every TLS and SSH server it shows (repeatable)")
+	var cmdb multiFlag
+	fs.Var(&cmdb, "cmdb", "CMDB or spreadsheet export (CSV, or ServiceNow JSON): add its hosts, buckets and databases with their application and owner (repeatable)")
+	hostPorts := fs.String("host-ports", "tls:443", "services to list for each CMDB host, as tls:PORT and ssh:PORT, comma-separated")
 	out := fs.String("o", "", "write the source list to this file (default stdout)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 0 {
-		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes or --traffic"}
+		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes, --traffic or --cmdb"}
 	}
 	f := finder.New()
 	ran := false
@@ -47,8 +52,24 @@ func cmdDiscover(e *env, args []string) error {
 			return err
 		}
 	}
+	if len(cmdb) > 0 {
+		ran = true
+		hp, err := finder.ParseHostPorts(*hostPorts)
+		if err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+		for _, p := range cmdb {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			if err := f.CMDB(b, filepath.Base(p), hp); err != nil {
+				return err
+			}
+		}
+	}
 	if !ran {
-		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes or --traffic"}
+		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes, --traffic or --cmdb"}
 	}
 	return writeSources(e, f, *out)
 }

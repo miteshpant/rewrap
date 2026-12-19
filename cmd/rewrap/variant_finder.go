@@ -16,6 +16,7 @@ List what should be scanned, as a source list for rewrap-scanner
 
   discover --kubernetes [--kubeconfig f] [--context C]   Every Kubernetes context
            --traffic <logs>                              Every TLS and SSH server in Zeek or firewall logs
+           --cmdb <export> [--host-ports tls:443,ssh:22] Hosts, buckets and databases in a CMDB export
            -o sources.json                               Write the list (default stdout)
   version                          Print the version
 

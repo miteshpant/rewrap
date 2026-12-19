@@ -6,7 +6,7 @@ deploy the part that holds keys to fewer machines.
 
 | Binary | What it does | What it may touch |
 | --- | --- | --- |
-| `rewrap-finder` | Lists what should be scanned, as a source list: Kubernetes contexts and servers seen in traffic logs so far | Reads the records it is pointed at. Writes its source list. Connects to nothing it lists. |
+| `rewrap-finder` | Lists what should be scanned, as a source list: Kubernetes contexts, servers seen in traffic logs, and what a CMDB export names | Reads the records it is pointed at. Writes its source list. Connects to nothing it lists. |
 | `rewrap-scanner` | Finds and rates cryptography: files and S3, databases, code, TLS and SSH endpoints, cloud accounts, Kubernetes, Windows, traffic logs, libraries in software | Reads only. Writes its own report. Holds no keys. |
 | `rewrap-remediator` | Upgrades it: re-encrypts files, reissues certificates, prints server settings, signs | The keys you give it, and write access to what it upgrades |
 | `rewrap` | Every command of the others, plus planning (`board`, `owners`, `tickets`), `up`, `demo` and `index` | Everything above |
@@ -82,7 +82,7 @@ all-in-one `rewrap` only.
 ## Finding what to scan
 
 ```bash
-rewrap-finder discover --kubernetes --traffic /var/log/zeek -o sources.json
+rewrap-finder discover --kubernetes --traffic /var/log/zeek --cmdb cmdb.csv -o sources.json
 ```
 
 `--kubernetes` adds one `k8s` source per context of the kubeconfig
@@ -97,7 +97,19 @@ SSH server they show connections to, whether or not anyone listed it, with
 how many connections and clients it had and how many used a post-quantum
 key exchange (`observed_*` labels). The logs themselves are added as a
 `logs` source, so the scanner also reports what those connections
-negotiated. Nothing is contacted. A source found by
+negotiated. Nothing is contacted.
+
+`--cmdb <export>` reads a CMDB or spreadsheet export (CSV, or ServiceNow
+JSON) the way `rewrap owners import` does, matching column names loosely,
+and adds what it names with its application as `system` and its owner (or
+support group) as `owner`: buckets become `s3` sources, database, TLS and
+SSH URLs become sources of their type, and each host becomes one source per
+`--host-ports` entry (`tls:443` by default; `tls:443,ssh:22` adds SSH),
+since a CMDB says a machine exists, not which ports it serves. Local paths,
+wildcards, retired rows and rows without an application are skipped and
+counted in the summary, never guessed. A host that is both in the CMDB and
+in the traffic logs is one source carrying both, so the list shows what is
+in use and who owns it. A source found by
 more than one discovery is listed once, with every discovery in `found_by`.
 
 ## Scanning a source list
