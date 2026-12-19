@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,7 +18,10 @@ import (
 // discover is in rewrap-finder and rewrap: it writes a source list for
 // rewrap-scanner (spec/SOURCES-v1.md). It only reads what it is pointed at.
 
-func init() { register("discover", cmdDiscover) }
+func init() {
+	register("discover", cmdDiscover)
+	register("reconcile", cmdReconcile)
+}
 
 func cmdDiscover(e *env, args []string) error {
 	fs := newFlags(e, "discover")
@@ -50,13 +54,16 @@ func cmdDiscover(e *env, args []string) error {
 	rangePorts := fs.String("range-ports", "tls:443,ssh:22", "what to try on each address in --range, as tls:PORT and ssh:PORT")
 	rate := fs.Int("rate", 100, "--range connection attempts per second, at most")
 	maxHosts := fs.Int("max-hosts", 65536, "refuse --range sets larger than this many addresses")
+	var ctDomains, fromScan multiFlag
+	fs.Var(&ctDomains, "ct-domain", "search public certificate transparency logs (crt.sh) for every certificate issued under this domain (repeatable)")
+	fs.Var(&fromScan, "from-scan", "add the host names certificates in this scan result (JSON) were issued for (repeatable)")
 	out := fs.String("o", "", "write the source list to this file (default stdout)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 0 {
-		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes, --traffic, --cmdb, --aws, --azure, --gcp or --range"}
+		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes, --traffic, --cmdb, --aws, --azure, --gcp, --range, --ct-domain or --from-scan"}
 	}
 	f := finder.New()
 	ran := false
@@ -120,8 +127,20 @@ func cmdDiscover(e *env, args []string) error {
 			return exitError{exitUsage, err.Error()}
 		}
 	}
+	if len(ctDomains) > 0 {
+		ran = true
+		if err := f.CTLog(e.ctx, ctDomains, finder.CTOptions{}); err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+	}
+	for _, p := range fromScan {
+		ran = true
+		if err := f.FromScan(p); err != nil {
+			return err
+		}
+	}
 	if !ran {
-		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes, --traffic, --cmdb, --aws, --azure, --gcp or --range"}
+		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes, --traffic, --cmdb, --aws, --azure, --gcp, --range, --ct-domain or --from-scan"}
 	}
 	return writeSources(e, f, *out)
 }
@@ -156,4 +175,47 @@ func writeSources(e *env, f *finder.Finder, out string) error {
 		fmt.Fprintf(e.stderr, "Scan them with: rewrap-scanner scan --sources %s\n", out)
 	}
 	return nil
+}
+
+// cmdReconcile compares a source list with a CMDB export: what discovery
+// found that the CMDB does not name, what the CMDB names that nothing
+// found, and the CMDB's coverage.
+func cmdReconcile(e *env, args []string) error {
+	fs := newFlags(e, "reconcile")
+	cmdb := fs.String("cmdb", "", "CMDB or spreadsheet export (CSV, or ServiceNow JSON)")
+	out := fs.String("o", "", "also write the full comparison as JSON to this file")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if *cmdb == "" || len(pos) != 1 {
+		return exitError{exitUsage, "reconcile needs --cmdb <export> and one source list"}
+	}
+	l, err := sources.ReadFile(pos[0])
+	if err != nil {
+		return err
+	}
+	b, err := os.ReadFile(*cmdb)
+	if err != nil {
+		return err
+	}
+	r, err := finder.Reconcile(b, filepath.Base(*cmdb), l)
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(e.stdout, r.String(50))
+	if *out == "" {
+		return nil
+	}
+	w, done, err := openOut(e, *out)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(r); err != nil {
+		done(false)
+		return err
+	}
+	return done(true)
 }

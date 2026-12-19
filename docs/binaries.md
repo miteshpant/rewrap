@@ -21,7 +21,7 @@ keep.
 
 | | `rewrap-finder` | `rewrap-scanner` | `rewrap-remediator` | `rewrap` |
 | --- | :---: | :---: | :---: | :---: |
-| `discover` | yes | no | no | yes |
+| `discover`, `reconcile` | yes | no | no | yes |
 | `scan`, `report`, `import-cbom`, `libs`, `misuse` (report only) | no | yes | no | yes |
 | `aws`, `azure`, `gcp`, `k8s`, `windows`, `traffic` | no | yes | no | yes |
 | `plan`, `migrate`, `pgp`, `age`, `cms`, `cert`, `remediate` | no | no | yes | yes |
@@ -203,6 +203,37 @@ inside the ranges given, at most `--rate` attempts a second (100 by
 default), and refuses range sets over `--max-hosts` addresses (65,536 by
 default). Ask the network's owner before probing it: an intrusion detection
 system will see the attempts.
+
+### Sources nobody listed
+
+No inventory is complete, so the finder starts from records that are hard
+to hide from and grows outward:
+
+- **Cloud organizations and DNS:** `--aws-organization`, Azure management
+  groups, Google Cloud organizations, and `--dns` for every Route 53 name.
+- **Certificate transparency:** `--ct-domain example.com` searches the
+  public logs (through crt.sh) for every certificate ever issued under the
+  domain, and adds each name as a TLS endpoint. Only the search service is
+  contacted.
+- **Traffic:** `--traffic` adds every server that clients actually use.
+- **Leads from scans:** `--from-scan scan.json` adds the host names the
+  certificates an earlier scan found were issued for. Run discovery, scan,
+  and discover again from the scan, and the estate is uncovered step by
+  step.
+- **IP ranges**, when asked (`--range`).
+
+Then compare the result with the CMDB:
+
+```bash
+rewrap-finder reconcile --cmdb cmdb.csv -o reconcile.json sources.json
+```
+
+It reports how many of the hosts and buckets the CMDB names were found by a
+discovery other than the CMDB itself (its coverage), what discovery found
+that the CMDB does not name (shadow IT), and what the CMDB names that
+nothing found (stale records or blind spots). A coverage figure is the
+honest answer to "did you find everything": no tool does, and the figure
+shows the gap closing.
 
 ## Scanning a source list
 

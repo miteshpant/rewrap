@@ -29,7 +29,12 @@ All notable changes to Rewrap. Dates are release dates.
   subscription or project (or those under a management group, organization
   or folder) with their PostgreSQL and MySQL servers and Azure web app
   names. `--range CIDR` probes IP ranges for TLS and SSH services nobody
-  listed: opt-in, rate-limited, TCP connect only, and capped in size. `scan
+  listed: opt-in, rate-limited, TCP connect only, and capped in size.
+  `--ct-domain` adds every name in public certificate transparency logs;
+  `--from-scan` adds the host names of certificates an earlier scan found.
+  `reconcile --cmdb` compares a source list with the CMDB: coverage, what
+  the CMDB lacks (shadow IT) and what nothing found. Certificate findings
+  now carry their host names in a `dns_names` label. `scan
   --sources` now also scans `k8s`, `logs`, `aws`, `azure` and
   `gcp` sources (through the same role), and checks a
   database's connection TLS even when it has no credential yet.

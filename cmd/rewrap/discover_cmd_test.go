@@ -114,3 +114,19 @@ func TestDiscoverCMDB(t *testing.T) {
 		t.Fatalf("a bad --host-ports: exit %d", code)
 	}
 }
+
+func TestReconcileCommand(t *testing.T) {
+	dir := t.TempDir()
+	cmdb := filepath.Join(dir, "cmdb.csv")
+	os.WriteFile(cmdb, []byte("Application,Owner,Host name\nPay,Ana,pay.example.com\nHR,Tom,hr.example.com\n"), 0o644)
+	list := filepath.Join(dir, "sources.json")
+	os.WriteFile(list, []byte(`{"version":1,"sources":[{"type":"tls","location":"tls://pay.example.com:443","found_by":"traffic"},{"type":"tls","location":"tls://shadow.example.com:443","found_by":"traffic"}]}`), 0o644)
+	out := filepath.Join(dir, "r.json")
+	code, msg := runCLI("reconcile", "--cmdb", cmdb, "-o", out, list)
+	if code != exitOK || !strings.Contains(msg, "coverage 50%") || !strings.Contains(msg, "host:shadow.example.com") || !strings.Contains(msg, "host:hr.example.com") {
+		t.Fatalf("exit %d\n%s", code, msg)
+	}
+	if b, _ := os.ReadFile(out); !strings.Contains(string(b), `"coverage": 0.5`) {
+		t.Fatalf("%s", b)
+	}
+}

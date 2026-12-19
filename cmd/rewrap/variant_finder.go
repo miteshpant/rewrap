@@ -25,6 +25,10 @@ the addresses of a --range you ask it to probe.
            --gcp [--gcp-parent organizations/ID]         Google Cloud projects and Cloud SQL
            --range CIDR [--range-ports tls:443,ssh:22] [--rate 100]   TLS and SSH services in an IP
                                                          range (the only option that connects)
+           --ct-domain example.com                       Names in public certificate transparency logs
+           --from-scan scan.json                         Host names of certificates an earlier scan found
+  reconcile --cmdb <export> sources.json [-o out.json]   What discovery found that the CMDB lacks,
+                                                         what it names that nothing found, and coverage
            -o sources.json                               Write the list (default stdout)
   version                          Print the version
 

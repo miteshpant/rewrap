@@ -67,7 +67,9 @@ rewrap discover -azure-management-group
 rewrap discover -azure-subscription
 rewrap discover -cmdb
 rewrap discover -context
+rewrap discover -ct-domain
 rewrap discover -dns
+rewrap discover -from-scan
 rewrap discover -gcp
 rewrap discover -gcp-parent
 rewrap discover -gcp-project
@@ -206,6 +208,9 @@ rewrap policies -kms-config
 rewrap policies -policies
 rewrap pqcheck
 rewrap pqcheck -json
+rewrap reconcile
+rewrap reconcile -cmdb
+rewrap reconcile -o
 rewrap remediate
 rewrap remediate -json
 rewrap report

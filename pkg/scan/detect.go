@@ -566,6 +566,13 @@ func detectPEM(name string, data []byte, o Options) *Finding {
 				setFormat(FormatCSR)
 				f.add(keyName(c.PublicKey, c.RawSubjectPublicKeyInfo))
 				f.label("subject", c.Subject.String())
+		if len(c.DNSNames) > 0 {
+			names := c.DNSNames
+			if len(names) > 20 {
+				names = names[:20]
+			}
+			f.label("dns_names", strings.Join(names, ","))
+		}
 			} else if n := spkiAlgo(csrSPKI(b.Bytes)); n != "" {
 				setFormat(FormatCSR)
 				f.add(n)
