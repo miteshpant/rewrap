@@ -94,7 +94,9 @@ the security of third-party KMS and HSM services themselves.
 
 The agent assumes the server may be compromised.
 
-- It touches only locations in its own `sources` list, whatever a job says:
+- It touches only locations in its own `sources` list (including local
+  `source_lists` files, read at start-up from the agent's own disk), whatever
+  a job says:
   filesystem paths are compared after resolving symlinks, database sources
   must match exactly, and credentials in sources are never sent to the
   server or logged.

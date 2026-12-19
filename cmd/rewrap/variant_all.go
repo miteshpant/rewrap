@@ -21,6 +21,7 @@ Find encryption that will break, and upgrade it.
 Inventory
   discover --kubernetes -o sources.json   List what to scan, as a source list (spec/SOURCES-v1.md)
   reconcile --cmdb <export> sources.json  Compare discovery with the CMDB: shadow IT, gaps, coverage
+  assign --agents a.json --dir out sources.json   One source list per agent, by labels and types
   scan <path|s3://bucket/prefix>   Find cryptographic material and score its exposure
   scan tls://host[:port] ssh://host   Check endpoints for post-quantum key exchange (or --targets file)
   report <scan.json> -o <file>     Convert a saved scan to html, json, sarif or csv

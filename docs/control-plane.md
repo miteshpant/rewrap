@@ -179,14 +179,23 @@ token, and write `agent.json` on the host that holds the data:
 REWRAP_AGENT_TOKEN=rwa_... rewrap-agent --config agent.json
 ```
 
+Sources can also come from source lists installed on the host
+(`"source_lists": ["east.json"]`, paths relative to `agent.json`), for
+example the per-agent lists `rewrap-finder assign` writes
+([docs/binaries.md](binaries.md#who-scans-what)). Their path, repo, S3,
+PostgreSQL, MySQL, TLS and SSH sources are added to `sources` when the
+agent starts; a database password named by a credential reference
+(`env:NAME` or `file:/path`) is read on the host. A list with another type
+is refused.
+
 The agent refuses a plain `http://` server URL (its token would travel in
 cleartext) except on loopback addresses; set `"insecure_http": true` only for
 testing.
 
 ### The agent is the security boundary
 
-- It only touches locations listed in its own `sources`, even if the server
-  asks for something else. Paths are compared after resolving symlinks (a
+- It only touches locations listed in its own `sources` (and the source
+  lists installed with it), even if the server asks for something else. Paths are compared after resolving symlinks (a
   link inside a source cannot reach outside it), and database sources must
   match exactly (query parameters cannot redirect the connection).
 - Credentials in database sources are never sent to the server or logged:

@@ -29,6 +29,7 @@ the addresses of a --range you ask it to probe.
            --from-scan scan.json                         Host names of certificates an earlier scan found
   reconcile --cmdb <export> sources.json [-o out.json]   What discovery found that the CMDB lacks,
                                                          what it names that nothing found, and coverage
+  assign --agents agents.json --dir out sources.json     One source list per agent, by labels and types
            -o sources.json                               Write the list (default stdout)
   version                          Print the version
 

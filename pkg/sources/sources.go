@@ -57,6 +57,11 @@ const (
 	TypeWindows  = "windows"  // windows://host
 )
 
+// AgentTypes are the types a Rewrap agent scans: it reads files, buckets
+// and databases and probes endpoints. Accounts, clusters, logs and images
+// are scanned by rewrap-scanner.
+var AgentTypes = []string{TypePath, TypeRepo, TypeS3, TypePostgres, TypeMySQL, TypeTLS, TypeSSH}
+
 // Types lists every type, sorted.
 var Types = []string{TypeAWS, TypeAzure, TypeGCP, TypeImage, TypeK8s, TypeLogs, TypeMySQL, TypePath, TypePostgres, TypeRepo, TypeS3, TypeSSH, TypeTLS, TypeWindows}
 
@@ -337,4 +342,28 @@ func Resolve(ref string) (string, error) {
 		return "", fmt.Errorf("credential %s: %w", ref, err)
 	}
 	return strings.TrimRight(string(b), "\r\n"), nil
+}
+
+// Open returns the location to connect to for a source: for a postgres or
+// mysql source with a credential, its location with the password the
+// credential names; otherwise the location as written. The secret is
+// returned too, so callers can keep it out of every message. Credentials
+// on other types are refused: they use their platform's own.
+func Open(s Source) (loc, secret string, err error) {
+	if s.Credential == "" {
+		return s.Location, "", nil
+	}
+	if s.Type != TypePostgres && s.Type != TypeMySQL {
+		return "", "", fmt.Errorf("credential references are used for postgres and mysql sources only; %s sources use the platform's own credentials", s.Type)
+	}
+	secret, err = Resolve(s.Credential)
+	if err != nil {
+		return "", "", err
+	}
+	u, err := url.Parse(s.Location)
+	if err != nil || u.User == nil || u.User.Username() == "" {
+		return "", "", errors.New("a credential needs a user name in the location (postgres://user@host/db)")
+	}
+	u.User = url.UserPassword(u.User.Username(), secret)
+	return u.String(), secret, nil
 }

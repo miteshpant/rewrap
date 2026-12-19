@@ -21,6 +21,7 @@ import (
 func init() {
 	register("discover", cmdDiscover)
 	register("reconcile", cmdReconcile)
+	register("assign", cmdAssign)
 }
 
 func cmdDiscover(e *env, args []string) error {
@@ -218,4 +219,57 @@ func cmdReconcile(e *env, args []string) error {
 		return err
 	}
 	return done(true)
+}
+
+// cmdAssign splits a source list into one list per agent, by the labels
+// and types each agent reaches. An administrator installs each list on its
+// agent (source_lists in agent.json): the server never widens what an
+// agent touches.
+func cmdAssign(e *env, args []string) error {
+	fs := newFlags(e, "assign")
+	agentsFile := fs.String("agents", "", `JSON file {"agents": [{"name": "dc-east", "labels": {"zone": "dc-east"}, "types": ["path", "postgres"]}]}`)
+	dir := fs.String("dir", "", "folder to write <agent>.json and unassigned.json to")
+	all := fs.Bool("all", false, "give a source to every agent that reaches it, not only the first")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if *agentsFile == "" || *dir == "" || len(pos) != 1 {
+		return exitError{exitUsage, "assign needs --agents <file>, --dir <folder> and one source list"}
+	}
+	agents, err := finder.ReadAgents(*agentsFile)
+	if err != nil {
+		return exitError{exitUsage, err.Error()}
+	}
+	l, err := sources.ReadFile(pos[0])
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(*dir, 0o755); err != nil {
+		return err
+	}
+	lists, unassigned := finder.Assign(l, agents, *all)
+	write := func(name string, sl *sources.List) error {
+		w, done, err := openOut(e, filepath.Join(*dir, name+".json"))
+		if err != nil {
+			return err
+		}
+		if err := sources.Write(w, sl); err != nil {
+			done(false)
+			return err
+		}
+		return done(true)
+	}
+	for _, a := range agents {
+		if err := write(a.Name, lists[a.Name]); err != nil {
+			return err
+		}
+		fmt.Fprintf(e.stderr, "%s: %s\n", a.Name, plural(len(lists[a.Name].Sources), "source"))
+	}
+	if err := write("unassigned", unassigned); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stderr, "unassigned: %s (no agent reaches them, or rewrap-scanner scans their type)\n", plural(len(unassigned.Sources), "source"))
+	fmt.Fprintf(e.stderr, "Install each list on its agent: \"source_lists\": [\"<agent>.json\"] in agent.json\n")
+	return nil
 }

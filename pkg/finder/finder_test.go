@@ -195,3 +195,35 @@ func TestRangesRefusesLargeRanges(t *testing.T) {
 		t.Fatal("a bad range was accepted")
 	}
 }
+
+func TestAssign(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "agents.json")
+	os.WriteFile(p, []byte(`{"agents":[
+	  {"name":"east-db","labels":{"zone":"dc-east"},"types":["postgres","mysql"]},
+	  {"name":"east","labels":{"zone":"dc-east"}},
+	  {"name":"aws-prod","labels":{"account":"111"}}]}`), 0o644)
+	agents, err := ReadAgents(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &sources.List{Version: 1, Sources: []sources.Source{
+		{Type: "postgres", Location: "postgres://db.east/app", Labels: map[string]string{"zone": "dc-east"}},
+		{Type: "tls", Location: "tls://web.east:443", Labels: map[string]string{"zone": "dc-east"}},
+		{Type: "s3", Location: "s3://b/", Labels: map[string]string{"account": "111"}},
+		{Type: "aws", Location: "aws://111/eu-west-1", Labels: map[string]string{"account": "111"}}, // agents do not scan accounts
+		{Type: "tls", Location: "tls://nowhere:443"},
+	}}
+	got, un := Assign(l, agents, false)
+	if len(got["east-db"].Sources) != 1 || len(got["east"].Sources) != 1 || len(got["aws-prod"].Sources) != 1 || len(un.Sources) != 2 {
+		t.Fatalf("east-db %v east %v aws %v unassigned %v", got["east-db"].Sources, got["east"].Sources, got["aws-prod"].Sources, un.Sources)
+	}
+	got, _ = Assign(l, agents, true)
+	if len(got["east"].Sources) != 2 {
+		t.Fatalf("with all, the database goes to both east agents: %v", got["east"].Sources)
+	}
+	os.WriteFile(p, []byte(`{"agents":[{"name":"greedy"}]}`), 0o644)
+	if _, err := ReadAgents(p); err == nil {
+		t.Fatal("an agent that names nothing it reaches was accepted")
+	}
+}

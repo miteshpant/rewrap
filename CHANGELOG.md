@@ -34,7 +34,10 @@ All notable changes to Rewrap. Dates are release dates.
   `--from-scan` adds the host names of certificates an earlier scan found.
   `reconcile --cmdb` compares a source list with the CMDB: coverage, what
   the CMDB lacks (shadow IT) and what nothing found. Certificate findings
-  now carry their host names in a `dns_names` label. `scan
+  now carry their host names in a `dns_names` label. `assign --agents`
+  splits a source list into one list per agent by labels and types, and
+  agents read locally installed lists (`source_lists` in `agent.json`), so
+  routing never lets the server widen what an agent touches. `scan
   --sources` now also scans `k8s`, `logs`, `aws`, `azure` and
   `gcp` sources (through the same role), and checks a
   database's connection TLS even when it has no credential yet.

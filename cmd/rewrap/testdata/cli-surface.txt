@@ -1,6 +1,10 @@
 rewrap age
 rewrap age keygen -classical
 rewrap age keygen -o
+rewrap assign
+rewrap assign -agents
+rewrap assign -all
+rewrap assign -dir
 rewrap aws
 rewrap aws -fail-on
 rewrap aws -format

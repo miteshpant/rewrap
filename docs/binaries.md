@@ -235,6 +235,37 @@ nothing found (stale records or blind spots). A coverage figure is the
 honest answer to "did you find everything": no tool does, and the figure
 shows the gap closing.
 
+## Who scans what
+
+An agent scans only what its own configuration lists, so a compromised
+server cannot point it anywhere new. Routing therefore happens offline:
+`assign` splits a source list into one list per agent, by what each agent
+can reach.
+
+```json
+{"agents": [
+  {"name": "dc-east-db", "labels": {"zone": "dc-east"}, "types": ["postgres", "mysql"]},
+  {"name": "dc-east",    "labels": {"zone": "dc-east"}},
+  {"name": "aws-prod",   "labels": {"account": "123456789012"}}
+]}
+```
+
+```bash
+rewrap-finder assign --agents agents.json --dir lists sources.json
+```
+
+A source goes to the first agent (in file order) whose labels all match the
+source's labels and whose `types`, if given, include the source's type;
+`--all` gives it to every agent that matches. An agent must name labels or
+types, so none silently takes everything. Agents scan paths, repositories,
+S3, PostgreSQL, MySQL, TLS and SSH; accounts, clusters, logs and images, and
+sources no agent reaches, go to `unassigned.json` for `rewrap-scanner`.
+
+Install each list on its agent, `"source_lists": ["dc-east.json"]` in
+`agent.json` ([control plane](control-plane.md)). Discovery labels sources
+with what it knows (`account`, `region`, `cluster`, `subscription`,
+`project`); add your own, such as `zone`, before assigning.
+
 ## Scanning a source list
 
 ```bash

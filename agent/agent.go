@@ -25,6 +25,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,6 +43,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/pgp"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/scan"
+	"github.com/miteshpant/rewrap/pkg/sources"
 	"github.com/miteshpant/rewrap/pkg/store"
 	"github.com/miteshpant/rewrap/pkg/winstore"
 	"github.com/miteshpant/rewrap/server/api"
@@ -49,10 +51,16 @@ import (
 
 // Config is the agent's local configuration (JSON).
 type Config struct {
-	Server        string   `json:"server"`                  // https://rewrap.example.com
-	TokenEnv      string   `json:"token_env,omitempty"`     // default REWRAP_AGENT_TOKEN
-	TokenFile     string   `json:"token_file,omitempty"`    // alternative to the env var
-	Sources       []string `json:"sources"`                 // the only locations this agent touches
+	Server    string   `json:"server"`               // https://rewrap.example.com
+	TokenEnv  string   `json:"token_env,omitempty"`  // default REWRAP_AGENT_TOKEN
+	TokenFile string   `json:"token_file,omitempty"` // alternative to the env var
+	Sources   []string `json:"sources"`              // the only locations this agent touches
+	// SourceLists are local source list files (spec/SOURCES-v1.md), for
+	// example from rewrap-finder assign: their sources are added to
+	// Sources when the config is loaded. Like Sources, they are installed
+	// on this machine, so the server still cannot widen what the agent
+	// touches.
+	SourceLists   []string `json:"source_lists,omitempty"`
 	AllowMigrate  bool     `json:"allow_migrate,omitempty"` // permit migrate jobs
 	Keyring       string   `json:"keyring,omitempty"`       // default ~/.rewrap/keyring.json
 	KMSConfig     string   `json:"kms_config,omitempty"`
@@ -91,7 +99,46 @@ func LoadConfig(path string) (Config, error) {
 	if err := dec.Decode(&c); err != nil {
 		return c, fmt.Errorf("agent config %s: %w", path, err)
 	}
+	for _, lp := range c.SourceLists {
+		if !filepath.IsAbs(lp) {
+			lp = filepath.Join(filepath.Dir(path), lp)
+		}
+		locs, err := sourceListLocations(lp)
+		if err != nil {
+			return c, fmt.Errorf("agent config %s: source list %s: %w", path, lp, err)
+		}
+		for _, l := range locs {
+			if !slices.Contains(c.Sources, l) {
+				c.Sources = append(c.Sources, l)
+			}
+		}
+	}
 	return c, nil
+}
+
+// sourceListLocations reads a source list and returns the locations to add
+// to Sources, with database passwords resolved from their credential
+// references on this machine.
+func sourceListLocations(path string) ([]string, error) {
+	l, err := sources.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, s := range l.Sources {
+		if !slices.Contains(sources.AgentTypes, s.Type) {
+			return nil, fmt.Errorf("%s source %s: an agent scans %s sources only (rewrap-finder assign leaves the others out)", s.Type, s.Location, strings.Join(sources.AgentTypes, ", "))
+		}
+		loc, _, err := sources.Open(s)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.Location, err)
+		}
+		if s.Type == sources.TypeTLS && !strings.Contains(loc, "://") {
+			loc = "tls://" + loc
+		}
+		out = append(out, loc)
+	}
+	return out, nil
 }
 
 // Agent executes jobs.

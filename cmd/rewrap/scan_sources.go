@@ -56,7 +56,7 @@ func scanSources(ctx context.Context, path string, opts scan.Options, workers, m
 			endpoints = append(endpoints, loc)
 			byEndpoint[loc] = s
 		case sources.TypePath, sources.TypeRepo, sources.TypeS3, sources.TypePostgres, sources.TypeMySQL:
-			loc, secret, err := withCredential(s)
+			loc, secret, err := sources.Open(s)
 			if err != nil {
 				all.AddError(name + ": not scanned: " + err.Error())
 				continue
@@ -143,28 +143,6 @@ func scanStore(ctx context.Context, loc string, opts scan.Options, workers, maxO
 		netscan.AddDatabaseTLS(ctx, r, loc, opts)
 	}
 	return r, nil
-}
-
-// withCredential returns the location to open, with the password a
-// postgres or mysql source's credential names. The source list itself never
-// holds it; the secret is returned so it can be kept out of every message.
-func withCredential(s sources.Source) (loc, secret string, err error) {
-	if s.Credential == "" {
-		return s.Location, "", nil
-	}
-	if s.Type != sources.TypePostgres && s.Type != sources.TypeMySQL {
-		return "", "", fmt.Errorf("credential references are used for postgres and mysql sources only; %s sources use the platform's own credentials", s.Type)
-	}
-	secret, err = sources.Resolve(s.Credential)
-	if err != nil {
-		return "", "", err
-	}
-	u, err := url.Parse(s.Location)
-	if err != nil || u.User == nil || u.User.Username() == "" {
-		return "", "", fmt.Errorf("a credential needs a user name in the location (postgres://user@host/db)")
-	}
-	u.User = url.UserPassword(u.User.Username(), secret)
-	return u.String(), secret, nil
 }
 
 func redactSecret(msg, secret string) string {

@@ -130,3 +130,20 @@ func TestReconcileCommand(t *testing.T) {
 		t.Fatalf("%s", b)
 	}
 }
+
+func TestAssignCommand(t *testing.T) {
+	dir := t.TempDir()
+	agents := filepath.Join(dir, "agents.json")
+	os.WriteFile(agents, []byte(`{"agents":[{"name":"east","labels":{"zone":"dc-east"}}]}`), 0o644)
+	list := filepath.Join(dir, "sources.json")
+	os.WriteFile(list, []byte(`{"version":1,"sources":[{"type":"tls","location":"tls://a:443","labels":{"zone":"dc-east"}},{"type":"tls","location":"tls://b:443"}]}`), 0o644)
+	out := filepath.Join(dir, "out")
+	code, msg := runCLI("assign", "--agents", agents, "--dir", out, list)
+	if code != exitOK || !strings.Contains(msg, "east: 1 source") || !strings.Contains(msg, "unassigned: 1 source") {
+		t.Fatalf("exit %d\n%s", code, msg)
+	}
+	l, err := sources.ReadFile(filepath.Join(out, "east.json"))
+	if err != nil || len(l.Sources) != 1 || l.Sources[0].Location != "tls://a:443" {
+		t.Fatalf("%v %+v", err, l)
+	}
+}
