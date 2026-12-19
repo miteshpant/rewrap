@@ -2,6 +2,30 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+### Added
+
+- **Three binaries** ([docs/binaries.md](docs/binaries.md)). `rewrap-scanner`
+  is read-only: it finds and rates cryptography and holds no keys.
+  `rewrap-remediator` holds keys and makes changes. `rewrap` keeps every
+  command, so nothing existing changes. Each release adds a signed,
+  reproducible archive per binary and platform. CI fails if the scanner
+  links code that changes data, reissues certificates, manages keys or
+  writes tickets (`make split`, `scripts/check-split.sh`); in the scanner,
+  `misuse` reports and never rewrites code.
+- **Source lists** ([spec/SOURCES-v1.md](spec/SOURCES-v1.md), `pkg/sources`):
+  an open JSON format saying what to scan, with references to secrets
+  (`env:NAME`, `file:/path`) and never the secrets themselves. `scan
+  --sources list.json` scans every source in one run, labels findings with
+  the source's id and system, and lists any source it did not scan.
+
+### Changed
+
+- The cloud token helpers used by the read-only Azure and Google Cloud
+  inventories moved to `pkg/cloudauth`; `pkg/kms` keeps its functions as
+  thin wrappers, so existing callers are unaffected.
+
 ## v0.7.7
 
 A detection fix: legacy encrypted PEM keys are named and counted as

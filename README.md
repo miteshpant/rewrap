@@ -25,6 +25,11 @@ Windows and other options: [Getting started](docs/getting-started.md).
 The install script checks that the release was built and signed by this
 project before installing it.
 
+Need a read-only scanner your security team can approve on its own? Each
+release also ships `rewrap-scanner`, which only reads and holds no keys, and
+`rewrap-remediator`, which makes the fixes: see
+[three binaries](docs/binaries.md).
+
 ## 2. Scan
 
 Pick what you want to check. Add `-o report.html` to any command for a report

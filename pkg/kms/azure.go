@@ -3,17 +3,11 @@ package kms
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"os"
-	"strconv"
 	"strings"
-	"sync"
-	"time"
 
+	"github.com/miteshpant/rewrap/pkg/cloudauth"
 	"github.com/miteshpant/rewrap/pkg/rwp"
 )
 
@@ -44,63 +38,6 @@ func NewAzure(c AzureConfig) (*Azure, error) {
 		return nil, fmt.Errorf("azure key vault: unsupported algorithm %q", c.Algorithm)
 	}
 	return &Azure{VaultURL: c.VaultURL, KeyName: c.KeyName, KeyVersion: c.KeyVersion, Algorithm: c.Algorithm, Token: AzureDefaultToken}, nil
-}
-
-// AzureDefaultToken reads AZURE_ACCESS_TOKEN or asks the managed identity endpoint.
-func AzureDefaultToken(ctx context.Context) (string, error) {
-	if t := os.Getenv("AZURE_ACCESS_TOKEN"); t != "" {
-		return t, nil
-	}
-	return cachedMetadataToken(ctx, "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net",
-		map[string]string{"Metadata": "true"})
-}
-
-var (
-	tokenMu    sync.Mutex
-	tokenCache = map[string]cachedToken{}
-)
-
-type cachedToken struct {
-	token   string
-	expires time.Time
-}
-
-// cachedMetadataToken fetches a token from a cloud metadata endpoint and
-// caches it until five minutes before it expires. The endpoints rate-limit:
-// fetching a token for every KMS call throttles large migrations.
-func cachedMetadataToken(ctx context.Context, url string, headers map[string]string) (string, error) {
-	tokenMu.Lock()
-	defer tokenMu.Unlock()
-	if c, ok := tokenCache[url]; ok && time.Now().Before(c.expires) {
-		return c.token, nil
-	}
-	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("no access token: set the token environment variable or run on the cloud with an identity (%w)", err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-	var v struct {
-		AccessToken string          `json:"access_token"`
-		ExpiresIn   json.RawMessage `json:"expires_in"`
-	}
-	if resp.StatusCode != 200 || json.Unmarshal(b, &v) != nil || v.AccessToken == "" {
-		return "", fmt.Errorf("metadata token: HTTP %d", resp.StatusCode)
-	}
-	secs, _ := strconv.Atoi(strings.Trim(string(v.ExpiresIn), `"`))
-	if secs <= 0 {
-		secs = 300
-	}
-	ttl := time.Duration(secs)*time.Second - 5*time.Minute
-	if ttl < 30*time.Second {
-		ttl = time.Duration(secs) * time.Second / 2
-	}
-	tokenCache[url] = cachedToken{v.AccessToken, time.Now().Add(ttl)}
-	return v.AccessToken, nil
 }
 
 func (a *Azure) alg() string {
@@ -160,13 +97,18 @@ func (a *Azure) Unwrap(r rwp.Recipient) ([]byte, error) {
 	return a.call("unwrapkey", r.Wrapped)
 }
 
+// AzureDefaultToken reads AZURE_ACCESS_TOKEN or asks the managed identity endpoint.
+func AzureDefaultToken(ctx context.Context) (string, error) { return cloudauth.AzureDefaultToken(ctx) }
+
 // AzureManagementToken reads AZURE_MANAGEMENT_TOKEN or asks the managed
 // identity endpoint for an Azure Resource Manager token (used by the
 // read-only Azure inventory).
 func AzureManagementToken(ctx context.Context) (string, error) {
-	if t := os.Getenv("AZURE_MANAGEMENT_TOKEN"); t != "" {
-		return t, nil
-	}
-	return cachedMetadataToken(ctx, "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fmanagement.azure.com%2F",
-		map[string]string{"Metadata": "true"})
+	return cloudauth.AzureManagementToken(ctx)
+}
+
+// cachedMetadataToken fetches and caches a cloud metadata token (see
+// cloudauth.MetadataToken).
+func cachedMetadataToken(ctx context.Context, url string, headers map[string]string) (string, error) {
+	return cloudauth.MetadataToken(ctx, url, headers)
 }

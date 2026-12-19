@@ -2,10 +2,23 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -buildid= -X github.com/miteshpant/rewrap.Version=$(VERSION)
 DEMO := rewrap-demo
 
-.PHONY: build fips test lint demo cover
+.PHONY: build fips test lint demo cover split
 
+# rewrap has every command; rewrap-scanner is read-only and
+# rewrap-remediator holds keys and makes changes (docs/binaries.md).
 build:
 	go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" -o bin/rewrap ./cmd/rewrap
+	go build -trimpath -buildvcs=false -tags rewrap_scanner -ldflags "$(LDFLAGS)" -o bin/rewrap-scanner ./cmd/rewrap
+	go build -trimpath -buildvcs=false -tags rewrap_remediator -ldflags "$(LDFLAGS)" -o bin/rewrap-remediator ./cmd/rewrap
+
+# The boundary between the binaries: their own tests, and no fix or key code
+# in the scanner.
+split:
+	go vet -tags rewrap_scanner ./cmd/rewrap
+	go vet -tags rewrap_remediator ./cmd/rewrap
+	go test -tags rewrap_scanner ./cmd/rewrap
+	go test -tags rewrap_remediator ./cmd/rewrap
+	bash scripts/check-split.sh
 
 # FIPS 140-3: all cryptography runs inside the Go Cryptographic Module
 # (run with GODEBUG=fips140=on). See docs/fips.md for scope and limits.

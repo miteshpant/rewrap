@@ -31,6 +31,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Getting started: getting-started.md
+  - "Three binaries: scanner, remediator, all-in-one": binaries.md
   - Run Rewrap for your team: team-guide.md
   - Everything Rewrap does: features.md
   - U.S. government guidance: guidance.md

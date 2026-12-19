@@ -16,19 +16,13 @@ build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 : > "$out/BINARIES-SHA256SUMS"
 cd "$src"
-for target in $targets; do
-  os=${target%/*}; arch=${target#*/}; ext=""
-  [ "$os" = windows ] && ext=".exe"
-  name="rewrap_${version#v}_${os}_${arch}"
-  dir="$build/$name"
-  mkdir -p "$dir/licenses"
-  for cmd in rewrap rewrap-server rewrap-agent; do
-    CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
-      -ldflags "-s -w -buildid= -X github.com/miteshpant/rewrap.Version=$version" \
-      -o "$dir/$cmd$ext" "./cmd/$cmd"
-  done
+ldflags="-s -w -buildid= -X github.com/miteshpant/rewrap.Version=$version"
+
+# pack DIR NAME: archive DIR (named NAME) reproducibly into $out.
+pack() {
+  local dir=$1 name=$2 os=$3
   cp LICENSE LICENSING.md README.md THIRD_PARTY_NOTICES.md "$dir/"
-  cp licenses/* "$dir/licenses/"
+  mkdir -p "$dir/licenses" && cp licenses/* "$dir/licenses/"
   (cd "$build" && find "$name" -maxdepth 1 -type f -name 'rewrap*' ! -name '*.txt' | sort | xargs sha256sum) >> "$out/BINARIES-SHA256SUMS"
   chmod -R u=rwX,go=rX "$dir"
   find "$dir" -exec touch -h -d "$mtime" {} +
@@ -39,4 +33,28 @@ for target in $targets; do
     tar -C "$build" --sort=name --mtime="$mtime" --owner=0 --group=0 --numeric-owner \
       --format=gnu -cf - "$name" | gzip -n -9 > "$out/$name.tar.gz"
   fi
+}
+
+for target in $targets; do
+  os=${target%/*}; arch=${target#*/}; ext=""
+  [ "$os" = windows ] && ext=".exe"
+  # The all-in-one archive: rewrap, the server and the agent.
+  name="rewrap_${version#v}_${os}_${arch}"
+  dir="$build/$name"
+  mkdir -p "$dir"
+  for cmd in rewrap rewrap-server rewrap-agent; do
+    CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
+      -ldflags "$ldflags" -o "$dir/$cmd$ext" "./cmd/$cmd"
+  done
+  pack "$dir" "$name" "$os"
+  # One archive each for the read-only scanner and the remediator
+  # (docs/binaries.md), so each can be approved and deployed on its own.
+  for variant in scanner remediator; do
+    name="rewrap-${variant}_${version#v}_${os}_${arch}"
+    dir="$build/$name"
+    mkdir -p "$dir"
+    CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -tags "rewrap_$variant" \
+      -ldflags "$ldflags" -o "$dir/rewrap-$variant$ext" ./cmd/rewrap
+    pack "$dir" "$name" "$os"
+  done
 done

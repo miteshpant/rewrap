@@ -1,3 +1,5 @@
+//go:build !rewrap_scanner && !rewrap_remediator
+
 package main
 
 import (

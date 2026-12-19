@@ -200,6 +200,7 @@ rewrap scan -o
 rewrap scan -policies
 rewrap scan -secrecy-years
 rewrap scan -shallow
+rewrap scan -sources
 rewrap scan -target
 rewrap scan -targets
 rewrap scan -workers

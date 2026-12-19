@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: FSL-1.1-ALv2
+
+// Package cloudauth gets read-only access tokens for cloud APIs from the
+// environment or the machine's cloud identity. It holds no keys and makes
+// no change anywhere: the scanner's cloud inventory and the KMS providers
+// share it, so rewrap-scanner needs no key-management code.
+package cloudauth
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// AzureDefaultToken reads AZURE_ACCESS_TOKEN or asks the managed identity endpoint.
+func AzureDefaultToken(ctx context.Context) (string, error) {
+	if t := os.Getenv("AZURE_ACCESS_TOKEN"); t != "" {
+		return t, nil
+	}
+	return MetadataToken(ctx, "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net",
+		map[string]string{"Metadata": "true"})
+}
+
+// AzureManagementToken reads AZURE_MANAGEMENT_TOKEN or asks the managed
+// identity endpoint for an Azure Resource Manager token (used by the
+// read-only Azure inventory).
+func AzureManagementToken(ctx context.Context) (string, error) {
+	if t := os.Getenv("AZURE_MANAGEMENT_TOKEN"); t != "" {
+		return t, nil
+	}
+	return MetadataToken(ctx, "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fmanagement.azure.com%2F",
+		map[string]string{"Metadata": "true"})
+}
+
+// GCPDefaultToken reads GOOGLE_OAUTH_ACCESS_TOKEN or asks the GCE metadata server.
+func GCPDefaultToken(ctx context.Context) (string, error) {
+	if t := os.Getenv("GOOGLE_OAUTH_ACCESS_TOKEN"); t != "" {
+		return t, nil
+	}
+	return MetadataToken(ctx, "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+		map[string]string{"Metadata-Flavor": "Google"})
+}
+
+var (
+	tokenMu    sync.Mutex
+	tokenCache = map[string]cachedToken{}
+)
+
+type cachedToken struct {
+	token   string
+	expires time.Time
+}
+
+// MetadataToken fetches a token from a cloud metadata endpoint and
+// caches it until five minutes before it expires. The endpoints rate-limit:
+// fetching a token for every KMS call throttles large migrations.
+func MetadataToken(ctx context.Context, url string, headers map[string]string) (string, error) {
+	tokenMu.Lock()
+	defer tokenMu.Unlock()
+	if c, ok := tokenCache[url]; ok && time.Now().Before(c.expires) {
+		return c.token, nil
+	}
+	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("no access token: set the token environment variable or run on the cloud with an identity (%w)", err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	var v struct {
+		AccessToken string          `json:"access_token"`
+		ExpiresIn   json.RawMessage `json:"expires_in"`
+	}
+	if resp.StatusCode != 200 || json.Unmarshal(b, &v) != nil || v.AccessToken == "" {
+		return "", fmt.Errorf("metadata token: HTTP %d", resp.StatusCode)
+	}
+	secs, _ := strconv.Atoi(strings.Trim(string(v.ExpiresIn), `"`))
+	if secs <= 0 {
+		secs = 300
+	}
+	ttl := time.Duration(secs)*time.Second - 5*time.Minute
+	if ttl < 30*time.Second {
+		ttl = time.Duration(secs) * time.Second / 2
+	}
+	tokenCache[url] = cachedToken{v.AccessToken, time.Now().Add(ttl)}
+	return v.AccessToken, nil
+}

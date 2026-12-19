@@ -1,3 +1,5 @@
+//go:build !rewrap_scanner && !rewrap_remediator
+
 // SPDX-License-Identifier: FSL-1.1-ALv2
 
 package main
