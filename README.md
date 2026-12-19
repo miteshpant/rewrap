@@ -155,7 +155,70 @@ curl -fsSL https://miteshpant.github.io/rewrap/install.sh | REWRAP_BINARY=rewrap
 
 From source: `make build` puts all four in `bin/`.
 
-### rewrap-finder: what to scan
+### Step by step: finder → scanner → remediator
+
+The same sample data through all three, recorded with the v0.8.0 release
+binaries on Linux after checking the release's Sigstore signature and
+checksums. To run it yourself, follow the [demo guide](docs/demo-guide.md).
+
+**Step 1 · Find what to scan** (`rewrap-finder`). It writes a source list,
+and compares what it found with the CMDB: here two of three CMDB hosts
+were seen in traffic, one was not, and eleven servers in the logs are in
+no inventory at all.
+
+```bash
+rewrap-finder discover --path data -o sources.json
+rewrap-finder discover --traffic /var/log/zeek --cmdb cmdb.csv -o found.json
+rewrap-finder reconcile --cmdb cmdb.csv found.json
+```
+
+![Step 1: rewrap-finder lists sources and reports CMDB coverage](docs/assets/step-1-finder.png)
+
+**Step 2 · Find and rate what is at risk** (`rewrap-scanner`). It scans
+every source on the list and holds no keys; the command that changes
+data is not in it at all.
+
+```bash
+rewrap-scanner scan --sources sources.json -o report.html
+```
+
+![Step 2: rewrap-scanner scans the source list, and has no migrate command](docs/assets/step-2-scanner.png)
+
+**Step 3 · Share the report.** The same scan as a page to open and send,
+or as a CycloneDX CBOM (`--format cyclonedx`) for other tools.
+
+![Step 3: the HTML report](docs/assets/step-3-report.png)
+
+**Step 4 · Fix it** (`rewrap-remediator`). `plan` shows every change and
+writes nothing; `migrate` makes them, decrypting each new file again and
+comparing it before it counts as done.
+
+```bash
+rewrap-remediator plan data --keyring keys/keyring.json --pgp-key keys/pgp-private.asc
+rewrap-remediator migrate data --keyring keys/keyring.json --pgp-key keys/pgp-private.asc --yes
+```
+
+![Step 4: rewrap-remediator previews, then upgrades](docs/assets/step-4-remediator.png)
+
+**Step 5 · Check the result** (`rewrap-scanner` again). The score rose
+from 19 to 23, and what is left is listed: certificates and keys to
+reissue, tokens to change at their source. Imported OpenPGP archives get a
+post-quantum copy next to the original; the originals stay until you
+delete them, or pass `--replace-original`.
+
+![Step 5: the scanner confirms the result](docs/assets/step-5-verify.png)
+
+**Step 6 · Turn what is left into tickets** (web UI). Connect Jira or
+ServiceNow on the **Migration plan** page: one ticket per application,
+assigned to its owner from the CMDB, closed when a rescan shows the fix,
+and never duplicated. Recorded against a local test Jira that follows Jira
+Cloud's API rules (`internal/faketracker`), not a real Jira.
+
+![Step 6: connecting Jira, opening one ticket per application, closing one after a fix](docs/assets/tickets-sync.gif)
+
+### Each program's options
+
+**rewrap-finder**
 
 ```bash
 rewrap-finder discover --path /srv/share --kubernetes --traffic /var/log/zeek --cmdb cmdb.csv -o sources.json
@@ -180,9 +243,7 @@ lacks, and what the CMDB names that nothing found. `assign` splits a list
 into one list per agent by labels; each agent reads its own list
 (`source_lists` in `agent.json`).
 
-![rewrap-finder: discovery and CMDB reconciliation](docs/assets/cli-finder.png)
-
-### rewrap-scanner: find and rate, read-only
+**rewrap-scanner**
 
 ```bash
 rewrap-scanner scan --sources sources.json -o report.html
@@ -193,9 +254,7 @@ rewrap-scanner aws --region eu-west-1               # and azure, gcp, k8s, windo
 It has every scanning command of `rewrap` and none that changes data: there is
 no `migrate`, and `misuse` cannot rewrite code.
 
-![rewrap-scanner: a scan from a source list, and no migrate command](docs/assets/cli-scanner.png)
-
-### rewrap-remediator: fix, verified
+**rewrap-remediator**
 
 ```bash
 rewrap-remediator plan /srv/share --keyring keys/keyring.json --pgp-key keys/pgp-private.asc
@@ -205,9 +264,7 @@ rewrap-remediator remediate nginx
 ```
 
 Every upgrade is previewed by `plan`, decrypted again and compared before it
-replaces anything, and journaled.
-
-![rewrap-remediator: plan, migrate and the score after](docs/assets/cli-remediator.png)
+counts as done, and journaled.
 
 ### In the web UI
 
