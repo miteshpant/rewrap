@@ -23,13 +23,15 @@ func cmdDiscover(e *env, args []string) error {
 	kubeconfig := fs.String("kubeconfig", "", "kubeconfig file (default: kubectl's; a JSON kubeconfig needs no kubectl)")
 	var contexts multiFlag
 	fs.Var(&contexts, "context", "kubeconfig context to add (repeatable; implies --kubernetes)")
+	var traffic multiFlag
+	fs.Var(&traffic, "traffic", "Zeek or firewall TLS log file or folder: add every TLS and SSH server it shows (repeatable)")
 	out := fs.String("o", "", "write the source list to this file (default stdout)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 0 {
-		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes"}
+		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes or --traffic"}
 	}
 	f := finder.New()
 	ran := false
@@ -39,8 +41,14 @@ func cmdDiscover(e *env, args []string) error {
 			return err
 		}
 	}
+	if len(traffic) > 0 {
+		ran = true
+		if err := f.Traffic(traffic); err != nil {
+			return err
+		}
+	}
 	if !ran {
-		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes"}
+		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes or --traffic"}
 	}
 	return writeSources(e, f, *out)
 }

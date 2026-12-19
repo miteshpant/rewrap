@@ -43,3 +43,42 @@ func TestKubernetesJSONKubeconfig(t *testing.T) {
 		t.Fatalf("%+v", l.Sources)
 	}
 }
+
+func TestTraffic(t *testing.T) {
+	f := New()
+	logs, _ := filepath.Abs("../netscan/testdata/traffic/decryption.csv")
+	ssh, _ := filepath.Abs("../netscan/testdata/traffic/ssh.log")
+	if err := f.Traffic([]string{logs, ssh, filepath.Join(t.TempDir(), "missing.log")}); err != nil {
+		t.Fatal(err)
+	}
+	l := f.List("test")
+	got := map[string]sources.Source{}
+	for _, s := range l.Sources {
+		got[s.Location] = s
+	}
+	fw, ok := got["tls://fw.example.com:443"]
+	if !ok || fw.FoundBy != "traffic" || fw.Labels["observed_connections"] != "2" || fw.Labels["observed_pq"] != "1" {
+		t.Fatalf("fw.example.com: %+v\nall: %+v", fw, l.Sources)
+	}
+	if _, ok := got["tls://old.example.com:443"]; !ok {
+		t.Error("old.example.com not found")
+	}
+	if got[logs].Type != sources.TypeLogs {
+		t.Error("the log file itself is not a logs source")
+	}
+	n := 0
+	for _, s := range l.Sources {
+		if s.Type == sources.TypeSSH {
+			n++
+		}
+	}
+	if n == 0 {
+		t.Error("no SSH servers from ssh.log")
+	}
+	if len(f.Skipped()) == 0 {
+		t.Error("the missing log was not reported")
+	}
+	if err := l.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}

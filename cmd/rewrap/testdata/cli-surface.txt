@@ -61,6 +61,7 @@ rewrap discover -context
 rewrap discover -kubeconfig
 rewrap discover -kubernetes
 rewrap discover -o
+rewrap discover -traffic
 rewrap encrypt
 rewrap encrypt -keyring
 rewrap encrypt -kms-config

@@ -23,7 +23,6 @@ var otherCommand = map[string]string{
 	sources.TypeAWS:     "aws",
 	sources.TypeAzure:   "azure",
 	sources.TypeGCP:     "gcp",
-	sources.TypeLogs:    "traffic",
 	sources.TypeImage:   "libs",
 	sources.TypeWindows: "windows",
 }
@@ -69,6 +68,13 @@ func scanSources(ctx context.Context, path string, opts scan.Options, workers, m
 				continue
 			}
 			merge(all, r, s, secret)
+		case sources.TypeLogs:
+			r, err := netscan.ImportLogs([]string{s.Location}, opts)
+			if err != nil {
+				all.AddError(name + ": " + err.Error())
+				continue
+			}
+			merge(all, r, s, "")
 		case sources.TypeK8s:
 			if s.Credential != "" {
 				all.AddError(name + ": not scanned: Kubernetes sources use the kubeconfig's own credentials; remove credential")

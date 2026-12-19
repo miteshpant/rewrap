@@ -64,3 +64,41 @@ func TestDiscoverNeedsSomewhereToLook(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 }
+
+// Logs in, a source list out, and the scanner reads the logs source back.
+func TestDiscoverTrafficThenScan(t *testing.T) {
+	logs, _ := filepath.Abs("../../pkg/netscan/testdata/traffic/decryption.csv")
+	out := filepath.Join(t.TempDir(), "sources.json")
+	code, msg := runCLI("discover", "--traffic", logs, "-o", out)
+	if code != exitOK || !strings.Contains(msg, "logs 1") || !strings.Contains(msg, "tls ") {
+		t.Fatalf("exit %d\n%s", code, msg)
+	}
+	l, err := sources.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Scan only the logs source: endpoint probes would need the network.
+	var keep []sources.Source
+	for _, s := range l.Sources {
+		if s.Type == sources.TypeLogs {
+			keep = append(keep, s)
+		}
+	}
+	l.Sources = keep
+	f, _ := os.Create(out)
+	sources.Write(f, l)
+	f.Close()
+	if !hasCommand("scan") {
+		return // rewrap-finder has no scanner
+	}
+	report := filepath.Join(t.TempDir(), "scan.json")
+	if code, msg := runCLI("scan", "--sources", out, "-o", report); code != exitOK {
+		t.Fatalf("scan: exit %d\n%s", code, msg)
+	}
+	b, _ := os.ReadFile(report)
+	if !strings.Contains(string(b), "fw.example.com") {
+		t.Fatalf("the scan of the logs source has no endpoints:\n%s", b)
+	}
+}
+
+func hasCommand(name string) bool { _, ok := commands[name]; return ok }

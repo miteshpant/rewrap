@@ -57,7 +57,7 @@ value after the first, and documents over 64 MiB.
 | `azure` | `azure://subscription` | no: `azure` |
 | `gcp` | `gcp://project` | no: `gcp` |
 | `k8s` | `k8s://<kubeconfig context>` (the name as written, `:` and `/` included; the `kubeconfig` label names the file) | yes |
-| `logs` | a local file or folder of Zeek or firewall TLS logs | no: `traffic` |
+| `logs` | a local file or folder of Zeek or firewall TLS logs | yes |
 | `image` | a `docker save` archive or root filesystem | no: `libs` |
 | `windows` | `windows://host` | no: `windows` |
 

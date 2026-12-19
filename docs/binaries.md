@@ -6,7 +6,7 @@ deploy the part that holds keys to fewer machines.
 
 | Binary | What it does | What it may touch |
 | --- | --- | --- |
-| `rewrap-finder` | Lists what should be scanned, as a source list: Kubernetes contexts so far | Reads the records it is pointed at. Writes its source list. Connects to nothing it lists. |
+| `rewrap-finder` | Lists what should be scanned, as a source list: Kubernetes contexts and servers seen in traffic logs so far | Reads the records it is pointed at. Writes its source list. Connects to nothing it lists. |
 | `rewrap-scanner` | Finds and rates cryptography: files and S3, databases, code, TLS and SSH endpoints, cloud accounts, Kubernetes, Windows, traffic logs, libraries in software | Reads only. Writes its own report. Holds no keys. |
 | `rewrap-remediator` | Upgrades it: re-encrypts files, reissues certificates, prints server settings, signs | The keys you give it, and write access to what it upgrades |
 | `rewrap` | Every command of the others, plus planning (`board`, `owners`, `tickets`), `up`, `demo` and `index` | Everything above |
@@ -82,14 +82,22 @@ all-in-one `rewrap` only.
 ## Finding what to scan
 
 ```bash
-rewrap-finder discover --kubernetes -o sources.json
+rewrap-finder discover --kubernetes --traffic /var/log/zeek -o sources.json
 ```
 
 `--kubernetes` adds one `k8s` source per context of the kubeconfig
 (kubectl's, or `--kubeconfig`; `--context` limits it to the contexts
 named). Each source records its cluster and API server as labels, and the
 kubeconfig file when one was named, so the scanner uses the same one. No
-credential from the kubeconfig is copied into the list. A source found by
+credential from the kubeconfig is copied into the list.
+
+`--traffic <logs>` reads Zeek `ssl.log` and `ssh.log` and firewall TLS or
+decryption logs exported as CSV (PAN-OS included), and adds every TLS and
+SSH server they show connections to, whether or not anyone listed it, with
+how many connections and clients it had and how many used a post-quantum
+key exchange (`observed_*` labels). The logs themselves are added as a
+`logs` source, so the scanner also reports what those connections
+negotiated. Nothing is contacted. A source found by
 more than one discovery is listed once, with every discovery in `found_by`.
 
 ## Scanning a source list

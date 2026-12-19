@@ -936,3 +936,46 @@ func ImportLogs(paths []string, opt scan.Options) (*scan.Result, error) {
 	}
 	return o.Result("traffic logs: "+source, opt), nil
 }
+
+// Endpoint is a server the logs show connections to.
+type Endpoint struct {
+	Proto       string // "tls" or "ssh"
+	Host, Port  string // the name clients asked for, else the server address
+	Connections int    // established connections
+	Clients     int    // distinct clients (counted up to 10,000)
+	PQ          int    // connections that used a post-quantum key exchange
+}
+
+// Endpoints lists every server seen, sorted by protocol, host and port. It
+// is how logs reveal endpoints nobody listed.
+func (o *Observer) Endpoints() []Endpoint {
+	var out []Endpoint
+	for _, proto := range []string{"tls", "ssh"} {
+		var keys []endpointKey
+		if proto == "tls" {
+			for k := range o.tls {
+				keys = append(keys, k)
+			}
+		} else {
+			for k := range o.ssh {
+				keys = append(keys, k)
+			}
+		}
+		sortKeys(keys)
+		for _, k := range keys {
+			e := Endpoint{Proto: proto, Host: k.host, Port: k.port}
+			if proto == "tls" {
+				a := o.tls[k]
+				e.Connections, e.Clients, e.PQ = a.conns, len(a.clients), a.pq
+			} else {
+				a := o.ssh[k]
+				e.Connections, e.Clients, e.PQ = a.conns, len(a.clients), a.pq
+			}
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// Errors lists the files that could not be read.
+func (o *Observer) Errors() []string { return o.errs }

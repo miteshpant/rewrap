@@ -15,6 +15,7 @@ List what should be scanned, as a source list for rewrap-scanner
 (spec/SOURCES-v1.md). Read-only: connects to nothing it lists.
 
   discover --kubernetes [--kubeconfig f] [--context C]   Every Kubernetes context
+           --traffic <logs>                              Every TLS and SSH server in Zeek or firewall logs
            -o sources.json                               Write the list (default stdout)
   version                          Print the version
 
