@@ -47,6 +47,33 @@ All notable changes to Rewrap. Dates are release dates.
   --sources list.json` scans every source in one run, labels findings with
   the source's id and system, and lists any source it did not scan.
 
+### Improved detection
+
+Gaps found by the 100-project study, closed:
+
+- **Node.js:** `publicEncrypt`, `privateDecrypt`, `privateEncrypt` and
+  `publicDecrypt` (RSA); `createSign` and `createVerify` (an RSA, ECDSA or
+  DSA signature, named precisely when the algorithm string says so); the
+  one-shot `crypto.sign` and `crypto.verify`.
+- **Key types set at run time:** `generateKeyPair(type)` in Node and
+  `KeyPairGenerator.getInstance(algorithm)` in Java, when the algorithm is a
+  variable, are reported as "key pair (algorithm set at run time)" (medium,
+  not counted as quantum-vulnerable) instead of being skipped; a constant
+  such as `KeyType.EC` is read as its algorithm.
+- **Wrappers:** a project's own `generateKeyPair()` and `genKeyPair()`
+  calls in Java; jose's `generateKeyPair("ES256")` and other JWS/JWE names;
+  Signal-protocol `Curve.generateKeyPair()` (X25519); Hutool
+  (`SecureUtil.generateKeyPair`, `SecureUtil.rsa`, `new RSA`, `SecureUtil.sign`,
+  SM2); Bouncy Castle's lightweight API (`RSAKeyPairGenerator`, `RSAEngine`,
+  `ECDSASigner`, `ECKeyPairGenerator`, `Ed25519Signer`, `DSASigner`,
+  `X25519Agreement` and others).
+- **Go:** calls through the standard library's own implementation packages
+  (`crypto/internal/fips140/...`) and `golang.org/x/crypto` copies of
+  `ed25519` and friends.
+- **Test code:** findings in test code and test data carry a
+  `test_code: yes` label, by Go, Java, Python and JavaScript naming
+  conventions. They are still reported: test keys leak and get copied.
+
 ### Changed
 
 - The cloud token helpers used by the read-only Azure and Google Cloud

@@ -176,6 +176,19 @@ var detectors = []detector{
 	detectCode,
 }
 
+var testPath = regexp.MustCompile(`(?i)(^|[/._-])(tests?|specs?|fixtures?|mocks?|testdata|testfixtures|testing|benchmarks?|e2e|__tests__)([/._-]|$)|_test\.go$`)
+
+// Java and Kotlin name test classes TestFoo and FooTest.
+var testClass = regexp.MustCompile(`(^|/)Test[A-Z][^/]*$|[a-z]Tests?\.(java|kt)$`)
+
+// IsTestPath reports whether a path looks like test code or test data, by
+// the naming conventions of Go, Java, Python and JavaScript projects. It is
+// a label for triage, not a reason to hide a finding.
+func IsTestPath(p string) bool {
+	p = strings.ReplaceAll(p, `\`, "/")
+	return testPath.MatchString(p) || testClass.MatchString(p)
+}
+
 // Detect inspects the leading bytes of an object. It returns nil when the
 // data contains no recognized cryptographic material.
 func Detect(name string, data []byte, o Options) *Finding {
@@ -185,6 +198,9 @@ func Detect(name string, data []byte, o Options) *Finding {
 	for _, d := range detectors {
 		if f := safe(d, name, data, o); f != nil {
 			applyFormatPolicy(f, o)
+			if IsTestPath(name) {
+				f.label("test_code", "yes") // still reported: test keys leak and get copied
+			}
 			return f.finalize(o)
 		}
 	}

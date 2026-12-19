@@ -76,6 +76,42 @@ func curveName(s string) string {
 
 // ---------------------------------------------------------------- Go
 
+// goCryptoPkg maps the packages that implement the standard library's
+// cryptography (crypto/internal/fips140/rsa and the like, which the
+// standard library and its tests call) and golang.org/x/crypto's copies to
+// the public package whose rules apply.
+func goCryptoPkg(p string) string {
+	for _, pre := range []string{"crypto/internal/fips140/", "crypto/internal/", "golang.org/x/crypto/"} {
+		if rest, ok := strings.CutPrefix(p, pre); ok {
+			switch rest {
+			case "rsa", "ecdsa", "ecdh", "ed25519", "mlkem", "dsa":
+				return "crypto/" + rest
+			}
+		}
+	}
+	return p
+}
+
+// goSplit splits a resolved name into its import path and the rest:
+// golang.org/x/crypto/ed25519.Sign is golang.org/x/crypto/ed25519 and Sign.
+func goSplit(n string) (pkg, fn string) {
+	slash := strings.LastIndex(n, "/") + 1
+	dot := strings.Index(n[slash:], ".")
+	if dot < 0 {
+		return n, ""
+	}
+	return n[:slash+dot], n[slash+dot+1:]
+}
+
+// GenericKeyPair names a key pair whose algorithm is chosen at run time: it
+// is reported, so the place is known, without claiming an algorithm.
+const GenericKeyPair = "key pair (algorithm set at run time)"
+
+// GenericSignature names a signature that can only be classical: Node's
+// createSign and Signature with a digest name work with RSA, ECDSA and DSA
+// keys.
+const GenericSignature = "RSA, ECDSA or DSA signature"
+
 func (f *File) goHits() []Hit {
 	var out []Hit
 	var outer []Call // calls whose arguments were read: inner curve calls belong to them
@@ -88,8 +124,8 @@ func (f *File) goHits() []Hit {
 		return false
 	}
 	for _, c := range f.Calls {
-		n := c.Full
-		pkg, fn, _ := strings.Cut(n, ".")
+		pkg, fn := goSplit(c.Full)
+		pkg = goCryptoPkg(pkg)
 		switch pkg {
 		case "crypto/rsa":
 			switch fn {
@@ -185,7 +221,8 @@ func (f *File) goHits() []Hit {
 		if f.Toks[i].Kind != Ident || !f.is(i+1, ".") || f.tok(i+2).Kind != Ident || i > 0 && f.is(i-1, ".") {
 			continue
 		}
-		pkg, _, _ := strings.Cut(f.Resolve(f.Toks[i].Text+"."+f.Toks[i+2].Text), ".")
+		pkg, _ := goSplit(f.Resolve(f.Toks[i].Text + "." + f.Toks[i+2].Text))
+		pkg = goCryptoPkg(pkg)
 		name := f.Toks[i+2].Text
 		line := f.Toks[i].Line
 		switch {
@@ -354,6 +391,20 @@ func javaSignature(s string) []string {
 	return out
 }
 
+// javaConstName reads the algorithm a constant names, from its last
+// segment: KeyType.EC, Algorithms.RSA, SignAlgorithm.SHA256withRSA.
+func javaConstName(arg []Tok) string {
+	if len(arg) == 0 || arg[len(arg)-1].Kind != Ident {
+		return ""
+	}
+	for _, t := range arg {
+		if t.Kind != Ident && !(t.Kind == Punct && t.Text == ".") {
+			return ""
+		}
+	}
+	return strings.ToUpper(arg[len(arg)-1].Text)
+}
+
 func (f *File) javaHits() []Hit {
 	var out []Hit
 	for _, c := range f.Calls {
@@ -367,6 +418,15 @@ func (f *File) javaHits() []Hit {
 		case "KeyPairGenerator.getInstance":
 			s, ok := f.Str(c.Arg(0, ""))
 			if !ok {
+				// The algorithm comes from elsewhere: a constant such as
+				// KeyType.EC names it; a parameter does not.
+				if n := javaConstName(c.Arg(0, "")); n != "" {
+					if base, known := javaKPG[n]; known {
+						out = append(out, hit(c, base))
+						continue
+					}
+				}
+				out = append(out, hit(c, GenericKeyPair))
 				continue
 			}
 			base, known := javaKPG[strings.ToUpper(s)]
@@ -396,6 +456,36 @@ func (f *File) javaHits() []Hit {
 				}
 			}
 			out = append(out, hit(c, name))
+		case "KeyPairGenerator.generateKeyPair", "KeyPairGenerator.genKeyPair":
+			// handled with getInstance
+		case "SecureUtil.generateKeyPair", "KeyUtil.generateKeyPair": // Hutool
+			if str, ok := f.Str(c.Arg(0, "")); ok {
+				if base, known := javaKPG[strings.ToUpper(str)]; known {
+					out = append(out, hit(c, base))
+				}
+			}
+		case "SecureUtil.rsa", "new RSA", "new AsymmetricCrypto": // Hutool's RSA
+			if strings.Contains(f.Resolve(strings.TrimPrefix(c.Name, "new ")), "hutool") || strings.HasPrefix(short, "SecureUtil") {
+				out = append(out, hit(c, "RSA"))
+			}
+		case "SecureUtil.sign", "new Sign", "SecureUtil.sm2", "new SM2": // Hutool's signatures and SM2
+			if strings.HasSuffix(short, "sm2") || strings.HasSuffix(short, "SM2") {
+				out = append(out, hit(c, "SM2"))
+			} else if n := javaConstName(c.Arg(0, "")); n != "" {
+				if names := javaSignature(n); names != nil {
+					out = append(out, hit(c, names...))
+				}
+			}
+		case "new RSAKeyPairGenerator", "new RSAEngine", "new RSADigestSigner", "new PSSSigner": // Bouncy Castle
+			out = append(out, hit(c, "RSA"))
+		case "new ECKeyPairGenerator", "new ECDSASigner", "new ECDHBasicAgreement", "new ECDHCBasicAgreement":
+			out = append(out, hit(c, "ECDSA"))
+		case "new Ed25519KeyPairGenerator", "new Ed25519Signer":
+			out = append(out, hit(c, "Ed25519"))
+		case "new DSAKeyPairGenerator", "new DSASigner":
+			out = append(out, hit(c, "DSA"))
+		case "new X25519KeyPairGenerator", "new X25519Agreement":
+			out = append(out, hit(c, "X25519"))
 		case "Cipher.getInstance":
 			if s, ok := f.Str(c.Arg(0, "")); ok {
 				out = append(out, hit(c, JavaCipher(s)...))
@@ -434,6 +524,30 @@ func (f *File) javaHits() []Hit {
 			}
 		}
 	}
+	// Key generation through a project's own wrapper (CertGenUtils.generateKeyPair(2048),
+	// keyGen.generateKeyPair() on a generator made in another file): the
+	// place is reported without an algorithm, unless a line already has a
+	// precise finding.
+	lines := map[int]bool{}
+	for _, h := range out {
+		lines[h.Line] = true
+	}
+	for _, c := range f.Calls {
+		if lines[c.Line] || strings.HasPrefix(c.Name, "new ") {
+			continue
+		}
+		recv, name := "", c.Name
+		if i := strings.LastIndex(c.Name, "."); i >= 0 {
+			recv, name = c.Name[:i], c.Name[i+1:]
+		}
+		if vc, ok := f.Vars[recv]; ok && strings.HasSuffix(vc.Name, "KeyPairGenerator.getInstance") {
+			continue // reported at its getInstance, with the algorithm
+		}
+		if name == "generateKeyPair" || name == "genKeyPair" {
+			out = append(out, hit(c, GenericKeyPair))
+			lines[c.Line] = true
+		}
+	}
 	return out
 }
 
@@ -461,6 +575,30 @@ var jsKeyTypes = map[string]string{"rsa": "RSA", "rsa-pss": "RSA-PSS", "ec": "EC
 
 var webCrypto = map[string]string{"RSA-OAEP": "RSA", "RSASSA-PKCS1-V1_5": "RSA", "RSA-PSS": "RSA", "ECDSA": "ECDSA", "ECDH": "ECDH", "ED25519": "Ed25519", "X25519": "X25519"}
 
+// joseAlg maps a JWS or JWE algorithm name (jose's generateKeyPair("ES256")).
+func joseAlg(a string) string {
+	u := strings.ToUpper(a)
+	switch {
+	case u == "ES256":
+		return "ECDSA-P256"
+	case u == "ES384":
+		return "ECDSA-P384"
+	case u == "ES512":
+		return "ECDSA-P521"
+	case u == "ES256K":
+		return "ECDSA-secp256k1"
+	case strings.HasPrefix(u, "RS"), strings.HasPrefix(u, "PS"):
+		return "RSA signature"
+	case strings.HasPrefix(u, "RSA-OAEP"), u == "RSA1_5":
+		return "RSA-OAEP"
+	case u == "EDDSA", u == "ED25519":
+		return "Ed25519"
+	case strings.HasPrefix(u, "ECDH-ES"):
+		return "ECDH"
+	}
+	return ""
+}
+
 func (f *File) jsHits() []Hit {
 	var out []Hit
 	crypto := func(n string) bool {
@@ -471,13 +609,28 @@ func (f *File) jsHits() []Hit {
 		n := c.Full
 		fn := n[strings.LastIndex(n, ".")+1:]
 		switch {
+		case fn == "generateKeyPair" && strings.HasPrefix(n, "jose."):
+			if t, ok := f.Str(c.Arg(0, "")); ok {
+				if jn := joseAlg(t); jn != "" {
+					out = append(out, hit(c, jn))
+				}
+			}
+		case fn == "generateKeyPair" && (strings.HasSuffix(n, "Curve.generateKeyPair") || strings.Contains(n, "libsignal") || strings.Contains(n, "curve25519")):
+			out = append(out, hit(c, "X25519")) // Signal protocol libraries: Curve25519
 		case (fn == "generateKeyPair" || fn == "generateKeyPairSync") && crypto(n):
 			t, ok := f.Str(c.Arg(0, ""))
 			if !ok {
+				if len(c.Arg(0, "")) > 0 {
+					out = append(out, hit(c, GenericKeyPair))
+				}
 				continue
 			}
 			name, known := jsKeyTypes[strings.ToLower(t)]
 			if !known {
+				// jose and other JOSE libraries name a JWS or JWE algorithm.
+				if jn := joseAlg(t); jn != "" {
+					out = append(out, hit(c, jn))
+				}
 				continue
 			}
 			if opts := c.Arg(1, ""); len(opts) > 0 {
@@ -514,6 +667,24 @@ func (f *File) jsHits() []Hit {
 				}
 			}
 			out = append(out, hit(c, name))
+		case (fn == "publicEncrypt" || fn == "privateDecrypt" || fn == "privateEncrypt" || fn == "publicDecrypt") && crypto(n):
+			out = append(out, hit(c, "RSA")) // Node's RSA-only operations
+		case (fn == "createSign" || fn == "createVerify") && crypto(n):
+			name := GenericSignature
+			if s, ok := f.Str(c.Arg(0, "")); ok {
+				u := strings.ToUpper(s)
+				switch {
+				case strings.HasPrefix(u, "RSA-"):
+					name = "RSA signature"
+				case strings.HasPrefix(u, "DSA"):
+					name = "DSA signature"
+				case strings.HasPrefix(u, "ECDSA"):
+					name = "ECDSA"
+				}
+			}
+			out = append(out, hit(c, name))
+		case (n == "crypto.sign" || n == "crypto.verify") && len(c.Args) >= 3:
+			out = append(out, hit(c, GenericSignature))
 		case (fn == "createDiffieHellman" || fn == "getDiffieHellman") && crypto(n):
 			out = append(out, hit(c, "Diffie-Hellman"))
 		}

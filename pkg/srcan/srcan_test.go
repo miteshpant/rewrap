@@ -80,3 +80,47 @@ func TestLexer(t *testing.T) {
 		Lex("java", s)
 	}
 }
+
+func TestGapRules(t *testing.T) {
+	cases := []struct {
+		lang, src string
+		want      []string
+	}{
+		{"js", "const crypto = require('crypto')\nconst out = crypto.privateDecrypt(key, buf)\n", []string{"RSA"}},
+		{"js", "const { publicEncrypt } = require('crypto')\npublicEncrypt(key, buf)\n", []string{"RSA"}},
+		{"js", "const crypto = require('crypto')\nconst s = crypto.createSign('sha256')\n", []string{GenericSignature}},
+		{"js", "const crypto = require('crypto')\nconst s = crypto.createSign('RSA-SHA256')\n", []string{"RSA signature"}},
+		{"js", "const crypto = require('crypto')\ncrypto.generateKeyPairSync(type)\n", []string{GenericKeyPair}},
+		{"js", "import { generateKeyPair } from 'jose'\nconst k = await generateKeyPair('ES256')\n", []string{"ECDSA-P256"}},
+		{"java", "import java.security.KeyPairGenerator;\nclass A { void f() throws Exception {\nKeyPairGenerator g = KeyPairGenerator.getInstance(KeyType.EC);\ng.generateKeyPair();\n}}\n", []string{"ECDSA"}},
+		{"java", "import java.security.KeyPairGenerator;\nclass A { void f(String alg) throws Exception {\nKeyPairGenerator g = KeyPairGenerator.getInstance(alg);\n}}\n", []string{GenericKeyPair}},
+		{"java", "class A { KeyPair k() { return CertGenUtils.generateKeyPair(2048); } }\n", []string{GenericKeyPair}},
+		{"java", "import cn.hutool.crypto.SecureUtil;\nclass A { void f() { SecureUtil.generateKeyPair(\"RSA\"); } }\n", []string{"RSA"}},
+		{"java", "import org.bouncycastle.crypto.generators.RSAKeyPairGenerator;\nclass A { void f() { new RSAKeyPairGenerator(); } }\n", []string{"RSA"}},
+		{"go", "package ecdh\nimport \"crypto/internal/fips140/ecdh\"\nfunc f() { ecdh.P256() }\n", []string{"ECDH-P256"}},
+		{"go", "package x\nimport \"golang.org/x/crypto/ed25519\"\nfunc f() { ed25519.GenerateKey(nil) }\n", []string{"Ed25519"}},
+	}
+	for _, c := range cases {
+		var got []string
+		for _, h := range Analyze(c.lang, c.src) {
+			got = append(got, h.Names...)
+		}
+		if strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("%s %q\n got %v\nwant %v", c.lang, c.src, got, c.want)
+		}
+	}
+}
+
+// Symmetric WebCrypto keys and a declared method are not findings.
+func TestGapRulesPrecision(t *testing.T) {
+	for _, c := range []struct{ lang, src string }{
+		{"js", "await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt'])\n"},
+		{"js", "await subtle.generateKey({name: 'HMAC', hash: 'SHA-256'}, false, ['sign'])\n"},
+		{"java", "class A { public KeyPair generateKeyPair(SecureRandom r) { return null; } }\n"},
+		{"js", "// crypto.privateDecrypt(key, buf) in a comment\nconst s = 'publicEncrypt(x)'\n"},
+	} {
+		if h := Analyze(c.lang, c.src); len(h) != 0 {
+			t.Errorf("%s %q: %+v", c.lang, c.src, h)
+		}
+	}
+}
