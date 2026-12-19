@@ -2,7 +2,14 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.8.0
+
+Rewrap in three parts a security team can approve one by one:
+`rewrap-finder` lists what to scan, `rewrap-scanner` finds and rates
+cryptography and cannot change anything, and `rewrap-remediator` makes the
+fixes. The all-in-one `rewrap` keeps every command. Detection on 100
+popular open-source projects went from 81% to 94% of known crypto call
+sites.
 
 ### Added
 
@@ -92,6 +99,17 @@ projects: 94.4% of known crypto call sites found, up from 81%
 - The cloud token helpers used by the read-only Azure and Google Cloud
   inventories moved to `pkg/cloudauth`; `pkg/kms` keeps its functions as
   thin wrappers, so existing callers are unaffected.
+
+### Dependencies
+
+- Go: AWS SDK (config, ACM, API Gateway, CloudFront, ELB, KMS, S3),
+  `golang.org/x/crypto` 0.62.0 and `golang.org/x/sys` 0.51.0.
+- TypeScript SDK: `@noble/ciphers`, `@noble/curves` and `@noble/hashes`
+  2.5, `@noble/post-quantum` 0.8 (its tests pass unchanged); Playwright
+  1.65.2 for the web UI tests.
+- GitHub Actions: `sigstore/cosign-installer` 4.1.4,
+  `actions/setup-node` 7.2.0, `actions/deploy-pages` 5.0.1,
+  `docker/setup-qemu-action` 4.4.0, `anchore/sbom-action` 0.24.4.
 
 ## v0.7.7
 
