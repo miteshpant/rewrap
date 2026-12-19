@@ -15,8 +15,9 @@ sites.
 
 - **Homebrew formula per binary**: `brew install miteshpant/tap/rewrap-finder`,
   `rewrap-scanner` or `rewrap-remediator` installs that binary alone;
-  `brew install miteshpant/tap/rewrap` now installs all of them. The macOS
-  CI job installs the scanner alone, then everything.
+  `brew install miteshpant/tap/rewrap` now installs all of them (as one
+  formula, so it conflicts with the single-binary ones). The macOS CI job
+  installs the scanner alone, then everything.
 - **`demo` in rewrap-remediator**: the sample data and its keys can be made
   without the all-in-one `rewrap`.
 - **Demo guide in three parts**: install only the binaries you need, then

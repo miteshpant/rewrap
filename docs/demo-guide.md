@@ -37,7 +37,8 @@ brew install miteshpant/tap/rewrap-remediator
 ```
 
 `brew install miteshpant/tap/rewrap` installs all three, plus the
-all-in-one `rewrap`, the server and the agent.
+all-in-one `rewrap`, the server and the agent. Install either that or the
+separate ones: Homebrew refuses both on one machine.
 
 Without Homebrew, the install script checks the release signature first,
 then installs the one binary you name:
@@ -313,8 +314,14 @@ scanner checks, with no key at all.
 
 ## 17. The control plane (Docker)
 
-This step needs the all-in-one `rewrap` (`brew install miteshpant/tap/rewrap`,
-or the install script without `REWRAP_BINARY`).
+This step needs the all-in-one `rewrap`. With Homebrew, swap the three for
+it (it includes them):
+
+```bash
+brew uninstall rewrap-finder rewrap-scanner rewrap-remediator && brew install miteshpant/tap/rewrap
+```
+
+Without Homebrew, run the install script without `REWRAP_BINARY`.
 
 ```bash
 rewrap up --scan ~/rewrap-demo/data
@@ -424,7 +431,7 @@ step 17, `~/.rewrap/stack` after stopping it. To uninstall:
 brew uninstall rewrap-finder rewrap-scanner rewrap-remediator
 ```
 
-Add `rewrap` if you installed it. Without Homebrew, delete the binaries
+or `brew uninstall rewrap` if you swapped to it in step 17. Without Homebrew, delete the binaries
 from `~/.local/bin`.
 
 ## If something goes wrong

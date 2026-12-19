@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds this commit for the Mac it runs on, installs it with the Homebrew
 # formulas that releases publish (from a local tap, with file:// URLs):
-# first rewrap-scanner alone, then rewrap, which brings the finder and the
-# remediator with it. Then it
+# first rewrap-scanner alone, then rewrap, which carries all three binaries.
+# Then it
 # enrolls the agent, starts it with `brew services` and checks that it
 # completes a scan job against a real server. Cleans up afterwards.
 # Runs on macOS with Homebrew and Go (the CI macOS runner).
@@ -48,7 +48,7 @@ done
 brew tap-new --no-git "$tap" >/dev/null
 formula_dir="$(brew --repository)/Library/Taps/${tap%/*}/homebrew-${tap#*/}/Formula"
 for f in rewrap rewrap-finder rewrap-scanner rewrap-remediator; do
-  TAP=$tap scripts/homebrew-formula.sh "$version" "$work/SHA256SUMS" "$f" |
+  scripts/homebrew-formula.sh "$version" "$work/SHA256SUMS" "$f" |
     sed "s|https://github.com/miteshpant/rewrap/releases/download/$version/|file://$work/dist/|" > "$formula_dir/$f.rb"
 done
 
@@ -59,7 +59,8 @@ grep -q "rewrap $version" <<<"$(rewrap-scanner version)"
 ! command -v rewrap >/dev/null || { echo "rewrap-scanner also installed rewrap"; exit 1; }
 echo "rewrap-scanner formula installed alone"
 
-# Everything: rewrap brings the other three.
+# Everything: rewrap carries the other three, and conflicts with them.
+brew uninstall rewrap-scanner >/dev/null
 brew install "$tap/rewrap"
 for b in rewrap rewrap-finder rewrap-scanner rewrap-remediator; do
   grep -q "rewrap $version" <<<"$("$b" version)" || { echo "$b: wrong version"; exit 1; }

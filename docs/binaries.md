@@ -78,7 +78,8 @@ go build -tags rewrap_finder -o rewrap-finder ./cmd/rewrap
 `make build` builds all four into `bin/`.
 
 With Homebrew, each binary is its own formula, and `rewrap` installs all
-four:
+four. A machine has either `rewrap` or the separate formulas: Homebrew
+refuses to install both, since they hold the same binaries.
 
 ```bash
 brew install miteshpant/tap/rewrap-scanner     # the read-only scanner, and nothing else

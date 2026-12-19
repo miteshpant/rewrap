@@ -122,7 +122,8 @@ part that holds keys runs on fewer machines ([details](docs/binaries.md)):
 | `rewrap-remediator` | Upgrades data, reissues certificates, prints server settings, signs | The keys you give it, and write access to what it upgrades |
 
 **Install** only the ones you need. With Homebrew (macOS, Linux), each is
-its own formula; `brew install miteshpant/tap/rewrap` installs all of them:
+its own formula; `brew install miteshpant/tap/rewrap` installs all of them
+(install either `rewrap` or the separate ones, not both):
 
 ```bash
 brew install miteshpant/tap/rewrap-finder
