@@ -1,0 +1,173 @@
+{
+  "label": "v0.8.0 5000 agents",
+  "started": "2026-12-19T19:30:45.748412514Z",
+  "agents": 5000,
+  "objects": 10000000,
+  "rounds": 2,
+  "poll_interval": "15s",
+  "users": 50,
+  "machine": "linux/amd64, 4 CPUs (load generator)",
+  "ingest": [
+    {
+      "seconds": 809,
+      "objects_per_second": 12361,
+      "after_last_scan_seconds": 0.2
+    },
+    {
+      "seconds": 1025.3,
+      "objects_per_second": 9752,
+      "after_last_scan_seconds": 0.3
+    }
+  ],
+  "calls": {
+    "agent claim": {
+      "count": 478396,
+      "errors": 0,
+      "p50_ms": 53.624,
+      "p95_ms": 2284.926,
+      "p99_ms": 7327.486,
+      "max_ms": 25796.679,
+      "mean_response_bytes": 6
+    },
+    "agent heartbeat": {
+      "count": 599787,
+      "errors": 0,
+      "p50_ms": 62.024,
+      "p95_ms": 2004.069,
+      "p99_ms": 7373.209,
+      "max_ms": 27359.35,
+      "mean_response_bytes": 16
+    },
+    "agent upload scan": {
+      "count": 10003,
+      "errors": 3,
+      "busy_retries": 30276,
+      "p50_ms": 30516.487,
+      "p95_ms": 30921.022,
+      "p99_ms": 31179.73,
+      "max_ms": 55764.244,
+      "mean_response_bytes": 18
+    },
+    "agents": {
+      "count": 147,
+      "errors": 0,
+      "p50_ms": 912.964,
+      "p95_ms": 6122.416,
+      "p99_ms": 9572.232,
+      "max_ms": 12981.003,
+      "mean_response_bytes": 1348832
+    },
+    "audit log": {
+      "count": 149,
+      "errors": 0,
+      "p50_ms": 865.494,
+      "p95_ms": 4862.587,
+      "p99_ms": 7574.37,
+      "max_ms": 9288.819,
+      "mean_response_bytes": 275797
+    },
+    "compliance report": {
+      "count": 131,
+      "errors": 0,
+      "p50_ms": 1859.98,
+      "p95_ms": 7613.681,
+      "p99_ms": 9270.218,
+      "max_ms": 9643.484,
+      "mean_response_bytes": 2820
+    },
+    "create job": {
+      "count": 10000,
+      "errors": 0,
+      "p50_ms": 518.677,
+      "p95_ms": 1010.616,
+      "p99_ms": 1197.085,
+      "max_ms": 1511.425,
+      "mean_response_bytes": 273
+    },
+    "inventory (critical only)": {
+      "count": 136,
+      "errors": 0,
+      "p50_ms": 1747.708,
+      "p95_ms": 8706.561,
+      "p99_ms": 13569.538,
+      "max_ms": 17083.014,
+      "mean_response_bytes": 2092374
+    },
+    "inventory (first page)": {
+      "count": 134,
+      "errors": 0,
+      "p50_ms": 1470.837,
+      "p95_ms": 6836.187,
+      "p99_ms": 8512.65,
+      "max_ms": 14476.794,
+      "mean_response_bytes": 2092374
+    },
+    "inventory (search)": {
+      "count": 136,
+      "errors": 0,
+      "p50_ms": 3564.222,
+      "p95_ms": 18041.131,
+      "p99_ms": 20066.249,
+      "max_ms": 39766.153,
+      "mean_response_bytes": 676828
+    },
+    "jobs": {
+      "count": 145,
+      "errors": 0,
+      "p50_ms": 1009.491,
+      "p95_ms": 5045.944,
+      "p99_ms": 9313.824,
+      "max_ms": 12455.047,
+      "mean_response_bytes": 79741
+    },
+    "migration plan": {
+      "count": 128,
+      "errors": 0,
+      "p50_ms": 5018.517,
+      "p95_ms": 13100.401,
+      "p99_ms": 17291.705,
+      "max_ms": 20941.518,
+      "mean_response_bytes": 3977876
+    },
+    "overview": {
+      "count": 131,
+      "errors": 0,
+      "p50_ms": 9858.643,
+      "p95_ms": 27845.434,
+      "p99_ms": 31675.068,
+      "max_ms": 51946.711,
+      "mean_response_bytes": 1869980
+    },
+    "scans": {
+      "count": 141,
+      "errors": 0,
+      "p50_ms": 1077.535,
+      "p95_ms": 5447.778,
+      "p99_ms": 8386.405,
+      "max_ms": 9987.958,
+      "mean_response_bytes": 178448
+    },
+    "trends": {
+      "count": 127,
+      "errors": 0,
+      "p50_ms": 31838.059,
+      "p95_ms": 114112.2,
+      "p99_ms": 117262.709,
+      "max_ms": 118179.145,
+      "mean_response_bytes": 211
+    }
+  },
+  "inventory": {
+    "sources": 5000,
+    "objects": 10000000,
+    "findings": 10000000,
+    "match": true
+  },
+  "server_peak_rss_mb": 434,
+  "errors": 3,
+  "error_samples": [
+    "POST /api/v1/agent/jobs/job_062a7fd8d33a6426e87135a5/complete: 409 {\"error\":\"job is queued\"}",
+    "POST /api/v1/agent/jobs/job_06a18af695b06b1664a57fa8/complete: 409 {\"error\":\"job is queued\"}",
+    "POST /api/v1/agent/jobs/job_569a5c475bca31ef6a3ac256/complete: 409 {\"error\":\"job is queued\"}"
+  ]
+}

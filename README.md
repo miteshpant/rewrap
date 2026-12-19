@@ -303,6 +303,14 @@ and 10 million objects, scanned twice, while 10 people used the web UI
 | Overview, inventory page, migration plan (median) | 36 ms, 73 ms, 76 ms |
 | Backup of that database, server running | 53 seconds; restore with checks, under 10 minutes |
 
+With five times the agents on the same 4-CPU machine (5,000 agents, 10
+million objects, 50 people in the web UI; the v0.8.0 release), every object
+was stored and counted once and the server peaked at 434 MB, but that
+machine was saturated: agents' calls took up to 7 seconds at the 99th
+percentile and pages took seconds. Above about 1,000 agents, give the
+database its own machine, add servers or poll less often
+([results and sizing](docs/scale.md#5000-agents-on-the-same-machine-v080)).
+
 A smaller version runs in CI on every change, with a restore drill and a
 failover test of two servers ([High availability and backups](docs/high-availability.md)).
 

@@ -146,12 +146,59 @@ From this test, for one server on PostgreSQL:
   findings compress far better than real ones will. Lower `--keep-scans`
   (default 100) if history matters less than disk; trends need at least one
   scan per source per day.
+- **Agents:** about 1,000 polling every 15 seconds per 4-CPU machine running
+  everything; at 5,000 that machine was saturated (see below).
 - **More than this**, or for availability: several servers on the same
   PostgreSQL behind a load balancer
   ([High availability and backups](high-availability.md)).
 
 SQLite has one writer, so it suits one server and smaller estates. Use
 PostgreSQL beyond a few hundred thousand objects or a few dozen agents.
+
+## 5,000 agents on the same machine (v0.8.0)
+
+To find where one machine stops being enough, the same test ran with five
+times the agents and the people: **5,000 agents** polling every 15 seconds
+(about 670 requests a second before any scan), **10,000,000 objects**
+(2,000 per agent) scanned twice, and **50 people** using the web UI. It
+used the published v0.8.0 `rewrap-server` on the same kind of 4-vCPU
+machine, again shared with PostgreSQL 16 (`max_wal_size = 2GB`, to fit the
+disk) and the load generator, which now plays 5,000 agents itself.
+Measured on December 19, 2026; the raw results are in
+[`docs/scale/10m-5000-agents.json`](https://github.com/miteshpant/rewrap/tree/main/docs/scale/10m-5000-agents.json).
+
+| | 1,000 agents (December 14) | 5,000 agents (December 19) |
+| --- | --- | --- |
+| Inventory at the end | 10,000,000 objects, matches | 10,000,000 objects from 5,000 sources, matches |
+| Server peak memory | 149 MB | 434 MB |
+| A full round (scans finishing over 5 minutes) | stored in 316 s | stored in 809 s, then 1,025 s |
+| Agent asks for work, median / 99th percentile | 4 / 70 ms | 54 ms / 7.3 s |
+| Agent heartbeat, median / 99th percentile | 10 / 378 ms | 62 ms / 7.4 s |
+| Overview, median | 36 ms | 9.9 s |
+| Inventory, first page, median | 73 ms | 1.5 s |
+| Errors | 0 | 3 (below) |
+
+Every object arrived and was counted once, and memory stayed small. But
+this machine was saturated: its 4 CPUs ran the server, the database and
+5,000 simulated agents at once, uploads queued for their turn (30,276
+"come back later" answers, which agents handle by retrying), and every
+response slowed to seconds. Response times above are for the whole run,
+uploads included.
+
+The 3 errors are one edge case: three uploads waited more than 5 minutes
+for their turn, so their jobs' leases ran out and the server queued them
+again before the late results arrived; it refused those results
+(`409 job is queued`) and the jobs ran again. Nothing was lost or counted
+twice. Extending a job's lease while its upload waits would avoid the
+rerun.
+
+**What this means for sizing:** one 4-CPU machine running everything
+handles about 1,000 agents polling every 15 seconds comfortably. For 5,000,
+give PostgreSQL its own machine, give the server more CPUs or run several
+servers on the same PostgreSQL ([High availability and backups](high-availability.md)),
+or poll less often (`poll_interval` in `agent.json`: at 60 seconds, 5,000
+agents make the same number of requests as 1,250 at 15). This run did not
+measure those setups.
 
 ## Ticket sync
 
