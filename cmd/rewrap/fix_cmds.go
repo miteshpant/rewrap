@@ -1,4 +1,4 @@
-//go:build !rewrap_scanner
+//go:build !rewrap_scanner && !rewrap_finder
 
 package main
 

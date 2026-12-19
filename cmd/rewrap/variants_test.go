@@ -8,9 +8,12 @@ import (
 )
 
 // The commands each binary must have (docs/binaries.md). rewrap has them
-// all; rewrap-scanner and rewrap-remediator have exactly their own lists.
+// all; rewrap-finder, rewrap-scanner and rewrap-remediator have exactly
+// their own lists.
 var (
-	sharedCommands     = []string{"inspect", "pqcheck", "policies", "verify", "version"}
+	everyCommand       = []string{"version"}
+	sharedCommands     = []string{"inspect", "pqcheck", "policies", "verify"} // scanner and remediator
+	finderCommands     = []string{"discover"}
 	scannerCommands    = []string{"aws", "azure", "gcp", "import-cbom", "k8s", "libs", "misuse", "report", "scan", "traffic", "windows"}
 	remediatorCommands = []string{"age", "cert", "cms", "decrypt", "encrypt", "keygen", "keys", "migrate", "pgp", "plan", "remediate", "sign"}
 	allOnlyCommands    = []string{"board", "demo", "index", "owners", "tickets", "up"}

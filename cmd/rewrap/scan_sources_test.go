@@ -1,4 +1,4 @@
-//go:build !rewrap_remediator
+//go:build !rewrap_remediator && !rewrap_finder
 
 package main
 
@@ -93,5 +93,25 @@ func TestScanSourcesKeepsSecretsOut(t *testing.T) {
 func TestScanSourcesUsage(t *testing.T) {
 	if code, _ := runCLI("scan", "--sources", "x.json", "/tmp"); code != exitUsage {
 		t.Fatalf("--sources with a location: exit %d", code)
+	}
+}
+
+// A k8s source is scanned with its own kubeconfig; an unreachable cluster is
+// an error in the result, not a failed run.
+func TestScanSourcesKubernetes(t *testing.T) {
+	dir := t.TempDir()
+	kc := filepath.Join(dir, "kc.json")
+	os.WriteFile(kc, []byte(`{"current-context":"dev","contexts":[{"name":"dev","context":{"cluster":"dev","user":"dev"}}],"clusters":[{"name":"dev","cluster":{"server":"https://127.0.0.1:1"}}],"users":[{"name":"dev","user":{"token":"t"}}]}`), 0o600)
+	lp := filepath.Join(dir, "sources.json")
+	os.WriteFile(lp, []byte(`{"version":1,"sources":[{"type":"k8s","location":"k8s://dev","labels":{"kubeconfig":"`+kc+`"}}]}`), 0o644)
+	out := filepath.Join(dir, "scan.json")
+	if code, msg := runCLI("scan", "--sources", lp, "-o", out); code != exitOK {
+		t.Fatalf("exit %d\n%s", code, msg)
+	}
+	b, _ := os.ReadFile(out)
+	var res scan.Result
+	json.Unmarshal(b, &res)
+	if res.Summary.Errors == 0 || res.Assessment == scan.AssessmentComplete {
+		t.Fatalf("an unreachable cluster was not reported: %s", b)
 	}
 }

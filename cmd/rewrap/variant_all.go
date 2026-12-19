@@ -1,4 +1,4 @@
-//go:build !rewrap_scanner && !rewrap_remediator
+//go:build !rewrap_scanner && !rewrap_remediator && !rewrap_finder
 
 package main
 
@@ -19,6 +19,7 @@ const usage = `Usage: rewrap <command> [flags] [args]
 Find encryption that will break, and upgrade it.
 
 Inventory
+  discover --kubernetes -o sources.json   List what to scan, as a source list (spec/SOURCES-v1.md)
   scan <path|s3://bucket/prefix>   Find cryptographic material and score its exposure
   scan tls://host[:port] ssh://host   Check endpoints for post-quantum key exchange (or --targets file)
   report <scan.json> -o <file>     Convert a saved scan to html, json, sarif or csv
@@ -99,6 +100,7 @@ Common flags: --keyring <file>     (default $REWRAP_KEYRING or ~/.rewrap/keyring
               --kms-config <file>  (KMS providers: vault, aws, gcp, azure; or $REWRAP_KMS_CONFIG)
 Run 'rewrap <command> -h' for the flags of one command.
 
-The same commands are split into rewrap-scanner (read-only) and
-rewrap-remediator (keys and fixes): see docs/binaries.md.
+The same commands are split into rewrap-finder (lists what to scan),
+rewrap-scanner (read-only) and rewrap-remediator (keys and fixes): see
+docs/binaries.md.
 `

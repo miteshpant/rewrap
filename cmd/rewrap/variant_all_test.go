@@ -1,4 +1,4 @@
-//go:build !rewrap_scanner && !rewrap_remediator
+//go:build !rewrap_scanner && !rewrap_remediator && !rewrap_finder
 
 package main
 
@@ -8,7 +8,7 @@ import (
 )
 
 func TestAllInOneHasEveryCommand(t *testing.T) {
-	want := sorted(sharedCommands, scannerCommands, remediatorCommands, allOnlyCommands)
+	want := sorted(everyCommand, sharedCommands, finderCommands, scannerCommands, remediatorCommands, allOnlyCommands)
 	if got := commandNames(); !slices.Equal(got, want) {
 		t.Fatalf("rewrap commands\n got %v\nwant %v", got, want)
 	}

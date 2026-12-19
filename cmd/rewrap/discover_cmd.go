@@ -1,0 +1,75 @@
+//go:build !rewrap_scanner && !rewrap_remediator
+
+package main
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/miteshpant/rewrap"
+	"github.com/miteshpant/rewrap/pkg/finder"
+	"github.com/miteshpant/rewrap/pkg/sources"
+)
+
+// discover is in rewrap-finder and rewrap: it writes a source list for
+// rewrap-scanner (spec/SOURCES-v1.md). It only reads what it is pointed at.
+
+func init() { register("discover", cmdDiscover) }
+
+func cmdDiscover(e *env, args []string) error {
+	fs := newFlags(e, "discover")
+	kube := fs.Bool("kubernetes", false, "add every context of the kubeconfig (or those named with --context)")
+	kubeconfig := fs.String("kubeconfig", "", "kubeconfig file (default: kubectl's; a JSON kubeconfig needs no kubectl)")
+	var contexts multiFlag
+	fs.Var(&contexts, "context", "kubeconfig context to add (repeatable; implies --kubernetes)")
+	out := fs.String("o", "", "write the source list to this file (default stdout)")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 {
+		return exitError{exitUsage, "discover takes no arguments: say where to look with --kubernetes"}
+	}
+	f := finder.New()
+	ran := false
+	if *kube || len(contexts) > 0 {
+		ran = true
+		if err := f.Kubernetes(e.ctx, *kubeconfig, contexts); err != nil {
+			return err
+		}
+	}
+	if !ran {
+		return exitError{exitUsage, "discover needs somewhere to look: --kubernetes"}
+	}
+	return writeSources(e, f, *out)
+}
+
+func writeSources(e *env, f *finder.Finder, out string) error {
+	l := f.List(progName + " " + rewrap.Version)
+	w, done, err := openOut(e, out)
+	if err != nil {
+		return err
+	}
+	if err := sources.Write(w, l); err != nil {
+		done(false)
+		return err
+	}
+	if err := done(true); err != nil {
+		return err
+	}
+	counts := f.Counts()
+	types := make([]string, 0, len(counts))
+	for t := range counts {
+		types = append(types, fmt.Sprintf("%s %d", t, counts[t]))
+	}
+	sort.Strings(types)
+	fmt.Fprintf(e.stderr, "Found %s: %s\n", plural(len(l.Sources), "source"), strings.Join(types, ", "))
+	for _, s := range f.Skipped() {
+		fmt.Fprintf(e.stderr, "  skipped: %s\n", s)
+	}
+	if out != "" {
+		fmt.Fprintf(e.stderr, "Scan them with: rewrap-scanner scan --sources %s\n", out)
+	}
+	return nil
+}

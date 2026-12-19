@@ -51,7 +51,7 @@ const (
 	TypeAWS      = "aws"      // aws://account/region
 	TypeAzure    = "azure"    // azure://subscription
 	TypeGCP      = "gcp"      // gcp://project
-	TypeK8s      = "k8s"      // k8s://context
+	TypeK8s      = "k8s"      // k8s://<kubeconfig context>, which may hold : and /
 	TypeLogs     = "logs"     // a file or folder of Zeek or firewall TLS logs
 	TypeImage    = "image"    // a container image saved with docker save, or a root filesystem
 	TypeWindows  = "windows"  // windows://host
@@ -264,6 +264,14 @@ func checkLocation(typ, loc string) error {
 		// path, repo, logs and image are local paths.
 		if strings.Contains(loc, "://") {
 			return fmt.Errorf("location %q: a %s source is a local path, not a URL", loc, typ)
+		}
+		return nil
+	}
+	if typ == TypeK8s {
+		// A context name, which may hold colons and slashes (EKS context
+		// names are ARNs), so it is not parsed as a URL.
+		if name, ok := strings.CutPrefix(loc, "k8s://"); !ok || name == "" {
+			return fmt.Errorf("location %q: a k8s source is k8s://<kubeconfig context>", loc)
 		}
 		return nil
 	}

@@ -47,9 +47,9 @@ for target in $targets; do
       -ldflags "$ldflags" -o "$dir/$cmd$ext" "./cmd/$cmd"
   done
   pack "$dir" "$name" "$os"
-  # One archive each for the read-only scanner and the remediator
+  # One archive each for the finder, the read-only scanner and the remediator
   # (docs/binaries.md), so each can be approved and deployed on its own.
-  for variant in scanner remediator; do
+  for variant in finder scanner remediator; do
     name="rewrap-${variant}_${version#v}_${os}_${arch}"
     dir="$build/$name"
     mkdir -p "$dir"

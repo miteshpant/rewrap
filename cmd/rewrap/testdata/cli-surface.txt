@@ -56,6 +56,11 @@ rewrap decrypt -o
 rewrap decrypt -policies
 rewrap demo
 rewrap demo -upload
+rewrap discover
+rewrap discover -context
+rewrap discover -kubeconfig
+rewrap discover -kubernetes
+rewrap discover -o
 rewrap encrypt
 rewrap encrypt -keyring
 rewrap encrypt -kms-config

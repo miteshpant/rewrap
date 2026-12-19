@@ -1,4 +1,4 @@
-//go:build !rewrap_remediator
+//go:build !rewrap_remediator && !rewrap_finder
 
 package main
 
@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/k8sscan"
 	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/sources"
@@ -22,7 +23,6 @@ var otherCommand = map[string]string{
 	sources.TypeAWS:     "aws",
 	sources.TypeAzure:   "azure",
 	sources.TypeGCP:     "gcp",
-	sources.TypeK8s:     "k8s",
 	sources.TypeLogs:    "traffic",
 	sources.TypeImage:   "libs",
 	sources.TypeWindows: "windows",
@@ -69,6 +69,17 @@ func scanSources(ctx context.Context, path string, opts scan.Options, workers, m
 				continue
 			}
 			merge(all, r, s, secret)
+		case sources.TypeK8s:
+			if s.Credential != "" {
+				all.AddError(name + ": not scanned: Kubernetes sources use the kubeconfig's own credentials; remove credential")
+				continue
+			}
+			cfg, err := loadK8s(ctx, false, s.Labels["kubeconfig"], strings.TrimPrefix(s.Location, "k8s://"))
+			if err != nil {
+				all.AddError(name + ": " + err.Error())
+				continue
+			}
+			merge(all, k8sscan.Scan(ctx, cfg, k8sscan.Options{Options: opts}), s, "")
 		default:
 			all.AddError(fmt.Sprintf("%s: not scanned: %s sources are scanned with `%s %s` for now", name, s.Type, progName, otherCommand[s.Type]))
 		}

@@ -1,4 +1,4 @@
-//go:build !rewrap_remediator
+//go:build !rewrap_remediator && !rewrap_finder
 
 package main
 

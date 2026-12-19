@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the boundary between the binaries (docs/binaries.md): rewrap-scanner
-# must link no code that changes data, reissues certificates, manages keys or
+# and rewrap-finder must link no code that changes data, reissues certificates, manages keys or
 # files tickets. Run by CI; fails with the packages that crossed the line.
 #   scripts/check-split.sh
 set -euo pipefail
@@ -17,18 +17,20 @@ forbidden=(
   "$mod/pkg/tickets"    # writes to Jira and ServiceNow
   "$mod/ee"             # enterprise extensions (HSM and others)
 )
-deps=$(go list -deps -tags rewrap_scanner ./cmd/rewrap)
 bad=0
-for p in "${forbidden[@]}"; do
-  if grep -qx -e "$p" -e "$p/.*" <<<"$deps"; then
-    echo "rewrap-scanner links $p" >&2
-    bad=1
-  fi
+for variant in scanner finder; do
+  deps=$(go list -deps -tags "rewrap_$variant" ./cmd/rewrap)
+  for p in "${forbidden[@]}"; do
+    if grep -qx -e "$p" -e "$p/.*" <<<"$deps"; then
+      echo "rewrap-$variant links $p" >&2
+      bad=1
+    fi
+  done
 done
 # The scanner's misuse command must not offer --fix.
 if go run -tags rewrap_scanner ./cmd/rewrap misuse -h 2>&1 | grep -q -- '-fix'; then
   echo "rewrap-scanner misuse offers --fix" >&2
   bad=1
 fi
-[ "$bad" = 0 ] && echo "rewrap-scanner links none of: ${forbidden[*]##*/}"
+[ "$bad" = 0 ] && echo "rewrap-scanner and rewrap-finder link none of: ${forbidden[*]##*/}"
 exit "$bad"

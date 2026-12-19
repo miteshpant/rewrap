@@ -1,4 +1,4 @@
-//go:build !rewrap_scanner && !rewrap_remediator
+//go:build !rewrap_scanner && !rewrap_remediator && !rewrap_finder
 
 // SPDX-License-Identifier: FSL-1.1-ALv2
 

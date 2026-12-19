@@ -1,4 +1,4 @@
-//go:build rewrap_scanner && !rewrap_remediator
+//go:build rewrap_scanner && !rewrap_remediator && !rewrap_finder
 
 package main
 
@@ -11,11 +11,11 @@ import (
 )
 
 func TestScannerCommands(t *testing.T) {
-	want := sorted(sharedCommands, scannerCommands)
+	want := sorted(everyCommand, sharedCommands, scannerCommands)
 	if got := commandNames(); !slices.Equal(got, want) {
 		t.Fatalf("rewrap-scanner commands\n got %v\nwant %v", got, want)
 	}
-	for _, c := range sorted(remediatorCommands, allOnlyCommands) {
+	for _, c := range sorted(finderCommands, remediatorCommands, allOnlyCommands) {
 		if code, out := runCLI(c); code != exitUsage || !strings.Contains(out, "unknown command") {
 			t.Errorf("%s: exit %d, want unknown command\n%s", c, code, out)
 		}
