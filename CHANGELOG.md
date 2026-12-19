@@ -6,6 +6,14 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Added
 
+- **Homebrew formula per binary**: `brew install miteshpant/tap/rewrap-finder`,
+  `rewrap-scanner` or `rewrap-remediator` installs that binary alone;
+  `brew install miteshpant/tap/rewrap` now installs all of them. The macOS
+  CI job installs the scanner alone, then everything.
+- **`demo` in rewrap-remediator**: the sample data and its keys can be made
+  without the all-in-one `rewrap`.
+- **Demo guide in three parts**: install only the binaries you need, then
+  the finder, the scanner and the remediator in turn.
 - **Separate binaries** ([docs/binaries.md](docs/binaries.md)). `rewrap-scanner`
   is read-only: it finds and rates cryptography and holds no keys.
   `rewrap-remediator` holds keys and makes changes. `rewrap` keeps every

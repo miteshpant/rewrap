@@ -9,7 +9,7 @@ deploy the part that holds keys to fewer machines.
 | `rewrap-finder` | Lists what should be scanned, as a source list: AWS, Azure and Google Cloud accounts, Kubernetes contexts, servers seen in traffic logs, what a CMDB export names, and (when asked) services in IP ranges | Reads the records and cloud APIs it is pointed at. Writes its source list. Connects to nothing it lists, except the addresses of a `--range` you ask it to probe. |
 | `rewrap-scanner` | Finds and rates cryptography: files and S3, databases, code, TLS and SSH endpoints, cloud accounts, Kubernetes, Windows, traffic logs, libraries in software | Reads only. Writes its own report. Holds no keys. |
 | `rewrap-remediator` | Upgrades it: re-encrypts files, reissues certificates, prints server settings, signs | The keys you give it, and write access to what it upgrades |
-| `rewrap` | Every command of the others, plus planning (`board`, `owners`, `tickets`), `up`, `demo` and `index` | Everything above |
+| `rewrap` | Every command of the others, plus planning (`board`, `owners`, `tickets`), `up` and `index` | Everything above |
 
 `rewrap` stays the all-in-one binary for individual users, demos and existing
 scripts: no command changes. The finder and scanner meet in a source list
@@ -25,11 +25,11 @@ keep.
 | `scan`, `report`, `import-cbom`, `libs`, `misuse` (report only) | no | yes | no | yes |
 | `aws`, `azure`, `gcp`, `k8s`, `windows`, `traffic` | no | yes | no | yes |
 | `plan`, `migrate`, `pgp`, `age`, `cms`, `cert`, `remediate` | no | no | yes | yes |
-| `keygen`, `keys`, `encrypt`, `decrypt`, `sign` | no | no | yes | yes |
+| `keygen`, `keys`, `encrypt`, `decrypt`, `sign`, `demo` | no | no | yes | yes |
 | `inspect`, `verify`, `policies`, `pqcheck` | no | yes | yes | yes |
 | `version` | yes | yes | yes | yes |
 | `misuse --fix` | no | no | no | yes |
-| `board`, `owners`, `tickets`, `up`, `demo`, `index` | no | no | no | yes |
+| `board`, `owners`, `tickets`, `up`, `index` | no | no | no | yes |
 
 A command that belongs to another binary is refused as unknown, with that
 binary's help.
@@ -75,8 +75,17 @@ go build -tags rewrap_remediator -o rewrap-remediator ./cmd/rewrap
 go build -tags rewrap_finder -o rewrap-finder ./cmd/rewrap
 ```
 
-`make build` builds all four into `bin/`. Linux packages, the Homebrew
-formula, the Windows installer and container images still carry the
+`make build` builds all four into `bin/`.
+
+With Homebrew, each binary is its own formula, and `rewrap` installs all
+four:
+
+```bash
+brew install miteshpant/tap/rewrap-scanner     # the read-only scanner, and nothing else
+brew install miteshpant/tap/rewrap             # rewrap, the server, the agent and the three binaries
+```
+
+Linux packages, the Windows installer and container images still carry the
 all-in-one `rewrap` only.
 
 ## Finding what to scan
