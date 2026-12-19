@@ -15,8 +15,8 @@ var (
 	sharedCommands     = []string{"inspect", "pqcheck", "policies", "verify"} // scanner and remediator
 	finderCommands     = []string{"assign", "discover", "reconcile"}
 	scannerCommands    = []string{"aws", "azure", "gcp", "import-cbom", "k8s", "libs", "misuse", "report", "scan", "traffic", "windows"}
-	remediatorCommands = []string{"age", "cert", "cms", "decrypt", "encrypt", "keygen", "keys", "migrate", "pgp", "plan", "remediate", "sign"}
-	allOnlyCommands    = []string{"board", "demo", "index", "owners", "tickets", "up"}
+	remediatorCommands = []string{"age", "cert", "cms", "decrypt", "demo", "encrypt", "keygen", "keys", "migrate", "pgp", "plan", "remediate", "sign"}
+	allOnlyCommands    = []string{"board", "index", "owners", "tickets", "up"}
 )
 
 func commandNames() []string {

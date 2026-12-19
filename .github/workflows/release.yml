@@ -41,14 +41,14 @@ jobs:
           sudo apt-get install -y -qq wixl >/dev/null
           ./scripts/package-windows.sh "$GITHUB_REF_NAME" dist
       - name: SBOM (SPDX and CycloneDX) for Rewrap itself
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: .
           format: spdx-json
           output-file: dist/rewrap.spdx.json
           upload-artifact: false
           upload-release-assets: false
-      - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: .
           format: cyclonedx-json
@@ -99,7 +99,7 @@ jobs:
             dist/*.rpm
             dist/*.msi
           sbom-path: dist/rewrap.spdx.json
-      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign checksums (Sigstore keyless)
         run: cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
@@ -107,7 +107,7 @@ jobs:
           files: dist/*
           fail_on_unmatched_files: true
 
-  # Updates the Homebrew formula in miteshpant/homebrew-tap. Skipped until a
+  # Updates the Homebrew formulas in miteshpant/homebrew-tap. Skipped until a
   # HOMEBREW_TAP_TOKEN secret exists: a fine-grained token with write access
   # to that one repository's contents, and nothing else.
   homebrew:
@@ -137,13 +137,15 @@ jobs:
         if: steps.token.outputs.ok
         run: |
           (cd dist && sha256sum --check --strict SHA256SUMS)
-          scripts/homebrew-formula.sh "$GITHUB_REF_NAME" dist/SHA256SUMS > /tmp/rewrap.rb
           git clone -q --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/miteshpant/homebrew-tap.git" tap
           mkdir -p tap/Formula
-          cp /tmp/rewrap.rb tap/Formula/rewrap.rb
+          # rewrap installs everything; the other three are one binary each.
+          for f in rewrap rewrap-finder rewrap-scanner rewrap-remediator; do
+            scripts/homebrew-formula.sh "$GITHUB_REF_NAME" dist/SHA256SUMS "$f" > "tap/Formula/$f.rb"
+          done
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/rewrap.rb
+          git add Formula/rewrap.rb Formula/rewrap-finder.rb Formula/rewrap-scanner.rb Formula/rewrap-remediator.rb
           git diff --cached --quiet || git commit -q -m "rewrap $GITHUB_REF_NAME"
           git push -q origin HEAD
