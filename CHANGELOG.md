@@ -2,6 +2,23 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+### Changed
+
+- **The GitHub Action runs the read-only scanner.** It installs
+  `rewrap-scanner` instead of the all-in-one `rewrap` (falling back to
+  `rewrap` for releases before v0.8.0, and building the scanner when it
+  builds from source), with the same signature and attestation checks.
+
+### Documentation
+
+- **README install by platform**: macOS, Linux, Windows (MSI and zip),
+  Docker, Go and GitHub Actions in one table.
+- **README: In GitHub Actions**: a copy-paste workflow that scans a
+  repository on every push and pull request, reports to the Security tab and
+  a pull request comment, and fails on critical findings.
+
 ## v0.8.1
 
 Container images for the three programs, so a team that runs Rewrap in

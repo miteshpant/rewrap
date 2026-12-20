@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Builds rewrap from the action's own source (used when no release matches).
+# Builds the read-only rewrap-scanner from the action's own source (used
+# when no release matches).
 set -euo pipefail
 out="${RUNNER_TEMP:-/tmp}/rewrap-bin"
 mkdir -p "$out"
-exe=rewrap
-[ "${RUNNER_OS:-}" = Windows ] && exe=rewrap.exe
-(cd "$GITHUB_ACTION_PATH" && go build -trimpath -o "$out/$exe" ./cmd/rewrap)
+exe=rewrap-scanner
+[ "${RUNNER_OS:-}" = Windows ] && exe=rewrap-scanner.exe
+(cd "$GITHUB_ACTION_PATH" && go build -trimpath -tags rewrap_scanner -o "$out/$exe" ./cmd/rewrap)
 echo "$out" >> "$GITHUB_PATH"
-echo "Built rewrap from source."
+echo "REWRAP_BIN=rewrap-scanner" >> "${GITHUB_ENV:-/dev/null}"
+echo "Built rewrap-scanner from source."
