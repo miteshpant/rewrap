@@ -2,7 +2,10 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.8.2
+
+The GitHub Action runs the read-only scanner, and the README shows how to
+install Rewrap on every platform and add it to any repository's workflows.
 
 ### Changed
 
