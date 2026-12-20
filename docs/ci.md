@@ -15,12 +15,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # Pin the commit of a release (v0.2.0 or later; v0.1.0 has no Action)
-      - uses: miteshpant/rewrap@<release commit SHA>
+      - uses: miteshpant/rewrap@db3d1cf26c9d9fd00aeb426d4f3d86726874c023 # v0.8.1
         with:
-          version: v0.7.0        # the release that commit belongs to
+          version: v0.8.1        # the release that commit belongs to
           fail-on: critical
           comment: true
 ```
+
+The action only reads. From v0.8.2 it installs the read-only
+`rewrap-scanner` ([Three binaries](binaries.md)): no keys, and no command that
+changes data or code. Earlier releases install the all-in-one `rewrap` and
+run the same scan.
 
 | Input | Default | Meaning |
 | --- | --- | --- |

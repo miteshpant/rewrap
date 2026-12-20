@@ -3,13 +3,15 @@
 # step outputs. A --fail-on hit is reported as gate=tripped so later steps
 # (SARIF upload, PR comment) still run before the action fails.
 set -uo pipefail
+# The read-only scanner the install step chose (rewrap for older releases).
+bin="${REWRAP_BIN:-rewrap}"
 dir="${RUNNER_TEMP:-/tmp}/rewrap-report"
 mkdir -p "$dir"
 json="$dir/rewrap.json"; sarif="$dir/rewrap.sarif"; md="$dir/rewrap.md"
 
 args=(scan "${INPUT_PATH:-.}" --format json -o "$json" --secrecy-years "${INPUT_SECRECY_YEARS:-10}")
 [ -n "${INPUT_FAIL_ON:-}" ] && args+=(--fail-on "$INPUT_FAIL_ON")
-rewrap "${args[@]}"
+"$bin" "${args[@]}"
 code=$?
 case $code in
   0) gate=passed ;;
@@ -17,8 +19,8 @@ case $code in
   *) echo "::error title=Rewrap::scan failed (exit $code)"; exit "$code" ;;
 esac
 
-rewrap report "$json" --format sarif -o "$sarif" || exit 1
-rewrap report "$json" --format markdown -o "$md" || exit 1
+"$bin" report "$json" --format sarif -o "$sarif" || exit 1
+"$bin" report "$json" --format markdown -o "$md" || exit 1
 
 if command -v jq >/dev/null; then
   score=$(jq -r '.score' "$json")

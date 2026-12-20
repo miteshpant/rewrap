@@ -15,19 +15,24 @@ uploaded.
 
 ## 1. Install
 
-```bash
-brew install miteshpant/tap/rewrap                              # macOS or Linux with Homebrew (all binaries)
-curl -fsSL https://miteshpant.github.io/rewrap/install.sh | sh   # or: macOS and Linux, no Homebrew
-```
+| Your machine | Install |
+| --- | --- |
+| macOS | `brew install miteshpant/tap/rewrap` |
+| Linux | `brew install miteshpant/tap/rewrap`, or `curl -fsSL https://miteshpant.github.io/rewrap/install.sh \| sh` (no Homebrew), or the `.deb` / `.rpm` from a [release](https://github.com/miteshpant/rewrap/releases) |
+| Windows | The `.msi` installer (x64), or `rewrap_<version>_windows_amd64.zip` / `arm64.zip` with `rewrap.exe` inside, from a [release](https://github.com/miteshpant/rewrap/releases) |
+| Any, with Docker | `docker run --rm -v "$PWD:/data" ghcr.io/miteshpant/rewrap scan /data` |
+| Any, with Go | `go install github.com/miteshpant/rewrap/cmd/rewrap@latest` |
+| GitHub Actions | `uses: miteshpant/rewrap@…`: see [In GitHub Actions](#in-github-actions) below |
 
-No install at all: `docker run --rm -v "$PWD:/data" ghcr.io/miteshpant/rewrap scan /data`.
-Windows and other options: [Getting started](docs/getting-started.md).
-The install script checks that the release was built and signed by this
-project before installing it.
+The install script and the GitHub Action check that a release was built and
+signed by this project before installing it, and the Homebrew formula pins
+each archive's checksum; for a manual download, [verify it](docs/verify.md). More detail:
+[Getting started](docs/getting-started.md).
 
 Need parts a security team can approve one by one? Rewrap also comes as
-three separate programs, a finder, a read-only scanner and a remediator:
-see [Three binaries](#three-binaries-finder-scanner-remediator) below.
+three separate programs, a finder, a read-only scanner and a remediator,
+each with its own Homebrew formula, download and container image: see
+[Three binaries](#three-binaries-finder-scanner-remediator) below.
 
 ## 2. Scan
 
@@ -106,8 +111,42 @@ rewrap scan demo/data                  # score after
 ## 5. Check
 
 Scan again. Fixed findings drop out and the score goes up. To keep it that
-way, run Rewrap in CI: a [GitHub Action](docs/ci.md) and a GitLab template can
-fail a build when a critical finding appears.
+way, run the scanner in CI.
+
+### In GitHub Actions
+
+Add this file to any repository as `.github/workflows/rewrap.yml`. On every
+push and pull request it scans the repository, shows the findings in the
+**Security** tab and in a pull request comment, and fails the check if a
+critical finding appears. It only reads: from v0.8.2 the action runs the
+read-only `rewrap-scanner`, which holds no keys and has no command that
+changes anything (v0.8.1 runs the same scan with the all-in-one `rewrap`).
+
+```yaml
+name: Quantum crypto scan
+on: [push, pull_request]
+permissions:
+  contents: read
+  security-events: write   # findings in the Security tab
+  pull-requests: write     # the summary comment
+jobs:
+  rewrap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: miteshpant/rewrap@db3d1cf26c9d9fd00aeb426d4f3d86726874c023 # v0.8.1
+        with:
+          version: v0.8.1      # the release that commit belongs to
+          fail-on: critical    # or high, medium, low; leave out to never fail
+          comment: true
+```
+
+The action downloads the release only after checking its GitHub build
+attestation or Sigstore signature, and works on Linux and macOS runners.
+Pin it by commit, as above, and set `version` to that commit's release.
+Scanning something other than the repository (`path: s3://bucket`,
+`tls://host`, a database URL), the job summary, outputs such as `score`,
+and GitLab CI and pre-commit hooks: [CI integration](docs/ci.md).
 
 ## Three binaries: finder, scanner, remediator
 

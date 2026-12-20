@@ -4,7 +4,9 @@
 # GitHub-hosted runner) or by the Sigstore signature on SHA256SUMS (cosign).
 # A checksum alone proves nothing, since it comes from the same place as the
 # archive. When neither tool is available the action builds from source.
-# Sets found=true on success.
+# It installs the read-only rewrap-scanner (releases from v0.8.0 on), or the
+# all-in-one rewrap for older releases, and names it in REWRAP_BIN for the
+# later steps. Sets found=true on success.
 set -euo pipefail
 out="${RUNNER_TEMP:-/tmp}/rewrap-bin"
 mkdir -p "$out"
@@ -29,10 +31,8 @@ esac
 case "${RUNNER_ARCH:-X64}" in
   ARM64) arch=arm64 ;; *) arch=amd64 ;;
 esac
-name="rewrap_${version#v}_${os}_${arch}"
 ext=tar.gz
 [ "$os" = windows ] && ext=zip
-archive="$name.$ext"
 
 if command -v gh >/dev/null && [ -n "${GH_TOKEN:-}" ]; then
   verifier=gh
@@ -46,8 +46,15 @@ fi
 
 tmp="$(mktemp -d)"
 fetch() { curl -fsSL --proto '=https' --retry 3 -o "$tmp/$1" "$base/$version/$1"; }
-if ! fetch "$archive" || ! fetch SHA256SUMS || { [ "$verifier" = cosign ] && ! fetch SHA256SUMS.sigstore.json; }; then
-  echo "No release asset at $base/$version/$archive; building from source."
+# The read-only scanner first; releases before v0.8.0 have only rewrap.
+prog=""
+for p in rewrap-scanner rewrap; do
+  if fetch "${p}_${version#v}_${os}_${arch}.$ext"; then prog=$p; break; fi
+done
+name="${prog}_${version#v}_${os}_${arch}"
+archive="$name.$ext"
+if [ -z "$prog" ] || ! fetch SHA256SUMS || { [ "$verifier" = cosign ] && ! fetch SHA256SUMS.sigstore.json; }; then
+  echo "No release asset for $version ($os/$arch) at $base/$version; building from source."
   echo "found=false" >> "$GITHUB_OUTPUT"
   exit 0
 fi
@@ -67,12 +74,13 @@ if command -v sha256sum >/dev/null; then sum=(sha256sum -c -); else sum=(shasum 
 
 if [ "$ext" = zip ]; then
   unzip -q "$tmp/$archive" -d "$tmp"
-  cp "$tmp/$name/rewrap.exe" "$out/rewrap.exe"
+  cp "$tmp/$name/$prog.exe" "$out/$prog.exe"
 else
   tar -xzf "$tmp/$archive" -C "$tmp"
-  cp "$tmp/$name/rewrap" "$out/rewrap"
-  chmod 755 "$out/rewrap"
+  cp "$tmp/$name/$prog" "$out/$prog"
+  chmod 755 "$out/$prog"
 fi
 echo "$out" >> "$GITHUB_PATH"
+echo "REWRAP_BIN=$prog" >> "${GITHUB_ENV:-/dev/null}"
 echo "found=true" >> "$GITHUB_OUTPUT"
-echo "Installed rewrap $version ($os/$arch), verified with $verifier."
+echo "Installed $prog $version ($os/$arch), verified with $verifier."
