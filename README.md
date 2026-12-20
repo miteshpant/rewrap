@@ -153,6 +153,10 @@ curl -fsSL https://miteshpant.github.io/rewrap/install.sh | REWRAP_BINARY=rewrap
 curl -fsSL https://miteshpant.github.io/rewrap/install.sh | REWRAP_BINARY=rewrap-remediator sh
 ```
 
+Or as a container image with that one program inside, for example
+`docker run --rm -v "$PWD:/data" ghcr.io/miteshpant/rewrap-scanner scan /data`
+(also `rewrap-finder` and `rewrap-remediator`).
+
 From source: `make build` puts all four in `bin/`.
 
 ### Step by step: finder → scanner → remediator

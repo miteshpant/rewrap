@@ -2,6 +2,35 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## v0.8.1
+
+Container images for the three programs, so a team that runs Rewrap in
+containers can pull the read-only scanner on its own.
+
+### Added
+
+- **Container images per program**: `ghcr.io/miteshpant/rewrap-finder`,
+  `rewrap-scanner` and `rewrap-remediator`, each holding that one program,
+  for amd64 and arm64, with an SBOM, provenance and a Sigstore signature,
+  like `ghcr.io/miteshpant/rewrap`. CI checks each image's contents before
+  it is pushed (`scripts/check-images.sh`): the scanner image holds nothing
+  but `rewrap-scanner` and refuses `migrate`.
+
+### Documentation
+
+- **README, step by step**: finder → scanner → remediator on the same
+  sample data, with screenshots from the v0.8.0 release and a recording of
+  the web UI opening and closing Jira tickets (against a local test Jira).
+- **Scale at 5,000 agents** ([docs/scale.md](docs/scale.md)): 10 million
+  objects from 5,000 agents on one 4-CPU machine, every object stored once,
+  434 MB peak memory, but responses slowed to seconds; sizing advice above
+  about 1,000 agents.
+
+### Dependencies
+
+- Playwright 1.66.0 for the web UI tests; `actions/upload-pages-artifact`
+  5.0.1.
+
 ## v0.8.0
 
 Rewrap in three parts a security team can approve one by one:
