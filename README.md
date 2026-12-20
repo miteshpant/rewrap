@@ -118,9 +118,9 @@ way, run the scanner in CI.
 Add this file to any repository as `.github/workflows/rewrap.yml`. On every
 push and pull request it scans the repository, shows the findings in the
 **Security** tab and in a pull request comment, and fails the check if a
-critical finding appears. It only reads: from v0.8.2 the action runs the
-read-only `rewrap-scanner`, which holds no keys and has no command that
-changes anything (v0.8.1 runs the same scan with the all-in-one `rewrap`).
+critical finding appears. It only reads: the action runs the read-only
+`rewrap-scanner`, which holds no keys and has no command that changes
+anything.
 
 ```yaml
 name: Quantum crypto scan
@@ -134,9 +134,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: miteshpant/rewrap@db3d1cf26c9d9fd00aeb426d4f3d86726874c023 # v0.8.1
+      - uses: miteshpant/rewrap@150ec353bea6804eef8476bc9b1b7ab15435269b # v0.8.2
         with:
-          version: v0.8.1      # the release that commit belongs to
+          version: v0.8.2      # the release that commit belongs to
           fail-on: critical    # or high, medium, low; leave out to never fail
           comment: true
 ```
