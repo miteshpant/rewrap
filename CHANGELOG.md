@@ -2,7 +2,10 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.8.3
+
+A fix for SCIM provisioning in the self-hosted stack and the Helm chart,
+and a README section on connecting Okta or Entra ID.
 
 ### Fixed
 
