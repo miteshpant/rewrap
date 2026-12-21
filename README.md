@@ -454,6 +454,65 @@ Rewrap over HTTPS for single sign-on (a quick local trial on
 `http://localhost` works with most providers). Every option:
 [Team features](docs/team-features.md#configuration-eejson).
 
+### Accounts from Okta or Entra ID (SCIM)
+
+With SCIM, your identity provider creates Rewrap accounts, keeps names and
+teams current, and removes access the moment someone leaves: offboard them
+in Okta or Entra ID and their Rewrap sessions and API tokens are gone within
+seconds. People still sign in with single sign-on (above); groups decide
+each person's role and which systems they see.
+
+1. Create a random token of at least 32 characters, and put it in
+   `~/.rewrap/stack/.env`:
+
+    ```bash
+    echo "REWRAP_SCIM_TOKEN=$(openssl rand -hex 32)" >> ~/.rewrap/stack/.env
+    ```
+
+2. Add `scim` and `access` to the server's settings file, next to `sso`:
+
+    ```json
+    {
+      "sso": { "...": "as above" },
+      "scim": { "token_env": "REWRAP_SCIM_TOKEN" },
+      "access": [
+        { "group": "security-team", "role": "admin" },
+        { "group": "payroll-engineers", "role": "operator", "systems": ["payroll"] }
+      ]
+    }
+    ```
+
+3. Run `rewrap up` again, which starts the server with the token (a plain
+   `docker compose restart` does not read new values from `.env`). Then
+   point your identity provider at it, with the token from step 1:
+
+| Provider | Where | Settings |
+| --- | --- | --- |
+| Okta | App integration → General → enable SCIM provisioning; then the Provisioning tab | Base URL `https://<your rewrap address>/scim/v2`, unique identifier `userName`, authentication *HTTP Header* with the token; enable *Create Users*, *Update User Attributes* and *Deactivate Users*; push the groups named in `access` |
+| Microsoft Entra ID | Enterprise application → Provisioning → Automatic | Tenant URL `https://<your rewrap address>/scim/v2`, secret token the token; keep the default attribute mappings; assign the groups named in `access` and start provisioning |
+
+What happens after that:
+
+| In the identity provider | In Rewrap |
+| --- | --- |
+| A person is assigned | An account, disabled until a group in `access` grants a role |
+| Added to or removed from a group | Role and visible systems recomputed |
+| Deactivated or removed | Disabled at once; sessions and API tokens deleted; kept in the audit log |
+
+Accounts SCIM manages take their access from the identity provider only: a
+Rewrap administrator cannot change their role, and every change is in the
+audit log with the actor `SCIM`. To check the connection before you set up
+the provider, ask for the user list with the token from `.env`: an empty
+list (`"totalResults":0`) means it works, `401` means the token does not
+match:
+
+```bash
+curl -H "Authorization: Bearer <token>" https://<your rewrap address>/scim/v2/Users
+```
+
+Tested with the requests Okta and Entra ID send, not yet against a live
+tenant. Every detail: [Provisioning with SCIM](docs/team-features.md#provisioning-with-scim).
+
 ## Why now
 
 On December 2, 2026, ONCD, NSA and CISA issued a [joint statement](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities)

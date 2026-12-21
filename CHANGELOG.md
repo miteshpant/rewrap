@@ -2,6 +2,22 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+### Fixed
+
+- **SCIM with `rewrap up`**: the self-hosted stack now passes
+  `REWRAP_SCIM_TOKEN` from `.env` to the server. Before, turning SCIM on in
+  that stack left the server unable to start ("set REWRAP_SCIM_TOKEN").
+- **SCIM with Helm**: `server.scimTokenSecret` names a Secret holding the
+  token, like `server.oidcClientSecret` for single sign-on.
+
+### Documentation
+
+- **README: Accounts from Okta or Entra ID (SCIM)**: how to turn SCIM on,
+  connect Okta or Entra ID, what each change in the identity provider does
+  in Rewrap, and a one-line check of the connection.
+
 ## v0.8.2
 
 The GitHub Action runs the read-only scanner, and the README shows how to

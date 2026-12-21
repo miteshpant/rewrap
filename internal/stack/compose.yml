@@ -34,7 +34,7 @@ services:
     environment:
       REWRAP_ADMIN_TOKEN: ${REWRAP_ADMIN_TOKEN:?run rewrap up to create .env}
       PGPASSWORD: ${REWRAP_DB_PASSWORD}
-      # Team settings (tickets, single sign-on, audit forwarding): edit
+      # Team settings (tickets, single sign-on, SCIM, audit forwarding): edit
       # config/server.json, then `docker compose restart server`.
       REWRAP_EE_CONFIG: /config/server.json
       # Tracker credentials: add them to .env, then run `rewrap up` again.
@@ -44,6 +44,7 @@ services:
       REWRAP_SERVICENOW_USER: ${REWRAP_SERVICENOW_USER:-}
       REWRAP_SERVICENOW_PASSWORD: ${REWRAP_SERVICENOW_PASSWORD:-}
       REWRAP_OIDC_CLIENT_SECRET: ${REWRAP_OIDC_CLIENT_SECRET:-}
+      REWRAP_SCIM_TOKEN: ${REWRAP_SCIM_TOKEN:-}
     volumes: ["./config:/config:ro"]
     ports: ["127.0.0.1:${REWRAP_PORT:-8080}:8080"]
     depends_on:
