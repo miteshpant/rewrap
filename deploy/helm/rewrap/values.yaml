@@ -48,6 +48,11 @@ server:
   oidcClientSecret:
     name: ""
     key: client-secret
+  # Secret with the SCIM bearer token (REWRAP_SCIM_TOKEN), for provisioning
+  # from Okta or Entra ID; at least 32 random characters. Optional.
+  scimTokenSecret:
+    name: ""
+    key: scim-token
 
   # Serve HTTPS from the server itself (a kubernetes.io/tls Secret). Agents
   # need HTTPS unless they reach the server on loopback.

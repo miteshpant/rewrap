@@ -89,6 +89,13 @@ spec:
                   name: {{ .Values.server.oidcClientSecret.name }}
                   key: {{ .Values.server.oidcClientSecret.key }}
             {{- end }}
+            {{- if .Values.server.scimTokenSecret.name }}
+            - name: REWRAP_SCIM_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.server.scimTokenSecret.name }}
+                  key: {{ .Values.server.scimTokenSecret.key }}
+            {{- end }}
             {{- with .Values.server.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
