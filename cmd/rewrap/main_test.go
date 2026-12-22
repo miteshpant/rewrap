@@ -610,6 +610,74 @@ func TestBoardCommand(t *testing.T) {
 	}
 }
 
+func TestDrillCommand(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	if r := cli(t, "", "demo", data); r.code != 0 {
+		t.Fatalf("demo: %+v", r)
+	}
+	scanFile := filepath.Join(dir, "scan.json")
+	if r := cli(t, "", "scan", data, "--format", "json", "-o", scanFile); r.code != 0 && r.code != 3 {
+		t.Fatalf("scan: %+v", r)
+	}
+	root := filepath.ToSlash(filepath.Join(data, "data")) // demo writes the files under data/
+	cfg := filepath.Join(dir, "plan.json")
+	os.WriteFile(cfg, []byte(`{"organization":"Example Corp","systems":[
+		{"id":"backups","name":"Backups","owner":"ops@example.com","classification":"restricted","patterns":["`+root+`/backups/","`+root+`/archive/"]},
+		{"id":"identity","name":"Identity","owner":"iam@example.com","patterns":["`+root+`/keys/","`+root+`/certs/","`+root+`/tokens/"]}]}`), 0o600)
+
+	r := cli(t, "", "drill", "--list")
+	if r.code != 0 || !strings.Contains(r.stdout, "quantum") || !strings.Contains(r.stdout, "library (") && !strings.Contains(r.stdout, "library") {
+		t.Fatalf("list: %+v", r)
+	}
+	r = cli(t, "", "drill", "--config", cfg, scanFile)
+	if r.code != 0 || !strings.Contains(r.stdout, "Agility score:") || !strings.Contains(r.stdout, "Backups") {
+		t.Fatalf("text: %+v", r)
+	}
+	r = cli(t, "", "drill", "--config", cfg, "--format", "json", scanFile)
+	var rep struct {
+		Score    int `json:"score"`
+		Affected int `json:"affected"`
+		Items    []struct {
+			Path string `json:"path"`
+		} `json:"items"`
+	}
+	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &rep) != nil || rep.Affected == 0 || len(rep.Items) == 0 {
+		t.Fatalf("json: %+v", r)
+	}
+	html := filepath.Join(dir, "drill.html")
+	if r := cli(t, "", "drill", "--config", cfg, "-o", html, scanFile); r.code != 0 || !strings.Contains(r.stderr, "agility score") {
+		t.Fatalf("html: %+v", r)
+	}
+	if b, _ := os.ReadFile(html); !strings.Contains(string(b), "Example Corp") {
+		t.Fatal("HTML report without the organization")
+	}
+	if r := cli(t, "", "drill", "--config", cfg, "--min-score", "101", scanFile); r.code != 3 {
+		t.Fatalf("--min-score should fail the gate: %+v", r)
+	}
+	if r := cli(t, "", "drill", "--scenario", "library-flaw", scanFile); r.code != 2 || !strings.Contains(r.stderr, "library") {
+		t.Fatalf("missing parameter accepted: %+v", r)
+	}
+	if r := cli(t, "", "drill", "--scenario", "no-such-scenario", scanFile); r.code != 2 {
+		t.Fatalf("unknown scenario accepted: %+v", r)
+	}
+	custom := filepath.Join(dir, "scenario.json")
+	os.WriteFile(custom, []byte(`{"id":"no-pgp","name":"OpenPGP archives go","summary":"s","replace":"age","retire":[{"formats":["OpenPGP message"]}]}`), 0o600)
+	r = cli(t, "", "drill", "--scenario", custom, "--format", "json", scanFile)
+	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &rep) != nil || rep.Affected == 0 {
+		t.Fatalf("custom scenario: %+v", r)
+	}
+	for _, it := range rep.Items {
+		if it.Path != "reencrypt" {
+			t.Errorf("OpenPGP archives are re-encrypted, got %s", it.Path)
+		}
+	}
+	r = cli(t, "", "drill", "--param", "nonsense", scanFile)
+	if r.code != 2 {
+		t.Fatalf("bad --param accepted: %+v", r)
+	}
+}
+
 func TestVersionVerify(t *testing.T) {
 	defer func(v string) { rewrap.Version = v }(rewrap.Version)
 	for _, c := range []struct {

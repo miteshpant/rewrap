@@ -32,6 +32,8 @@ Inventory
                                    One ticket per application at risk; updated on change, closed when fixed
   board --config plan.json <scan.json>...   Prioritized migration plan and board report
                                    (html, json or csv): systems, owners, target dates, exceptions
+  drill --scenario quantum --config plan.json <scan.json>...   Crypto-agility drill: what would have
+                                   to change if an algorithm broke, who owns it, in what order, how long
   inspect <file>                   Show the header of an RWP file (no key needed)
   misuse <dir> [--fix]             Find crypto misuse in Go, Python and Java code (static nonces, math/rand keys, disabled
                                    TLS verification, hardcoded keys, weak KDFs, ECB); --fix the safe ones

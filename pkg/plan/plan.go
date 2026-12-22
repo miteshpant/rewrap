@@ -341,6 +341,18 @@ func MatchAllOn(loc, host string, systems []System) Matched {
 	return m
 }
 
+// MatchPattern reports whether a planning-file pattern (a location prefix,
+// a glob, host:NAME or bucket:NAME) matches a finding's location; host is
+// the machine that scanned it, or "".
+func MatchPattern(pattern, loc, host string) bool {
+	ok, _ := matchesOn(pattern, loc, host)
+	return ok
+}
+
+// MatchVendor returns the vendor a finding belongs to, or nil: by the
+// vendor label an imported CBOM sets, else by the vendor's patterns.
+func MatchVendor(f scan.Finding, vendors []Vendor) *Vendor { return matchVendor(f, vendors) }
+
 // matchesOn extends matches with host: and bucket: patterns.
 func matchesOn(pattern, loc, host string) (bool, int) {
 	switch {

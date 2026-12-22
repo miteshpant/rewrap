@@ -87,6 +87,15 @@ rewrap discover -range
 rewrap discover -range-ports
 rewrap discover -rate
 rewrap discover -traffic
+rewrap drill
+rewrap drill -config
+rewrap drill -format
+rewrap drill -list
+rewrap drill -min-score
+rewrap drill -o
+rewrap drill -param
+rewrap drill -scenario
+rewrap drill -settings
 rewrap encrypt
 rewrap encrypt -keyring
 rewrap encrypt -kms-config
