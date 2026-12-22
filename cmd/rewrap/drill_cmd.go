@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/agility"
+	"github.com/miteshpant/rewrap/pkg/cbom"
 	"github.com/miteshpant/rewrap/pkg/plan"
 	"github.com/miteshpant/rewrap/pkg/scan"
 )
@@ -30,7 +31,7 @@ func cmdDrill(e *env, args []string) error {
 	fs.Var(&params, "param", "scenario parameter as name=value (repeatable), e.g. --param issuer=\"Example CA\"")
 	cfgPath := fs.String("config", "", "planning file: systems, owners, target dates, exceptions and vendors (JSON)")
 	settingsPath := fs.String("settings", "", "drill settings: effort per path, overrides, score window (JSON)")
-	format := fs.String("format", "", "text, json, csv or html (default: from -o extension, else text)")
+	format := fs.String("format", "", "text, json, csv, html, or cyclonedx (a CBOM of the affected findings, each with its switch path) (default: from -o extension, else text)")
 	out := fs.String("o", "", "output file (default stdout)")
 	list := fs.Bool("list", false, "list the built-in scenarios and exit")
 	minScore := fs.Int("min-score", -1, "exit with code 3 if the agility score is below this (for CI)")
@@ -110,11 +111,11 @@ func cmdDrill(e *env, args []string) error {
 	if len(pm) == 0 {
 		pm = nil
 	}
-	rep, err := agility.Run(slices.Values(results), cfg, sc, agility.Options{Params: pm, Settings: settings, Now: time.Now()})
+	f := *format
+	rep, err := agility.Run(slices.Values(results), cfg, sc, agility.Options{Params: pm, Settings: settings, Now: time.Now(), Annotate: f == "cyclonedx"})
 	if err != nil {
 		return exitError{exitUsage, err.Error()}
 	}
-	f := *format
 	if f == "" {
 		switch strings.ToLower(filepath.Ext(*out)) {
 		case ".json":
@@ -147,8 +148,10 @@ func cmdDrill(e *env, args []string) error {
 		err = rep.WriteCSV(w)
 	case "html":
 		err = rep.WriteHTML(w)
+	case "cyclonedx":
+		err = cbom.Write(w, rep.Annotated...)
 	default:
-		return exitError{exitUsage, "unknown format " + f + " (text, json, csv or html)"}
+		return exitError{exitUsage, "unknown format " + f + " (text, json, csv, html or cyclonedx)"}
 	}
 	if err != nil {
 		return err

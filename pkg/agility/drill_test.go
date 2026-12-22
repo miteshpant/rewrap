@@ -264,3 +264,31 @@ func TestOutputs(t *testing.T) {
 		t.Errorf("CSV: %d rows, %v", len(rows), err)
 	}
 }
+
+func TestAnnotate(t *testing.T) {
+	r := run(t, "quantum", Options{Annotate: true})
+	n := 0
+	for _, res := range r.Annotated {
+		for _, f := range res.Findings {
+			n++
+			if f.Labels["drill:scenario"] != "quantum" || f.Labels["drill:switch_path"] == "" || f.Labels["drill:done_by_days"] == "" {
+				t.Errorf("%s: labels %v", f.Location, f.Labels)
+			}
+			if f.Location == "/srv/edge/root.pem" && f.Labels["drill:stage"] != "2" {
+				t.Errorf("the root CA is stage 2, got %s", f.Labels["drill:stage"])
+			}
+		}
+	}
+	if n != r.Affected {
+		t.Errorf("annotated %d of %d affected findings", n, r.Affected)
+	}
+	results, _ := sample()
+	for _, f := range results[0].Findings {
+		if f.Labels["drill:scenario"] != "" {
+			t.Fatal("annotating changed the caller's findings")
+		}
+	}
+	if plain := run(t, "quantum", Options{}); plain.Annotated != nil {
+		t.Error("findings kept without Annotate")
+	}
+}

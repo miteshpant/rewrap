@@ -120,6 +120,11 @@ type Options struct {
 	Params   map[string]string
 	Settings Settings
 	Now      time.Time
+	// Annotate keeps every affected finding in Report.Annotated, labelled
+	// with its switch path, stage and finishing day (for a CBOM export).
+	// It holds the affected findings in memory: for the command line, not
+	// for a server reading millions.
+	Annotate bool
 }
 
 // Item is one piece of work: one system's findings that share a switch
@@ -188,6 +193,17 @@ type Report struct {
 	Systems        []SystemResult `json:"systems"`
 	Items          []Item         `json:"items"`
 	Notes          []string       `json:"notes"`
+	// Annotated holds the affected findings when Options.Annotate is set,
+	// each labelled drill:scenario, drill:switch_path, drill:stage,
+	// drill:system and drill:done_by_days.
+	Annotated []*scan.Result `json:"-"`
+}
+
+type annotation struct {
+	res     int
+	finding int
+	key     itemKey
+	subject string
 }
 
 type itemKey struct {
@@ -242,7 +258,12 @@ func Run(results iter.Seq[*scan.Result], cfg *plan.Config, sc Scenario, o Option
 
 	accs := map[itemKey]*acc{}
 	issuers := map[string]bool{}
+	var marks []annotation
 	for res := range results {
+		var kept *scan.Result
+		if o.Annotate {
+			kept = &scan.Result{Tool: res.Tool, Version: res.Version, Source: res.Source, Host: res.Host, Started: res.Started, Finished: res.Finished}
+		}
 		for i := range res.Findings {
 			f := res.Findings[i]
 			rep.Scanned++
@@ -326,6 +347,13 @@ func Run(results iter.Seq[*scan.Result], cfg *plan.Config, sc Scenario, o Option
 			if sys == nil {
 				rep.Unassigned++
 			}
+			if kept != nil {
+				kept.Findings = append(kept.Findings, f)
+				marks = append(marks, annotation{res: len(rep.Annotated), finding: len(kept.Findings) - 1, key: k, subject: subject})
+			}
+		}
+		if kept != nil && len(kept.Findings) > 0 {
+			rep.Annotated = append(rep.Annotated, kept)
 		}
 	}
 
@@ -388,6 +416,7 @@ func Run(results iter.Seq[*scan.Result], cfg *plan.Config, sc Scenario, o Option
 	}
 	schedule(rep, cfg, now)
 	score(rep)
+	annotate(rep, marks, issuers)
 	rep.Notes = notes(rep, sc, cfg, scopeAll)
 	return rep, nil
 }
@@ -639,4 +668,44 @@ func notes(rep *Report, sc Scenario, cfg *plan.Config, scopeAll bool) []string {
 		n = append(n, fmt.Sprintf("%d affected findings have no estimate: each needs someone to look, or a supplier to commit to a date.", rep.Unknown))
 	}
 	return n
+}
+
+// annotate labels each kept finding with the drill's answer for it.
+func annotate(rep *Report, notes []annotation, issuers map[string]bool) {
+	if len(notes) == 0 {
+		return
+	}
+	items := map[itemKey]Item{}
+	for _, it := range rep.Items {
+		items[itemKey{system: it.System, path: it.Path, ca: it.CA}] = it
+	}
+	for _, n := range notes {
+		k := n.key
+		if k.path == Reissue && issuers[n.subject] {
+			if _, ok := items[itemKey{system: k.system, path: Reissue, ca: true}]; ok {
+				k.ca = true
+			}
+		}
+		it, ok := items[k]
+		if !ok {
+			continue
+		}
+		f := &rep.Annotated[n.res].Findings[n.finding]
+		labels := map[string]string{}
+		for kk, v := range f.Labels {
+			labels[kk] = v
+		}
+		labels["drill:scenario"] = rep.Scenario.ID
+		labels["drill:switch_path"] = string(it.Path)
+		labels["drill:stage"] = fmt.Sprint(it.Stage)
+		if it.System != "" {
+			labels["drill:system"] = it.System
+		}
+		if it.Unknown {
+			labels["drill:done_by_days"] = "unknown"
+		} else {
+			labels["drill:done_by_days"] = days(it.End)
+		}
+		f.Labels = labels
+	}
 }

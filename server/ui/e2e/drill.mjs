@@ -55,6 +55,12 @@ const findings = [
 ];
 await api('POST', '/api/v1/scans/import', { source: '/srv', findings });
 
+// A test Jira for the drill's tickets.
+const jiraPort = port + 1000;
+procs.push(spawn(join(bin, 'faketracker'), ['-addr', `127.0.0.1:${jiraPort}`, '-kind', 'jira', '-token', 'drill-jira', '-project', 'SEC'], { stdio: 'ignore' }));
+for (let i = 0; ; i++) { try { if ((await fetch(`http://127.0.0.1:${jiraPort}/board`)).ok) break; } catch (_) {} if (i > 100) fail('test Jira'); await new Promise(r => setTimeout(r, 100)); }
+await api('PUT', '/api/v1/ee/tickets/settings', { tracker: 'jira', url: `http://127.0.0.1:${jiraPort}`, project: 'SEC', email: 'bot@example.com', token: 'drill-jira' });
+
 const browser = await chromium.launch();
 const shots = process.env.SCREENSHOTS;
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: shots ? 2 : 1 });
@@ -75,13 +81,21 @@ for (const want of ['Critical path: Payments', 'Payments', 'Identity', 'Archive'
 
 // Two saved runs make the trend chart.
 for (let i = 0; i < 2; i++) {
-  page.once('dialog', d => d.accept());
   await page.click('text=Save this run');
   await page.getByText('Drill saved').waitFor();
   await page.waitForTimeout(400);
 }
 await page.getByText('Agility score over time').waitFor();
 if (shots) await page.screenshot({ path: join(shots, 'drill.png'), fullPage: true });
+
+// Drill tickets: a preview, then one ticket per application in the test Jira.
+await page.click('text=Preview tickets');
+await page.getByText(/^Preview: 3 changes/).waitFor();
+page.once('dialog', d => d.accept());
+await page.click('text=Open tickets');
+await page.getByText(/^Done: 3 changes/).waitFor();
+const board = await (await fetch(`http://127.0.0.1:${jiraPort}/board`)).text();
+for (const app of ['Payments', 'Identity', 'Archive']) if (!board.includes(`Crypto-agility drill (quantum): ${app}`)) fail('no drill ticket for ' + app);
 
 // A scenario with a parameter.
 await page.selectOption('#scenario', 'library-flaw');

@@ -782,3 +782,49 @@ func TestDrillRoutes(t *testing.T) {
 		t.Fatalf("audit: %s", body)
 	}
 }
+
+func TestDrillTicketsRoute(t *testing.T) {
+	jf := &trackertest.Jira{Email: "bot@example.com", Token: "tok-drill", Project: "SEC"}
+	fake := httptest.NewServer(jf)
+	defer fake.Close()
+	_, hs := setup(t, Config{})
+	seedScan(t, hs)
+	req := func(method, path, body string) (int, string) {
+		r, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+admin)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if code, body := req("POST", "/api/v1/ee/drill/tickets?scenario=quantum", ""); code != 400 || !strings.Contains(body, "Plan page") {
+		t.Fatalf("without a tracker: %d %s", code, body)
+	}
+	req("PUT", "/api/v1/ee/plan/config", `{"systems":[{"id":"archive","name":"Archive","owner":"sec@example.com","patterns":["/data/"]}]}`)
+	if code, body := req("PUT", "/api/v1/ee/tickets/settings", `{"tracker":"jira","url":"`+fake.URL+`","project":"SEC","email":"bot@example.com","token":"tok-drill"}`); code != 200 {
+		t.Fatalf("tracker: %d %s", code, body)
+	}
+	code, body := req("POST", "/api/v1/ee/drill/tickets?scenario=quantum", "")
+	if code != 200 || !strings.Contains(body, `"dry_run":true`) || !strings.Contains(body, `"kind":"create"`) || len(jf.Snapshot()) != 0 {
+		t.Fatalf("preview: %d %s", code, body)
+	}
+	code, body = req("POST", "/api/v1/ee/drill/tickets?scenario=quantum&apply=true", "")
+	issues := jf.Snapshot()
+	if code != 200 || len(issues) != 1 || !strings.Contains(issues[0].Summary, "Crypto-agility drill (quantum): Archive") {
+		t.Fatalf("apply: %d %s %+v", code, body, issues)
+	}
+	if code, body := req("POST", "/api/v1/ee/drill/tickets?scenario=quantum&apply=true", ""); code != 200 || strings.Contains(body, `"kind":"create"`) || len(jf.Snapshot()) != 1 {
+		t.Fatalf("second apply: %d %s", code, body)
+	}
+	// The migration plan's own ticket sync is unaffected by drill tickets.
+	if code, body := req("POST", "/api/v1/ee/tickets/sync?apply=true", "{}"); code != 200 || len(jf.Snapshot()) != 2 || !strings.Contains(body, `"key":"rewrap:archive"`) {
+		t.Fatalf("plan sync: %d %s", code, body)
+	}
+	_, body = req("GET", "/api/v1/audit", "")
+	if !strings.Contains(body, `"drill.tickets"`) {
+		t.Fatal("drill tickets not audited")
+	}
+}

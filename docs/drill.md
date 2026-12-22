@@ -31,7 +31,7 @@ rewrap drill --config plan.json --scenario quantum scan.json other-scan.json
 | `--param name=value` | A scenario's parameter, such as `--param issuer="Example Issuing CA"`. Repeatable. |
 | `--config plan.json` | The planning file: systems, owners, target dates, exceptions, vendors. |
 | `--settings drill.json` | Your organization's effort per path, overrides and score window ([below](#settings)). |
-| `--format`, `-o` | `text` (default), `json`, `csv` (one row per work item) or `html` (a page to share or print). |
+| `--format`, `-o` | `text` (default), `json`, `csv` (one row per work item), `html` (a page to share or print) or `cyclonedx` (a CBOM of the affected findings with their switch paths). |
 | `--min-score N` | Exit with code 3 if the agility score is below N, to gate CI. |
 
 In the web UI, open **Agility drill**, pick a scenario, and use **Board
@@ -123,6 +123,29 @@ falls. Both improving means the organization is getting more agile; the
 affected count falling while the score dips means the easy work is done and
 the hard work (suppliers, code, hardware) is next.
 
+## Tickets and exports
+
+**Tickets.** With Jira or ServiceNow connected on the Plan page, the drill
+page's **Preview tickets** and **Open tickets** (administrators) open one
+ticket per application with work: what it would have to change if the
+scenario happened, in order, with the estimate and deadline. They are kept
+apart from the migration plan's tickets (their keys start
+`rewrap-drill:<scenario>:`), so a drill never changes those. Running it
+again updates the tickets whose work changed and closes those with nothing
+left. API: `POST /api/v1/ee/drill/tickets?scenario=ID[&apply=true]`.
+
+**CBOM.** `rewrap drill --format cyclonedx` writes a CycloneDX 1.6 CBOM of
+the affected findings, each file carrying `rewrap:drill:scenario`,
+`rewrap:drill:switch_path`, `rewrap:drill:stage`, `rewrap:drill:system` and
+`rewrap:drill:done_by_days` properties, for CBOMkit, Dependency-Track or a
+platform that imports CBOMs. It is checked against the official schema in
+CI. Plain scans' CBOMs are unchanged.
+
+**SIEM.** Saved runs (`drill.run`, with the score, affected findings and
+systems), settings changes and drill tickets are audit events, so they reach
+Splunk or Microsoft Sentinel through the [audit forwarding](control-plane.md)
+already configured.
+
 ## Settings
 
 Replace the defaults with your organization's own numbers once you know
@@ -152,6 +175,7 @@ with `PUT /api/v1/ee/drill/settings`.
 | `POST /api/v1/ee/drill/runs?scenario=ID` | operator | Run and save it for the trend (whole organization only) |
 | `GET /api/v1/ee/drill/runs[?scenario=ID]` | viewer | Saved runs, oldest first |
 | `GET`/`PUT /api/v1/ee/drill/settings` | viewer / admin | The organization's settings |
+| `POST /api/v1/ee/drill/tickets?scenario=ID[&apply=true]` | operator (preview) / admin (apply) | One ticket per application with work, in the connected tracker |
 
 People whose access is limited to some applications see a drill of those
 applications only. Saved runs and setting changes are in the audit log.

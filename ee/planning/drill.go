@@ -3,6 +3,7 @@
 package planning
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/agility"
+	"github.com/miteshpant/rewrap/pkg/tickets"
 	"github.com/miteshpant/rewrap/server"
 	"github.com/miteshpant/rewrap/server/api"
 )
@@ -24,6 +26,7 @@ const (
 	drillSettingsKey = "drill_settings"
 	drillRunsKey     = "drill_runs"
 	maxDrillRuns     = 500
+	drillTicketsKey  = "drill_tickets_state:"
 )
 
 // DrillRun is the summary of one saved drill, for the trend.
@@ -49,6 +52,7 @@ func (x *Extension) registerDrill(s *server.Server) {
 	s.Route("GET /api/v1/ee/drill/runs", api.RoleViewer, x.drillRuns)
 	s.Route("GET /api/v1/ee/drill/settings", api.RoleViewer, x.drillSettings)
 	s.Route("PUT /api/v1/ee/drill/settings", api.RoleAdmin, x.putDrillSettings)
+	s.Route("POST /api/v1/ee/drill/tickets", api.RoleOperator, x.drillTickets)
 }
 
 func (x *Extension) drillScenarios(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
@@ -226,4 +230,83 @@ func (x *Extension) drillRuns(w http.ResponseWriter, r *http.Request, _ *api.Pri
 		runs = []DrillRun{}
 	}
 	server.WriteJSON(w, 200, runs)
+}
+
+// drillTickets turns a drill into tickets in the connected tracker: one
+// per application with work, kept apart from the migration plan's tickets
+// (their keys start rewrap-drill:<scenario>:). Operators preview
+// (?apply=false); administrators apply. Running it again updates the
+// tickets and closes those with nothing left.
+func (x *Extension) drillTickets(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	apply := r.URL.Query().Get("apply") == "true"
+	if apply && p.Role != api.RoleAdmin {
+		server.WriteError(w, 403, "applying ticket changes needs an administrator; operators can preview")
+		return
+	}
+	c, err := x.config()
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	if m, _ := x.scopeFor(p, c); m != nil {
+		server.WriteError(w, 403, "drill tickets cover the whole organization: not available to people whose access is limited to some applications")
+		return
+	}
+	tc, cr, _, err := x.effectiveTickets()
+	if err != nil {
+		server.WriteError(w, 400, err.Error())
+		return
+	}
+	tr, err := tc.tracker(cr)
+	if err != nil {
+		server.WriteError(w, 400, "connect Jira or ServiceNow on the Plan page first: "+err.Error())
+		return
+	}
+	rep, code, err := x.runDrill(r, p)
+	if err != nil {
+		server.WriteError(w, code, err.Error())
+		return
+	}
+	syncMu.Lock()
+	defer syncMu.Unlock()
+	unlock, ok := x.s.ClusterLock("tickets-sync", 2*time.Minute)
+	if !ok {
+		server.WriteError(w, 409, "another server is syncing tickets; try again in a few minutes")
+		return
+	}
+	defer unlock()
+	key := drillTicketsKey + rep.Scenario.ID
+	st := tickets.State{}
+	if v, _ := x.s.Setting(key); v != "" {
+		json.Unmarshal([]byte(v), &st)
+	}
+	reportURL := ""
+	if tc.ReportURL != "" {
+		reportURL = strings.TrimSuffix(strings.TrimSuffix(tc.ReportURL, "/#/plan"), "/") + "/#/drill?scenario=" + rep.Scenario.ID
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	run := &TicketRun{Time: x.Now().UTC(), By: api.Actor(p), DryRun: !apply, Actions: []tickets.Action{}}
+	acts, err := tickets.SyncContents(ctx, tr, tickets.DrillWanted(rep, c.Systems, reportURL), st,
+		tickets.Options{DryRun: !apply, MaxNew: tc.MaxNew, Now: x.Now()})
+	if acts != nil {
+		run.Actions = acts
+	}
+	if err != nil {
+		run.Error = err.Error()
+	}
+	if apply {
+		b, _ := json.Marshal(st)
+		x.s.SetSetting(key, string(b))
+		counts := map[string]int{}
+		for _, a := range run.Actions {
+			counts[a.Kind]++
+			if a.Error != "" {
+				counts["failed"]++
+			}
+		}
+		cb, _ := json.Marshal(counts)
+		x.s.Audit(api.Actor(p), "drill.tickets", rep.Scenario.ID+" "+tr.Name(), string(cb))
+	}
+	server.WriteJSON(w, 200, run)
 }

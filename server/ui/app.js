@@ -789,6 +789,27 @@ views.drill = async function drill(v) {
       h('button', { class: 'btn', type: 'button', onclick: () => download('/api/v1/ee/drill?format=csv&' + params.toString(), `rewrap-drill-${sc.id}.csv`) }, 'CSV'),
       save)));
   v.append(h('p', { class: 'muted' }, sc.summary, ' ', h('strong', {}, 'Replace with: '), sc.replace));
+  // Tickets: one per application with work, in the tracker connected on the
+  // Plan page, apart from the plan's own tickets.
+  const tk = can('operator') && !scoped() ? await api('GET', '/api/v1/ee/tickets').catch(() => ({})) : {};
+  const tkOut = h('div', { role: 'status', 'aria-live': 'polite' });
+  const drillTickets = async apply => {
+    tkOut.replaceChildren(h('span', { class: 'spin', 'aria-hidden': 'true' }), apply ? ' Opening tickets…' : ' Previewing…');
+    try {
+      const run = await api('POST', `/api/v1/ee/drill/tickets?${params.toString()}${apply ? '&apply=true' : ''}`);
+      tkOut.replaceChildren(h('div', { class: 'card' }, h('strong', {}, (run.dry_run ? 'Preview: ' : 'Done: ') + (run.actions.length ? plural(run.actions.length, 'change') : 'nothing to change')),
+        run.error ? h('div', { class: 'error' }, run.error) : null,
+        h('ul', {}, run.actions.map(a => h('li', {}, pill(a.kind, a.error ? 'st-failed' : 'st-done'), ' ', a.system, a.ticket ? [' · ', a.url ? h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.ticket) : a.ticket] : null, h('span', { class: 'muted' }, ' — ' + (a.error || a.reason)))))));
+    } catch (e) { tkOut.replaceChildren(h('div', { class: 'card error' }, e.message)); }
+  };
+  if (tk.configured) {
+    v.append(h('div', { class: 'card' }, h('strong', {}, 'Drill tickets'),
+      h('p', { class: 'muted' }, `One ${tk.tracker === 'jira' ? 'Jira issue' : 'ServiceNow ticket'} per application with work, saying what it would have to change if this happened, in order. Separate from the plan's tickets; running it again updates them and closes those with nothing left.`),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn', type: 'button', onclick: () => drillTickets(false) }, 'Preview tickets'),
+        can('admin') ? h('button', { class: 'btn', type: 'button', onclick: () => { if (confirm('Open and update drill tickets now?')) drillTickets(true); } }, 'Open tickets') : null),
+      tkOut));
+  }
   const missing = (sc.params || []).filter(p => p.required && !params.get('param.' + p.name));
   if (missing.length) {
     v.append(h('div', { class: 'card empty' }, `This scenario needs ${missing.map(p => p.name + ' (' + p.help + ')').join(', ')}: type it above and press Enter.`));

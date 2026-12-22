@@ -215,6 +215,12 @@ Click **Test connection** (it should say *connected*), then **Save**.
 - **Sync now** again: nothing changes, because Rewrap never opens a
   duplicate.
 
+Now open **Agility drill** again: with Jira connected it shows **Drill
+tickets**. **Preview tickets** lists one ticket per application with work;
+**Open tickets** opens them, and the board shows three more issues titled
+"Crypto-agility drill (quantum): ...", each with its work in order. They are
+separate from the plan's tickets and never change them.
+
 The test Jira follows Jira Cloud's API rules (sign-in, labels, workflow
 transitions) but is not Atlassian's. To use a real Jira Cloud site instead,
 enter its address, your email and an API token from
@@ -291,7 +297,7 @@ scripts/local-lab.sh check
 
 It runs a scan, runs and saves a crypto-agility drill (and its board
 report), connects the test Jira and syncs twice (three tickets, then no
-change), migrates and rescans (fewer findings at risk, the drill again, a
+change), opens drill tickets, migrates and rescans (fewer findings at risk, the drill again, a
 ticket updated), and checks SCIM. It ends with `All checks passed.` It changes the
 sample data, so run it after a demo, or reset first.
 

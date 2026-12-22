@@ -235,7 +235,7 @@ check() {
   [ "$(echo "$dr" | jq -r '[.items[].path] | index("reencrypt") != null')" = true ] || die "the drill has no re-encryption work for the sample archives"
   call "$api/ee/drill?scenario=quantum&format=html" | grep -q "Crypto-agility drill" || die "no drill board report"
   [ "$(call "$api/ee/drill/runs?scenario=quantum" | jq length)" -gt 0 ] || die "the drill run was not saved"
-  say "4/6 Tickets: one per application in the test Jira, and a second sync changes nothing"
+  say "4/6 Tickets: one per application in the test Jira, a second sync changes nothing, and drill tickets"
   connect_jira
   read -r c u x <<<"$(sync_tickets)"
   echo "    first sync:  $c created, $u updated, $x closed"
@@ -243,6 +243,10 @@ check() {
   read -r c u x <<<"$(sync_tickets)"
   echo "    second sync: $c created, $u updated, $x closed"
   [ "$c" = 0 ] && [ "$u" = 0 ] || die "the second sync changed tickets again"
+  local dt
+  dt=$(call -X POST "$api/ee/drill/tickets?scenario=quantum&apply=true" | jq '[.actions[] | select(.kind == "create")] | length')
+  echo "    drill tickets: $dt opened (one per application with work), apart from the plan's"
+  [ "$dt" -gt 0 ] || die "the drill opened no tickets"
   say "5/6 Fix: upgrade the sample data to post-quantum, then rescan"
   job migrate ',"policy":"pq-hybrid"'
   job scan ',"secrecy_years":10'

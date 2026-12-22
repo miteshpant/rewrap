@@ -310,6 +310,7 @@ route POST /api/v1/agent/jobs/claim
 route POST /api/v1/agent/jobs/{id}/complete
 route POST /api/v1/agents
 route POST /api/v1/ee/drill/runs
+route POST /api/v1/ee/drill/tickets
 route POST /api/v1/ee/plan/cbom
 route POST /api/v1/ee/plan/owners
 route POST /api/v1/ee/tickets/sync

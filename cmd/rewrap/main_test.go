@@ -672,6 +672,10 @@ func TestDrillCommand(t *testing.T) {
 			t.Errorf("OpenPGP archives are re-encrypted, got %s", it.Path)
 		}
 	}
+	r = cli(t, "", "drill", "--config", cfg, "--format", "cyclonedx", scanFile)
+	if r.code != 0 || !strings.Contains(r.stdout, `"rewrap:drill:switch_path"`) || !strings.Contains(r.stdout, `"rewrap:drill:system"`) || !strings.Contains(r.stdout, `"bomFormat": "CycloneDX"`) {
+		t.Fatalf("cyclonedx: %+v", r)
+	}
 	r = cli(t, "", "drill", "--param", "nonsense", scanFile)
 	if r.code != 2 {
 		t.Fatalf("bad --param accepted: %+v", r)

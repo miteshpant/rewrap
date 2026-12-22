@@ -18,6 +18,12 @@ All notable changes to Rewrap. Dates are release dates.
   `rewrap drill` and `rewrap-scanner drill` (text, JSON, CSV, HTML,
   `--min-score` for CI); in the web UI an Agility drill page with a board
   report, saved runs and their trend; API under `/api/v1/ee/drill`.
+- The drill opens tickets: one per application with work, in the
+  connected Jira or ServiceNow, kept apart from the plan's tickets and
+  updated or closed when the drill runs again. `rewrap drill --format
+  cyclonedx` writes a CBOM of the affected findings with their switch paths
+  (schema-checked in CI). Drill runs, settings and tickets are audit events,
+  so they reach a SIEM through audit forwarding.
 
 - **Test everything on your own Mac:** [docs/local-testing.md](docs/local-testing.md)
   walks through the command line, the web UI with an agent, tickets in a
