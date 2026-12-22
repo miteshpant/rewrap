@@ -159,6 +159,42 @@ jobs:
           for b in finder scanner remediator; do go build -tags "rewrap_$b" -o "$RUNNER_TEMP/rewrap-$b" ./cmd/rewrap; done
           scripts/test-demo-guide.sh "$RUNNER_TEMP/rewrap"
 
+  local-lab:
+    # docs/local-testing.md: the lab people run on their own Mac (server,
+    # agent, test Jira, SCIM) must start and pass its end-to-end check, on
+    # macOS as well as Linux, and the demo guide must pass on macOS too.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Build what Homebrew installs
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          go build -o "$RUNNER_TEMP/bin/rewrap" ./cmd/rewrap
+          go build -o "$RUNNER_TEMP/bin/rewrap-server" ./cmd/rewrap-server
+          go build -o "$RUNNER_TEMP/bin/rewrap-agent" ./cmd/rewrap-agent
+          for b in finder scanner remediator; do go build -tags "rewrap_$b" -o "$RUNNER_TEMP/bin/rewrap-$b" ./cmd/rewrap; done
+      - name: Start the lab and run its check
+        env:
+          REWRAP_BIN: ${{ runner.temp }}/bin
+          LAB_SCIM: "1"
+        run: |
+          scripts/local-lab.sh up
+          scripts/local-lab.sh check
+          scripts/local-lab.sh reset
+      - name: Show the lab's logs
+        if: failure()
+        run: tail -n 50 ~/rewrap-lab/*.log || true
+      - name: The demo guide on macOS
+        if: runner.os == 'macOS'
+        run: scripts/test-demo-guide.sh "$RUNNER_TEMP/bin"
+
   tool-made-corpus:
     # The benchmark corpus plus samples made by openssl, ssh-keygen,
     # keytool, gpg and zip on a stock runner: Rewrap must keep at least 95%

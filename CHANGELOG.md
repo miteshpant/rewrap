@@ -2,6 +2,20 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+- **Test everything on your own Mac:** [docs/local-testing.md](docs/local-testing.md)
+  walks through the command line, the web UI with an agent, tickets in a
+  test Jira, SCIM and a load test, step by step, with a recording guide.
+  `scripts/local-lab.sh` starts the whole lab with one command and checks
+  it end to end (`up`, `check`, `down`, `reset`).
+- The test Jira (`internal/faketracker`) has a board page that shows the
+  issues Rewrap opened, for demos.
+- The load test measures the server's memory on macOS too, and
+  `scripts/test-load.sh` takes its size from `LOAD_AGENTS`, `LOAD_OBJECTS`
+  and friends (CI's defaults are unchanged).
+- CI runs the lab and the demo guide on macOS as well as Linux.
+
 ## v0.8.3
 
 A fix for SCIM provisioning in the self-hosted stack and the Helm chart,
