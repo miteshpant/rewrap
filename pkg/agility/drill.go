@@ -86,9 +86,11 @@ var defaultEffort = map[Path][2]float64{
 }
 
 // stage orders the work inside one system: what others depend on first.
-// Libraries, suppliers and hardware come first (nothing else can switch
-// until they support the new algorithm); then CAs; then certificates,
-// settings and code; stored data last, once the new keys exist.
+// Libraries come first (nothing else can switch until they support the new
+// algorithm); then CAs; then certificates, settings and code; stored data
+// last, once the new keys exist. Suppliers and hardware are in stage 1 too,
+// but on a track of their own: waiting for a vendor's firmware delays that
+// product only, not the system's other work.
 func stage(p Path, ca bool) int {
 	switch p {
 	case Library, Vendor, Hardware:
@@ -105,6 +107,10 @@ func stage(p Path, ca bool) int {
 	}
 	return 3
 }
+
+// ownTrack reports whether a path's work runs on its own, without holding
+// up the system's other stages.
+func ownTrack(p Path) bool { return p == Vendor || p == Hardware }
 
 // StageNames names the stages for reports.
 var StageNames = map[int]string{1: "libraries, suppliers and hardware", 2: "certificate authorities", 3: "certificates, keys, settings and code", 4: "stored data"}
@@ -196,6 +202,7 @@ type acc struct {
 	formats  map[string]bool
 	subjects map[string]int // affected certificates by subject, to find CAs
 	weights  map[string]float64
+	locs     map[string][]string // up to maxExamples locations by subject
 }
 
 const maxExamples = 5
@@ -274,7 +281,7 @@ func Run(results iter.Seq[*scan.Result], cfg *plan.Config, sc Scenario, o Option
 			a := accs[k]
 			if a == nil {
 				a = &acc{item: Item{System: k.system, Path: path, Why: why}, algos: map[string]bool{}, formats: map[string]bool{},
-					subjects: map[string]int{}, weights: map[string]float64{}}
+					subjects: map[string]int{}, weights: map[string]float64{}, locs: map[string][]string{}}
 				if sys != nil {
 					a.item.SystemName, a.item.Owner = sys.Name, sys.Owner
 				} else {
@@ -293,6 +300,9 @@ func Run(results iter.Seq[*scan.Result], cfg *plan.Config, sc Scenario, o Option
 			if subject != "" {
 				a.subjects[subject]++
 				a.weights[subject] += w
+				if len(a.locs[subject]) < maxExamples {
+					a.locs[subject] = append(a.locs[subject], f.Location)
+				}
 			}
 			for _, r := range retired {
 				a.algos[r.Name] = true
@@ -327,10 +337,18 @@ func Run(results iter.Seq[*scan.Result], cfg *plan.Config, sc Scenario, o Option
 		}
 		var n int
 		var w float64
-		for subj, c := range a.subjects {
+		caLocs := map[string]bool{}
+		var caExamples []string
+		for _, subj := range sortedKeys(boolKeys(a.subjects)) {
 			if issuers[subj] {
-				n += c
+				n += a.subjects[subj]
 				w += a.weights[subj]
+				for _, l := range a.locs[subj] {
+					caLocs[l] = true
+					if len(caExamples) < maxExamples {
+						caExamples = append(caExamples, l)
+					}
+				}
 			}
 		}
 		if n == 0 {
@@ -340,7 +358,14 @@ func Run(results iter.Seq[*scan.Result], cfg *plan.Config, sc Scenario, o Option
 		ca := &acc{item: a.item, algos: a.algos, formats: a.formats}
 		ca.item.CA, ca.item.Findings, ca.item.Weight, ca.item.Excepted = true, n, w, 0
 		ca.item.Why = "certificate authorities: reissued before the certificates they sign"
-		ca.item.Examples = nil
+		ca.item.Examples = caExamples
+		var rest []string
+		for _, l := range a.item.Examples {
+			if !caLocs[l] {
+				rest = append(rest, l)
+			}
+		}
+		a.item.Examples = rest
 		a.item.Findings -= n
 		a.item.Weight -= w
 		accs[ck] = ca
@@ -372,6 +397,14 @@ func orDefault(s, d string) string {
 		return d
 	}
 	return s
+}
+
+func boolKeys(m map[string]int) map[string]bool {
+	out := make(map[string]bool, len(m))
+	for k := range m {
+		out[k] = true
+	}
+	return out
 }
 
 func sortedKeys(m map[string]bool) []string {
@@ -445,6 +478,7 @@ func schedule(rep *Report, cfg *plan.Config, now time.Time) {
 	}
 	for id, idx := range bySys {
 		var stageMax [5][2]float64
+		var own [2]float64 // suppliers and hardware, each on its own track
 		unknown := false
 		for _, i := range idx {
 			it := rep.Items[i]
@@ -453,7 +487,11 @@ func schedule(rep *Report, cfg *plan.Config, now time.Time) {
 				continue
 			}
 			for b := 0; b < 2; b++ {
-				stageMax[it.Stage][b] = math.Max(stageMax[it.Stage][b], it.Effort[b])
+				if ownTrack(it.Path) {
+					own[b] = math.Max(own[b], it.Effort[b])
+				} else {
+					stageMax[it.Stage][b] = math.Max(stageMax[it.Stage][b], it.Effort[b])
+				}
 			}
 		}
 		var startOf [5][2]float64
@@ -463,6 +501,7 @@ func schedule(rep *Report, cfg *plan.Config, now time.Time) {
 			end[0] += stageMax[st][0]
 			end[1] += stageMax[st][1]
 		}
+		end = [2]float64{math.Max(end[0], own[0]), math.Max(end[1], own[1])}
 		sr := SystemResult{ID: id, Name: rep.Items[idx[0]].SystemName, Owner: rep.Items[idx[0]].Owner, Items: len(idx),
 			End: [2]float64{round1(end[0]), round1(end[1])}, Unknown: unknown}
 		for _, i := range idx {
@@ -474,7 +513,9 @@ func schedule(rep *Report, cfg *plan.Config, now time.Time) {
 			if it.Unknown {
 				continue
 			}
-			it.Start = startOf[it.Stage]
+			if !ownTrack(it.Path) {
+				it.Start = startOf[it.Stage]
+			}
 			it.End = [2]float64{round1(it.Start[0] + it.Effort[0]), round1(it.Start[1] + it.Effort[1])}
 		}
 		if s, ok := sysInfo[id]; ok {
@@ -510,17 +551,30 @@ func schedule(rep *Report, cfg *plan.Config, now time.Time) {
 		rep.CriticalSystem = crit.ID
 		rep.Slowest = crit.End[1]
 		best := map[int]Item{}
-		for _, it := range rep.Items {
+		var longest *Item // the slowest supplier or hardware item
+		chainEnd := 0.0
+		for i, it := range rep.Items {
 			if it.System != crit.ID || it.Unknown {
 				continue
 			}
+			if ownTrack(it.Path) {
+				if longest == nil || it.End[1] > longest.End[1] {
+					longest = &rep.Items[i]
+				}
+				continue
+			}
+			chainEnd = math.Max(chainEnd, it.End[1])
 			if b, ok := best[it.Stage]; !ok || it.Effort[1] > b.Effort[1] {
 				best[it.Stage] = it
 			}
 		}
-		for st := 1; st <= 4; st++ {
-			if it, ok := best[st]; ok {
-				rep.Critical = append(rep.Critical, it)
+		if longest != nil && longest.End[1] >= chainEnd {
+			rep.Critical = []Item{*longest}
+		} else {
+			for st := 1; st <= 4; st++ {
+				if it, ok := best[st]; ok {
+					rep.Critical = append(rep.Critical, it)
+				}
 			}
 		}
 	}
@@ -571,7 +625,7 @@ func score(rep *Report) {
 
 func notes(rep *Report, sc Scenario, cfg *plan.Config, scopeAll bool) []string {
 	n := []string{
-		"Each system's work follows four stages: " + StageNames[1] + "; " + StageNames[2] + "; " + StageNames[3] + "; " + StageNames[4] + ". Work in one stage runs side by side; different systems run in parallel.",
+		"Each system's work follows four stages: libraries; " + StageNames[2] + "; " + StageNames[2] + "; " + StageNames[3] + "; " + StageNames[4] + ". Work in one stage runs side by side; waiting for a supplier or new hardware holds up only that item; different systems run in parallel.",
 		"Effort grows with the number of findings: one takes the path's base time, and each doubling adds the base time again. Replace the defaults with your own in the drill settings.",
 		fmt.Sprintf("The agility score counts the affected findings, weighted by priority, whose slowest estimate ends within %d days; work that cannot be estimated never counts.", rep.WindowDays),
 	}

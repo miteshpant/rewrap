@@ -703,3 +703,82 @@ func TestAuditForwardAzureMonitor(t *testing.T) {
 		t.Errorf("bad secret: %v", err)
 	}
 }
+
+func TestDrillRoutes(t *testing.T) {
+	_, hs := setup(t, Config{})
+	seedScan(t, hs)
+	send := func(method, path, body string) (int, string) {
+		req, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+admin)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if code, _ := send("PUT", "/api/v1/ee/plan/config", `{"organization":"Example Corp","systems":[{"id":"archive","name":"Archive",
+		"owner":"sec@example.com","classification":"restricted","patterns":["/data/"],"target_date":"2027-06-30"}]}`); code != 200 {
+		t.Fatalf("plan config: %d", code)
+	}
+	code, body := get(t, hs.URL+"/api/v1/ee/drill/scenarios")
+	if code != 200 || !strings.Contains(body, `"federal-2030"`) {
+		t.Fatalf("scenarios: %d %s", code, body)
+	}
+	code, body = get(t, hs.URL+"/api/v1/ee/drill?scenario=quantum")
+	var rep struct {
+		Affected int `json:"affected"`
+		Score    int `json:"score"`
+		Items    []struct {
+			System string `json:"system"`
+			Path   string `json:"path"`
+		} `json:"items"`
+	}
+	if code != 200 || json.Unmarshal([]byte(body), &rep) != nil || rep.Affected != 1 || len(rep.Items) != 1 ||
+		rep.Items[0].System != "archive" || rep.Items[0].Path != "reencrypt" {
+		t.Fatalf("drill: %d %s", code, body)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/ee/drill?scenario=quantum&format=html"); code != 200 || !strings.Contains(body, "Example Corp") {
+		t.Fatalf("html: %d", code)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/ee/drill?scenario=quantum&format=csv"); code != 200 || !strings.HasPrefix(body, "system,") {
+		t.Fatalf("csv: %d %s", code, body)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/ee/drill?scenario=library-flaw"); code != 400 || !strings.Contains(body, "library") {
+		t.Fatalf("missing parameter: %d %s", code, body)
+	}
+	if code, _ := get(t, hs.URL+"/api/v1/ee/drill?scenario=library-flaw&param.library=openssl"); code != 200 {
+		t.Fatalf("with parameter: %d", code)
+	}
+	if code, _ := get(t, hs.URL+"/api/v1/ee/drill?scenario=nope"); code != 400 {
+		t.Fatalf("unknown scenario: %d", code)
+	}
+	// Settings change the estimate; invalid ones are refused.
+	if code, body := send("PUT", "/api/v1/ee/drill/settings", `{"window_days":7}`); code != 200 {
+		t.Fatalf("settings: %d %s", code, body)
+	}
+	if code, _ := send("PUT", "/api/v1/ee/drill/settings", `{"window_days":-3}`); code != 400 {
+		t.Fatalf("invalid settings accepted: %d", code)
+	}
+	// Saved runs make the trend.
+	for i := 0; i < 2; i++ {
+		if code, body := send("POST", "/api/v1/ee/drill/runs?scenario=quantum", ""); code != 200 {
+			t.Fatalf("save run: %d %s", code, body)
+		}
+	}
+	send("POST", "/api/v1/ee/drill/runs?scenario=legacy", "")
+	code, body = get(t, hs.URL+"/api/v1/ee/drill/runs?scenario=quantum")
+	var runs []struct {
+		Scenario   string `json:"scenario"`
+		WindowDays int    `json:"window_days"`
+		By         string `json:"by"`
+	}
+	if code != 200 || json.Unmarshal([]byte(body), &runs) != nil || len(runs) != 2 || runs[0].WindowDays != 7 || runs[0].By == "" {
+		t.Fatalf("runs: %d %s", code, body)
+	}
+	code, body = get(t, hs.URL+"/api/v1/audit")
+	if code != 200 || !strings.Contains(body, `"drill.run"`) || !strings.Contains(body, `"drill.settings.update"`) {
+		t.Fatalf("audit: %s", body)
+	}
+}

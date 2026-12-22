@@ -116,6 +116,13 @@ func TestQuantumDrill(t *testing.T) {
 	if v == nil || v.Unknown || v.Effort[0] < 60 || !strings.Contains(v.Why, "2027-03-16") {
 		t.Fatalf("vendor item: %+v", v)
 	}
+	// Waiting for the vendor holds up only the vendor's product.
+	if leaves.End[1] >= v.End[1] || leaves.Start[1] >= v.End[1] {
+		t.Errorf("certificates wait for the vendor: %v vs %v", leaves.End, v.End)
+	}
+	if len(ca.Examples) != 1 || ca.Examples[0] != "/srv/edge/root.pem" || slices.Contains(leaves.Examples, "/srv/edge/root.pem") {
+		t.Errorf("examples: CA %v, leaves %v", ca.Examples, leaves.Examples)
+	}
 	u := item(r, "", Unknown, false)
 	if u == nil || !u.Unknown || r.Unknown != 1 {
 		t.Fatalf("unknown item: %+v, unknown findings %d", u, r.Unknown)
