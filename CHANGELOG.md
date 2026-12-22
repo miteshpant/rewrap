@@ -4,6 +4,21 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+- **Crypto-agility drill** ([docs/drill.md](docs/drill.md)): "if this
+  algorithm were broken or banned tomorrow, what would have to change, who
+  owns it, in what order, and how long?", answered from the inventory and
+  the planning file, without changing anything. Six built-in scenarios (a
+  quantum computer, the US 2030/2031 deadlines, lattice cryptography
+  weakened, a CA compromised, a library flaw, legacy algorithms switched
+  off) and your own as JSON. Every finding gets a switch path (config,
+  library, reissue, code, re-encrypt, vendor, hardware, unknown) with an
+  effort range; the work is ordered (libraries, then CAs, then
+  certificates, settings and code, then stored data) and gives an agility
+  score, time to switch, the critical path and late applications.
+  `rewrap drill` and `rewrap-scanner drill` (text, JSON, CSV, HTML,
+  `--min-score` for CI); in the web UI an Agility drill page with a board
+  report, saved runs and their trend; API under `/api/v1/ee/drill`.
+
 - **Test everything on your own Mac:** [docs/local-testing.md](docs/local-testing.md)
   walks through the command line, the web UI with an agent, tickets in a
   test Jira, SCIM and a load test, step by step, with a recording guide.

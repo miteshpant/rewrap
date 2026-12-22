@@ -31,9 +31,18 @@ func (r *Report) Headline() []string {
 	if r.Affected == 0 {
 		return []string{fmt.Sprintf("Nothing in the %s is affected: agility score 100/100.", plural(r.Scanned, "finding read", "findings read"))}
 	}
+	named := 0
+	for _, s := range r.Systems {
+		if s.ID != "" {
+			named++
+		}
+	}
+	where := "in " + plural(named, "system", "systems") + extra(r)
+	if named == 0 {
+		where = "none of them assigned to a system (give the planning file with --config)"
+	}
 	lines := []string{
-		fmt.Sprintf("Affected: %d of %s, in %s%s.", r.Affected, plural(r.Scanned, "finding", "findings"),
-			plural(len(r.Systems), "system", "systems"), extra(r)),
+		fmt.Sprintf("Affected: %d of %s, %s.", r.Affected, plural(r.Scanned, "finding", "findings"), where),
 		fmt.Sprintf("Agility score: %d/100 (the share of affected usage, weighted by priority, that could switch within %d days).", r.Score, r.WindowDays),
 	}
 	if r.Median > 0 || r.P90 > 0 {
@@ -173,7 +182,7 @@ ul.notes{color:var(--muted);font-size:.85rem}
 <p class="muted">{{.Scenario.Summary}} <b>Replace with:</b> {{.Scenario.Replace}}</p>
 <div class="cards">
  <div class="card"><div class="big {{if ge .Score 70}}good{{else if ge .Score 40}}warn{{else}}bad{{end}}">{{.Score}}<span class="muted" style="font-size:1rem">/100</span></div><div class="muted">agility score: affected usage that could switch within {{.WindowDays}} days</div></div>
- <div class="card"><div class="big">{{.Affected}}</div><div class="muted">affected findings of {{.Scanned}}, in {{len .Systems}} systems</div></div>
+ <div class="card"><div class="big">{{.Affected}}</div><div class="muted">affected findings of {{.Scanned}}</div></div>
  <div class="card"><div class="big">{{.Median}}<span class="muted" style="font-size:1rem"> / {{.P90}} d</span></div><div class="muted">days until half / 90% could switch</div></div>
  <div class="card"><div class="big {{if gt .Unknown 0}}warn{{end}}">{{.Unknown}}</div><div class="muted">findings with no estimate</div></div>
 </div>

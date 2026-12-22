@@ -41,6 +41,11 @@ before=$(score <<<"$out")
 rewrap-scanner scan data -o report.html >/dev/null; [ -s report.html ] || fail "step 6: no report"
 rewrap-scanner scan data --format cyclonedx -o cbom.json >/dev/null; grep -q '"cryptographic-asset"' cbom.json || fail "step 6: CBOM has no cryptographic assets"
 rewrap-scanner scan data --format cyclonedx-files -o bom-dependency-track.json >/dev/null; grep -q '"bomFormat": "CycloneDX"' bom-dependency-track.json || fail "step 6: no Dependency-Track BOM"
+rewrap-scanner scan data --format json -o scan.json >/dev/null || true
+drill=$(rewrap-scanner drill scan.json)
+has "$drill" "Agility score:" "step 6 drill"
+has "$drill" "re-encrypt stored data" "step 6 drill"
+has "$(rewrap-scanner drill --list)" "ca-compromise" "step 6 drill --list"
 out=$(rewrap-scanner scan kit/pkg/misuse/testdata/corpus); has "$out" "RSA-1024" "step 7"
 out=$(rewrap-scanner misuse kit/pkg/misuse/testdata/corpus || true); has "$out" "Crypto misuse (Python)" "step 7"; has "$out" "Crypto misuse (Java)" "step 7"
 rewrap-scanner traffic kit/pkg/netscan/testdata/traffic -o traffic.html >/dev/null; grep -q "X25519MLKEM768" traffic.html || fail "step 8"
@@ -88,6 +93,8 @@ rewrap-finder reconcile --cmdb cmdb.csv found.json
 rewrap-scanner scan --sources sources.json
 rewrap-scanner scan data -o report.html
 rewrap-scanner scan data --format cyclonedx -o cbom.json
+rewrap-scanner scan data --format json -o scan.json
+rewrap-scanner drill scan.json
 rewrap-scanner misuse kit/pkg/misuse/testdata/corpus
 rewrap-scanner traffic kit/pkg/netscan/testdata/traffic -o traffic.html
 rewrap-scanner windows --no-stores --templates kit/pkg/winstore/testdata/templates.ldf

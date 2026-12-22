@@ -160,6 +160,24 @@ full CBOM, which CBOMkit reads. The second is for Dependency-Track 4, which
 does not accept cryptographic assets yet, so each file is a component with
 its risk as properties. Both are tested against the real tools."*
 
+**What if RSA broke tomorrow?** The same scan, as a crypto-agility drill:
+what would have to change, in what order, and how long it would take.
+
+```bash
+rewrap-scanner scan data --format json -o scan.json
+rewrap-scanner drill scan.json
+```
+
+You should see an agility score, a critical path, and the work: reissue
+the certificates and keys, re-encrypt the archives and backups. `drill
+--list` shows the other scenarios (a CA compromised, a library flaw, the
+US 2030/2031 deadlines, lattice cryptography weakened, legacy algorithms
+switched off).
+
+ *"Everyone tells you to be crypto-agile; this measures it. It reads the
+inventory you already have and changes nothing. With a planning file it
+knows the owners and deadlines, and runs each team's work in parallel."*
+
 ## 7. Source code, read like a programmer would
 
 ```bash

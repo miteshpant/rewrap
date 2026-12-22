@@ -1,0 +1,166 @@
+# Crypto-agility drill
+
+Everyone is told to be "crypto-agile". The drill measures it. It asks one
+question of the inventory Rewrap already has:
+
+> If this algorithm were broken or banned tomorrow, what would have to
+> change, who owns it, in what order, and how long would it take?
+
+It is a tabletop exercise, like a disaster-recovery drill for
+cryptography. It reads saved scans and the [planning file](planning.md)
+and changes nothing, so it runs in `rewrap-scanner`, the read-only binary,
+as well as in `rewrap` and the web UI.
+
+## Run one
+
+```bash
+rewrap-scanner scan /srv/data --format json -o scan.json
+rewrap-scanner drill scan.json
+```
+
+With the planning file, the drill knows each finding's application, owner,
+deadline and exception, and runs the applications' work in parallel:
+
+```bash
+rewrap drill --config plan.json --scenario quantum scan.json other-scan.json
+```
+
+| Flag | What it does |
+| --- | --- |
+| `--scenario ID` | A built-in scenario (`--list` shows them) or a scenario file. Default `quantum`. |
+| `--param name=value` | A scenario's parameter, such as `--param issuer="Example Issuing CA"`. Repeatable. |
+| `--config plan.json` | The planning file: systems, owners, target dates, exceptions, vendors. |
+| `--settings drill.json` | Your organization's effort per path, overrides and score window ([below](#settings)). |
+| `--format`, `-o` | `text` (default), `json`, `csv` (one row per work item) or `html` (a page to share or print). |
+| `--min-score N` | Exit with code 3 if the agility score is below N, to gate CI. |
+
+In the web UI, open **Agility drill**, pick a scenario, and use **Board
+report** for the printable page, **CSV** for the work items, and **Save this
+run** to add the score to the trend.
+
+## Scenarios
+
+| ID | What if | Replace with |
+| --- | --- | --- |
+| `quantum` | A quantum computer breaks RSA and elliptic curves | Hybrid ML-KEM for key exchange and encryption; ML-DSA or SLH-DSA for signatures |
+| `federal-2030` | US Executive Order 14412: post-quantum key establishment by Dec 31, 2030 and signatures by Dec 31, 2031, for high-value systems (`hva: "yes"` or `fips199: "high"`) | ML-KEM (FIPS 203); ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) |
+| `lattice` | Lattice cryptography (ML-KEM, ML-DSA) is weakened | Keep the classical half of hybrids; a non-lattice KEM and SLH-DSA |
+| `ca-compromise` | A certificate authority is compromised (`--param issuer=...`, or every certificate) | Certificates under a new chain |
+| `library-flaw` | A flaw in one library (`--param library=openssl`) | The fixed version |
+| `legacy` | SHA-1, MD5, DES/3DES, RC4, RSA below 2048 bits, SSL and TLS before 1.2 are switched off | Current defaults |
+
+### Your own scenario
+
+A scenario is a JSON file. Rules match findings by algorithm name (without
+case or punctuation, so `ML-KEM` matches `X25519MLKEM768`), algorithm kind,
+quantum verdict, finding format, or text in the location, detail or labels:
+
+```json
+{
+  "id": "drop-p256",
+  "name": "P-256 is dropped",
+  "summary": "Our regulator no longer accepts P-256 after 2028.",
+  "replace": "P-384 now, ML-KEM and ML-DSA hybrids next",
+  "retire": [{"algorithms": ["P-256", "prime256v1", "secp256r1"]}],
+  "deadlines": {"asymmetric": "2028-01-01", "signature": "2028-01-01"}
+}
+```
+
+`retire` rules take `algorithms`, `kinds` (`asymmetric`, `signature`,
+`symmetric`, `hash`, `protocol`), `quantum_vulnerable`, `formats` and
+`contains`. Declare `params` to use `{name}` in `contains`. The drill checks
+the file before it runs and lists every problem.
+
+## How it works
+
+**1. What is affected.** Every finding the scenario's rules match, placed
+in its system from the planning file. Findings under a documented exception
+are still affected, and counted as such.
+
+**2. The switch path.** Each affected finding gets the cheapest way to
+change it:
+
+| Path | Examples | Default days for one |
+| --- | --- | --- |
+| Config | TLS and SSH endpoints, load balancers, CDNs, API gateways, Istio policy, observed traffic | 0.5–2 |
+| Library | OpenSSL, Go, Java, Bouncy Castle found in binaries and images | 3–10 |
+| Reissue | Certificates, keys, keystores, signatures, cert-manager, cloud certificates and KMS keys, AD CS templates | 1–5 |
+| Code | Source code and crypto misuse findings | 5–20 |
+| Re-encrypt | OpenPGP, age, CMS, ZIP, 7z, OpenSSL enc, JWE, RWP | 1–5 |
+| Vendor | A supplier's CBOM, or places matching a vendor in the planning file | from the vendor's status and date |
+| Hardware | Set in the settings (HSMs, smart cards, appliances) | 60–180 |
+| Unknown | Anything the scanners cannot place | no estimate |
+
+Each doubling of the findings in one item adds the base time again: one
+change usually covers many places. A vendor that has shipped support takes
+the vendor days to apply; one that committed to a date takes until that
+date; one with no plan or an unknown status has no estimate.
+
+**3. The order.** Inside one system the work follows four stages: libraries;
+certificate authorities (certificates that issued other affected
+certificates); certificates, keys, settings and code; stored data, once the
+new keys exist. Items in one stage run side by side. Waiting for a vendor or
+new hardware runs on its own track and holds up only that item. Different
+systems run in parallel, each with its own team.
+
+**4. The results.**
+
+- **Agility score** (0 to 100): the share of affected findings, weighted by
+  [priority](planning.md), whose slowest estimate ends within 30 days (the
+  window is a setting). Work with no estimate never counts.
+- **Time to switch:** the days by which half and 90% of the affected findings
+  could switch, and the slowest system.
+- **Critical path:** the slowest system's chain of work.
+- **Late systems:** those whose slowest estimate ends after the scenario's
+  deadline or their target date.
+- **No estimate:** findings nobody can estimate yet, usually a supplier
+  without a date. Each is a question to ask.
+
+Read the score together with the number of affected findings. Fixing the
+quick wins (stored data, settings) removes them from the drill, so what is
+left is the slower work, and the score can dip while the affected count
+falls. Both improving means the organization is getting more agile; the
+affected count falling while the score dips means the easy work is done and
+the hard work (suppliers, code, hardware) is next.
+
+## Settings
+
+Replace the defaults with your organization's own numbers once you know
+them, and move places to another path where the format does not show it:
+
+```json
+{
+  "window_days": 30,
+  "effort": {"library": [5, 15], "reissue": [0.5, 2]},
+  "overrides": [
+    {"pattern": "host:hsm*", "path": "hardware", "reason": "keys live in the Thales HSMs"},
+    {"pattern": "/srv/legacy/", "path": "code", "reason": "the format is written by our own code"}
+  ]
+}
+```
+
+Patterns work as in the planning file: a location prefix, a glob,
+`host:NAME` or `bucket:NAME`. In the web UI an administrator stores them
+with `PUT /api/v1/ee/drill/settings`.
+
+## API
+
+| Route | Role | What it does |
+| --- | --- | --- |
+| `GET /api/v1/ee/drill/scenarios` | viewer | The built-in scenarios |
+| `GET /api/v1/ee/drill?scenario=ID&param.NAME=value` | viewer | Run a drill on the latest scans: JSON, `&format=html` (board report) or `&format=csv` |
+| `POST /api/v1/ee/drill/runs?scenario=ID` | operator | Run and save it for the trend (whole organization only) |
+| `GET /api/v1/ee/drill/runs[?scenario=ID]` | viewer | Saved runs, oldest first |
+| `GET`/`PUT /api/v1/ee/drill/settings` | viewer / admin | The organization's settings |
+
+People whose access is limited to some applications see a drill of those
+applications only. Saved runs and setting changes are in the audit log.
+
+## What it does not do
+
+- It estimates; it does not schedule people. Use the effort settings to make
+  the numbers yours, and compare them with real changes.
+- It sees what the scanners found. Cryptography nobody scanned is not in the
+  drill: run the [finder](binaries.md) first.
+- It changes nothing. A live drill (switching algorithms in a staging
+  environment and rolling back) is planned.

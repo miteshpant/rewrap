@@ -803,7 +803,7 @@ views.drill = async function drill(v) {
   }
   v.append(h('div', { class: 'tiles' },
     h('div', { class: 'card tile' }, h('strong', { class: 'c-' + scoreClass(r.score) }, r.score + '/100'), h('div', { class: 'muted' }, `agility score: affected usage that could switch within ${r.window_days} days`)),
-    h('div', { class: 'card tile' }, h('strong', {}, String(r.affected)), h('div', { class: 'muted' }, `affected findings of ${r.scanned}, in ${plural(r.systems.length, 'system')}`)),
+    h('div', { class: 'card tile' }, h('strong', {}, String(r.affected)), h('div', { class: 'muted' }, `affected findings of ${r.scanned}, in ${plural(r.systems.filter(x => x.id).length, 'system')}`)),
     h('div', { class: 'card tile' }, h('strong', {}, `${r.median_days} / ${r.p90_days} d`), h('div', { class: 'muted' }, 'until half / 90% could switch')),
     h('div', { class: 'card tile' }, h('strong', {}, `${r.slowest_days} d`), h('div', { class: 'muted' }, 'slowest system, most estimate')),
     h('div', { class: 'card tile' }, h('strong', { class: r.unknown_findings ? 'c-high' : '' }, String(r.unknown_findings)), h('div', { class: 'muted' }, 'findings with no estimate'))));
