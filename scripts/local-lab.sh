@@ -33,6 +33,10 @@ die() { echo "local-lab: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
 
 bin() {
+  # The binaries up used, unless REWRAP_BIN says otherwise.
+  if [ -z "${REWRAP_BIN:-}" ] && [ -f "$LAB/bin-dir" ]; then
+    REWRAP_BIN=$(cat "$LAB/bin-dir")
+  fi
   if [ -n "${REWRAP_BIN:-}" ]; then
     [ -x "$REWRAP_BIN/$1" ] || die "no $1 in REWRAP_BIN=$REWRAP_BIN"
     echo "$REWRAP_BIN/$1"
@@ -85,8 +89,10 @@ up() {
   need openssl "it comes with macOS"
   need go "brew install go (to build the test Jira)"
   local rewrap server agent
+  rm -f "$LAB/bin-dir"
   rewrap=$(bin rewrap); server=$(bin rewrap-server); agent=$(bin rewrap-agent)
   mkdir -p "$LAB" && chmod 700 "$LAB"
+  dirname "$server" >"$LAB/bin-dir"
 
   if [ ! -f "$LAB/lab.env" ]; then
     say "New lab in $LAB"
@@ -227,7 +233,7 @@ check() {
   read -r before s1 <<<"$(at_risk)"
   echo "    quantum-vulnerable: $before, exposure score $s1"
   [ "$before" -gt 0 ] || die "the scan found nothing at risk"
-  say "3/6 Crypto-agility drill: a scenario on the inventory, saved for the trend"
+  say "3/6 Crypto-agility drill: a scenario on the inventory, saved for the trend, then rehearsed in a sandbox"
   local dr
   dr=$(call -X POST "$api/ee/drill/runs?scenario=quantum")
   echo "    quantum: agility score $(echo "$dr" | jq -r .score)/100, $(echo "$dr" | jq -r .affected) affected findings in $(echo "$dr" | jq -r '[.systems[] | select(.id != "")] | length') applications"
@@ -235,6 +241,13 @@ check() {
   [ "$(echo "$dr" | jq -r '[.items[].path] | index("reencrypt") != null')" = true ] || die "the drill has no re-encryption work for the sample archives"
   call "$api/ee/drill?scenario=quantum&format=html" | grep -q "Crypto-agility drill" || die "no drill board report"
   [ "$(call "$api/ee/drill/runs?scenario=quantum" | jq length)" -gt 0 ] || die "the drill run was not saved"
+  local rw reh
+  rw=$(bin rewrap)
+  "$rw" scan "$LAB/demo/data" --format json -o "$LAB/scan.json" >/dev/null 2>&1 || true
+  reh=$("$rw" rehearsal --staging "$LAB/demo/data/" --keyring "$LAB/demo/keys/keyring.json" --pgp-key "$LAB/demo/keys/pgp-private.asc" --format json "$LAB/scan.json")
+  echo "    rehearsal in a sandbox: $(echo "$reh" | jq -r '.counts.pass // 0') passed, $(echo "$reh" | jq -r '.counts.break // 0') broke; originals unchanged: $(echo "$reh" | jq -r .originals_unchanged)"
+  [ "$(echo "$reh" | jq -r '.counts.pass // 0')" -gt 0 ] || die "the rehearsal passed nothing"
+  [ "$(echo "$reh" | jq -r .originals_unchanged)" = true ] && [ "$(echo "$reh" | jq -r .sandbox_removed)" = true ] || die "the rehearsal touched the originals or left its sandbox"
   say "4/6 Tickets: one per application in the test Jira, a second sync changes nothing, and drill tickets"
   connect_jira
   read -r c u x <<<"$(sync_tickets)"

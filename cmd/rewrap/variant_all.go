@@ -53,6 +53,8 @@ Rollout
 Upgrade
   plan <location>                  Show what migrate would change (dry run)
   migrate <location>               Upgrade RWP files and import OpenPGP archives
+  rehearsal --staging PATH <scan.json>...   Crypto-agility drill for real, in staging: post-quantum-only
+                                   handshakes, stored data migrated in a sandbox; nothing in use changes
 
 Encryption
   encrypt [-p policy] [-o out] [file]   Encrypt a file or stdin by policy

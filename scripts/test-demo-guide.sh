@@ -54,6 +54,9 @@ grep -q '"enrollee_supplies_subject": "yes"' <<<"$(rewrap-scanner windows --no-s
 has "$(rewrap-scanner migrate data 2>&1 || true)" 'rewrap-scanner: unknown command "migrate"' "step 11"
 
 # 12-16. The remediator.
+reh=$(rewrap-remediator rehearsal --staging data/ --keyring keys/keyring.json --pgp-key keys/pgp-private.asc scan.json)
+has "$reh" "5 passed, 0 broke" "step 12 rehearsal"
+has "$reh" "Originals: unchanged" "step 12 rehearsal"
 rewrap-remediator plan data --keyring keys/keyring.json --pgp-key keys/pgp-private.asc >/dev/null
 has "$(rewrap-remediator migrate data --keyring keys/keyring.json --pgp-key keys/pgp-private.asc --yes)" "5 done" "step 12"
 after=$(rewrap-scanner scan --sources sources.json | score)
@@ -99,6 +102,7 @@ rewrap-scanner misuse kit/pkg/misuse/testdata/corpus
 rewrap-scanner traffic kit/pkg/netscan/testdata/traffic -o traffic.html
 rewrap-scanner windows --no-stores --templates kit/pkg/winstore/testdata/templates.ldf
 rewrap-scanner migrate data
+rewrap-remediator rehearsal --staging data/ --keyring keys/keyring.json --pgp-key keys/pgp-private.asc scan.json
 rewrap-remediator plan data --keyring keys/keyring.json --pgp-key keys/pgp-private.asc
 rewrap-remediator migrate data --keyring keys/keyring.json --pgp-key keys/pgp-private.asc --yes
 rewrap-remediator migrate zipdemo --policy zip-aes256 --zip-password-file zip-password.txt --yes

@@ -180,11 +180,46 @@ with `PUT /api/v1/ee/drill/settings`.
 People whose access is limited to some applications see a drill of those
 applications only. Saved runs and setting changes are in the audit log.
 
+## Rehearsal: the drill for real, in staging
+
+The tabletop drill estimates. A rehearsal tries, on staging only, and
+changes nothing in use:
+
+```bash
+rewrap-remediator rehearsal --staging /srv/staging/ --staging host:stg-web01 \
+  --keyring keys/keyring.json --pgp-key keys/archive.asc scan.json
+```
+
+- **Network endpoints** in staging get a handshake offering only what the
+  scenario leaves: post-quantum key exchange only for `quantum` and
+  `federal-2030`, classical only for `lattice`, TLS 1.2 and later with
+  secure suites for `legacy`. The answer is whether the endpoint would still
+  work if the rest were switched off. Endpoints are not reconfigured.
+- **Stored data** in staging is copied into a sandbox and migrated there
+  with the real migration, which decrypts every new file again and compares
+  it. The rehearsal records each file's result and the rate, hashes the
+  originals before and after to prove they were not touched, and deletes the
+  sandbox. Give the keys the migration needs (`--keyring`, `--pgp-key`,
+  `--age-identity`, `--cms-key`, `--zip-password-file`, and `--policy`);
+  without them stored data is listed, not tried.
+- **Everything else** is reported as not rehearsed, with why: certificates
+  need your CA (rehearse with `rewrap cert renew` against a test CA), keys
+  must be made and deployed where they are used, libraries need a staging
+  image, code needs a branch, suppliers need a build.
+
+`--staging` is required and takes the planning file's patterns. Patterns
+that cover everything (`/`, `*`) are refused, and affected findings outside
+staging are counted, never touched. The report gives each result (`pass`,
+`break`, `unreachable`, `skipped`, `not-rehearsed`, `outside-staging`) and a
+live score: the share of what was rehearsed that worked the new way, beside
+the tabletop agility score. `--format json` for scripts.
+
 ## What it does not do
 
 - It estimates; it does not schedule people. Use the effort settings to make
   the numbers yours, and compare them with real changes.
 - It sees what the scanners found. Cryptography nobody scanned is not in the
   drill: run the [finder](binaries.md) first.
-- It changes nothing. A live drill (switching algorithms in a staging
-  environment and rolling back) is planned.
+- It changes nothing, and neither does a rehearsal: it tries handshakes and
+  migrates copies. Switching a staging server's own settings, and rolling
+  them back, is left to the team that runs it.

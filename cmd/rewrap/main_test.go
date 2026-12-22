@@ -1063,3 +1063,45 @@ func TestPGPWithoutMDCIsExplained(t *testing.T) {
 		t.Fatalf("message without MDC: %+v", r)
 	}
 }
+
+func TestRehearsalCommand(t *testing.T) {
+	dir := t.TempDir()
+	if r := cli(t, "", "demo", dir); r.code != 0 {
+		t.Fatalf("demo: %+v", r)
+	}
+	data := filepath.Join(dir, "data")
+	scanFile := filepath.Join(dir, "scan.json")
+	if r := cli(t, "", "scan", data, "--format", "json", "-o", scanFile); r.code != 0 && r.code != 3 {
+		t.Fatalf("scan: %+v", r)
+	}
+	before, _ := os.ReadFile(filepath.Join(data, "archive", "finance-2018.tar.gpg"))
+	if r := cli(t, "", "rehearsal", scanFile); r.code != 2 || !strings.Contains(r.stderr, "staging") {
+		t.Fatalf("no --staging accepted: %+v", r)
+	}
+	if r := cli(t, "", "rehearsal", "--staging", "/", scanFile); r.code != 2 {
+		t.Fatalf("--staging / accepted: %+v", r)
+	}
+	r := cli(t, "", "rehearsal", "--staging", filepath.ToSlash(data)+"/", "--keyring", filepath.Join(dir, "keys", "keyring.json"),
+		"--pgp-key", filepath.Join(dir, "keys", "pgp-private.asc"), "--format", "json", scanFile)
+	var rep struct {
+		Counts             map[string]int `json:"counts"`
+		OriginalsUnchanged bool           `json:"originals_unchanged"`
+		SandboxRemoved     bool           `json:"sandbox_removed"`
+		DataFiles          int            `json:"data_files"`
+	}
+	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &rep) != nil {
+		t.Fatalf("rehearsal: %+v", r)
+	}
+	if rep.Counts["pass"] < 5 || rep.Counts["break"] != 0 || !rep.OriginalsUnchanged || !rep.SandboxRemoved || rep.DataFiles < 5 {
+		t.Fatalf("result: %+v", rep)
+	}
+	after, _ := os.ReadFile(filepath.Join(data, "archive", "finance-2018.tar.gpg"))
+	if !bytes.Equal(before, after) {
+		t.Fatal("the rehearsal changed an original")
+	}
+	// Without keys, stored data is reported, not tried.
+	r = cli(t, "", "rehearsal", "--staging", filepath.ToSlash(data)+"/", scanFile)
+	if r.code != 0 || !strings.Contains(r.stdout, "Rehearsed: 0 of") || !strings.Contains(r.stdout, "no keys given") {
+		t.Fatalf("without keys: %+v", r)
+	}
+}

@@ -24,6 +24,13 @@ All notable changes to Rewrap. Dates are release dates.
   cyclonedx` writes a CBOM of the affected findings with their switch paths
   (schema-checked in CI). Drill runs, settings and tickets are audit events,
   so they reach a SIEM through audit forwarding.
+- **Rehearsal** (`rewrap rehearsal`, `rewrap-remediator rehearsal`): the
+  drill for real, on staging only, changing nothing in use. Staging TLS
+  endpoints get a handshake offering only what the scenario leaves
+  (post-quantum only, classical only, or modern TLS only); staging data is
+  migrated in a sandbox with the real migration, timed and verified, the
+  originals hashed before and after, and the sandbox deleted. Everything
+  else is reported as not rehearsed, with why. `--staging` is required.
 
 - **Test everything on your own Mac:** [docs/local-testing.md](docs/local-testing.md)
   walks through the command line, the web UI with an agent, tickets in a

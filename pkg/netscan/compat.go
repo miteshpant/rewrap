@@ -83,6 +83,10 @@ var (
 )
 
 func attempt(ctx context.Context, t Target, groups []tls.CurveID, minVersion uint16) Attempt {
+	return attemptSuites(ctx, t, groups, minVersion, allSuites)
+}
+
+func attemptSuites(ctx context.Context, t Target, groups []tls.CurveID, minVersion uint16, suites []uint16) Attempt {
 	start := time.Now()
 	d := net.Dialer{Timeout: Timeout}
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
@@ -95,7 +99,7 @@ func attempt(ctx context.Context, t Target, groups []tls.CurveID, minVersion uin
 	raw.SetDeadline(time.Now().Add(Timeout))
 	cc := &countingConn{Conn: raw}
 	cfg := baseConfig(t)
-	cfg.CurvePreferences, cfg.MinVersion, cfg.CipherSuites = groups, minVersion, allSuites
+	cfg.CurvePreferences, cfg.MinVersion, cfg.CipherSuites = groups, minVersion, suites
 	c := tls.Client(cc, cfg)
 	err = c.HandshakeContext(ctx)
 	a := Attempt{ClientHelloBytes: cc.sent, Millis: time.Since(start).Milliseconds()}
@@ -177,4 +181,36 @@ func isPQName(g string) bool {
 		}
 	}
 	return false
+}
+
+// Offer modes for Rehearse.
+const (
+	OfferPostQuantumOnly = "post-quantum-only" // only ML-KEM groups, TLS 1.3: as if classical key exchange were switched off
+	OfferClassicalOnly   = "classical-only"    // only X25519 and the NIST curves: as if ML-KEM were switched off
+	OfferModernOnly      = "modern-only"       // TLS 1.2 and 1.3 with secure suites only: as if legacy TLS were switched off
+)
+
+// Rehearse makes one handshake offering only what a scenario leaves: it
+// answers "would this endpoint still work if the other algorithms were
+// switched off?" without changing the endpoint. A crypto-agility rehearsal
+// (rewrap rehearsal) uses it.
+func Rehearse(ctx context.Context, t Target, mode string) (Attempt, error) {
+	switch mode {
+	case OfferPostQuantumOnly:
+		return attempt(ctx, t, pqGroups, tls.VersionTLS13), nil
+	case OfferClassicalOnly:
+		return attempt(ctx, t, classicalGroups, tls.VersionTLS12), nil
+	case OfferModernOnly:
+		a := attemptSuites(ctx, t, append(append([]tls.CurveID{}, pqGroups...), classicalGroups...), tls.VersionTLS12, secureSuites())
+		return a, nil
+	}
+	return Attempt{}, fmt.Errorf("netscan: unknown offer mode %q", mode)
+}
+
+func secureSuites() []uint16 {
+	var ids []uint16
+	for _, s := range tls.CipherSuites() {
+		ids = append(ids, s.ID)
+	}
+	return ids
 }

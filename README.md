@@ -389,7 +389,8 @@ is one page from install to the first tickets. From there:
    broke tomorrow, what would have to change, who owns it, in what order,
    and how long?", and answers from the inventory with an agility score and
    the critical path ([Crypto-agility drill](docs/drill.md)). It changes
-   nothing, so it also runs in `rewrap-scanner drill`.
+   nothing, so it also runs in `rewrap-scanner drill`; `rewrap-remediator
+   rehearsal` then tries it in staging, on copies.
 
 <table>
 <tr>

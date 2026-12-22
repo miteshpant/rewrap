@@ -184,6 +184,17 @@ rewrap drill --list
 Without a planning file every finding is "not assigned", so add
 `--config plan.json` to see owners and applications run in parallel.
 
+**The drill for real, on copies.** A rehearsal migrates the lab's archives
+and backups in a sandbox with the real migration, verifies them, proves the
+originals were not touched, and deletes the sandbox:
+
+```bash
+rewrap rehearsal --staging ~/rewrap-lab/demo/data/ --keyring ~/rewrap-lab/demo/keys/keyring.json --pgp-key ~/rewrap-lab/demo/keys/pgp-private.asc ~/rewrap-lab/scan.json
+```
+
+You should see `5 passed, 0 broke`, the rate, and `Originals: unchanged`.
+Certificates and keys are listed as not rehearsed, with why.
+
 [docs/drill.md](drill.md) explains the scenarios, the switch paths, the
 estimates and how to write your own scenario.
 
@@ -296,7 +307,7 @@ scripts/local-lab.sh check
 ```
 
 It runs a scan, runs and saves a crypto-agility drill (and its board
-report), connects the test Jira and syncs twice (three tickets, then no
+report) and rehearses it in a sandbox, connects the test Jira and syncs twice (three tickets, then no
 change), opens drill tickets, migrates and rescans (fewer findings at risk, the drill again, a
 ticket updated), and checks SCIM. It ends with `All checks passed.` It changes the
 sample data, so run it after a demo, or reset first.
@@ -443,9 +454,6 @@ the existing steps must keep passing unchanged.
 
 These sections will be added as the features land:
 
-- **Live drill:** run a scenario against the lab itself: switch the
-  algorithms on the lab's endpoints and data, see what breaks, and roll back
-  automatically.
 - **Migration agent:** let the agent turn the lab's findings into pull
   requests against a local Git repository, each one tested and re-scanned,
   and watch the drill's score rise after merging them.
