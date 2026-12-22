@@ -158,6 +158,8 @@ jobs:
           go build -o "$RUNNER_TEMP/rewrap" ./cmd/rewrap
           for b in finder scanner remediator; do go build -tags "rewrap_$b" -o "$RUNNER_TEMP/rewrap-$b" ./cmd/rewrap; done
           scripts/test-demo-guide.sh "$RUNNER_TEMP/rewrap"
+      - name: The drill quickstart in docs/drill.md, as written
+        run: scripts/test-drill-docs.sh "$RUNNER_TEMP"
 
   local-lab:
     # docs/local-testing.md: the lab people run on their own Mac (server,

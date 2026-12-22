@@ -86,7 +86,7 @@ for (let i = 0; i < 2; i++) {
   await page.waitForTimeout(400);
 }
 await page.getByText('Agility score over time').waitFor();
-if (shots) await page.screenshot({ path: join(shots, 'drill.png'), fullPage: true });
+if (shots) { await page.locator('#toast').waitFor({ state: 'hidden' }); await page.screenshot({ path: join(shots, 'drill.png'), fullPage: true }); }
 
 // Drill tickets: a preview, then one ticket per application in the test Jira.
 await page.click('text=Preview tickets');

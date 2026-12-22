@@ -11,6 +11,85 @@ cryptography. It reads saved scans and the [planning file](planning.md)
 and changes nothing, so it runs in `rewrap-scanner`, the read-only binary,
 as well as in `rewrap` and the web UI.
 
+![The Agility drill page: score, time to switch, the trend of saved runs, the critical path, systems and the work by owner](assets/drill-page.png)
+
+## Your first drill, in 15 minutes
+
+Everything below runs on your own computer with sample data, in a folder
+you delete at the end. It needs the all-in-one `rewrap`
+(`brew install miteshpant/tap/rewrap`). CI runs these commands exactly as
+written (`scripts/test-drill-docs.sh`).
+
+<!-- quickstart -->
+
+**1. Sample data and a scan** (a minute):
+
+```bash
+mkdir -p ~/drill-demo && cd ~/drill-demo
+rewrap demo .
+rewrap scan data --format json -o scan.json
+```
+
+**2. Who owns what.** A small planning file: three applications, their
+owners and deadlines.
+
+```bash
+cat > plan.json <<EOF
+{"organization": "Example Corp",
+ "systems": [
+  {"id": "backups", "name": "Finance backups", "owner": "finance@example.com", "classification": "restricted", "hva": "yes",
+   "patterns": ["$PWD/data/backups/", "$PWD/data/archive/", "$PWD/data/exports/"], "target_date": "2027-06-30"},
+  {"id": "identity", "name": "Identity and tokens", "owner": "iam@example.com", "classification": "confidential",
+   "patterns": ["$PWD/data/tokens/", "$PWD/data/keys/"]},
+  {"id": "edge", "name": "Edge certificates", "owner": "netops@example.com", "patterns": ["$PWD/data/certs/"]}]}
+EOF
+```
+
+**3. The drill:** what if a quantum computer broke RSA and elliptic curves?
+
+```bash
+rewrap drill --config plan.json scan.json
+```
+
+You should see the agility score, the time to switch, the critical path,
+each application's work in order, and how to read it.
+
+**4. The board report**, a page to share or print:
+
+```bash
+rewrap drill --config plan.json scan.json -o drill.html
+```
+
+Open `drill.html` in a browser ([a sample](drill-report.html)).
+
+**5. Other scenarios:**
+
+```bash
+rewrap drill --list
+rewrap drill --config plan.json --scenario federal-2030 scan.json
+rewrap drill --config plan.json --scenario ca-compromise scan.json
+```
+
+The federal scenario covers only Finance backups, the application marked
+high value.
+
+**6. The drill for real, on copies:** the archives and backups are
+migrated in a sandbox and verified; the originals are not touched.
+
+```bash
+rewrap rehearsal --staging data/ --keyring keys/keyring.json --pgp-key keys/pgp-private.asc scan.json
+```
+
+You should see `5 passed, 0 broke` and `Originals: unchanged`.
+
+<!-- /quickstart -->
+
+**7. Clean up:** `cd ~ && rm -rf ~/drill-demo`.
+
+From here: point the same commands at your own scans and your planning file
+([owners from your CMDB](planning.md)), or open **Agility drill** in the
+web UI.
+
 ## Run one
 
 ```bash

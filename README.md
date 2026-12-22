@@ -401,6 +401,10 @@ is one page from install to the first tickets. From there:
 <td><b>Tickets in Jira or ServiceNow</b><br><img src="docs/assets/tickets.png" alt="Tickets panel: Sync now opened a ServiceNow ticket for the File Server application"></td>
 <td><b>Trends</b><br><img src="docs/assets/trends.png" alt="Trends page: findings at risk falling from 603 to 244 over 90 days, progress rising to 59%"></td>
 </tr>
+<tr>
+<td><b>Crypto-agility drill</b><br><img src="docs/assets/drill-page.png" alt="Agility drill page: score 94/100, time to switch, critical path through a supplier's committed date, work by owner"></td>
+<td><b>Drill board report</b> (<a href="https://miteshpant.github.io/rewrap/drill-report.html">sample</a>)<br><img src="docs/assets/drill-report.png" alt="Drill board report: score, critical path, systems with a late one, work by owner"></td>
+</tr>
 </table>
 
 The screenshots show a sample company with 156 servers and 25 applications.

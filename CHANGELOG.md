@@ -31,6 +31,9 @@ All notable changes to Rewrap. Dates are release dates.
   migrated in a sandbox with the real migration, timed and verified, the
   originals hashed before and after, and the sandbox deleted. Everything
   else is reported as not rehearsed, with why. `--staging` is required.
+- docs/drill.md opens with a 15-minute first drill on sample data, run in CI
+  exactly as written (`scripts/test-drill-docs.sh`), a sample board report
+  (`docs/drill-report.html`) and screenshots.
 
 - **Test everything on your own Mac:** [docs/local-testing.md](docs/local-testing.md)
   walks through the command line, the web UI with an agent, tickets in a

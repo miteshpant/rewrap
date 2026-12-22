@@ -149,7 +149,7 @@ func (r *Report) WriteCSV(w io.Writer) error {
 }
 
 var htmlPage = template.Must(template.New("drill").Funcs(template.FuncMap{
-	"days": days, "item": itemName, "stage": func(n int) string { return StageNames[n] },
+	"days": days, "item": itemName, "stage": func(n int) string { return StageNames[n] }, "plural": plural,
 	"pct": func(n, total int) int {
 		if total == 0 {
 			return 0
@@ -187,7 +187,7 @@ ul.notes{color:var(--muted);font-size:.85rem}
  <div class="card"><div class="big {{if gt .Unknown 0}}warn{{end}}">{{.Unknown}}</div><div class="muted">findings with no estimate</div></div>
 </div>
 {{if .Critical}}<h2>Critical path{{with index .Systems 0}}: {{.Name}}, up to {{index .End 1}} days{{end}}</h2>
-<ol class="path">{{range .Critical}}<li><b>{{stage .Stage}}</b>: {{item .}}, {{days .Effort}} days ({{.Findings}} findings) <span class="muted">— {{.Why}}</span></li>{{end}}</ol>{{end}}
+<ol class="path">{{range .Critical}}<li><b>{{stage .Stage}}</b>: {{item .}}, {{days .Effort}} days ({{plural .Findings "finding" "findings"}}) <span class="muted">— {{.Why}}</span></li>{{end}}</ol>{{end}}
 <h2>Systems</h2>
 <table><tr><th>System</th><th>Owner</th><th>Findings</th><th>Days</th><th>Deadline</th></tr>
 {{range .Systems}}<tr><td>{{.Name}}</td><td>{{.Owner}}</td><td>{{.Findings}}</td><td>{{days .End}}{{if .Unknown}} <span class="tag unk">+ unknown</span>{{end}}</td>

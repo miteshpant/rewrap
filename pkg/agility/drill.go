@@ -654,7 +654,7 @@ func score(rep *Report) {
 
 func notes(rep *Report, sc Scenario, cfg *plan.Config, scopeAll bool) []string {
 	n := []string{
-		"Each system's work follows four stages: libraries; " + StageNames[2] + "; " + StageNames[2] + "; " + StageNames[3] + "; " + StageNames[4] + ". Work in one stage runs side by side; waiting for a supplier or new hardware holds up only that item; different systems run in parallel.",
+		"Each system's work follows four stages: libraries; " + StageNames[2] + "; " + StageNames[3] + "; " + StageNames[4] + ". Work in one stage runs side by side; waiting for a supplier or new hardware holds up only that item; different systems run in parallel.",
 		"Effort grows with the number of findings: one takes the path's base time, and each doubling adds the base time again. Replace the defaults with your own in the drill settings.",
 		fmt.Sprintf("The agility score counts the affected findings, weighted by priority, whose slowest estimate ends within %d days; work that cannot be estimated never counts.", rep.WindowDays),
 	}

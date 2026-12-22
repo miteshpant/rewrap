@@ -292,3 +292,18 @@ func TestAnnotate(t *testing.T) {
 		t.Error("findings kept without Annotate")
 	}
 }
+
+func TestReportWording(t *testing.T) {
+	r := run(t, "quantum", Options{})
+	notes := strings.Join(r.Notes, " ")
+	for _, name := range StageNames {
+		if strings.Count(notes, name) > 1 {
+			t.Errorf("the notes name %q twice: %s", name, notes)
+		}
+	}
+	var h bytes.Buffer
+	r.WriteHTML(&h)
+	if strings.Contains(h.String(), "(1 findings)") {
+		t.Error("HTML says \"1 findings\"")
+	}
+}
