@@ -36,6 +36,20 @@ type Issue struct {
 	Comments                         []string
 }
 
+// Snapshot returns a copy of the issues, safe to read while the fake
+// serves requests (the local lab's board page shows it).
+func (f *Jira) Snapshot() []Issue {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]Issue, len(f.Issues))
+	for i, is := range f.Issues {
+		out[i] = *is
+		out[i].Labels = append([]string(nil), is.Labels...)
+		out[i].Comments = append([]string(nil), is.Comments...)
+	}
+	return out
+}
+
 func (f *Jira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

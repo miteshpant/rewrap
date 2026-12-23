@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"runtime"
 	"sort"
 	"strconv"
@@ -625,20 +626,12 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
-// sampleRSS records the server's peak resident memory, in KiB.
+// sampleRSS records the server's peak resident memory, in KiB: from /proc
+// on Linux, and from ps elsewhere (macOS, where ps reports KiB too).
 func sampleRSS(pid int, peak *atomic.Int64, stop <-chan struct{}) {
 	for {
-		if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid)); err == nil {
-			for _, line := range strings.Split(string(b), "\n") {
-				if strings.HasPrefix(line, "VmRSS:") {
-					f := strings.Fields(line)
-					if len(f) >= 2 {
-						if kb, err := strconv.ParseInt(f[1], 10, 64); err == nil && kb > peak.Load() {
-							peak.Store(kb)
-						}
-					}
-				}
-			}
+		if kb := rssKiB(pid); kb > peak.Load() {
+			peak.Store(kb)
 		}
 		select {
 		case <-stop:
@@ -646,6 +639,24 @@ func sampleRSS(pid int, peak *atomic.Int64, stop <-chan struct{}) {
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+func rssKiB(pid int) int64 {
+	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid)); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			if f := strings.Fields(line); len(f) >= 2 && f[0] == "VmRSS:" {
+				kb, _ := strconv.ParseInt(f[1], 10, 64)
+				return kb
+			}
+		}
+		return 0
+	}
+	out, err := exec.Command("ps", "-o", "rss=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return 0
+	}
+	kb, _ := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	return kb
 }
 
 func round1(f float64) float64 { return float64(int(f*10+0.5)) / 10 }

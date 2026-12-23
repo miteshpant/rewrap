@@ -202,7 +202,7 @@ From source: `make build` puts all four in `bin/`.
 
 The same sample data through all three, recorded with the v0.8.0 release
 binaries on Linux after checking the release's Sigstore signature and
-checksums. To run it yourself, follow the [demo guide](docs/demo-guide.md).
+checksums. To run it yourself, follow the [demo guide](docs/demo-guide.md); to test everything on your own Mac (web UI, a test Jira, SCIM and a load test), see [local testing](docs/local-testing.md).
 
 **Step 1 · Find what to scan** (`rewrap-finder`). It writes a source list,
 and compares what it found with the CMDB: here two of three CMDB hosts

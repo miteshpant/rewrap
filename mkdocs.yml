@@ -39,6 +39,7 @@ nav:
   - Roadmap: roadmap.md
   - Roadmap to v0.4 (done): roadmap-v0.md
   - Live demo guide: demo-guide.md
+  - Test and record on your own Mac: local-testing.md
   - Scanning: scanning.md
   - Kubernetes: kubernetes.md
   - Network logs (passive): traffic.md
