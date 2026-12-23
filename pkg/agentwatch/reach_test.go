@@ -96,7 +96,8 @@ func TestReachAsAdministrator(t *testing.T) {
 }
 
 func TestLoadScanOtherHost(t *testing.T) {
-	p := scanJSON(t, t.TempDir(), "build-07", finding("/k.pem", "Private key", true))
+	dir := t.TempDir()
+	p := scanJSON(t, dir, "build-07", finding(filepath.Join(dir, "k.pem"), "Private key", true))
 	if _, err := LoadScan(p, "dev-laptop-12"); err == nil || !strings.Contains(err.Error(), "build-07") {
 		t.Fatalf("a scan of another machine accepted: %v", err)
 	}

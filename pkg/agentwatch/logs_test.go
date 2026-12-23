@@ -97,6 +97,7 @@ func TestLogs(t *testing.T) {
 
 func TestPlausibleSecret(t *testing.T) {
 	dir := t.TempDir()
+	srv := filepath.Join(dir, "srv", "tls") // absolute on every system
 	m := logMatcher{home: "/home/ana", secrets: map[string]string{}}
 	for cmd, want := range map[string]string{
 		"cat w.Content.Key": "",
@@ -108,8 +109,8 @@ func TestPlausibleSecret(t *testing.T) {
 		"cat ~/.aws/credentials":                                   "/home/ana/.aws/credentials",
 		"cat .env":                                                 filepath.Join(dir, ".env"),
 		"cat server.key":                                           "", // a bare name that does not exist
-		"openssl rsa -in /srv/tls/server.key":                      "/srv/tls/server.key",
-		"cp /srv/tls/site.pem /tmp":                                "/srv/tls/site.pem",
+		"openssl rsa -in " + filepath.Join(srv, "server.key"):      filepath.Join(srv, "server.key"),
+		"cp " + filepath.Join(srv, "site.pem") + " /tmp":           filepath.Join(srv, "site.pem"),
 	} {
 		got := ""
 		if ps := m.commandPaths(cmd, dir); len(ps) > 0 {
