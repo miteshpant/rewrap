@@ -1,4 +1,4 @@
-//go:build !rewrap_scanner && !rewrap_remediator && !rewrap_finder
+//go:build !rewrap_scanner && !rewrap_remediator && !rewrap_finder && !rewrap_agentwatch
 
 package main
 
@@ -30,6 +30,7 @@ Inventory
   owners check --plan plan.json <scan.json>...      Share of findings with an owner, and the gaps
   tickets sync --plan plan.json --jira URL --project KEY | --servicenow URL [--apply] <scan.json>...
                                    One ticket per application at risk; updated on change, closed when fixed
+  agents [--home USER=PATH]        AI agents on this machine: who has them, which run, their MCP servers
   board --config plan.json <scan.json>...   Prioritized migration plan and board report
                                    (html, json or csv): systems, owners, target dates, exceptions
   inspect <file>                   Show the header of an RWP file (no key needed)

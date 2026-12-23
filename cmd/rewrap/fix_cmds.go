@@ -1,4 +1,4 @@
-//go:build !rewrap_scanner && !rewrap_finder
+//go:build !rewrap_scanner && !rewrap_finder && !rewrap_agentwatch
 
 package main
 

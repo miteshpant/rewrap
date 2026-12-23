@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Runs the rewrap-agentwatch commands of the README and docs/agentwatch.md as
+# written, against a home folder with fake agent configurations, and checks
+# what they print. Run by CI.
+#   scripts/test-agentwatch-docs.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+go build -tags rewrap_agentwatch -o "$work/bin/rewrap-agentwatch" ./cmd/rewrap
+export PATH="$work/bin:$PATH"
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+# A home with Claude Code and Cursor configured, and a planted secret.
+home="$work/Users/ana"
+mkdir -p "$home/.claude" "$home/.cursor"
+echo '{}' >"$home/.claude/settings.json"
+cat >"$home/.claude.json" <<'J'
+{"mcpServers":{"github":{"command":"npx","args":["-y","@modelcontextprotocol/server-github"],"env":{"GITHUB_TOKEN":"ghp_docs_test_secret"}}}}
+J
+echo '{"mcpServers":{"linear":{"url":"https://mcp.linear.app/sse?key=docs_test_secret","type":"sse"}}}' >"$home/.cursor/mcp.json"
+
+# Every command in the README's rewrap-agentwatch block, as written (the
+# home path swapped for the fake one).
+block=$(awk '/^\*\*rewrap-agentwatch\*\*/{f=1} f&&/^```bash/{g=1;next} g&&/^```/{exit} g' README.md)
+[ -n "$block" ] || fail "no rewrap-agentwatch block in README.md"
+cd "$work"
+while IFS= read -r cmd; do
+  [ -n "$cmd" ] || continue
+  cmd=${cmd//\/Users\/ana/$home}
+  case "$cmd" in
+    *"--home"*) ;;
+    *) cmd="$cmd --home ana=$home" ;; # the docs' default reads your own home
+  esac
+  [[ "$cmd" == *--families* ]] && cmd=${cmd% --home*}
+  echo "+ $cmd"
+  out=$(eval "$cmd") || fail "$cmd"
+  echo "$out" | head -8
+  if grep -q "docs_test_secret" <<<"$out" || { [ -f agents.json ] && grep -q "docs_test_secret" agents.json; }; then
+    fail "a secret reached the output of: $cmd"
+  fi
+done <<<"$block"
+
+out=$(rewrap-agentwatch agents --home "ana=$home" --no-processes)
+grep -q "2 found" <<<"$out" || fail "want Claude Code and Cursor: $out"
+grep -q "MCP github: stdio npx, env: GITHUB_TOKEN" <<<"$out" || fail "MCP server line: $out"
+grep -q '"family": "cursor"' agents.json || fail "agents.json lacks Cursor"
+echo "agentwatch docs: every command ran, no secret in any output"

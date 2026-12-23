@@ -1,0 +1,115 @@
+# AI agents: rewrap-agentwatch
+
+AI coding agents (Claude Code, Cursor, Copilot's agent mode, Codex and
+others) run with their user's access: they can read files, run commands and
+start MCP servers that reach other systems. `rewrap-agentwatch` answers the
+first question a security team asks about them: **which agents are on this
+machine, for which user, which are running, and what do they start?**
+
+Later steps cross this with Rewrap's inventory of keys and secrets: which
+agents can reach a private key or a token, who owns them, and whether a
+policy allows it.
+
+## What it finds
+
+```bash
+rewrap-agentwatch agents
+```
+
+```
+AI agents on dev-laptop-12: 3 found (2 running), 4 MCP servers. Read: /Users/ana.
+
+AGENT        USER  STATE      VERSION  MCP SERVERS
+Claude Code  ana   running    -        2
+Cursor       ana   running    1.4.2    1
+Codex        ana   installed  -        1
+
+Claude Code (ana):
+  MCP github: stdio npx, env: GITHUB_TOKEN
+  MCP db in /work/payments: http mcp.internal.example:8443
+...
+```
+
+For each agent: its family and vendor, the user, whether it is installed
+(its configuration is there), whether it is running, its version where the
+install shows it, the configuration files it read, and every MCP server it
+is configured to start or reach: name, the project it belongs to, transport,
+the executable or host, and the **names** of the environment variables it is
+given.
+
+| Agent | Recognized by |
+| --- | --- |
+| Claude Code | `~/.claude/`, `~/.claude.json` (user and per-project MCP servers), the `claude` process |
+| Claude Desktop | `claude_desktop_config.json`, the app's process and version |
+| Cursor | `~/.cursor/mcp.json`, the app's process and version |
+| VS Code with GitHub Copilot | the Copilot Chat extension (its version), VS Code's `mcp.json` and `settings.json` |
+| OpenAI Codex CLI | `~/.codex/config.toml` (`[mcp_servers.*]`), the `codex` process |
+| Gemini CLI | `~/.gemini/settings.json`, the `gemini` process |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json`, the app's process |
+| Aider | `~/.aider.conf.yml`, the `aider` process |
+| Continue | `~/.continue/`, its VS Code extension |
+
+`rewrap-agentwatch agents --families` prints this list. Paths follow each
+operating system's layout (macOS, Linux and Windows).
+
+## What it reads, and what it never keeps
+
+It reads the configuration files above and the process list (`ps`, or
+`tasklist` on Windows). It keeps metadata only:
+
+- **never** a process's command-line arguments (they can hold tokens or a
+  prompt): only the executable;
+- **never** an environment variable's value: only its name
+  (`GITHUB_TOKEN`, not the token);
+- **never** a URL's path, query or credentials: only its host;
+- **never** anything an agent was asked or answered.
+
+Tests plant secrets in every one of these places and fail if any reaches the
+output. A configuration file it cannot parse is reported as a note on that
+agent; the scan goes on.
+
+It changes nothing, starts nothing and connects to nothing. Its build links
+no code that changes data, holds keys, files tickets or scans
+(`scripts/check-split.sh`, run in CI).
+
+## Whose agents
+
+Run as yourself, it reads your home folder. Run as an administrator (root,
+or an elevated prompt on Windows), it reads every user's home and every
+process, so one run covers a shared build server or a developer machine
+with several accounts. Agents running for a user whose home it does not
+read are not reported. To read particular homes:
+
+```bash
+rewrap-agentwatch agents --home ana=/Users/ana --home build=/var/lib/build
+```
+
+## Save the report
+
+```bash
+rewrap-agentwatch agents --format json -o agents.json
+```
+
+The JSON has one entry per agent and user, with the fields above. Use
+`--no-processes` to report installed agents only.
+
+## Install
+
+`rewrap-agentwatch` is its own binary, so it can be approved and deployed on
+its own, and the all-in-one `rewrap` has the same command (`rewrap agents`).
+From source:
+
+```bash
+go build -tags rewrap_agentwatch -o rewrap-agentwatch ./cmd/rewrap
+```
+
+From the next release, each release has `rewrap-agentwatch_…` archives, and
+the install script takes `REWRAP_BINARY=rewrap-agentwatch`.
+
+## Limits
+
+It reports what agents are configured to do and which are running at the
+moment it runs. It is not real-time monitoring and does not see an agent's
+individual file reads; an agent it does not know is not listed. A custom
+agent built on an SDK shows up only if it uses one of the configurations
+above.

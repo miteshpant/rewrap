@@ -4,6 +4,13 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+- **New binary, `rewrap-agentwatch`:** finds the AI agents on a machine
+  (Claude Code, Claude Desktop, Cursor, VS Code with Copilot, Codex, Gemini
+  CLI, Windsurf, Aider, Continue): for which user, which are running, their
+  version, and the MCP servers they start. Read-only, and it keeps metadata
+  only: no command-line arguments, environment values or prompts. Also
+  `rewrap agents`. See [docs/agentwatch.md](docs/agentwatch.md).
+
 - **Test everything on your own Mac:** [docs/local-testing.md](docs/local-testing.md)
   walks through the command line, the web UI with an agent, tickets in a
   test Jira, SCIM and a load test, step by step, with a recording guide.

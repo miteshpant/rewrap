@@ -1,0 +1,678 @@
+// SPDX-License-Identifier: FSL-1.1-ALv2
+
+// Package agentwatch finds the AI agents on a machine (Claude Code,
+// Cursor, Copilot's agent mode, Codex, Gemini CLI and others): which are
+// installed for which user, which are running, and which MCP servers they
+// start. It reads configuration files and the process list, nothing else.
+//
+// What it keeps is metadata: the agent, the user, the config files, each
+// MCP server's name, executable and transport, and the names of the
+// environment variables it is given. It never keeps a process's
+// command-line arguments, an environment variable's value, or anything an
+// agent was asked or answered: those can hold credentials and private
+// text.
+package agentwatch
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Process is a running process, as kept: no arguments.
+type Process struct {
+	PID  int    `json:"pid"`
+	User string `json:"user,omitempty"`
+	Exe  string `json:"exe"` // the executable, without its arguments
+}
+
+// MCPServer is one Model Context Protocol server an agent is configured to
+// start or reach.
+type MCPServer struct {
+	Name      string   `json:"name"`
+	Source    string   `json:"source"`               // the config file that names it
+	Scope     string   `json:"scope,omitempty"`      // a project folder, when the config is per project
+	Transport string   `json:"transport"`            // stdio, http or sse
+	Command   string   `json:"command,omitempty"`    // the executable it runs (stdio), without arguments
+	Host      string   `json:"host,omitempty"`       // the host it connects to (http, sse), without path or query
+	EnvKeys   []string `json:"env_keys,omitempty"`   // names of the environment variables it is given; never values
+	ArgsCount int      `json:"args_count,omitempty"` // how many arguments, not what they are
+}
+
+// Agent is one agent family installed or running for one user.
+type Agent struct {
+	Family     string      `json:"family"`
+	Name       string      `json:"name"`
+	Vendor     string      `json:"vendor"`
+	User       string      `json:"user"`
+	Home       string      `json:"home,omitempty"`
+	Installed  bool        `json:"installed"`
+	Running    bool        `json:"running"`
+	Version    string      `json:"version,omitempty"`
+	Configs    []string    `json:"configs,omitempty"`
+	Processes  []Process   `json:"processes,omitempty"`
+	MCPServers []MCPServer `json:"mcp_servers,omitempty"`
+	Notes      []string    `json:"notes,omitempty"`
+}
+
+// Report is what one scan found on one machine.
+type Report struct {
+	Tool    string    `json:"tool"`
+	Version string    `json:"version"`
+	Host    string    `json:"host"`
+	OS      string    `json:"os"`
+	Started time.Time `json:"started"`
+	Homes   []string  `json:"homes"`
+	Agents  []Agent   `json:"agents"`
+	Notes   []string  `json:"notes,omitempty"`
+}
+
+// ToolVersion is reported in results; the command line sets it.
+var ToolVersion = "dev"
+
+// Options configure a scan.
+type Options struct {
+	// GOOS is the operating system whose layout to read (default: this
+	// one). Tests read other systems' layouts from fixtures.
+	GOOS string
+	// Homes are the home folders to read, each with its user's name. By
+	// default the current user's; run as an administrator, every user's.
+	Homes []Home
+	// Processes lists running processes (default: ps, or tasklist on
+	// Windows). NoProcesses skips the process list.
+	Processes   func() ([]RawProcess, error)
+	NoProcesses bool
+	Host        string
+	Now         func() time.Time
+}
+
+// Home is a user's home folder.
+type Home struct {
+	User string
+	Path string
+}
+
+// RawProcess is a process as listed, with its command line, which is used
+// to recognize the agent and then dropped.
+type RawProcess struct {
+	PID     int
+	User    string
+	Exe     string
+	Cmdline string
+}
+
+// Scan finds the agents.
+func Scan(o Options) (*Report, error) {
+	goos := o.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	now := time.Now
+	if o.Now != nil {
+		now = o.Now
+	}
+	host := o.Host
+	if host == "" {
+		host, _ = os.Hostname()
+	}
+	homes := o.Homes
+	if len(homes) == 0 {
+		var err error
+		if homes, err = DefaultHomes(goos); err != nil {
+			return nil, err
+		}
+	}
+	rep := &Report{Tool: "rewrap-agentwatch", Version: ToolVersion, Host: host, OS: goos, Started: now().UTC(), Agents: []Agent{}}
+	agents := map[string]*Agent{} // family|user
+	get := func(f Family, usr, home string) *Agent {
+		k := f.ID + "|" + usr
+		if a := agents[k]; a != nil {
+			return a
+		}
+		a := &Agent{Family: f.ID, Name: f.Name, Vendor: f.Vendor, User: usr, Home: home}
+		agents[k] = a
+		return a
+	}
+	for _, h := range homes {
+		rep.Homes = append(rep.Homes, h.Path)
+		for _, f := range Families {
+			a := &Agent{Family: f.ID, Name: f.Name, Vendor: f.Vendor, User: h.User, Home: h.Path}
+			need := f.needs == ""
+			for _, c := range f.configs(goos, h.Path) {
+				if readConfig(a, c) && c.kind == f.needs {
+					need = true
+				}
+			}
+			if len(a.Configs) > 0 && need {
+				a.Installed = true
+				agents[f.ID+"|"+h.User] = a
+			}
+		}
+	}
+	if !o.NoProcesses {
+		list := o.Processes
+		if list == nil {
+			list = func() ([]RawProcess, error) { return listProcesses(goos) }
+		}
+		procs, err := list()
+		if err != nil {
+			rep.Notes = append(rep.Notes, "the process list could not be read, so running agents are not shown: "+err.Error())
+		}
+		for _, p := range procs {
+			id := matchProcess(p.Exe, p.Cmdline)
+			if id == "" {
+				continue
+			}
+			f, _ := FamilyByID(id)
+			if f.needs != "" && agents[f.ID+"|"+p.User] == nil {
+				continue // VS Code without Copilot's agent extension is not an agent
+			}
+			// Only the users whose homes are read: the report covers them.
+			home := ""
+			for _, h := range homes {
+				if h.User == p.User {
+					home = h.Path
+				}
+			}
+			if home == "" {
+				continue
+			}
+			a := get(f, p.User, home)
+			a.Running = true
+			a.Processes = append(a.Processes, Process{PID: p.PID, User: p.User, Exe: p.Exe})
+		}
+	}
+	for _, a := range agents {
+		sort.Strings(a.Configs)
+		sort.Slice(a.Processes, func(i, j int) bool { return a.Processes[i].PID < a.Processes[j].PID })
+		sort.Slice(a.MCPServers, func(i, j int) bool {
+			if a.MCPServers[i].Scope != a.MCPServers[j].Scope {
+				return a.MCPServers[i].Scope < a.MCPServers[j].Scope
+			}
+			return a.MCPServers[i].Name < a.MCPServers[j].Name
+		})
+		rep.Agents = append(rep.Agents, *a)
+	}
+	sort.Slice(rep.Agents, func(i, j int) bool {
+		if rep.Agents[i].User != rep.Agents[j].User {
+			return rep.Agents[i].User < rep.Agents[j].User
+		}
+		return rep.Agents[i].Family < rep.Agents[j].Family
+	})
+	return rep, nil
+}
+
+// DefaultHomes returns the current user's home; for an administrator, the
+// home of every user on the machine.
+func DefaultHomes(goos string) ([]Home, error) {
+	admin := os.Geteuid() == 0
+	if admin {
+		var roots []string
+		switch goos {
+		case "darwin":
+			roots = []string{"/Users"}
+		case "windows":
+			roots = []string{`C:\Users`}
+		default:
+			roots = []string{"/home"}
+		}
+		var out []Home
+		for _, r := range roots {
+			entries, _ := os.ReadDir(r)
+			for _, e := range entries {
+				if !e.IsDir() || e.Name() == "Shared" || e.Name() == "Public" || strings.HasPrefix(e.Name(), ".") {
+					continue
+				}
+				out = append(out, Home{User: e.Name(), Path: filepath.Join(r, e.Name())})
+			}
+		}
+		if goos == "linux" {
+			if _, err := os.Stat("/root"); err == nil {
+				out = append(out, Home{User: "root", Path: "/root"})
+			}
+		}
+		if len(out) > 0 {
+			return out, nil
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	name := filepath.Base(home)
+	if u, err := user.Current(); err == nil && u.Username != "" {
+		name = u.Username
+		if i := strings.LastIndex(name, `\`); i >= 0 {
+			name = name[i+1:]
+		}
+	}
+	return []Home{{User: name, Path: home}}, nil
+}
+
+// readConfig records one config file or folder, if it exists, and what it
+// says about MCP servers and the version. It reports whether it existed.
+func readConfig(a *Agent, c configSpec) bool {
+	if c.kind == kindExtension {
+		entries, err := os.ReadDir(c.path)
+		if err != nil {
+			return false
+		}
+		best := ""
+		for _, e := range entries {
+			if e.IsDir() && strings.HasPrefix(e.Name(), c.prefix) {
+				v := strings.TrimPrefix(e.Name(), c.prefix)
+				if best == "" || versionLess(best, v) {
+					best = v
+				}
+			}
+		}
+		if best == "" {
+			return false
+		}
+		a.Configs = append(a.Configs, filepath.Join(c.path, c.prefix+best))
+		if a.Version == "" {
+			a.Version = best
+		}
+		return true
+	}
+	fi, err := os.Stat(c.path)
+	if err != nil {
+		return false
+	}
+	if c.kind == kindAppInfoPlist {
+		// The app's version, not one of the user's files.
+		if v := plistVersion(c.path); v != "" && a.Version == "" {
+			a.Version = v
+		}
+		return false
+	}
+	a.Configs = append(a.Configs, c.path)
+	if fi.IsDir() || c.kind == kindPresence {
+		return true
+	}
+	b, err := os.ReadFile(c.path)
+	if err != nil {
+		a.Notes = append(a.Notes, fmt.Sprintf("%s: cannot be read: %v", c.path, err))
+		return true
+	}
+	var servers []MCPServer
+	switch c.kind {
+	case kindMCPServers:
+		servers, err = mcpFromJSON(b, c.path, "mcpServers")
+	case kindVSCodeMCP:
+		servers, err = mcpFromJSON(b, c.path, "servers")
+	case kindVSCodeSet:
+		servers, err = vscodeSettings(b, c.path)
+	case kindClaudeJSON:
+		servers, err = claudeJSON(b, c.path)
+	case kindCodexTOML:
+		servers, err = codexTOML(b, c.path)
+	}
+	if err != nil {
+		a.Notes = append(a.Notes, fmt.Sprintf("%s: %v (MCP servers in it are not listed)", c.path, err))
+	}
+	a.MCPServers = append(a.MCPServers, servers...)
+	return true
+}
+
+type rawServer struct {
+	Command string                     `json:"command"`
+	Args    []json.RawMessage          `json:"args"`
+	Env     map[string]json.RawMessage `json:"env"`
+	URL     string                     `json:"url"`
+	HTTPURL string                     `json:"httpUrl"`
+	ServURL string                     `json:"serverUrl"`
+	Type    string                     `json:"type"`
+}
+
+func server(name, source, scope string, r rawServer) MCPServer {
+	s := MCPServer{Name: name, Source: source, Scope: scope, ArgsCount: len(r.Args)}
+	u := r.URL
+	if u == "" {
+		u = r.HTTPURL
+	}
+	if u == "" {
+		u = r.ServURL
+	}
+	switch {
+	case u != "":
+		s.Transport = "http"
+		if strings.Contains(strings.ToLower(r.Type), "sse") {
+			s.Transport = "sse"
+		}
+		s.Host = urlHost(u)
+	default:
+		s.Transport = "stdio"
+		s.Command = r.Command
+	}
+	for k := range r.Env {
+		s.EnvKeys = append(s.EnvKeys, k)
+	}
+	sort.Strings(s.EnvKeys)
+	return s
+}
+
+var hostRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)`)
+
+// urlHost returns a URL's host and port, without credentials, path or
+// query (which can hold tokens).
+func urlHost(u string) string {
+	m := hostRe.FindStringSubmatch(u)
+	if m == nil {
+		return ""
+	}
+	h := m[1]
+	if i := strings.LastIndex(h, "@"); i >= 0 {
+		h = h[i+1:]
+	}
+	return h
+}
+
+func mcpFromJSON(b []byte, source, key string) ([]MCPServer, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(jsonc(b), &doc); err != nil {
+		return nil, errors.New("not valid JSON")
+	}
+	return serversIn(doc[key], source, "")
+}
+
+func serversIn(raw json.RawMessage, source, scope string) ([]MCPServer, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var m map[string]rawServer
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, errors.New("MCP servers are not in the expected form")
+	}
+	var out []MCPServer
+	for name, r := range m {
+		out = append(out, server(name, source, scope, r))
+	}
+	return out, nil
+}
+
+// vscodeSettings reads MCP servers from VS Code's settings ("mcp":
+// {"servers": ...}).
+func vscodeSettings(b []byte, source string) ([]MCPServer, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(jsonc(b), &doc); err != nil {
+		return nil, errors.New("not valid JSON")
+	}
+	var mcp map[string]json.RawMessage
+	if raw := doc["mcp"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &mcp); err != nil {
+			return nil, errors.New(`"mcp" is not an object`)
+		}
+	}
+	return serversIn(mcp["servers"], source, "")
+}
+
+// claudeJSON reads ~/.claude.json: user-wide servers at the top, and each
+// project's under "projects".
+func claudeJSON(b []byte, source string) ([]MCPServer, error) {
+	var doc struct {
+		MCPServers json.RawMessage `json:"mcpServers"`
+		Projects   map[string]struct {
+			MCPServers json.RawMessage `json:"mcpServers"`
+		} `json:"projects"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return nil, errors.New("not valid JSON")
+	}
+	out, err := serversIn(doc.MCPServers, source, "")
+	for dir, p := range doc.Projects {
+		s, e := serversIn(p.MCPServers, source, dir)
+		out = append(out, s...)
+		err = errors.Join(err, e)
+	}
+	return out, err
+}
+
+var (
+	tomlTable = regexp.MustCompile(`^\[mcp_servers\.(?:"([^"]+)"|([^\]".]+))(\.env)?\]\s*$`)
+	tomlKey   = regexp.MustCompile(`^([A-Za-z0-9_-]+)\s*=\s*(.*)$`)
+)
+
+// codexTOML reads [mcp_servers.NAME] tables from Codex's config.toml: the
+// command, the url and the names in env (inline, or an [mcp_servers.NAME.env]
+// table). It reads only these keys, as plain strings, not the whole
+// language.
+func codexTOML(b []byte, source string) ([]MCPServer, error) {
+	servers := map[string]*rawServer{}
+	var order []string
+	var cur *rawServer
+	inEnv := false
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	sc.Buffer(make([]byte, 64*1024), 1<<20)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			m := tomlTable.FindStringSubmatch(line)
+			cur, inEnv = nil, false
+			if m != nil {
+				name := m[1] + m[2]
+				if servers[name] == nil {
+					servers[name] = &rawServer{Env: map[string]json.RawMessage{}}
+					order = append(order, name)
+				}
+				cur, inEnv = servers[name], m[3] != ""
+			}
+			continue
+		}
+		if cur == nil {
+			continue
+		}
+		m := tomlKey.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		key, val := m[1], strings.TrimSpace(m[2])
+		switch {
+		case inEnv:
+			cur.Env[key] = nil
+		case key == "command":
+			cur.Command = tomlString(val)
+		case key == "url":
+			cur.URL = tomlString(val)
+		case key == "args":
+			cur.Args = make([]json.RawMessage, strings.Count(val, ",")+boolInt(strings.Contains(val, `"`) || strings.Contains(val, "'")))
+		case key == "env" && strings.HasPrefix(val, "{"):
+			for _, part := range strings.Split(strings.Trim(val, "{} "), ",") {
+				if k, _, ok := strings.Cut(part, "="); ok && strings.TrimSpace(k) != "" {
+					cur.Env[strings.Trim(strings.TrimSpace(k), `"`)] = nil
+				}
+			}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	var out []MCPServer
+	for _, name := range order {
+		out = append(out, server(name, source, "", *servers[name]))
+	}
+	return out, nil
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func tomlString(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') {
+		if i := strings.IndexByte(v[1:], v[0]); i >= 0 {
+			return v[1 : i+1]
+		}
+	}
+	return v
+}
+
+// jsonc turns JSON with comments and trailing commas (VS Code's format)
+// into JSON.
+func jsonc(b []byte) []byte {
+	var out bytes.Buffer
+	inStr, esc := false, false
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		if inStr {
+			out.WriteByte(c)
+			switch {
+			case esc:
+				esc = false
+			case c == '\\':
+				esc = true
+			case c == '"':
+				inStr = false
+			}
+			continue
+		}
+		switch {
+		case c == '"':
+			inStr = true
+			out.WriteByte(c)
+		case c == '/' && i+1 < len(b) && b[i+1] == '/':
+			for i < len(b) && b[i] != '\n' {
+				i++
+			}
+			out.WriteByte('\n')
+		case c == '/' && i+1 < len(b) && b[i+1] == '*':
+			i += 2
+			for i+1 < len(b) && !(b[i] == '*' && b[i+1] == '/') {
+				i++
+			}
+			i++
+		default:
+			out.WriteByte(c)
+		}
+	}
+	return trailingComma.ReplaceAll(out.Bytes(), []byte("$1"))
+}
+
+var trailingComma = regexp.MustCompile(`,(\s*[}\]])`)
+
+var plistShort = regexp.MustCompile(`<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>`)
+
+func plistVersion(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	if m := plistShort.FindSubmatch(b); m != nil {
+		return string(m[1])
+	}
+	return ""
+}
+
+// versionLess compares dotted versions numerically where it can.
+func versionLess(a, b string) bool {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(pa) && i < len(pb); i++ {
+		na, ea := strconv.Atoi(strings.SplitN(pa[i], "-", 2)[0])
+		nb, eb := strconv.Atoi(strings.SplitN(pb[i], "-", 2)[0])
+		if ea == nil && eb == nil && na != nb {
+			return na < nb
+		}
+		if (ea != nil || eb != nil) && pa[i] != pb[i] {
+			return pa[i] < pb[i]
+		}
+	}
+	return len(pa) < len(pb)
+}
+
+// listProcesses lists processes with ps (macOS, Linux) or tasklist
+// (Windows).
+func listProcesses(goos string) ([]RawProcess, error) {
+	if goos == "windows" {
+		out, err := exec.Command("tasklist", "/v", "/fo", "csv", "/nh").Output()
+		if err != nil {
+			return nil, err
+		}
+		return parseTasklist(out), nil
+	}
+	out, err := exec.Command("ps", "-axww", "-o", "pid=,user=,args=").Output()
+	if err != nil {
+		return nil, err
+	}
+	return parsePS(out), nil
+}
+
+func parsePS(out []byte) []RawProcess {
+	var ps []RawProcess
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	sc.Buffer(make([]byte, 64*1024), 1<<20)
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) < 3 {
+			continue
+		}
+		pid, err := strconv.Atoi(f[0])
+		if err != nil {
+			continue
+		}
+		cmdline := strings.Join(f[2:], " ")
+		ps = append(ps, RawProcess{PID: pid, User: f[1], Exe: exeOf(cmdline), Cmdline: cmdline})
+	}
+	return ps
+}
+
+// exeOf returns the executable of a command line: the first word, or a
+// macOS application path that contains spaces.
+func exeOf(cmdline string) string {
+	if i := strings.Index(cmdline, ".app/Contents/MacOS/"); i >= 0 {
+		rest := cmdline[i+len(".app/Contents/MacOS/"):]
+		if j := strings.IndexByte(rest, ' '); j >= 0 {
+			rest = rest[:j]
+		}
+		return cmdline[:i] + ".app/Contents/MacOS/" + rest
+	}
+	exe, _, _ := strings.Cut(cmdline, " ")
+	return exe
+}
+
+func parseTasklist(out []byte) []RawProcess {
+	var ps []RawProcess
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		cols := csvFields(sc.Text())
+		if len(cols) < 7 {
+			continue
+		}
+		pid, err := strconv.Atoi(cols[1])
+		if err != nil {
+			continue
+		}
+		usr := cols[6]
+		if i := strings.LastIndex(usr, `\`); i >= 0 {
+			usr = usr[i+1:]
+		}
+		ps = append(ps, RawProcess{PID: pid, User: usr, Exe: cols[0], Cmdline: cols[0]})
+	}
+	return ps
+}
+
+func csvFields(line string) []string {
+	var out []string
+	for _, f := range strings.Split(line, `","`) {
+		out = append(out, strings.Trim(f, `"`))
+	}
+	return out
+}

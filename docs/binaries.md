@@ -1,4 +1,4 @@
-# Binaries: finder, scanner, remediator
+# Binaries: finder, scanner, remediator, agentwatch
 
 Rewrap's command line is built from one source tree into separate binaries,
 so a security team can approve the parts that only read on their own, and
@@ -9,6 +9,7 @@ deploy the part that holds keys to fewer machines.
 | `rewrap-finder` | Lists what should be scanned, as a source list: AWS, Azure and Google Cloud accounts, Kubernetes contexts, servers seen in traffic logs, what a CMDB export names, and (when asked) services in IP ranges | Reads the records and cloud APIs it is pointed at. Writes its source list. Connects to nothing it lists, except the addresses of a `--range` you ask it to probe. |
 | `rewrap-scanner` | Finds and rates cryptography: files and S3, databases, code, TLS and SSH endpoints, cloud accounts, Kubernetes, Windows, traffic logs, libraries in software | Reads only. Writes its own report. Holds no keys. |
 | `rewrap-remediator` | Upgrades it: re-encrypts files, reissues certificates, prints server settings, signs | The keys you give it, and write access to what it upgrades |
+| `rewrap-agentwatch` | Finds the AI agents on a machine: who has them, which run, which MCP servers they start ([agentwatch.md](agentwatch.md)) | Reads agent configuration files and the process list. Keeps metadata only: no arguments, secret values or prompts. Changes nothing. |
 | `rewrap` | Every command of the others, plus planning (`board`, `owners`, `tickets`), `up` and `index` | Everything above |
 
 `rewrap` stays the all-in-one binary for individual users, demos and existing
@@ -21,6 +22,7 @@ keep.
 
 | | `rewrap-finder` | `rewrap-scanner` | `rewrap-remediator` | `rewrap` |
 | --- | :---: | :---: | :---: | :---: |
+| `agents` (only in `rewrap-agentwatch` and `rewrap`) | no | no | no | yes |
 | `discover`, `reconcile` | yes | no | no | yes |
 | `scan`, `report`, `import-cbom`, `libs`, `misuse` (report only) | no | yes | no | yes |
 | `aws`, `azure`, `gcp`, `k8s`, `windows`, `traffic` | no | yes | no | yes |
@@ -44,7 +46,9 @@ On every change, CI (`make split`):
   data (`pkg/migrate`, `pkg/agex`, `pkg/cmsx`, `pkg/zipx`), reissues
   certificates (`pkg/certlife`), wraps keys with a KMS or HSM (`pkg/kms`,
   `ee/`), creates OpenPGP keys (`pkg/pgp`) or writes tickets
-  (`pkg/tickets`) (`scripts/check-split.sh`).
+  (`pkg/tickets`) (`scripts/check-split.sh`);
+- fails if `rewrap-agentwatch` links any of those, or any scanner or server
+  code: it reads agent configurations and the process list, nothing else.
 
 The scanner's cloud inventory gets its read-only tokens from
 `pkg/cloudauth`, which holds no keys.
@@ -59,6 +63,7 @@ rewrap_<version>_<os>_<arch>             rewrap, rewrap-server, rewrap-agent
 rewrap-finder_<version>_<os>_<arch>      rewrap-finder
 rewrap-scanner_<version>_<os>_<arch>     rewrap-scanner
 rewrap-remediator_<version>_<os>_<arch>  rewrap-remediator
+rewrap-agentwatch_<version>_<os>_<arch>  rewrap-agentwatch (from the next release)
 ```
 
 From source:
@@ -73,6 +78,10 @@ go build -tags rewrap_remediator -o rewrap-remediator ./cmd/rewrap
 
 ```bash
 go build -tags rewrap_finder -o rewrap-finder ./cmd/rewrap
+```
+
+```bash
+go build -tags rewrap_agentwatch -o rewrap-agentwatch ./cmd/rewrap
 ```
 
 `make build` builds all four into `bin/`.

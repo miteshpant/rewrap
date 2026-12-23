@@ -159,6 +159,7 @@ part that holds keys runs on fewer machines ([details](docs/binaries.md)):
 | `rewrap-finder` | Lists what should be scanned, as a [source list](spec/SOURCES-v1.md) | Reads inventories and cloud APIs; connects to nothing it lists, except IP ranges you ask it to probe |
 | `rewrap-scanner` | Finds and rates cryptography | Reads only; holds no keys; cannot change anything (checked in CI) |
 | `rewrap-remediator` | Upgrades data, reissues certificates, prints server settings, signs | The keys you give it, and write access to what it upgrades |
+| `rewrap-agentwatch` | Finds the AI agents on a machine (Claude Code, Cursor, Copilot, Codex and others), who has them, which run, and which MCP servers they start ([details](docs/agentwatch.md)) | Reads agent configs and the process list; keeps no arguments, secret values or prompts; changes nothing |
 
 **Install** only the ones you need. With Homebrew (macOS, Linux), each is
 its own formula; `brew install miteshpant/tap/rewrap` installs all of them
@@ -196,7 +197,11 @@ Or as a container image with that one program inside, for example
 `docker run --rm -v "$PWD:/data" ghcr.io/miteshpant/rewrap-scanner scan /data`
 (also `rewrap-finder` and `rewrap-remediator`).
 
-From source: `make build` puts all four in `bin/`.
+From source: `make build` puts all five in `bin/`. `rewrap-agentwatch` is
+new: until the next release, build it from source
+(`go build -tags rewrap_agentwatch -o rewrap-agentwatch ./cmd/rewrap`);
+from then on it has its own release archives and
+`REWRAP_BINARY=rewrap-agentwatch` works with the install script.
 
 ### Step by step: finder → scanner → remediator
 
@@ -308,6 +313,27 @@ rewrap-remediator remediate nginx
 
 Every upgrade is previewed by `plan`, decrypted again and compared before it
 counts as done, and journaled.
+
+**rewrap-agentwatch**
+
+```bash
+rewrap-agentwatch agents
+rewrap-agentwatch agents --format json -o agents.json
+rewrap-agentwatch agents --home ana=/Users/ana --no-processes
+rewrap-agentwatch agents --families
+```
+
+| Option | Does |
+| --- | --- |
+| (none) | your agents; every user's when run as an administrator |
+| `--home USER=PATH` | read one home folder (repeatable) |
+| `--format json`, `-o FILE` | save the report |
+| `--no-processes` | installed agents only, without the process list |
+| `--families` | list the agents it recognizes |
+
+It lists each agent with its user, whether it runs, its version and the MCP
+servers it starts (with the names of the environment variables they get,
+never the values). The same command is `rewrap agents`.
 
 ### In the web UI
 

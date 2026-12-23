@@ -1,4 +1,4 @@
-//go:build !rewrap_scanner && !rewrap_remediator && !rewrap_finder
+//go:build !rewrap_scanner && !rewrap_remediator && !rewrap_finder && !rewrap_agentwatch
 
 package main
 
@@ -989,5 +989,34 @@ func TestPGPWithoutMDCIsExplained(t *testing.T) {
 	r := cli(t, "", "migrate", "--yes", "--keyring", kr, "--pgp-key", filepath.Join(dir, "sec.asc"), data)
 	if r.code == 0 || !strings.Contains(r.stdout, "no integrity protection") {
 		t.Fatalf("message without MDC: %+v", r)
+	}
+}
+
+func TestAgentsCommand(t *testing.T) {
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, ".cursor"), 0o700)
+	os.WriteFile(filepath.Join(home, ".cursor", "mcp.json"), []byte(`{"mcpServers":{"github":{"command":"npx","env":{"GITHUB_TOKEN":"ghp_secretvalue123"}}}}`), 0o600)
+	r := cli(t, "", "agents", "--no-processes", "--home", "ana="+home)
+	if r.code != 0 || !strings.Contains(r.stdout, "Cursor") || !strings.Contains(r.stdout, "MCP github") || !strings.Contains(r.stdout, "env: GITHUB_TOKEN") {
+		t.Fatalf("text: %+v", r)
+	}
+	r = cli(t, "", "agents", "--no-processes", "--home", "ana="+home, "--format", "json")
+	var rep struct {
+		Agents []struct {
+			Family string `json:"family"`
+			User   string `json:"user"`
+		} `json:"agents"`
+	}
+	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &rep) != nil || len(rep.Agents) != 1 || rep.Agents[0].Family != "cursor" || rep.Agents[0].User != "ana" {
+		t.Fatalf("json: %+v", r)
+	}
+	if strings.Contains(r.stdout, "ghp_secretvalue123") {
+		t.Fatal("an environment value reached the report")
+	}
+	if r := cli(t, "", "agents", "--families"); r.code != 0 || !strings.Contains(r.stdout, "claude-code") || !strings.Contains(r.stdout, "codex") {
+		t.Fatalf("families: %+v", r)
+	}
+	if r := cli(t, "", "agents", "--format", "yaml", "--no-processes", "--home", home); r.code != 2 {
+		t.Fatalf("bad format accepted: %+v", r)
 	}
 }
