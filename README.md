@@ -199,9 +199,11 @@ Or as a container image with that one program inside, for example
 
 From source: `make build` puts all five in `bin/`. `rewrap-agentwatch` is
 new: until the next release, build it from source
-(`go build -tags rewrap_agentwatch -o rewrap-agentwatch ./cmd/rewrap`);
-from then on it has its own release archives and
-`REWRAP_BINARY=rewrap-agentwatch` works with the install script.
+(`go build -tags rewrap_agentwatch -o rewrap-agentwatch ./cmd/rewrap`) or
+use `rewrap agents`; from the next release it installs like the others
+(`brew install miteshpant/tap/rewrap-agentwatch`,
+`REWRAP_BINARY=rewrap-agentwatch` with the install script, a release
+archive, or the `ghcr.io/miteshpant/rewrap-agentwatch` image).
 
 ### Step by step: finder → scanner → remediator
 

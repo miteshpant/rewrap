@@ -6,7 +6,7 @@
 #   scripts/homebrew-formula.sh v0.2.0 dist/SHA256SUMS                > Formula/rewrap.rb
 #   scripts/homebrew-formula.sh v0.2.0 dist/SHA256SUMS rewrap-scanner > Formula/rewrap-scanner.rb
 # FORMULA is rewrap (the default: everything, that is rewrap, the server, the
-# agent and the three binaries below), or one of rewrap-finder,
+# agent and the four binaries below), or one of rewrap-finder,
 # rewrap-scanner and rewrap-remediator (that binary only). The three come
 # inside the rewrap formula as resources, not as dependencies: Homebrew
 # trusts the formula a user names, and refuses to load other formulas from a
@@ -19,7 +19,7 @@ sums=${2:?$usage}
 formula=${3:-rewrap}
 [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release version: $version" >&2; exit 1; }
 v=${version#v}
-split="rewrap-finder rewrap-scanner rewrap-remediator"
+split="rewrap-finder rewrap-scanner rewrap-remediator rewrap-agentwatch"
 base="https://github.com/miteshpant/rewrap/releases/download/$version"
 
 # sum ARCHIVE_NAME PLATFORM: the checksum of NAME_<v>_PLATFORM.tar.gz.
@@ -62,8 +62,9 @@ case "$formula" in
   rewrap-finder) class=RewrapFinder desc="Rewrap finder: lists what to scan for quantum-vulnerable cryptography" ;;
   rewrap-scanner) class=RewrapScanner desc="Rewrap scanner: finds quantum-vulnerable cryptography, read-only" ;;
   rewrap-remediator) class=RewrapRemediator desc="Rewrap remediator: migrates data and keys to post-quantum cryptography" ;;
+  rewrap-agentwatch) class=RewrapAgentwatch desc="Rewrap agentwatch: finds AI coding agents and the keys they can reach, read-only" ;;
   rewrap) ;;
-  *) echo "FORMULA must be rewrap, rewrap-finder, rewrap-scanner or rewrap-remediator" >&2; exit 1 ;;
+  *) echo "FORMULA must be rewrap, rewrap-finder, rewrap-scanner, rewrap-remediator or rewrap-agentwatch" >&2; exit 1 ;;
 esac
 
 # Every checksum the formula needs, checked here: a failure inside the
@@ -108,13 +109,14 @@ class Rewrap < Formula
   version "$v"
   license "FSL-1.1-ALv2"
 
-  # With the all-in-one rewrap come the finder, the read-only scanner and
-  # the remediator as separate programs (docs/binaries.md).
+  # With the all-in-one rewrap come the finder, the read-only scanner, the
+  # remediator and agentwatch as separate programs (docs/binaries.md).
 $blocks
 
   conflicts_with "rewrap-finder", because: "rewrap installs rewrap-finder too"
   conflicts_with "rewrap-scanner", because: "rewrap installs rewrap-scanner too"
   conflicts_with "rewrap-remediator", because: "rewrap installs rewrap-remediator too"
+  conflicts_with "rewrap-agentwatch", because: "rewrap installs rewrap-agentwatch too"
 
   def install
     bin.install "rewrap", "rewrap-server", "rewrap-agent"

@@ -3,15 +3,15 @@
 # checks what it holds: /usr/local/bin has exactly that image's binaries
 # (a split image carries only its own program, so the scanner image cannot
 # migrate), and its entry point prints the version.
-#   scripts/check-images.sh [all|finder|scanner|remediator ...]   (default: all four)
+#   scripts/check-images.sh [all|finder|scanner|remediator|agentwatch ...]   (default: all five)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-targets=("$@"); [ ${#targets[@]} -gt 0 ] || targets=(all finder scanner remediator)
+targets=("$@"); [ ${#targets[@]} -gt 0 ] || targets=(all finder scanner remediator agentwatch)
 fail() { echo "FAIL: $*"; exit 1; }
 for t in "${targets[@]}"; do
   case "$t" in
     all) want="rewrap rewrap-agent rewrap-server" ;;
-    finder|scanner|remediator) want="rewrap-$t" ;;
+    finder|scanner|remediator|agentwatch) want="rewrap-$t" ;;
     *) fail "unknown target $t" ;;
   esac
   tag="rewrap-check-$t:local"
