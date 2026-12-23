@@ -24,6 +24,8 @@ func cmdAgents(e *env, args []string) error {
 	fs := newFlags(e, "agents")
 	var homes multiFlag
 	fs.Var(&homes, "home", "a home folder to read, as USER=PATH or PATH (repeatable; default: yours, or every user's when run as an administrator)")
+	var with multiFlag
+	fs.Var(&with, "with", "a Rewrap scan result (JSON) of this machine: the keys it found count as secrets agents may reach (repeatable)")
 	format := fs.String("format", "text", "text or json")
 	out := fs.String("o", "", "output file (default stdout)")
 	noProcs := fs.Bool("no-processes", false, "do not read the process list (installed agents only)")
@@ -46,6 +48,14 @@ func cmdAgents(e *env, args []string) error {
 			path, usr = h, filepath.Base(filepath.Clean(h))
 		}
 		o.Homes = append(o.Homes, agentwatch.Home{User: usr, Path: path})
+	}
+	host, _ := os.Hostname()
+	for _, p := range with {
+		s, err := agentwatch.LoadScan(p, host)
+		if err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+		o.Secrets = append(o.Secrets, s...)
 	}
 	rep, err := agentwatch.Scan(o)
 	if err != nil {
@@ -81,7 +91,15 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 		}
 		mcp += len(a.MCPServers)
 	}
+	reaching, creds := 0, 0
+	for _, a := range r.Agents {
+		if len(a.Reach) > 0 {
+			reaching++
+		}
+		creds += len(a.Credentials)
+	}
 	fmt.Fprintf(w, "AI agents on %s: %d found (%d running), %d MCP servers. Read: %s.\n", r.Host, len(r.Agents), running, mcp, strings.Join(r.Homes, ", "))
+	fmt.Fprintf(w, "Secrets: %d checked; %s can reach at least one; %s written in plain text in agent configs.\n", r.Secrets, plural(reaching, "agent"), plural(creds, "credential"))
 	for _, n := range r.Notes {
 		fmt.Fprintf(w, "Note: %s\n", n)
 	}
@@ -104,7 +122,7 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 	tw.Flush()
 	for _, a := range r.Agents {
 		c := a.Capabilities
-		if len(a.MCPServers) == 0 && len(a.Notes) == 0 && !c.Bypass() && len(c.ExtraDirs)+len(c.DenyRead)+len(c.Commands) == 0 {
+		if len(a.MCPServers) == 0 && len(a.Notes) == 0 && !c.Bypass() && len(c.ExtraDirs)+len(c.DenyRead)+len(c.Commands)+len(a.Reach)+len(a.Credentials) == 0 {
 			continue
 		}
 		fmt.Fprintf(w, "\n%s (%s):\n", a.Name, a.User)
@@ -134,6 +152,20 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 				env = ", env: " + strings.Join(s.EnvKeys, " ")
 			}
 			fmt.Fprintf(w, "  MCP %s%s: %s %s%s\n", s.Name, where, s.Transport, orDash(target), env)
+		}
+		for _, x := range a.Reach {
+			enc := ""
+			if x.Unencrypted {
+				enc = ", unencrypted"
+			}
+			fmt.Fprintf(w, "  Can read %s (%s%s, via %s)\n", x.Path, x.Kind, enc, x.Via)
+		}
+		for _, x := range a.Credentials {
+			where := x.Config
+			if x.Server != "" {
+				where += ", MCP " + x.Server
+			}
+			fmt.Fprintf(w, "  Plain-text credential %s in %s (value not shown)\n", x.Key, where)
 		}
 		for _, n := range a.Notes {
 			fmt.Fprintf(w, "  Note: %s\n", n)

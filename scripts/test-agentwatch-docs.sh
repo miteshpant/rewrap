@@ -20,6 +20,12 @@ cat >"$home/.claude.json" <<'J'
 J
 echo '{"mcpServers":{"linear":{"url":"https://mcp.linear.app/sse?key=docs_test_secret","type":"sse"}}}' >"$home/.cursor/mcp.json"
 
+# A scan of the fake home, for --with scan.json.
+mkdir -p "$home/deploy"
+openssl genrsa -out "$home/deploy/site.key" 2048 2>/dev/null
+go build -o "$work/bin/rewrap" ./cmd/rewrap
+rewrap scan "$home/deploy" --format json -o "$work/scan.json" >/dev/null
+
 # Every command in the README's rewrap-agentwatch block, as written (the
 # home path swapped for the fake one).
 block=$(awk '/^\*\*rewrap-agentwatch\*\*/{f=1} f&&/^```bash/{g=1;next} g&&/^```/{exit} g' README.md)
@@ -41,7 +47,9 @@ while IFS= read -r cmd; do
   fi
 done <<<"$block"
 
-out=$(rewrap-agentwatch agents --home "ana=$home" --no-processes)
+out=$(rewrap-agentwatch agents --home "ana=$home" --no-processes --with scan.json)
+grep -q "Can read $home/deploy/site.key (private key, unencrypted, via home)" <<<"$out" || fail "reach line: $out"
+grep -q "Plain-text credential GITHUB_TOKEN in $home/.claude.json, MCP github (value not shown)" <<<"$out" || fail "credential line: $out"
 grep -q "2 found" <<<"$out" || fail "want Claude Code and Cursor: $out"
 grep -q "MCP github: stdio npx, env: GITHUB_TOKEN" <<<"$out" || fail "MCP server line: $out"
 grep -q '"family": "cursor"' agents.json || fail "agents.json lacks Cursor"

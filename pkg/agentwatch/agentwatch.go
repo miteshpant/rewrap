@@ -55,6 +55,10 @@ type MCPServer struct {
 	// Dirs are arguments that name existing folders: the folders a file
 	// server is given. Other arguments are not kept.
 	Dirs []string `json:"dirs,omitempty"`
+
+	// plaintext are the names of environment variables, headers or the
+	// URL that hold a credential written out; reported as Credentials.
+	plaintext []string
 }
 
 // Agent is one agent family installed or running for one user.
@@ -71,7 +75,12 @@ type Agent struct {
 	Processes    []Process    `json:"processes,omitempty"`
 	MCPServers   []MCPServer  `json:"mcp_servers,omitempty"`
 	Capabilities Capabilities `json:"capabilities"`
-	Notes        []string     `json:"notes,omitempty"`
+	// Reach are the keys and credential files it can read.
+	Reach []Reach `json:"reach,omitempty"`
+	// Credentials are credentials written in plain text into its
+	// configuration (where and their names; never the values).
+	Credentials []Credential `json:"plaintext_credentials,omitempty"`
+	Notes       []string     `json:"notes,omitempty"`
 }
 
 // Report is what one scan found on one machine.
@@ -83,7 +92,10 @@ type Report struct {
 	Started time.Time `json:"started"`
 	Homes   []string  `json:"homes"`
 	Agents  []Agent   `json:"agents"`
-	Notes   []string  `json:"notes,omitempty"`
+	// Secrets is how many keys and credential files were checked against
+	// the agents' reach: from scans (--with) and well-known locations.
+	Secrets int      `json:"secrets_checked"`
+	Notes   []string `json:"notes,omitempty"`
 }
 
 // ToolVersion is reported in results; the command line sets it.
@@ -103,6 +115,9 @@ type Options struct {
 	NoProcesses bool
 	Host        string
 	Now         func() time.Time
+	// Secrets are keys and keystores a Rewrap scan found (LoadScan);
+	// well-known credential files in each home are added to them.
+	Secrets []Secret
 }
 
 // Home is a user's home folder.
@@ -201,8 +216,16 @@ func Scan(o Options) (*Report, error) {
 			a.Processes = append(a.Processes, Process{PID: p.PID, User: p.User, Exe: p.Exe, Modes: processModes(f.ID, p.Cmdline)})
 		}
 	}
+	secrets := append([]Secret(nil), o.Secrets...)
+	for _, h := range homes {
+		secrets = append(secrets, knownSecrets(h.Path)...)
+	}
+	secrets = uniqSecrets(secrets)
+	rep.Secrets = len(secrets)
 	for _, a := range agents {
 		a.Capabilities = capabilities(a, goos)
+		a.Reach = reach(a, secrets)
+		a.Credentials = credentials(a, goos)
 		sort.Strings(a.Configs)
 		sort.Slice(a.Processes, func(i, j int) bool { return a.Processes[i].PID < a.Processes[j].PID })
 		sort.Slice(a.MCPServers, func(i, j int) bool {
@@ -339,6 +362,7 @@ type rawServer struct {
 	Command string                     `json:"command"`
 	Args    []json.RawMessage          `json:"args"`
 	Env     map[string]json.RawMessage `json:"env"`
+	Headers map[string]json.RawMessage `json:"headers"`
 	URL     string                     `json:"url"`
 	HTTPURL string                     `json:"httpUrl"`
 	ServURL string                     `json:"serverUrl"`
@@ -375,6 +399,17 @@ func server(name, source, scope string, r rawServer) MCPServer {
 	}
 	for k := range r.Env {
 		s.EnvKeys = append(s.EnvKeys, k)
+	}
+	s.plaintext = append(plaintextIn(r.Env), plaintextIn(r.Headers)...)
+	for k, raw := range r.Headers {
+		var v string
+		if json.Unmarshal(raw, &v) == nil && strings.EqualFold(k, "Authorization") && !contains(s.plaintext, k) &&
+			isPlaintext("auth", strings.TrimPrefix(strings.TrimPrefix(v, "Bearer "), "Basic ")) {
+			s.plaintext = append(s.plaintext, k)
+		}
+	}
+	if u != "" && urlSecret.MatchString(u) {
+		s.plaintext = append(s.plaintext, "url")
 	}
 	sort.Strings(s.EnvKeys)
 	return s
@@ -500,7 +535,7 @@ func codexTOML(b []byte, source string) ([]MCPServer, error) {
 		key, val := m[1], strings.TrimSpace(m[2])
 		switch {
 		case inEnv:
-			cur.Env[key] = nil
+			cur.Env[key] = jsonString(tomlString(val))
 		case key == "command":
 			cur.Command = tomlString(val)
 		case key == "url":
@@ -509,8 +544,8 @@ func codexTOML(b []byte, source string) ([]MCPServer, error) {
 			cur.Args = make([]json.RawMessage, strings.Count(val, ",")+boolInt(strings.Contains(val, `"`) || strings.Contains(val, "'")))
 		case key == "env" && strings.HasPrefix(val, "{"):
 			for _, part := range strings.Split(strings.Trim(val, "{} "), ",") {
-				if k, _, ok := strings.Cut(part, "="); ok && strings.TrimSpace(k) != "" {
-					cur.Env[strings.Trim(strings.TrimSpace(k), `"`)] = nil
+				if k, v, ok := strings.Cut(part, "="); ok && strings.TrimSpace(k) != "" {
+					cur.Env[strings.Trim(strings.TrimSpace(k), `"`)] = jsonString(tomlString(v))
 				}
 			}
 		}
@@ -689,6 +724,37 @@ func csvFields(line string) []string {
 	var out []string
 	for _, f := range strings.Split(line, `","`) {
 		out = append(out, strings.Trim(f, `"`))
+	}
+	return out
+}
+
+func jsonString(v string) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+func contains(s []string, x string) bool {
+	for _, v := range s {
+		if v == x {
+			return true
+		}
+	}
+	return false
+}
+
+func uniqSecrets(s []Secret) []Secret {
+	seen := map[string]int{}
+	var out []Secret
+	for _, x := range s {
+		if i, ok := seen[x.Path]; ok {
+			// A scan's verdict says more than the file's name.
+			if x.Source == "scan" {
+				out[i] = x
+			}
+			continue
+		}
+		seen[x.Path] = len(out)
+		out = append(out, x)
 	}
 	return out
 }

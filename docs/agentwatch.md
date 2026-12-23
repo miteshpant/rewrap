@@ -90,6 +90,47 @@ A **running** agent started in a bypass mode (`claude
 its settings say otherwise. The flag is recognized and the command line is
 then dropped.
 
+## Which secrets they can reach
+
+Agentwatch crosses each agent's capabilities with where the keys are:
+
+- **Keys a Rewrap scan found:** pass the scan with `--with` (repeatable).
+  Private keys, SSH and PuTTY keys, age identities, unencrypted OpenPGP
+  keys and keystores count; certificates and public keys do not. A scan of
+  another machine is refused.
+- **Well-known credential files**, found by name in each home, without
+  reading them: SSH keys, AWS, Google Cloud and Azure CLI credentials,
+  kubeconfig, Docker and npm/PyPI registry credentials, `.netrc`,
+  `.git-credentials`, the GitHub CLI's token, GnuPG private keys and
+  Rewrap's own keyring.
+
+```bash
+rewrap-scanner scan ~ --format json -o scan.json
+rewrap-agentwatch agents --with scan.json
+```
+
+```
+Secrets: 14 checked; 2 agents can reach at least one; 1 credential written in plain text in agent configs.
+...
+Claude Code (ana):
+  Acts without asking and without a sandbox (bypass)
+  Can read /Users/ana/deploy/site.key (private key, unencrypted, via home)
+  Plain-text credential OPENAI_API_KEY in /Users/ana/.claude/settings.json (value not shown)
+```
+
+An agent can reach a secret **via** its user's `home`, an `extra-folder` it
+is given, a folder its `mcp` file server is given (the only way for Claude
+Desktop), or as `admin` when it runs as root or Administrator. A secret
+that matches one of its deny-read rules (`~/.ssh/**`, `**/*.pem`) does not
+count.
+
+**Plain-text credentials:** a token, password or API key written out in an
+agent's configuration (an MCP server's `env` or `headers`, a URL with a
+password or `?token=`, Claude Code's `env` settings, Aider's `*-api-key`).
+References such as `${GITHUB_TOKEN}`, `env:NAME` or `op://` do not count.
+Only the file, the MCP server and the setting's name are reported, never the
+value.
+
 ## What it reads, and what it never keeps
 
 It reads the configuration files above and the process list (`ps`, or

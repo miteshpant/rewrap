@@ -7,6 +7,7 @@ rewrap agents -format
 rewrap agents -home
 rewrap agents -no-processes
 rewrap agents -o
+rewrap agents -with
 rewrap assign
 rewrap assign -agents
 rewrap assign -all
