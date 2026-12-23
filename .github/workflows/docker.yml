@@ -1,7 +1,8 @@
 name: Container image
-# Four images from the Dockerfile's targets (docs/binaries.md):
+# Five images from the Dockerfile's targets (docs/binaries.md):
 # ghcr.io/<owner>/rewrap (all-in-one, server and agent), and rewrap-finder,
-# rewrap-scanner and rewrap-remediator with one program each. Each is built
+# rewrap-scanner, rewrap-remediator and rewrap-agentwatch with one program
+# each. Each is built
 # for amd64 and arm64, checked (scripts/check-images.sh), then pushed with an
 # SBOM and provenance and signed with Sigstore.
 on:
