@@ -320,6 +320,7 @@ counts as done, and journaled.
 rewrap-agentwatch agents
 rewrap-agentwatch agents --format json -o agents.json
 rewrap-agentwatch agents --with scan.json
+rewrap-agentwatch agents --people people.csv --config plan.json
 rewrap-agentwatch agents --home ana=/Users/ana --no-processes
 rewrap-agentwatch agents --families
 ```
@@ -329,6 +330,7 @@ rewrap-agentwatch agents --families
 | (none) | your agents; every user's when run as an administrator |
 | `--home USER=PATH` | read one home folder (repeatable) |
 | `--with scan.json` | a Rewrap scan of this machine: the keys it found count as secrets agents may reach |
+| `--people FILE`, `--config plan.json` | who owns each agent: OS accounts to people, and the planning file's systems and owners ([details](docs/agentwatch.md#who-owns-them)) |
 | `--format json`, `-o FILE` | save the report |
 | `--no-processes` | installed agents only, without the process list |
 | `--families` | list the agents it recognizes |
@@ -342,6 +344,7 @@ It then shows which keys and credential files each agent can read (from a
 scan given with `--with`, and well-known files such as `~/.ssh/id_*` and
 `~/.aws/credentials`), and credentials written in plain text into agent and
 MCP configs, by name only ([details](docs/agentwatch.md#which-secrets-they-can-reach)).
+Each agent gets an owner, or is reported as unowned.
 The same command is `rewrap agents`.
 
 ### In the web UI

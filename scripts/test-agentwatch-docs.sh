@@ -26,6 +26,10 @@ openssl genrsa -out "$home/deploy/site.key" 2048 2>/dev/null
 go build -o "$work/bin/rewrap" ./cmd/rewrap
 rewrap scan "$home/deploy" --format json -o "$work/scan.json" >/dev/null
 
+# A people file and a planning file, for --people and --config.
+printf 'user,email,name\nana,ana@example.com,Ana Lima\n' >"$work/people.csv"
+echo '{"systems":[{"id":"payments","name":"Payments","owner":"lead@example.com","patterns":["'"$home"'/deploy"]}]}' >"$work/plan.json"
+
 # Every command in the README's rewrap-agentwatch block, as written (the
 # home path swapped for the fake one).
 block=$(awk '/^\*\*rewrap-agentwatch\*\*/{f=1} f&&/^```bash/{g=1;next} g&&/^```/{exit} g' README.md)
@@ -52,5 +56,7 @@ grep -q "Can read $home/deploy/site.key (private key, unencrypted, via home)" <<
 grep -q "Plain-text credential GITHUB_TOKEN in $home/.claude.json, MCP github (value not shown)" <<<"$out" || fail "credential line: $out"
 grep -q "2 found" <<<"$out" || fail "want Claude Code and Cursor: $out"
 grep -q "MCP github: stdio npx, env: GITHUB_TOKEN" <<<"$out" || fail "MCP server line: $out"
+out=$(rewrap-agentwatch agents --home "ana=$home" --no-processes --people people.csv)
+grep -q "ana@example.com" <<<"$out" || fail "owner column: $out"
 grep -q '"family": "cursor"' agents.json || fail "agents.json lacks Cursor"
 echo "agentwatch docs: every command ran, no secret in any output"

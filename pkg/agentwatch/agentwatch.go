@@ -75,6 +75,8 @@ type Agent struct {
 	Processes    []Process    `json:"processes,omitempty"`
 	MCPServers   []MCPServer  `json:"mcp_servers,omitempty"`
 	Capabilities Capabilities `json:"capabilities"`
+	// Owner says who answers for it.
+	Owner Owner `json:"owner"`
 	// Reach are the keys and credential files it can read.
 	Reach []Reach `json:"reach,omitempty"`
 	// Credentials are credentials written in plain text into its
@@ -118,6 +120,10 @@ type Options struct {
 	// Secrets are keys and keystores a Rewrap scan found (LoadScan);
 	// well-known credential files in each home are added to them.
 	Secrets []Secret
+	// People map OS accounts to people; Systems are a planning file's
+	// systems, for ownership.
+	People  []Person
+	Systems []System
 }
 
 // Home is a user's home folder.
@@ -226,6 +232,7 @@ func Scan(o Options) (*Report, error) {
 		a.Capabilities = capabilities(a, goos)
 		a.Reach = reach(a, secrets)
 		a.Credentials = credentials(a, goos)
+		a.Owner = owner(a, host, o.People, o.Systems)
 		sort.Strings(a.Configs)
 		sort.Slice(a.Processes, func(i, j int) bool { return a.Processes[i].PID < a.Processes[j].PID })
 		sort.Slice(a.MCPServers, func(i, j int) bool {

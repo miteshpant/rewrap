@@ -131,6 +131,34 @@ References such as `${GITHUB_TOKEN}`, `env:NAME` or `op://` do not count.
 Only the file, the MCP server and the setting's name are reported, never the
 value.
 
+## Who owns them
+
+Every agent gets an **owner**: the person who runs it and the system
+(application) its machine or folders belong to, with that system's owner
+and team.
+
+- **The person:** a people file maps OS accounts to people, as CSV with
+  `user,email,name` columns or a JSON list. A `user` of `HOST/ACCOUNT`
+  applies to one machine only (shared build accounts).
+- **The system:** the planning file you already keep for `rewrap board`
+  (`--config plan.json`, [docs/planning.md](planning.md)). A system's
+  `host:NAME` pattern (globs allowed) claims the whole machine; a folder
+  pattern claims agents whose home or extra folders fall under it.
+
+```bash
+rewrap-agentwatch agents --people people.csv --config plan.json
+```
+
+```csv
+user,email,name
+ana,ana@example.com,Ana Lima
+build-07/ci,platform@example.com,CI account
+```
+
+An agent with neither a person nor a system owner or team is **unowned**:
+the text report says so, and the JSON has `"known": false`. In the control
+plane, people come from single sign-on and SCIM instead.
+
 ## What it reads, and what it never keeps
 
 It reads the configuration files above and the process list (`ps`, or

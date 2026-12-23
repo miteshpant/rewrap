@@ -26,6 +26,8 @@ func cmdAgents(e *env, args []string) error {
 	fs.Var(&homes, "home", "a home folder to read, as USER=PATH or PATH (repeatable; default: yours, or every user's when run as an administrator)")
 	var with multiFlag
 	fs.Var(&with, "with", "a Rewrap scan result (JSON) of this machine: the keys it found count as secrets agents may reach (repeatable)")
+	people := fs.String("people", "", "a people file: CSV with user,email[,name] columns, or JSON, mapping OS accounts to people")
+	planFile := fs.String("config", "", "a planning file (plan.json): its systems' host: and folder patterns give each agent a system and an owner")
 	format := fs.String("format", "text", "text or json")
 	out := fs.String("o", "", "output file (default stdout)")
 	noProcs := fs.Bool("no-processes", false, "do not read the process list (installed agents only)")
@@ -56,6 +58,20 @@ func cmdAgents(e *env, args []string) error {
 			return exitError{exitUsage, err.Error()}
 		}
 		o.Secrets = append(o.Secrets, s...)
+	}
+	if *people != "" {
+		ps, err := agentwatch.LoadPeople(*people)
+		if err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+		o.People = ps
+	}
+	if *planFile != "" {
+		ss, err := agentwatch.LoadPlan(*planFile)
+		if err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+		o.Systems = ss
 	}
 	rep, err := agentwatch.Scan(o)
 	if err != nil {
@@ -107,7 +123,7 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 		return
 	}
 	tw := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "\nAGENT\tUSER\tSTATE\tVERSION\tAPPROVAL\tSHELL\tSANDBOX\tMCP SERVERS\t")
+	fmt.Fprintln(tw, "\nAGENT\tUSER\tOWNER\tSTATE\tVERSION\tAPPROVAL\tSHELL\tSANDBOX\tMCP SERVERS\t")
 	for _, a := range r.Agents {
 		state := "installed"
 		switch {
@@ -117,7 +133,7 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 			state = "running (no config)"
 		}
 		c := a.Capabilities
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t\n", a.Name, a.User, state, orDash(a.Version), c.Approval, c.Shell, c.Sandbox, len(a.MCPServers))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t\n", a.Name, a.User, ownerText(a.Owner), state, orDash(a.Version), c.Approval, c.Shell, c.Sandbox, len(a.MCPServers))
 	}
 	tw.Flush()
 	for _, a := range r.Agents {
@@ -178,4 +194,22 @@ func orDash(s string) string {
 		return "-"
 	}
 	return s
+}
+
+func ownerText(o agentwatch.Owner) string {
+	parts := []string{}
+	if o.Person != "" {
+		parts = append(parts, o.Person)
+	}
+	if o.System != "" {
+		sys := o.SystemName
+		if sys == "" {
+			sys = o.System
+		}
+		parts = append(parts, sys)
+	}
+	if !o.Known {
+		return strings.Join(append(parts, "unowned"), ", ")
+	}
+	return strings.Join(parts, ", ")
 }
