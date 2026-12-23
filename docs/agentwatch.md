@@ -200,6 +200,7 @@ field or value is refused, so a typo cannot silently turn a rule off):
 | `allowed_mcp` | it starts an MCP server not listed by name, command or host (medium) |
 | `no_shell_hosts` | on a matching machine, it runs shell commands without asking (high) |
 | `plaintext_credentials` | `forbid` (default): a credential is written out in its configuration |
+| `secrets_touched` | `forbid` (default): with `--logs`, its own log shows it touching a key or credential file (high) |
 | `require_owner` | `true` (default): it has no known owner (low) |
 
 In CI or a login script, `--fail-on` exits with code 3 when any violation
@@ -208,6 +209,47 @@ is at or above a severity:
 ```bash
 rewrap-agentwatch agents --policy policy.json --fail-on high
 ```
+
+## What they touched (from their own logs, opt-in)
+
+Configuration says what an agent *may* do. Some agents also keep a log of
+what they *did*: Claude Code (`~/.claude/projects/*/*.jsonl`) and Codex
+(`~/.codex/sessions/`) record every tool call. With `--logs`, agentwatch
+reads them and reports each time an agent read, wrote, or named in a
+command a key or credential file:
+
+```bash
+rewrap-agentwatch agents --logs --logs-since 30d
+```
+
+```
+Logs: read since 2026-11-23; 7 records of an agent touching a key or credential file.
+...
+Claude Code (ana):
+  [HIGH] Claude Code's log shows it touching 3 keys or credential files (secrets-touched)
+  Touched /Users/ana/deploy/site.key (private key): 2 times with Read, Bash, last 2026-12-20 10:04 UTC
+  Touched /Users/ana/work/app/.env (environment file): 1 time with Bash, last 2026-12-19 16:22 UTC
+```
+
+A file counts when a scan (`--with`) listed it, or by its name: `.env`
+files, `*.key`, `*.p12`, `*.jks`, `id_rsa` and friends, `.netrc`,
+`~/.aws/credentials`. PEM files named as certificates or public keys
+(`cert.pem`, `pub.pem`, `chain.pem`) do not count, and a bare word in a
+command counts only if it is a strong name such as `.env` or the file
+exists, so code like `w.Content.Key` is not mistaken for a key.
+
+**What is kept:** the path, the kind of file, the tool (`Read`, `Edit`,
+`Bash`, `shell`, `apply_patch`), whether it read, wrote or named it in a
+command, the time, and the log file's name. **Never** the command, the
+file's content, or what the agent was asked or answered. Tests plant
+secrets in prompts, commands, file contents and tool results and fail if
+any reaches the output.
+
+**Opt-in:** logs are read only with `--logs`. They can describe a
+person's work in detail, so decide with your privacy officer and works
+council before turning this on across an organization, and tell people it
+is on. The policy rule `secrets_touched` (default `forbid`) turns each
+agent with such records into a high violation.
 
 ## What it reads, and what it never keeps
 

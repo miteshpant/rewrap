@@ -82,6 +82,9 @@ type Agent struct {
 	// Credentials are credentials written in plain text into its
 	// configuration (where and their names; never the values).
 	Credentials []Credential `json:"plaintext_credentials,omitempty"`
+	// Evidence is what its own logs show it touching (only with
+	// Options.Logs).
+	Evidence []Evidence `json:"evidence,omitempty"`
 	// Violations are the ways it breaks the policy.
 	Violations []Violation `json:"violations,omitempty"`
 	Notes      []string    `json:"notes,omitempty"`
@@ -100,8 +103,10 @@ type Report struct {
 	// the agents' reach: from scans (--with) and well-known locations.
 	Secrets int `json:"secrets_checked"`
 	// Policy is the policy agents were checked against.
-	Policy string   `json:"policy"`
-	Notes  []string `json:"notes,omitempty"`
+	Policy string `json:"policy"`
+	// LogsSince is set when agents' own logs were read, from this time.
+	LogsSince *time.Time `json:"logs_since,omitempty"`
+	Notes     []string   `json:"notes,omitempty"`
 }
 
 // ToolVersion is reported in results; the command line sets it.
@@ -130,6 +135,11 @@ type Options struct {
 	Systems []System
 	// Policy to check agents against (default Baseline).
 	Policy *Policy
+	// Logs reads the agents' own session logs (Claude Code, Codex) from
+	// LogsSince on, for evidence of secrets they touched. Opt-in: off by
+	// default. Only tool, path and time are kept.
+	Logs      bool
+	LogsSince time.Time
 }
 
 // Home is a user's home folder.
@@ -233,6 +243,10 @@ func Scan(o Options) (*Report, error) {
 		pol = *o.Policy
 	}
 	rep.Policy = pol.Name
+	if o.Logs {
+		t := o.LogsSince.UTC()
+		rep.LogsSince = &t
+	}
 	secrets := append([]Secret(nil), o.Secrets...)
 	for _, h := range homes {
 		secrets = append(secrets, knownSecrets(h.Path)...)
@@ -244,6 +258,11 @@ func Scan(o Options) (*Report, error) {
 		a.Reach = reach(a, secrets)
 		a.Credentials = credentials(a, goos)
 		a.Owner = owner(a, host, o.People, o.Systems)
+		if o.Logs {
+			var notes []string
+			a.Evidence, notes = evidence(a, secrets, o.LogsSince)
+			a.Notes = append(a.Notes, notes...)
+		}
 		a.Violations = pol.Check(a, host)
 		sort.Strings(a.Configs)
 		sort.Slice(a.Processes, func(i, j int) bool { return a.Processes[i].PID < a.Processes[j].PID })

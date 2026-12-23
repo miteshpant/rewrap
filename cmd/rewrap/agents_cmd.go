@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/miteshpant/rewrap/pkg/agentwatch"
 )
@@ -31,6 +32,8 @@ func cmdAgents(e *env, args []string) error {
 	planFile := fs.String("config", "", "a planning file (plan.json): its systems' host: and folder patterns give each agent a system and an owner")
 	policyFile := fs.String("policy", "", "a policy file (JSON; default: the built-in baseline)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any violation is at or above this severity: low, medium, high or critical (for CI)")
+	logs := fs.Bool("logs", false, "also read the agents' own session logs (Claude Code, Codex) for keys and credential files they touched; keeps tool, path and time only")
+	logsSince := fs.String("logs-since", "30d", "how far back to read logs: days (30d) or a duration (12h)")
 	format := fs.String("format", "text", "text or json")
 	out := fs.String("o", "", "output file (default stdout)")
 	noProcs := fs.Bool("no-processes", false, "do not read the process list (installed agents only)")
@@ -85,6 +88,13 @@ func cmdAgents(e *env, args []string) error {
 			return exitError{exitUsage, err.Error()}
 		}
 		o.Policy = &p
+	}
+	if *logs {
+		d, err := parseAge(*logsSince)
+		if err != nil {
+			return exitError{exitUsage, "--logs-since: " + err.Error()}
+		}
+		o.Logs, o.LogsSince = true, time.Now().Add(-d)
 	}
 	rep, err := agentwatch.Scan(o)
 	if err != nil {
@@ -142,6 +152,13 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 	}
 	fmt.Fprintf(w, "AI agents on %s: %d found (%d running), %d MCP servers. Read: %s.\n", r.Host, len(r.Agents), running, mcp, strings.Join(r.Homes, ", "))
 	fmt.Fprintf(w, "Policy %s: %s.\n", r.Policy, plural(violations, "violation"))
+	if r.LogsSince != nil {
+		ev := 0
+		for _, a := range r.Agents {
+			ev += len(a.Evidence)
+		}
+		fmt.Fprintf(w, "Logs: read since %s; %s of an agent touching a key or credential file.\n", r.LogsSince.Format("2006-01-02"), plural(ev, "record"))
+	}
 	fmt.Fprintf(w, "Secrets: %d checked; %s can reach at least one; %s written in plain text in agent configs.\n", r.Secrets, plural(reaching, "agent"), plural(creds, "credential"))
 	for _, n := range r.Notes {
 		fmt.Fprintf(w, "Note: %s\n", n)
@@ -165,7 +182,7 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 	tw.Flush()
 	for _, a := range r.Agents {
 		c := a.Capabilities
-		if len(a.MCPServers) == 0 && len(a.Notes) == 0 && !c.Bypass() && len(c.ExtraDirs)+len(c.DenyRead)+len(c.Commands)+len(a.Reach)+len(a.Credentials)+len(a.Violations) == 0 {
+		if len(a.MCPServers) == 0 && len(a.Notes) == 0 && !c.Bypass() && len(c.ExtraDirs)+len(c.DenyRead)+len(c.Commands)+len(a.Reach)+len(a.Credentials)+len(a.Violations)+len(a.Evidence) == 0 {
 			continue
 		}
 		fmt.Fprintf(w, "\n%s (%s):\n", a.Name, a.User)
@@ -206,6 +223,32 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 			}
 			fmt.Fprintf(w, "  Can read %s (%s%s, via %s)\n", x.Path, x.Kind, enc, x.Via)
 		}
+		type touched struct {
+			kind, tools string
+			n           int
+			last        time.Time
+		}
+		seen := map[string]*touched{}
+		var order []string
+		for _, e := range a.Evidence {
+			t := seen[e.Path]
+			if t == nil {
+				t = &touched{kind: e.Kind}
+				seen[e.Path] = t
+				order = append(order, e.Path)
+			}
+			t.n++
+			if !strings.Contains(" "+t.tools+",", " "+e.Tool+",") {
+				t.tools = strings.TrimPrefix(t.tools+", "+e.Tool, ", ")
+			}
+			if e.Time.After(t.last) {
+				t.last = e.Time
+			}
+		}
+		for _, p := range order {
+			t := seen[p]
+			fmt.Fprintf(w, "  Touched %s (%s): %s with %s, last %s\n", p, t.kind, plural(t.n, "time"), t.tools, t.last.Format("2006-01-02 15:04 MST"))
+		}
 		for _, x := range a.Credentials {
 			where := x.Config
 			if x.Server != "" {
@@ -242,4 +285,20 @@ func ownerText(o agentwatch.Owner) string {
 		return strings.Join(append(parts, "unowned"), ", ")
 	}
 	return strings.Join(parts, ", ")
+}
+
+// parseAge reads "30d" or a Go duration ("12h").
+func parseAge(s string) (time.Duration, error) {
+	if d, ok := strings.CutSuffix(s, "d"); ok {
+		var n int
+		if _, err := fmt.Sscanf(d, "%d", &n); err != nil || n <= 0 || fmt.Sprint(n) != d {
+			return 0, fmt.Errorf("%q is not a number of days", s)
+		}
+		return time.Duration(n) * 24 * time.Hour, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%q is not 30d or a duration like 12h", s)
+	}
+	return d, nil
 }

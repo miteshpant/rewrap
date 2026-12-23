@@ -41,6 +41,10 @@ type Policy struct {
 	NoShellHosts []string `json:"no_shell_hosts,omitempty"`
 	// PlaintextCredentials: "forbid" (default) or "allow".
 	PlaintextCredentials string `json:"plaintext_credentials,omitempty"`
+	// SecretsTouched: "forbid" (default) or "allow" an agent's own log
+	// showing it reading, writing or naming in a command a key or
+	// credential file (only checked when logs are read).
+	SecretsTouched string `json:"secrets_touched,omitempty"`
 	// RequireOwner: true (default) reports unowned agents.
 	RequireOwner *bool `json:"require_owner,omitempty"`
 }
@@ -78,6 +82,7 @@ func LoadPolicy(path string) (Policy, error) {
 		"bypass":                {p.Bypass, "", "forbid", "allow"},
 		"secrets_in_reach":      {p.SecretsInReach, "", "unencrypted", "any", "off"},
 		"plaintext_credentials": {p.PlaintextCredentials, "", "forbid", "allow"},
+		"secrets_touched":       {p.SecretsTouched, "", "forbid", "allow"},
 	} {
 		if !contains(v[1:], v[0]) {
 			return Policy{}, fmt.Errorf("%s: %s must be one of %s", path, k, strings.Join(v[2:], ", "))
@@ -184,6 +189,13 @@ func (p Policy) Check(a *Agent, host string) []Violation {
 			keys = append(keys, x.Key)
 		}
 		add("plaintext-credentials", "high", "%s has %s in plain text in its configuration: %s", a.Name, countOf(len(keys), "credential"), strings.Join(uniq(keys), ", "))
+	}
+	if p.SecretsTouched != "allow" && len(a.Evidence) > 0 {
+		paths := map[string]bool{}
+		for _, e := range a.Evidence {
+			paths[e.Path] = true
+		}
+		add("secrets-touched", "high", "%s's log shows it touching %s", a.Name, countOf(len(paths), "key or credential file"))
 	}
 	if (p.RequireOwner == nil || *p.RequireOwner) && !a.Owner.Known {
 		add("require-owner", "low", "%s on account %s has no known owner", a.Name, a.User)

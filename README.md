@@ -322,6 +322,7 @@ rewrap-agentwatch agents --format json -o agents.json
 rewrap-agentwatch agents --with scan.json
 rewrap-agentwatch agents --people people.csv --config plan.json
 rewrap-agentwatch agents --policy policy.json --fail-on high
+rewrap-agentwatch agents --logs --logs-since 30d
 rewrap-agentwatch agents --home ana=/Users/ana --no-processes
 rewrap-agentwatch agents --families
 ```
@@ -332,6 +333,7 @@ rewrap-agentwatch agents --families
 | `--home USER=PATH` | read one home folder (repeatable) |
 | `--with scan.json` | a Rewrap scan of this machine: the keys it found count as secrets agents may reach |
 | `--policy FILE`, `--fail-on SEVERITY` | check agents against your policy (default: the built-in baseline) and exit 3 on violations at or above `low`, `medium`, `high` or `critical` ([details](docs/agentwatch.md#are-they-allowed)) |
+| `--logs`, `--logs-since 30d` | opt-in: read Claude Code's and Codex's own session logs for keys and credential files they touched; keeps tool, path and time only ([details](docs/agentwatch.md#what-they-touched-from-their-own-logs-opt-in)) |
 | `--people FILE`, `--config plan.json` | who owns each agent: OS accounts to people, and the planning file's systems and owners ([details](docs/agentwatch.md#who-owns-them)) |
 | `--format json`, `-o FILE` | save the report |
 | `--no-processes` | installed agents only, without the process list |
@@ -350,7 +352,9 @@ Each agent gets an owner, or is reported as unowned. Finally, every agent
 is checked against a policy: by default no bypass mode, no agent that can
 read an unencrypted key, no plain-text credentials and an owner for each;
 your own policy can limit agent families and versions, MCP servers, folders
-and shell use on build servers.
+and shell use on build servers. With `--logs` (opt-in), it also reads
+Claude Code's and Codex's own session logs and reports each key or
+credential file they actually touched, without keeping commands or content.
 The same command is `rewrap agents`.
 
 ### In the web UI

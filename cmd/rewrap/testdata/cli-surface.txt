@@ -7,6 +7,8 @@ rewrap agents -fail-on
 rewrap agents -families
 rewrap agents -format
 rewrap agents -home
+rewrap agents -logs
+rewrap agents -logs-since
 rewrap agents -no-processes
 rewrap agents -o
 rewrap agents -people
