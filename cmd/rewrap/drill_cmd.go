@@ -103,8 +103,12 @@ func cmdDrill(e *env, args []string) error {
 		return err
 	}
 	if *out != "" {
-		fmt.Fprintf(e.stderr, "%s: agility score %d/100, %d affected findings in %d systems → %s\n",
-			sc.ID, rep.Score, rep.Affected, len(rep.Systems), *out)
+		systems := "systems"
+		if len(rep.Systems) == 1 {
+			systems = "system"
+		}
+		fmt.Fprintf(e.stderr, "%s: agility score %d/100, %d affected findings in %d %s → %s\n",
+			sc.ID, rep.Score, rep.Affected, len(rep.Systems), systems, *out)
 	}
 	if *minScore >= 0 && rep.Score < *minScore {
 		return exitError{exitGate, fmt.Sprintf("agility score %d is below --min-score %d", rep.Score, *minScore)}

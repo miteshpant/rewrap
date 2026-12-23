@@ -292,10 +292,14 @@ into one list per agent by labels; each agent reads its own list
 rewrap-scanner scan --sources sources.json -o report.html
 rewrap-scanner scan /srv/share                      # or any single location, as with rewrap
 rewrap-scanner aws --region eu-west-1               # and azure, gcp, k8s, windows, traffic, libs, misuse
+rewrap-scanner drill --config plan.json --scenario quantum scan.json -o drill.html
 ```
 
 It has every scanning command of `rewrap` and none that changes data: there is
-no `migrate`, and `misuse` cannot rewrite code.
+no `migrate`, and `misuse` cannot rewrite code. `drill` asks "what if this
+algorithm broke tomorrow?" of saved scans: what would have to change, who owns
+it, in what order and how long, with an agility score
+([Crypto-agility drill](docs/drill.md)). It reads only.
 
 **rewrap-remediator**
 
@@ -304,10 +308,14 @@ rewrap-remediator plan /srv/share --keyring keys/keyring.json --pgp-key keys/pgp
 rewrap-remediator migrate /srv/share --keyring keys/keyring.json --pgp-key keys/pgp-private.asc --yes
 rewrap-remediator cert renew --cert site.crt --key site.key
 rewrap-remediator remediate nginx
+rewrap-remediator rehearsal --staging /srv/staging/ --keyring keys/keyring.json --pgp-key keys/pgp-private.asc scan.json
 ```
 
 Every upgrade is previewed by `plan`, decrypted again and compared before it
-counts as done, and journaled.
+counts as done, and journaled. `rehearsal` tries a drill for real on staging
+only: post-quantum-only handshakes to staging endpoints, and staging data
+migrated as copies in a sandbox that is deleted afterwards; the originals are
+hashed before and after to show they were not touched.
 
 ### In the web UI
 
