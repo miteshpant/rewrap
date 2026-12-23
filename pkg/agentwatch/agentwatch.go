@@ -36,6 +36,9 @@ type Process struct {
 	PID  int    `json:"pid"`
 	User string `json:"user,omitempty"`
 	Exe  string `json:"exe"` // the executable, without its arguments
+	// Modes are read from its command line, which is not kept: "bypass"
+	// when it was started to act without asking.
+	Modes []string `json:"modes,omitempty"`
 }
 
 // MCPServer is one Model Context Protocol server an agent is configured to
@@ -49,22 +52,26 @@ type MCPServer struct {
 	Host      string   `json:"host,omitempty"`       // the host it connects to (http, sse), without path or query
 	EnvKeys   []string `json:"env_keys,omitempty"`   // names of the environment variables it is given; never values
 	ArgsCount int      `json:"args_count,omitempty"` // how many arguments, not what they are
+	// Dirs are arguments that name existing folders: the folders a file
+	// server is given. Other arguments are not kept.
+	Dirs []string `json:"dirs,omitempty"`
 }
 
 // Agent is one agent family installed or running for one user.
 type Agent struct {
-	Family     string      `json:"family"`
-	Name       string      `json:"name"`
-	Vendor     string      `json:"vendor"`
-	User       string      `json:"user"`
-	Home       string      `json:"home,omitempty"`
-	Installed  bool        `json:"installed"`
-	Running    bool        `json:"running"`
-	Version    string      `json:"version,omitempty"`
-	Configs    []string    `json:"configs,omitempty"`
-	Processes  []Process   `json:"processes,omitempty"`
-	MCPServers []MCPServer `json:"mcp_servers,omitempty"`
-	Notes      []string    `json:"notes,omitempty"`
+	Family       string       `json:"family"`
+	Name         string       `json:"name"`
+	Vendor       string       `json:"vendor"`
+	User         string       `json:"user"`
+	Home         string       `json:"home,omitempty"`
+	Installed    bool         `json:"installed"`
+	Running      bool         `json:"running"`
+	Version      string       `json:"version,omitempty"`
+	Configs      []string     `json:"configs,omitempty"`
+	Processes    []Process    `json:"processes,omitempty"`
+	MCPServers   []MCPServer  `json:"mcp_servers,omitempty"`
+	Capabilities Capabilities `json:"capabilities"`
+	Notes        []string     `json:"notes,omitempty"`
 }
 
 // Report is what one scan found on one machine.
@@ -191,10 +198,11 @@ func Scan(o Options) (*Report, error) {
 			}
 			a := get(f, p.User, home)
 			a.Running = true
-			a.Processes = append(a.Processes, Process{PID: p.PID, User: p.User, Exe: p.Exe})
+			a.Processes = append(a.Processes, Process{PID: p.PID, User: p.User, Exe: p.Exe, Modes: processModes(f.ID, p.Cmdline)})
 		}
 	}
 	for _, a := range agents {
+		a.Capabilities = capabilities(a, goos)
 		sort.Strings(a.Configs)
 		sort.Slice(a.Processes, func(i, j int) bool { return a.Processes[i].PID < a.Processes[j].PID })
 		sort.Slice(a.MCPServers, func(i, j int) bool {
@@ -339,6 +347,14 @@ type rawServer struct {
 
 func server(name, source, scope string, r rawServer) MCPServer {
 	s := MCPServer{Name: name, Source: source, Scope: scope, ArgsCount: len(r.Args)}
+	for _, raw := range r.Args {
+		var arg string
+		if json.Unmarshal(raw, &arg) == nil && filepath.IsAbs(arg) {
+			if fi, err := os.Stat(arg); err == nil && fi.IsDir() {
+				s.Dirs = append(s.Dirs, filepath.Clean(arg))
+			}
+		}
+	}
 	u := r.URL
 	if u == "" {
 		u = r.HTTPURL

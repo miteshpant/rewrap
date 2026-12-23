@@ -89,7 +89,7 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 		return
 	}
 	tw := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "\nAGENT\tUSER\tSTATE\tVERSION\tMCP SERVERS\t")
+	fmt.Fprintln(tw, "\nAGENT\tUSER\tSTATE\tVERSION\tAPPROVAL\tSHELL\tSANDBOX\tMCP SERVERS\t")
 	for _, a := range r.Agents {
 		state := "installed"
 		switch {
@@ -98,14 +98,28 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 		case a.Running:
 			state = "running (no config)"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t\n", a.Name, a.User, state, orDash(a.Version), len(a.MCPServers))
+		c := a.Capabilities
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t\n", a.Name, a.User, state, orDash(a.Version), c.Approval, c.Shell, c.Sandbox, len(a.MCPServers))
 	}
 	tw.Flush()
 	for _, a := range r.Agents {
-		if len(a.MCPServers) == 0 && len(a.Notes) == 0 {
+		c := a.Capabilities
+		if len(a.MCPServers) == 0 && len(a.Notes) == 0 && !c.Bypass() && len(c.ExtraDirs)+len(c.DenyRead)+len(c.Commands) == 0 {
 			continue
 		}
 		fmt.Fprintf(w, "\n%s (%s):\n", a.Name, a.User)
+		if c.Bypass() {
+			fmt.Fprintln(w, "  Acts without asking and without a sandbox (bypass)")
+		}
+		if len(c.ExtraDirs) > 0 {
+			fmt.Fprintf(w, "  Extra folders: %s\n", strings.Join(c.ExtraDirs, ", "))
+		}
+		if len(c.DenyRead) > 0 {
+			fmt.Fprintf(w, "  Told not to read: %s\n", strings.Join(c.DenyRead, ", "))
+		}
+		if len(c.Commands) > 0 {
+			fmt.Fprintf(w, "  Runs without asking: %s\n", strings.Join(c.Commands, ", "))
+		}
 		for _, s := range a.MCPServers {
 			target := s.Command
 			if s.Transport != "stdio" {

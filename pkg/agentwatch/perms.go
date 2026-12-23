@@ -1,0 +1,401 @@
+// SPDX-License-Identifier: FSL-1.1-ALv2
+
+package agentwatch
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// Capabilities is what an agent is configured to be able to do, in one
+// form for every family. Each field says how it was decided in Why.
+type Capabilities struct {
+	// Approval: ask (asks before acting), auto-edit (edits files without
+	// asking, asks for the rest), auto (acts without asking, inside a
+	// sandbox), bypass (acts without asking and without a sandbox), or
+	// unknown.
+	Approval string `json:"approval"`
+	// Shell: none, ask (runs commands after asking), some (some commands
+	// without asking), any (any command without asking), or unknown.
+	Shell string `json:"shell"`
+	// Network: allowed, restricted (blocked by its sandbox), or unknown.
+	Network string `json:"network"`
+	// Sandbox: none, read-only, workspace-write, or unknown.
+	Sandbox string `json:"sandbox"`
+	// Reads: user (whatever its user can read), or mcp (only through its
+	// MCP servers).
+	Reads string `json:"reads"`
+	// ExtraDirs are folders it is given beyond the project it starts in
+	// (Claude Code's additionalDirectories, Codex's writable_roots, the
+	// folders an MCP file server is given).
+	ExtraDirs []string `json:"extra_dirs,omitempty"`
+	// DenyRead are paths it is told not to read.
+	DenyRead []string `json:"deny_read,omitempty"`
+	// Commands are the commands it may run without asking: the command's
+	// name only, never its arguments.
+	Commands []string `json:"commands,omitempty"`
+	Why      []string `json:"why,omitempty"`
+}
+
+// Bypass reports whether the agent acts without asking and without a
+// sandbox.
+func (c Capabilities) Bypass() bool { return c.Approval == "bypass" }
+
+// Process modes, read from a running agent's command line (which is not
+// kept).
+const modeBypass = "bypass"
+
+var bypassFlags = map[string][]string{
+	"claude-code": {"--dangerously-skip-permissions", "--permission-mode bypassPermissions", "--permission-mode=bypassPermissions"},
+	"codex":       {"--dangerously-bypass-approvals-and-sandbox", "--yolo"},
+	"gemini-cli":  {"--yolo", "--approval-mode yolo", "--approval-mode=yolo"},
+	"cursor":      {"--force"},
+	"aider":       {"--yes-always"},
+}
+
+func processModes(family, cmdline string) []string {
+	for _, f := range bypassFlags[family] {
+		if strings.Contains(cmdline+" ", f+" ") {
+			return []string{modeBypass}
+		}
+	}
+	return nil
+}
+
+// capabilities works out an agent's capabilities from its family's
+// settings files and the modes of its running processes.
+func capabilities(a *Agent, goos string) Capabilities {
+	c := Capabilities{Approval: "unknown", Shell: "unknown", Network: "unknown", Sandbox: "unknown", Reads: "user"}
+	why := func(s string) { c.Why = append(c.Why, s) }
+	h := a.Home
+	switch a.Family {
+	case "claude-code":
+		c.Approval, c.Shell, c.Network, c.Sandbox = "ask", "ask", "allowed", "none"
+		why("Claude Code's defaults: asks before commands and edits, no sandbox")
+		var s claudeSettings
+		for _, p := range []string{filepath.Join(h, ".claude", "settings.json"), filepath.Join(h, ".claude", "settings.local.json")} {
+			if readJSON(p, &s) {
+				why("read " + p)
+			}
+		}
+		switch s.Permissions.DefaultMode {
+		case "bypassPermissions":
+			c.Approval, c.Shell = "bypass", "any"
+			why("defaultMode bypassPermissions")
+		case "acceptEdits":
+			c.Approval = "auto-edit"
+			why("defaultMode acceptEdits")
+		}
+		applyRules(&c, s.Permissions.Allow, s.Permissions.Deny, "Bash", "Read")
+		c.ExtraDirs = append(c.ExtraDirs, s.Permissions.AdditionalDirectories...)
+		if managedBypassOff(goos) && (c.Approval == "bypass" || hasMode(a, modeBypass)) {
+			why("bypass mode is turned off by the organization's managed settings")
+			if c.Approval == "bypass" {
+				c.Approval = "ask"
+			}
+			return finish(c, a, false)
+		}
+	case "codex":
+		t := tomlKeys(readFile(filepath.Join(h, ".codex", "config.toml")))
+		approval, sandbox := t["approval_policy"], t["sandbox_mode"]
+		if approval == "" {
+			approval = "on-request"
+		}
+		if sandbox == "" {
+			sandbox = "workspace-write"
+		}
+		why("approval_policy " + approval + ", sandbox_mode " + sandbox)
+		switch approval {
+		case "never", "on-failure":
+			c.Approval, c.Shell = "auto", "any"
+		default:
+			c.Approval, c.Shell = "ask", "ask"
+		}
+		switch sandbox {
+		case "danger-full-access":
+			c.Sandbox, c.Network = "none", "allowed"
+			if c.Approval == "auto" {
+				c.Approval = "bypass"
+			}
+		case "read-only":
+			c.Sandbox, c.Network = "read-only", "restricted"
+		default:
+			c.Sandbox, c.Network = "workspace-write", "restricted"
+			if t["sandbox_workspace_write.network_access"] == "true" {
+				c.Network = "allowed"
+				why("sandbox_workspace_write.network_access true")
+			}
+		}
+		c.ExtraDirs = append(c.ExtraDirs, tomlList(t["sandbox_workspace_write.writable_roots"])...)
+	case "gemini-cli":
+		c.Approval, c.Shell, c.Network, c.Sandbox = "ask", "ask", "allowed", "none"
+		why("Gemini CLI's defaults: asks before commands and edits, no sandbox")
+		var s geminiSettings
+		readJSON(filepath.Join(h, ".gemini", "settings.json"), &s)
+		sandbox, exclude, core := s.Sandbox, s.ExcludeTools, s.CoreTools
+		if s.Tools != nil {
+			if s.Tools.Sandbox != nil {
+				sandbox = s.Tools.Sandbox
+			}
+			exclude, core = append(exclude, s.Tools.Exclude...), append(core, s.Tools.Core...)
+		}
+		if b, ok := sandbox.(bool); (ok && b) || (sandbox != nil && !ok && sandbox != "") {
+			c.Sandbox, c.Network = "workspace-write", "restricted"
+			why("sandbox on")
+		}
+		for _, t := range exclude {
+			if strings.HasPrefix(t, "run_shell_command") || strings.HasPrefix(t, "ShellTool") {
+				c.Shell = "none"
+				why("the shell tool is excluded")
+			}
+		}
+		for _, t := range core {
+			if cmd, ok := ruleArg(t, "run_shell_command"); ok && c.Shell != "none" {
+				c.Commands = append(c.Commands, firstWord(cmd))
+			}
+		}
+	case "cursor":
+		c.Shell, c.Network, c.Sandbox = "ask", "allowed", "none"
+		why("Cursor's auto-run setting is kept in the app's own database, not read: approval unknown")
+		var s claudeSettings // the CLI's cli-config.json has the same permissions shape
+		if readJSON(filepath.Join(h, ".cursor", "cli-config.json"), &s) {
+			why("read " + filepath.Join(h, ".cursor", "cli-config.json"))
+		}
+		applyRules(&c, s.Permissions.Allow, s.Permissions.Deny, "Shell", "Read")
+	case "vscode-copilot":
+		c.Approval, c.Shell, c.Network, c.Sandbox = "ask", "ask", "allowed", "none"
+		why("VS Code's defaults: asks before running tools")
+		raw := map[string]json.RawMessage{}
+		readJSON(filepath.Join(vscodeUser(goos, h), "settings.json"), &raw)
+		for _, k := range []string{"chat.tools.autoApprove", "chat.tools.global.autoApprove"} {
+			if string(raw[k]) == "true" {
+				c.Approval, c.Shell = "bypass", "any"
+				why(k + " true: every tool runs without asking")
+			}
+		}
+		var term map[string]json.RawMessage
+		if json.Unmarshal(raw["chat.tools.terminal.autoApprove"], &term) == nil {
+			for cmd, v := range term {
+				if string(v) == "true" {
+					c.Commands = append(c.Commands, firstWord(strings.Trim(cmd, "/")))
+				}
+			}
+		}
+	case "claude-desktop":
+		c.Approval, c.Shell, c.Sandbox, c.Reads = "ask", "none", "none", "mcp"
+		why("Claude Desktop reaches files and commands only through its MCP servers, and asks before each tool")
+	case "aider":
+		c.Approval, c.Shell, c.Network, c.Sandbox = "ask", "ask", "allowed", "none"
+		why("Aider's defaults: asks before edits and commands")
+		if yamlTrue(readFile(filepath.Join(h, ".aider.conf.yml")), "yes-always") {
+			c.Approval, c.Shell = "bypass", "any"
+			why("yes-always: true")
+		}
+	case "windsurf", "continue":
+		c.Network, c.Sandbox = "allowed", "none"
+		why(a.Name + " keeps its approval settings in the app: approval unknown")
+	}
+	return finish(c, a, true)
+}
+
+func finish(c Capabilities, a *Agent, allowBypass bool) Capabilities {
+	if allowBypass && hasMode(a, modeBypass) && c.Approval != "bypass" {
+		c.Approval = "bypass"
+		if c.Shell != "none" {
+			c.Shell = "any"
+		}
+		c.Why = append(c.Why, "a running process was started in a bypass mode")
+	}
+	if c.Commands != nil && c.Shell == "ask" {
+		c.Shell = "some"
+	}
+	for _, s := range a.MCPServers {
+		c.ExtraDirs = append(c.ExtraDirs, s.Dirs...)
+	}
+	c.ExtraDirs, c.DenyRead, c.Commands = uniq(c.ExtraDirs), uniq(c.DenyRead), uniq(c.Commands)
+	return c
+}
+
+func hasMode(a *Agent, m string) bool {
+	for _, p := range a.Processes {
+		for _, x := range p.Modes {
+			if x == m {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type claudeSettings struct {
+	Permissions struct {
+		Allow                 []string `json:"allow"`
+		Deny                  []string `json:"deny"`
+		DefaultMode           string   `json:"defaultMode"`
+		AdditionalDirectories []string `json:"additionalDirectories"`
+	} `json:"permissions"`
+}
+
+type geminiSettings struct {
+	Sandbox      any      `json:"sandbox"`
+	ExcludeTools []string `json:"excludeTools"`
+	CoreTools    []string `json:"coreTools"`
+	Tools        *struct {
+		Sandbox any      `json:"sandbox"`
+		Exclude []string `json:"exclude"`
+		Core    []string `json:"core"`
+	} `json:"tools"`
+}
+
+// applyRules reads allow and deny rules of the form Tool or Tool(arg).
+func applyRules(c *Capabilities, allow, deny []string, shellTool, readTool string) {
+	for _, r := range allow {
+		if r == shellTool || r == shellTool+"(*)" || r == shellTool+"(**)" {
+			c.Shell = "any"
+			c.Why = append(c.Why, "allow rule "+r+": any command without asking")
+			continue
+		}
+		if arg, ok := ruleArg(r, shellTool); ok {
+			c.Commands = append(c.Commands, firstWord(arg))
+		}
+	}
+	for _, r := range deny {
+		if arg, ok := ruleArg(r, readTool); ok {
+			c.DenyRead = append(c.DenyRead, arg)
+		}
+		if r == shellTool {
+			c.Shell = "none"
+			c.Commands = nil
+		}
+	}
+}
+
+// ruleArg returns arg from "Tool(arg)".
+func ruleArg(rule, tool string) (string, bool) {
+	if !strings.HasPrefix(rule, tool+"(") || !strings.HasSuffix(rule, ")") {
+		return "", false
+	}
+	return rule[len(tool)+1 : len(rule)-1], true
+}
+
+// firstWord keeps a command's name: "npm test:*" is "npm", never its
+// arguments, which can hold secrets.
+func firstWord(cmd string) string {
+	cmd = strings.TrimSpace(cmd)
+	if i := strings.IndexAny(cmd, " :"); i >= 0 {
+		cmd = cmd[:i]
+	}
+	return cmd
+}
+
+func managedBypassOff(goos string) bool {
+	var paths []string
+	switch goos {
+	case "darwin":
+		paths = []string{"/Library/Application Support/ClaudeCode/managed-settings.json"}
+	case "windows":
+		paths = []string{`C:\ProgramData\ClaudeCode\managed-settings.json`}
+	default:
+		paths = []string{"/etc/claude-code/managed-settings.json"}
+	}
+	for _, p := range paths {
+		var s struct {
+			Permissions struct {
+				Disable string `json:"disableBypassPermissionsMode"`
+			} `json:"permissions"`
+		}
+		if readJSON(p, &s) && s.Permissions.Disable == "disable" {
+			return true
+		}
+	}
+	return false
+}
+
+func readFile(p string) []byte {
+	b, _ := os.ReadFile(p)
+	return b
+}
+
+func readJSON(p string, v any) bool {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return false
+	}
+	return json.Unmarshal(jsonc(b), v) == nil
+}
+
+var tomlLine = regexp.MustCompile(`^([A-Za-z0-9_.-]+)\s*=\s*(.*)$`)
+
+// tomlKeys reads top-level keys and keys of plain tables ("table.key")
+// from TOML, as strings, with quotes removed. Enough for Codex's settings.
+func tomlKeys(b []byte) map[string]string {
+	out := map[string]string{}
+	table := ""
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			table = strings.Trim(line, "[] ")
+			continue
+		}
+		m := tomlLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		k := m[1]
+		if table != "" {
+			k = table + "." + k
+		}
+		v := strings.TrimSpace(m[2])
+		if i := strings.Index(v, " #"); i >= 0 && !strings.HasPrefix(v, "[") {
+			v = strings.TrimSpace(v[:i])
+		}
+		if !strings.HasPrefix(v, "[") {
+			v = tomlString(v)
+		}
+		out[k] = v
+	}
+	return out
+}
+
+func tomlList(v string) []string {
+	v = strings.Trim(strings.TrimSpace(v), "[]")
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = tomlString(strings.TrimSpace(p)); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func yamlTrue(b []byte, key string) bool {
+	for _, line := range strings.Split(string(b), "\n") {
+		k, v, ok := strings.Cut(line, ":")
+		if ok && strings.TrimSpace(k) == key {
+			v = strings.ToLower(strings.Trim(strings.TrimSpace(v), `"'`))
+			return v == "true" || v == "yes"
+		}
+	}
+	return false
+}
+
+func uniq(s []string) []string {
+	if len(s) == 0 {
+		return nil
+	}
+	sort.Strings(s)
+	out := s[:1]
+	for _, x := range s[1:] {
+		if x != out[len(out)-1] && x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}

@@ -19,12 +19,14 @@ rewrap-agentwatch agents
 ```
 AI agents on dev-laptop-12: 3 found (2 running), 4 MCP servers. Read: /Users/ana.
 
-AGENT        USER  STATE      VERSION  MCP SERVERS
-Claude Code  ana   running    -        2
-Cursor       ana   running    1.4.2    1
-Codex        ana   installed  -        1
+AGENT        USER  STATE      VERSION  APPROVAL  SHELL  SANDBOX          MCP SERVERS
+Claude Code  ana   running    -        bypass    any    none             2
+Cursor       ana   running    1.4.2    unknown   ask    none             1
+Codex        ana   installed  -        ask       ask    workspace-write  1
 
 Claude Code (ana):
+  Acts without asking and without a sandbox (bypass)
+  Told not to read: ~/.ssh/**
   MCP github: stdio npx, env: GITHUB_TOKEN
   MCP db in /work/payments: http mcp.internal.example:8443
 ...
@@ -51,6 +53,42 @@ given.
 
 `rewrap-agentwatch agents --families` prints this list. Paths follow each
 operating system's layout (macOS, Linux and Windows).
+
+## What each agent may do
+
+Every agent family keeps its permissions in its own format. Agentwatch reads
+them into one set of **capabilities**, so agents can be compared and
+checked by policy:
+
+| Capability | Values |
+| --- | --- |
+| `approval` | `ask` (asks before acting), `auto-edit` (edits without asking), `auto` (acts without asking, inside a sandbox), `bypass` (acts without asking and without a sandbox), `unknown` |
+| `shell` | `none`, `ask`, `some` (some commands without asking), `any`, `unknown` |
+| `network` | `allowed`, `restricted` (blocked by its sandbox), `unknown` |
+| `sandbox` | `none`, `read-only`, `workspace-write`, `unknown` |
+| `reads` | `user` (whatever its user can read), `mcp` (only through its MCP servers) |
+| `extra_dirs` | folders it is given beyond its project: Claude Code's `additionalDirectories`, Codex's `writable_roots`, the folders an MCP file server is given |
+| `deny_read` | paths it is told not to read |
+| `commands` | commands it may run without asking (the command's name only) |
+
+Each agent's `why` list says how every value was decided. What is read:
+
+| Agent | Settings |
+| --- | --- |
+| Claude Code | `~/.claude/settings.json` and `settings.local.json` (`permissions.defaultMode`, `allow`, `deny`, `additionalDirectories`); the organization's managed settings, which can turn bypass mode off |
+| Codex | `~/.codex/config.toml` (`approval_policy`, `sandbox_mode`, `[sandbox_workspace_write]`) |
+| Gemini CLI | `~/.gemini/settings.json` (sandbox, excluded and core tools) |
+| Cursor | `~/.cursor/cli-config.json` (`permissions`); the editor's auto-run setting is kept in its own database and shows as `unknown` |
+| VS Code with Copilot | `chat.tools.autoApprove` and `chat.tools.terminal.autoApprove` in settings |
+| Aider | `yes-always` in `~/.aider.conf.yml` |
+| Claude Desktop | reaches files and commands only through its MCP servers |
+| Windsurf, Continue | approval settings live in the app: `unknown` |
+
+A **running** agent started in a bypass mode (`claude
+--dangerously-skip-permissions`, `codex --yolo`, `gemini --yolo`,
+`cursor-agent --force`, `aider --yes-always`) shows as `bypass` even when
+its settings say otherwise. The flag is recognized and the command line is
+then dropped.
 
 ## What it reads, and what it never keeps
 

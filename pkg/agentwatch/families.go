@@ -92,10 +92,11 @@ var Families = []Family{
 	},
 	{
 		ID: "cursor", Name: "Cursor", Vendor: "Anysphere",
-		exes: []string{"cursor"}, args: []string{"Cursor.app/Contents/MacOS/Cursor"},
+		exes: []string{"cursor", "cursor-agent"}, args: []string{"Cursor.app/Contents/MacOS/Cursor"},
 		configs: func(goos, home string) []configSpec {
 			specs := []configSpec{
 				{path: filepath.Join(home, ".cursor", "mcp.json"), kind: kindMCPServers},
+				{path: filepath.Join(home, ".cursor", "cli-config.json"), kind: kindPresence},
 				{path: filepath.Join(home, ".cursor"), kind: kindPresence},
 			}
 			if goos == "darwin" {

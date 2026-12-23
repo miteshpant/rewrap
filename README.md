@@ -333,7 +333,10 @@ rewrap-agentwatch agents --families
 
 It lists each agent with its user, whether it runs, its version and the MCP
 servers it starts (with the names of the environment variables they get,
-never the values). The same command is `rewrap agents`.
+never the values), and what it may do: whether it asks before acting or
+runs in a bypass mode, whether it can run shell commands, its sandbox, and
+the extra folders it is given ([details](docs/agentwatch.md#what-each-agent-may-do)).
+The same command is `rewrap agents`.
 
 ### In the web UI
 
