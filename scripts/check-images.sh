@@ -20,7 +20,10 @@ for t in "${targets[@]}"; do
   got=$(docker export "$id" | tar -t | sed -n 's#^usr/local/bin/\(..*\)$#\1#p' | sort | tr '\n' ' ' | sed 's/ $//')
   docker rm -f "$id" >/dev/null
   [ "$got" = "$want" ] || fail "$t image: /usr/local/bin holds \"$got\", want \"$want\""
-  out=$(docker run --rm "$tag" version 2>&1 | head -1)
+  # Read all of it, then keep the first line: "| head -1" can kill docker
+  # with SIGPIPE, which pipefail turns into a failure (exit 141).
+  out=$(docker run --rm "$tag" version 2>&1)
+  out=${out%%$'\n'*}
   case "$out" in *v0.0.0-check*) ;; *) fail "$t image: version printed \"$out\"" ;; esac
   if [ "$t" = scanner ]; then
     refused=$(docker run --rm "$tag" migrate /work 2>&1 || true)
