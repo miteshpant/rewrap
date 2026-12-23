@@ -10,6 +10,17 @@ All notable changes to Rewrap. Dates are release dates.
   version, and the MCP servers they start. Read-only, and it keeps metadata
   only: no command-line arguments, environment values or prompts. Also
   `rewrap agents`. See [docs/agentwatch.md](docs/agentwatch.md).
+  It also shows what each agent may do (approval and bypass modes, shell,
+  sandbox, extra folders), which keys and credential files it can reach
+  (with `--with scan.json`), credentials in plain text in agent configs (by
+  name only), who owns it (`--people`, `--config plan.json`), and checks it
+  against a policy (`--policy`, `--fail-on`). With `--logs` (opt-in) it
+  reads Claude Code's and Codex's own logs for keys they touched.
+- **AI agents in the control plane:** `rewrap-agent` reports them when
+  `agentwatch` is enabled in `agent.json`; the new AI agents page shows
+  them by owner under one organization-wide policy, every new violation is
+  an audit event for the SIEM, tickets are filed per owner, and
+  `/api/v1/ee/agentwatch/export` exports the inventory.
 
 - **Test everything on your own Mac:** [docs/local-testing.md](docs/local-testing.md)
   walks through the command line, the web UI with an agent, tickets in a

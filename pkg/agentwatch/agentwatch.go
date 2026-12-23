@@ -796,3 +796,24 @@ func uniqSecrets(s []Secret) []Secret {
 	}
 	return out
 }
+
+// Reassess applies a policy, people and systems to a report made
+// elsewhere (the control plane does, with its own policy and directory):
+// an owner the machine did not know is filled in, and the violations are
+// worked out again. Everything else stays as the machine reported it.
+func (r *Report) Reassess(p Policy, people []Person, systems []System) {
+	r.Policy = p.Name
+	for i := range r.Agents {
+		a := &r.Agents[i]
+		o := owner(a, r.Host, people, systems)
+		if a.Owner.Person == "" {
+			a.Owner.Person, a.Owner.Name = o.Person, o.Name
+		}
+		if o.System != "" {
+			a.Owner.System, a.Owner.SystemName, a.Owner.SystemOwner, a.Owner.Team = o.System, o.SystemName, o.SystemOwner, o.Team
+		}
+		a.Owner.Why = uniq(append(a.Owner.Why, o.Why...))
+		a.Owner.Known = a.Owner.Person != "" || a.Owner.SystemOwner != "" || a.Owner.Team != ""
+		a.Violations = p.Check(a, r.Host)
+	}
+}

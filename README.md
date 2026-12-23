@@ -357,6 +357,14 @@ Claude Code's and Codex's own session logs and reports each key or
 credential file they actually touched, without keeping commands or content.
 The same command is `rewrap agents`.
 
+In the control plane, `rewrap-agent` reports every machine's agents
+(`"agentwatch": {"enabled": true}` in `agent.json`) to an **AI agents**
+page: agents by owner, one organization-wide policy, an audit event for
+every new violation (so your SIEM sees it), one ticket per owner in Jira or
+ServiceNow, and a JSON export ([details](docs/agentwatch.md#in-the-control-plane)).
+
+![The AI agents page in the control plane](docs/assets/ai-agents.png)
+
 ### In the web UI
 
 The control plane works the same whichever programs you use: it shows what

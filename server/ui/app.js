@@ -757,6 +757,81 @@ views.trends = async function trends(v) {
   ], t.systems, 'No applications yet. Import owners on the Plan page to see each application\'s trend.'));
 };
 
+// ---------------------------------------------------------------- AI agents
+
+views['ai-agents'] = async function aiAgents(v) {
+  const [d, pol] = await Promise.all([api('GET', '/api/v1/ee/agentwatch'), api('GET', '/api/v1/ee/agentwatch/policy')]);
+  const t = d.totals || {};
+  const sevPill = s => s ? pill(s, 'c-' + s) : h('span', { class: 'muted' }, 'ok');
+  const ticketBtn = (label, apply) => h('button', { class: 'btn' + (apply ? ' primary' : ''), onclick: async () => {
+    try {
+      const r = await api('POST', '/api/v1/ee/agentwatch/tickets' + (apply ? '?apply=true' : ''));
+      const counts = {}; for (const a of r.actions) counts[a.kind] = (counts[a.kind] || 0) + 1;
+      const what = Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', ') || 'nothing to do';
+      toast((apply ? 'Tickets: ' : 'Preview: ') + what + (r.error ? ' (' + r.error + ')' : ''));
+    } catch (e) { toast(e.message); }
+  } }, label);
+  v.append(h('div', { class: 'head' },
+    h('div', {}, h('h1', {}, 'AI agents'), h('div', { class: 'muted' }, 'AI coding agents on your machines: what they may do, which keys they can reach, who owns them, and whether policy ', h('strong', {}, d.policy || pol.name || 'baseline'), ' allows it.')),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn', onclick: () => download('/api/v1/ee/agentwatch?format=csv', 'ai-agents.csv') }, 'CSV'),
+      h('button', { class: 'btn', onclick: () => download('/api/v1/ee/agentwatch/export', 'ai-agents.json') }, 'Export JSON'),
+      can('operator') && hasExt('planning') ? ticketBtn('Preview tickets', false) : null,
+      can('admin') && hasExt('planning') ? ticketBtn('File tickets', true) : null)));
+  if (!d.agents.length) {
+    v.append(h('div', { class: 'card empty' },
+      h('p', {}, 'No AI agent reports yet. Turn on agentwatch in an agent\'s agent.json and it reports every 6 hours:'),
+      h('pre', { class: 'mono' }, '"agentwatch": {"enabled": true}'),
+      h('p', {}, 'Or run rewrap-agentwatch on a machine and upload its report with an operator token:'),
+      h('pre', { class: 'mono' }, 'rewrap-agentwatch agents --format json -o agents.json\ncurl -H "Authorization: Bearer $TOKEN" --data-binary @agents.json ' + location.origin + '/api/v1/ee/agentwatch/reports')));
+  } else {
+    v.append(h('div', { class: 'tiles' },
+      h('div', { class: 'card tile' }, h('strong', {}, String(t.agents || 0)), h('div', { class: 'muted' }, `agents on ${plural(t.machines || 0, 'machine')}`), h('div', {}, `${t.running || 0} running, ${t.mcp_servers || 0} MCP servers`)),
+      h('div', { class: 'card tile' }, h('strong', { class: t.bypass ? 'c-critical' : 'c-none' }, String(t.bypass || 0)), h('div', { class: 'muted' }, 'act without asking (bypass)')),
+      h('div', { class: 'card tile' }, h('strong', { class: t.reach_secrets ? 'c-high' : 'c-none' }, String(t.reach_secrets || 0)), h('div', { class: 'muted' }, 'can read keys or credentials')),
+      h('div', { class: 'card tile' }, h('strong', { class: t.plaintext_credentials ? 'c-high' : 'c-none' }, String(t.plaintext_credentials || 0)), h('div', { class: 'muted' }, 'credentials in plain text')),
+      h('div', { class: 'card tile' }, h('strong', { class: t.unowned ? 'c-medium' : 'c-none' }, String(t.unowned || 0)), h('div', { class: 'muted' }, 'without an owner')),
+      h('div', { class: 'card tile' }, h('strong', { class: t.violations_critical ? 'c-critical' : t.violations_high ? 'c-high' : 'c-none' }, String((t.violations_critical || 0) + (t.violations_high || 0))), h('div', { class: 'muted' }, 'critical and high violations'))));
+    v.append(h('h2', {}, 'By owner'), table([
+      { label: 'Owner', render: o => o.owner === 'unowned' ? h('span', { class: 'c-medium' }, 'unowned') : h('strong', {}, o.owner) },
+      { label: 'Agents', num: true, render: o => o.agents },
+      { label: 'Violations', num: true, render: o => o.violations },
+      { label: 'Worst', render: o => sevPill(o.worst) },
+    ], d.by_owner, ''));
+    const q = h('input', { type: 'search', placeholder: 'Filter by machine, user, owner or agent', 'aria-label': 'Filter agents' });
+    const box = h('div');
+    const draw = () => {
+      const s = q.value.toLowerCase();
+      const rows = d.agents.filter(r => !s || [r.host, r.agent.user, r.owner_label, r.agent.name, r.agent.owner.system_name || ''].join(' ').toLowerCase().includes(s));
+      box.replaceChildren(table([
+        { label: 'Worst', render: r => sevPill(r.worst) },
+        { label: 'Agent', render: r => [h('strong', {}, r.agent.name), h('div', { class: 'muted' }, [r.agent.version, r.agent.running ? 'running' : 'installed'].filter(Boolean).join(' · '))] },
+        { label: 'Machine', render: r => [r.host, h('div', { class: 'muted' }, 'account ' + r.agent.user + ' · ' + ago(r.received))] },
+        { label: 'Owner', render: r => [r.owner_label === 'unowned' ? h('span', { class: 'c-medium' }, 'unowned') : r.owner_label, r.agent.owner.system_name ? h('div', { class: 'muted' }, r.agent.owner.system_name) : null] },
+        { label: 'May', render: r => { const c = r.agent.capabilities; return [c.approval === 'bypass' ? pill('bypass', 'c-critical') : h('span', {}, c.approval), h('div', { class: 'muted' }, `shell ${c.shell} · sandbox ${c.sandbox}`)]; } },
+        { label: 'MCP', num: true, render: r => (r.agent.mcp_servers || []).length },
+        { label: 'Keys in reach', num: true, render: r => { const n = (r.agent.reach || []).length; return n ? h('span', { class: 'c-high', title: r.agent.reach.map(x => `${x.path} (${x.kind}${x.unencrypted ? ', unencrypted' : ''})`).join('\n') }, String(n)) : '0'; } },
+        { label: 'Violations', render: r => (r.agent.violations || []).length ? h('ul', { class: 'plain' }, r.agent.violations.map(x => h('li', {}, pill(x.severity, 'c-' + x.severity), ' ', x.message))) : h('span', { class: 'muted' }, 'none') },
+      ], rows, 'No agent matches.'));
+    };
+    q.oninput = draw; draw();
+    v.append(h('h2', {}, 'Agents'), q, box);
+  }
+  v.append(h('h2', {}, 'Policy'));
+  if (can('admin')) {
+    const ta = h('textarea', { id: 'awpolicy', class: 'mono', spellcheck: 'false' });
+    ta.value = JSON.stringify(pol, null, 2);
+    v.append(h('form', { class: 'card', onsubmit: async e => {
+      e.preventDefault();
+      let body; try { body = JSON.parse(ta.value); } catch (err) { toast('Invalid JSON: ' + err.message); return; }
+      try { await api('PUT', '/api/v1/ee/agentwatch/policy', body); toast('Policy saved'); route(); } catch (err) { toast(err.message); }
+    } }, h('label', { for: 'awpolicy' }, 'The organization\'s policy for AI agents. Every field is optional: allowed_families, min_versions, bypass, secrets_in_reach, forbidden_paths, allowed_mcp, no_shell_hosts, plaintext_credentials, secrets_touched, require_owner (docs/agentwatch.md). It applies to every report, including those already received.'), ta,
+      h('button', { class: 'btn primary', type: 'submit', style: 'margin-top:10px' }, 'Save policy')));
+  } else {
+    v.append(h('pre', { class: 'card mono' }, JSON.stringify(pol, null, 2)));
+  }
+};
+
 // ---------------------------------------------------------------- setup wizard
 
 // The first-run guide: name the organization, choose what to scan, connect an
@@ -1029,7 +1104,7 @@ async function route(quiet) {
   // would redraw whichever page is open, resetting its filters and search.
   clearTimeout(timer);
   const name = (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'overview';
-  const needs = { compliance: 'compliance', plan: 'planning', trends: 'planning', users: 'users', tokens: 'users' }[name];
+  const needs = { compliance: 'compliance', plan: 'planning', trends: 'planning', users: 'users', tokens: 'users', 'ai-agents': 'agentwatch' }[name];
   if (needs && !hasExt(needs)) { location.hash = '#/'; return; }
   const fn = views[name] || views.overview;
   document.querySelectorAll('.side a').forEach(a => a.classList.toggle('active', a.dataset.route === name));

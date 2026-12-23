@@ -126,6 +126,17 @@ func (c *TicketsConfig) tracker(cr creds) (tickets.Tracker, error) {
 	}
 }
 
+// TicketTracker returns the ticket system configured for the plan (in the
+// team configuration or from the browser), so other features can file
+// tickets in the same place.
+func (x *Extension) TicketTracker() (tickets.Tracker, error) {
+	tc, cr, _, err := x.effectiveTickets()
+	if err != nil {
+		return nil, err
+	}
+	return tc.tracker(cr)
+}
+
 var syncMu sync.Mutex // one sync at a time
 
 // SyncTickets brings the tracker in line with the current plan.

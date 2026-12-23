@@ -251,6 +251,56 @@ council before turning this on across an organization, and tell people it
 is on. The policy rule `secrets_touched` (default `forbid`) turns each
 agent with such records into a high violation.
 
+## In the control plane
+
+![The AI agents page: tiles, owners and every agent with its violations](assets/ai-agents.png)
+
+`rewrap-server` collects reports from every machine and shows them on the
+**AI agents** page: totals, agents by owner (worst first), and each agent
+with what it may do, the keys in its reach and its violations.
+
+**Getting reports in**, either way:
+
+- `rewrap-agent` with agentwatch turned on in its `agent.json` reports every
+  6 hours (turning it on is the consent; logs stay off unless `logs` is
+  set too):
+
+  ```json
+  "agentwatch": {"enabled": true, "interval": "6h", "logs": false}
+  ```
+
+- Or run `rewrap-agentwatch` and upload its report with an operator token:
+
+  ```bash
+  rewrap-agentwatch agents --format json -o agents.json
+  curl -H "Authorization: Bearer $REWRAP_TOKEN" --data-binary @agents.json https://rewrap.example.com/api/v1/ee/agentwatch/reports
+  ```
+
+**One policy for everyone:** an administrator sets the organization's
+policy on the page (or `PUT /api/v1/ee/agentwatch/policy`). It applies to
+every report, including those already received. Owners the machine did not
+know come from the planning file's systems (`host:` patterns) and from the
+single sign-on and SCIM directory (an OS account matches the part of a
+person's email before the @).
+
+**Alerts, tickets and export:**
+
+| What | How |
+| --- | --- |
+| SIEM | every new violation of medium or above is an audit event (`agentwatch.violation`), forwarded with the rest of the audit log |
+| Tickets | **File tickets** opens one ticket per owner in the plan's Jira or ServiceNow, updates it when violations change and closes it when none remain (**Preview tickets** shows what would happen) |
+| CSV | one row per agent per machine |
+| Export | `GET /api/v1/ee/agentwatch/export`: the inventory as JSON (`rewrap.agentwatch.export/v1`) for AI-security platforms and data lakes, metadata only |
+
+| Route | Role |
+| --- | --- |
+| `POST /api/v1/agent/agentwatch` | agent token |
+| `POST /api/v1/ee/agentwatch/reports` | operator |
+| `GET /api/v1/ee/agentwatch` (`?format=csv`), `GET /api/v1/ee/agentwatch/export` | viewer |
+| `GET /api/v1/ee/agentwatch/policy` / `PUT` | viewer / admin |
+| `POST /api/v1/ee/agentwatch/tickets` (`?apply=true` files them) | operator to preview, admin to file |
+| `DELETE /api/v1/ee/agentwatch/reports/{id}` | admin |
+
 ## What it reads, and what it never keeps
 
 It reads the configuration files above and the process list (`ps`, or

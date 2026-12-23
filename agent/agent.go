@@ -85,6 +85,8 @@ type Config struct {
 	// InsecureHTTP allows a plain-HTTP server URL (the agent token would be
 	// sent in cleartext). Loopback addresses are always allowed.
 	InsecureHTTP bool `json:"insecure_http,omitempty"`
+	// AgentWatch reports the AI agents on this machine (off by default).
+	AgentWatch *AgentWatchConfig `json:"agentwatch,omitempty"`
 }
 
 // LoadConfig reads a JSON config file.
@@ -149,6 +151,8 @@ type Agent struct {
 	interval time.Duration
 	http     *http.Client
 	Log      *slog.Logger
+
+	watchState *watchState
 }
 
 // New validates the configuration.
@@ -198,7 +202,11 @@ func newWithToken(cfg Config, tok, version string) (*Agent, error) {
 			return nil, fmt.Errorf("agent: poll_interval: %w", err)
 		}
 	}
-	return &Agent{cfg: cfg, token: tok, version: version, interval: interval,
+	ws, err := parseWatch(cfg.AgentWatch)
+	if err != nil {
+		return nil, err
+	}
+	return &Agent{cfg: cfg, token: tok, version: version, interval: interval, watchState: ws,
 		http: &http.Client{Timeout: 5 * time.Minute}, Log: slog.New(slog.DiscardHandler)}, nil
 }
 
@@ -245,6 +253,9 @@ func (a *Agent) RunOnce(ctx context.Context) (bool, error) {
 		Version: a.version, Hostname: host, Sources: a.reportedSources(), CanMigrate: a.cfg.AllowMigrate,
 	}, nil); err != nil {
 		return false, err
+	}
+	if err := a.watch(ctx, time.Now()); err != nil {
+		a.Log.Warn("agentwatch failed", "err", err)
 	}
 	var job api.Job
 	if err := a.call(ctx, "POST", "/api/v1/agent/jobs/claim", nil, &job); err != nil {

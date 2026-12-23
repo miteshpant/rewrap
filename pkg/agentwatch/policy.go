@@ -3,6 +3,7 @@
 package agentwatch
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -59,24 +60,35 @@ type Violation struct {
 // Baseline is the built-in policy: no bypass mode, no agent that can
 // reach an unencrypted key, no plain-text credentials in agent configs,
 // and an owner for every agent.
-func Baseline() Policy { return Policy{Name: "baseline"} }
+func Baseline() Policy {
+	yes := true
+	return Policy{Name: "baseline", Bypass: "forbid", SecretsInReach: "unencrypted", PlaintextCredentials: "forbid", SecretsTouched: "forbid", RequireOwner: &yes}
+}
 
 // LoadPolicy reads a policy file. Unknown fields are refused, so a typo
 // does not silently turn a rule off.
 func LoadPolicy(path string) (Policy, error) {
-	f, err := os.Open(path)
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return Policy{}, err
 	}
-	defer f.Close()
-	dec := json.NewDecoder(f)
+	p, err := ParsePolicy(b, path)
+	if err != nil {
+		return Policy{}, fmt.Errorf("%s: %v", path, err)
+	}
+	return p, nil
+}
+
+// ParsePolicy reads a policy; name is used when it names none.
+func ParsePolicy(b []byte, name string) (Policy, error) {
+	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	var p Policy
 	if err := dec.Decode(&p); err != nil {
-		return Policy{}, fmt.Errorf("%s: %v", path, err)
+		return Policy{}, err
 	}
 	if p.Name == "" {
-		p.Name = path
+		p.Name = name
 	}
 	for k, v := range map[string][]string{
 		"bypass":                {p.Bypass, "", "forbid", "allow"},
@@ -85,12 +97,12 @@ func LoadPolicy(path string) (Policy, error) {
 		"secrets_touched":       {p.SecretsTouched, "", "forbid", "allow"},
 	} {
 		if !contains(v[1:], v[0]) {
-			return Policy{}, fmt.Errorf("%s: %s must be one of %s", path, k, strings.Join(v[2:], ", "))
+			return Policy{}, fmt.Errorf("%s must be one of %s", k, strings.Join(v[2:], ", "))
 		}
 	}
 	for _, f := range p.AllowedFamilies {
 		if _, ok := FamilyByID(f); !ok {
-			return Policy{}, fmt.Errorf("%s: unknown agent family %q (rewrap-agentwatch agents --families lists them)", path, f)
+			return Policy{}, fmt.Errorf("unknown agent family %q (rewrap-agentwatch agents --families lists them)", f)
 		}
 	}
 	return p, nil
