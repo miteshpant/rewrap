@@ -4,6 +4,16 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+## v0.8.5
+
+The crypto-agility drill: "if this algorithm were broken or banned
+tomorrow, what would have to change, who owns it, in what order, and how
+long?", answered from the inventory without changing anything, then
+rehearsed for real on staging. Also a guide and a one-command lab for
+testing everything on your own Mac. (There is no v0.8.4.)
+
+### Added
+
 - **Crypto-agility drill** ([docs/drill.md](docs/drill.md)): "if this
   algorithm were broken or banned tomorrow, what would have to change, who
   owns it, in what order, and how long?", answered from the inventory and
@@ -34,6 +44,8 @@ All notable changes to Rewrap. Dates are release dates.
 - docs/drill.md opens with a 15-minute first drill on sample data, run in CI
   exactly as written (`scripts/test-drill-docs.sh`), a sample board report
   (`docs/drill-report.html`) and screenshots.
+
+### Testing and demos
 
 - **Test everything on your own Mac:** [docs/local-testing.md](docs/local-testing.md)
   walks through the command line, the web UI with an agent, tickets in a
