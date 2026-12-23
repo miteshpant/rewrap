@@ -3,12 +3,14 @@ rewrap age keygen -classical
 rewrap age keygen -o
 rewrap agents
 rewrap agents -config
+rewrap agents -fail-on
 rewrap agents -families
 rewrap agents -format
 rewrap agents -home
 rewrap agents -no-processes
 rewrap agents -o
 rewrap agents -people
+rewrap agents -policy
 rewrap agents -with
 rewrap assign
 rewrap assign -agents

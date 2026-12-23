@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: FSL-1.1-ALv2
+
+package agentwatch
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+)
+
+// Policy says which agents and settings are allowed. Every field is
+// optional; Baseline is used when no policy is given.
+type Policy struct {
+	Name string `json:"name,omitempty"`
+	// AllowedFamilies lists the agent families allowed (empty: any).
+	AllowedFamilies []string `json:"allowed_families,omitempty"`
+	// MinVersions are the oldest allowed version per family.
+	MinVersions map[string]string `json:"min_versions,omitempty"`
+	// Bypass: "forbid" (default) or "allow" acting without asking and
+	// without a sandbox.
+	Bypass string `json:"bypass,omitempty"`
+	// SecretsInReach: "unencrypted" (default: an agent may not reach an
+	// unencrypted key), "any" (no key or credential file), or "off".
+	SecretsInReach string `json:"secrets_in_reach,omitempty"`
+	// ForbiddenPaths are paths no agent may reach, as deny-read patterns
+	// (~/.ssh/**, /srv/keys/**). An agent that can read a secret under one,
+	// or is given a folder under one, violates it.
+	ForbiddenPaths []string `json:"forbidden_paths,omitempty"`
+	// AllowedMCP, when set, lists the MCP servers allowed: by name, by
+	// command (npx, uvx, /usr/local/bin/mcp-files) or by host. Any other
+	// is an unvetted MCP server.
+	AllowedMCP *struct {
+		Names    []string `json:"names,omitempty"`
+		Commands []string `json:"commands,omitempty"`
+		Hosts    []string `json:"hosts,omitempty"`
+	} `json:"allowed_mcp,omitempty"`
+	// NoShellHosts are machines (globs) where no agent may run shell
+	// commands without asking: build servers, production jump hosts.
+	NoShellHosts []string `json:"no_shell_hosts,omitempty"`
+	// PlaintextCredentials: "forbid" (default) or "allow".
+	PlaintextCredentials string `json:"plaintext_credentials,omitempty"`
+	// RequireOwner: true (default) reports unowned agents.
+	RequireOwner *bool `json:"require_owner,omitempty"`
+}
+
+// Violation is one way an agent breaks the policy.
+type Violation struct {
+	Rule     string `json:"rule"`
+	Severity string `json:"severity"` // low, medium, high, critical
+	Message  string `json:"message"`
+}
+
+// Baseline is the built-in policy: no bypass mode, no agent that can
+// reach an unencrypted key, no plain-text credentials in agent configs,
+// and an owner for every agent.
+func Baseline() Policy { return Policy{Name: "baseline"} }
+
+// LoadPolicy reads a policy file. Unknown fields are refused, so a typo
+// does not silently turn a rule off.
+func LoadPolicy(path string) (Policy, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return Policy{}, err
+	}
+	defer f.Close()
+	dec := json.NewDecoder(f)
+	dec.DisallowUnknownFields()
+	var p Policy
+	if err := dec.Decode(&p); err != nil {
+		return Policy{}, fmt.Errorf("%s: %v", path, err)
+	}
+	if p.Name == "" {
+		p.Name = path
+	}
+	for k, v := range map[string][]string{
+		"bypass":                {p.Bypass, "", "forbid", "allow"},
+		"secrets_in_reach":      {p.SecretsInReach, "", "unencrypted", "any", "off"},
+		"plaintext_credentials": {p.PlaintextCredentials, "", "forbid", "allow"},
+	} {
+		if !contains(v[1:], v[0]) {
+			return Policy{}, fmt.Errorf("%s: %s must be one of %s", path, k, strings.Join(v[2:], ", "))
+		}
+	}
+	for _, f := range p.AllowedFamilies {
+		if _, ok := FamilyByID(f); !ok {
+			return Policy{}, fmt.Errorf("%s: unknown agent family %q (rewrap-agentwatch agents --families lists them)", path, f)
+		}
+	}
+	return p, nil
+}
+
+// Severities, lowest first.
+var Severities = []string{"low", "medium", "high", "critical"}
+
+// SeverityAtLeast reports whether s is at or above min.
+func SeverityAtLeast(s, min string) bool {
+	return sevRank(s) >= sevRank(min)
+}
+
+func sevRank(s string) int {
+	for i, x := range Severities {
+		if x == s {
+			return i
+		}
+	}
+	return -1
+}
+
+// Check returns an agent's violations, most severe first.
+func (p Policy) Check(a *Agent, host string) []Violation {
+	var v []Violation
+	add := func(rule, sev, msg string, args ...any) {
+		v = append(v, Violation{Rule: rule, Severity: sev, Message: fmt.Sprintf(msg, args...)})
+	}
+	c := a.Capabilities
+	if len(p.AllowedFamilies) > 0 && !contains(p.AllowedFamilies, a.Family) {
+		add("allowed-families", "medium", "%s is not an allowed agent", a.Name)
+	}
+	if min := p.MinVersions[a.Family]; min != "" && a.Version != "" && versionLess(a.Version, min) {
+		add("min-versions", "medium", "%s %s is older than %s", a.Name, a.Version, min)
+	}
+	if p.Bypass != "allow" && c.Bypass() {
+		sev := "high"
+		if len(a.Reach) > 0 {
+			sev = "critical"
+		}
+		add("bypass", sev, "%s acts without asking and without a sandbox", a.Name)
+	}
+	switch p.SecretsInReach {
+	case "", "unencrypted":
+		n := 0
+		for _, r := range a.Reach {
+			if r.Unencrypted {
+				n++
+			}
+		}
+		if n > 0 {
+			add("secrets-in-reach", "high", "%s can read %s", a.Name, countOf(n, "unencrypted key"))
+		}
+	case "any":
+		if len(a.Reach) > 0 {
+			add("secrets-in-reach", "high", "%s can read %s", a.Name, countOf(len(a.Reach), "key or credential file"))
+		}
+	}
+	for _, fp := range p.ForbiddenPaths {
+		hit := ""
+		for _, r := range a.Reach {
+			if denied(r.Path, []string{fp}, a.Home) {
+				hit = r.Path
+				break
+			}
+		}
+		for _, d := range c.ExtraDirs {
+			if hit == "" && denied(d, []string{fp}, a.Home) {
+				hit = d
+			}
+		}
+		if hit != "" {
+			add("forbidden-paths", "high", "%s can reach %s, under forbidden path %s", a.Name, hit, fp)
+		}
+	}
+	if m := p.AllowedMCP; m != nil {
+		for _, s := range a.MCPServers {
+			if contains(m.Names, s.Name) || (s.Command != "" && contains(m.Commands, s.Command)) || (s.Host != "" && contains(m.Hosts, s.Host)) {
+				continue
+			}
+			target := s.Command
+			if target == "" {
+				target = s.Host
+			}
+			add("allowed-mcp", "medium", "MCP server %s (%s) is not on the allowed list", s.Name, target)
+		}
+	}
+	for _, h := range p.NoShellHosts {
+		if globMatch(strings.ToLower(h), strings.ToLower(host)) && (c.Shell == "any" || c.Shell == "some") {
+			add("no-shell-hosts", "high", "%s runs shell commands without asking on %s", a.Name, host)
+		}
+	}
+	if p.PlaintextCredentials != "allow" && len(a.Credentials) > 0 {
+		var keys []string
+		for _, x := range a.Credentials {
+			keys = append(keys, x.Key)
+		}
+		add("plaintext-credentials", "high", "%s has %s in plain text in its configuration: %s", a.Name, countOf(len(keys), "credential"), strings.Join(uniq(keys), ", "))
+	}
+	if (p.RequireOwner == nil || *p.RequireOwner) && !a.Owner.Known {
+		add("require-owner", "low", "%s on account %s has no known owner", a.Name, a.User)
+	}
+	sort.SliceStable(v, func(i, j int) bool { return sevRank(v[i].Severity) > sevRank(v[j].Severity) })
+	return v
+}
+
+func countOf(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	if strings.HasSuffix(what, "key or credential file") {
+		return fmt.Sprintf("%d keys or credential files", n)
+	}
+	return fmt.Sprintf("%d %ss", n, what)
+}

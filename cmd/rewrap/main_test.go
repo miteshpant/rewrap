@@ -1020,3 +1020,24 @@ func TestAgentsCommand(t *testing.T) {
 		t.Fatalf("bad format accepted: %+v", r)
 	}
 }
+
+func TestAgentsPolicyGate(t *testing.T) {
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, ".claude"), 0o700)
+	os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(`{"permissions":{"defaultMode":"bypassPermissions"}}`), 0o600)
+	r := cli(t, "", "agents", "--no-processes", "--home", "ana="+home, "--fail-on", "high")
+	if r.code != 3 || !strings.Contains(r.stdout, "[HIGH] Claude Code acts without asking and without a sandbox (bypass)") {
+		t.Fatalf("bypass with --fail-on high: %+v", r)
+	}
+	if r := cli(t, "", "agents", "--no-processes", "--home", "ana="+home, "--fail-on", "critical"); r.code != 0 {
+		t.Fatalf("--fail-on critical: %+v", r)
+	}
+	pol := filepath.Join(t.TempDir(), "policy.json")
+	os.WriteFile(pol, []byte(`{"bypass":"allow","require_owner":false}`), 0o600)
+	if r := cli(t, "", "agents", "--no-processes", "--home", "ana="+home, "--policy", pol, "--fail-on", "low"); r.code != 0 || !strings.Contains(r.stdout, "0 violations") {
+		t.Fatalf("policy allowing bypass: %+v", r)
+	}
+	if r := cli(t, "", "agents", "--fail-on", "urgent"); r.code != 2 {
+		t.Fatalf("bad severity: %+v", r)
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -28,6 +29,8 @@ func cmdAgents(e *env, args []string) error {
 	fs.Var(&with, "with", "a Rewrap scan result (JSON) of this machine: the keys it found count as secrets agents may reach (repeatable)")
 	people := fs.String("people", "", "a people file: CSV with user,email[,name] columns, or JSON, mapping OS accounts to people")
 	planFile := fs.String("config", "", "a planning file (plan.json): its systems' host: and folder patterns give each agent a system and an owner")
+	policyFile := fs.String("policy", "", "a policy file (JSON; default: the built-in baseline)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any violation is at or above this severity: low, medium, high or critical (for CI)")
 	format := fs.String("format", "text", "text or json")
 	out := fs.String("o", "", "output file (default stdout)")
 	noProcs := fs.Bool("no-processes", false, "do not read the process list (installed agents only)")
@@ -73,6 +76,16 @@ func cmdAgents(e *env, args []string) error {
 		}
 		o.Systems = ss
 	}
+	if *failOn != "" && !slices.Contains(agentwatch.Severities, *failOn) {
+		return exitError{exitUsage, "--fail-on must be low, medium, high or critical"}
+	}
+	if *policyFile != "" {
+		p, err := agentwatch.LoadPolicy(*policyFile)
+		if err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+		o.Policy = &p
+	}
 	rep, err := agentwatch.Scan(o)
 	if err != nil {
 		return err
@@ -90,12 +103,24 @@ func cmdAgents(e *env, args []string) error {
 	case "json":
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
-		return enc.Encode(rep)
+		if err := enc.Encode(rep); err != nil {
+			return err
+		}
 	case "text":
 		writeAgents(w, rep)
-		return nil
+	default:
+		return exitError{exitUsage, "unknown format " + *format + " (text or json)"}
 	}
-	return exitError{exitUsage, "unknown format " + *format + " (text or json)"}
+	if *failOn != "" {
+		for _, a := range rep.Agents {
+			for _, v := range a.Violations {
+				if agentwatch.SeverityAtLeast(v.Severity, *failOn) {
+					return exitError{exitGate, fmt.Sprintf("policy violations at or above %q (exit %d)", *failOn, exitGate)}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func writeAgents(w io.Writer, r *agentwatch.Report) {
@@ -107,14 +132,16 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 		}
 		mcp += len(a.MCPServers)
 	}
-	reaching, creds := 0, 0
+	reaching, creds, violations := 0, 0, 0
 	for _, a := range r.Agents {
+		violations += len(a.Violations)
 		if len(a.Reach) > 0 {
 			reaching++
 		}
 		creds += len(a.Credentials)
 	}
 	fmt.Fprintf(w, "AI agents on %s: %d found (%d running), %d MCP servers. Read: %s.\n", r.Host, len(r.Agents), running, mcp, strings.Join(r.Homes, ", "))
+	fmt.Fprintf(w, "Policy %s: %s.\n", r.Policy, plural(violations, "violation"))
 	fmt.Fprintf(w, "Secrets: %d checked; %s can reach at least one; %s written in plain text in agent configs.\n", r.Secrets, plural(reaching, "agent"), plural(creds, "credential"))
 	for _, n := range r.Notes {
 		fmt.Fprintf(w, "Note: %s\n", n)
@@ -138,10 +165,13 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 	tw.Flush()
 	for _, a := range r.Agents {
 		c := a.Capabilities
-		if len(a.MCPServers) == 0 && len(a.Notes) == 0 && !c.Bypass() && len(c.ExtraDirs)+len(c.DenyRead)+len(c.Commands)+len(a.Reach)+len(a.Credentials) == 0 {
+		if len(a.MCPServers) == 0 && len(a.Notes) == 0 && !c.Bypass() && len(c.ExtraDirs)+len(c.DenyRead)+len(c.Commands)+len(a.Reach)+len(a.Credentials)+len(a.Violations) == 0 {
 			continue
 		}
 		fmt.Fprintf(w, "\n%s (%s):\n", a.Name, a.User)
+		for _, v := range a.Violations {
+			fmt.Fprintf(w, "  [%s] %s (%s)\n", strings.ToUpper(v.Severity), v.Message, v.Rule)
+		}
 		if c.Bypass() {
 			fmt.Fprintln(w, "  Acts without asking and without a sandbox (bypass)")
 		}

@@ -82,7 +82,9 @@ type Agent struct {
 	// Credentials are credentials written in plain text into its
 	// configuration (where and their names; never the values).
 	Credentials []Credential `json:"plaintext_credentials,omitempty"`
-	Notes       []string     `json:"notes,omitempty"`
+	// Violations are the ways it breaks the policy.
+	Violations []Violation `json:"violations,omitempty"`
+	Notes      []string    `json:"notes,omitempty"`
 }
 
 // Report is what one scan found on one machine.
@@ -96,8 +98,10 @@ type Report struct {
 	Agents  []Agent   `json:"agents"`
 	// Secrets is how many keys and credential files were checked against
 	// the agents' reach: from scans (--with) and well-known locations.
-	Secrets int      `json:"secrets_checked"`
-	Notes   []string `json:"notes,omitempty"`
+	Secrets int `json:"secrets_checked"`
+	// Policy is the policy agents were checked against.
+	Policy string   `json:"policy"`
+	Notes  []string `json:"notes,omitempty"`
 }
 
 // ToolVersion is reported in results; the command line sets it.
@@ -124,6 +128,8 @@ type Options struct {
 	// systems, for ownership.
 	People  []Person
 	Systems []System
+	// Policy to check agents against (default Baseline).
+	Policy *Policy
 }
 
 // Home is a user's home folder.
@@ -222,6 +228,11 @@ func Scan(o Options) (*Report, error) {
 			a.Processes = append(a.Processes, Process{PID: p.PID, User: p.User, Exe: p.Exe, Modes: processModes(f.ID, p.Cmdline)})
 		}
 	}
+	pol := Baseline()
+	if o.Policy != nil {
+		pol = *o.Policy
+	}
+	rep.Policy = pol.Name
 	secrets := append([]Secret(nil), o.Secrets...)
 	for _, h := range homes {
 		secrets = append(secrets, knownSecrets(h.Path)...)
@@ -233,6 +244,7 @@ func Scan(o Options) (*Report, error) {
 		a.Reach = reach(a, secrets)
 		a.Credentials = credentials(a, goos)
 		a.Owner = owner(a, host, o.People, o.Systems)
+		a.Violations = pol.Check(a, host)
 		sort.Strings(a.Configs)
 		sort.Slice(a.Processes, func(i, j int) bool { return a.Processes[i].PID < a.Processes[j].PID })
 		sort.Slice(a.MCPServers, func(i, j int) bool {

@@ -159,6 +159,56 @@ An agent with neither a person nor a system owner or team is **unowned**:
 the text report says so, and the JSON has `"known": false`. In the control
 plane, people come from single sign-on and SCIM instead.
 
+## Are they allowed?
+
+Every agent is checked against a policy, and each way it breaks it is a
+**violation** with a severity (low, medium, high, critical). Without
+`--policy`, the built-in **baseline** applies:
+
+| Rule | Severity | Baseline |
+| --- | --- | --- |
+| `bypass` | high; critical when it can also reach a secret | no agent acts without asking and without a sandbox |
+| `secrets-in-reach` | high | no agent can read an unencrypted key |
+| `plaintext-credentials` | high | no credential written in plain text in an agent's or MCP server's configuration |
+| `require-owner` | low | every agent has a known owner |
+
+A policy file adds your own rules (every field is optional; an unknown
+field or value is refused, so a typo cannot silently turn a rule off):
+
+```json
+{
+  "name": "engineering",
+  "allowed_families": ["claude-code", "vscode-copilot", "cursor"],
+  "min_versions": {"vscode-copilot": "0.30.0"},
+  "bypass": "forbid",
+  "secrets_in_reach": "unencrypted",
+  "forbidden_paths": ["/srv/keys/**", "~/.ssh/**"],
+  "allowed_mcp": {"names": ["github"], "commands": ["npx"], "hosts": ["mcp.linear.app"]},
+  "no_shell_hosts": ["build-*", "jump-*"],
+  "plaintext_credentials": "forbid",
+  "require_owner": true
+}
+```
+
+| Field | Violation when |
+| --- | --- |
+| `allowed_families` | an agent of another family is installed or running (medium) |
+| `min_versions` | an agent is older than this version (medium) |
+| `bypass` | `forbid` (default): an agent runs in a bypass mode |
+| `secrets_in_reach` | `unencrypted` (default): it can read an unencrypted key; `any`: any key or credential file; `off` |
+| `forbidden_paths` | it can read a secret, or is given a folder, under one of these (high) |
+| `allowed_mcp` | it starts an MCP server not listed by name, command or host (medium) |
+| `no_shell_hosts` | on a matching machine, it runs shell commands without asking (high) |
+| `plaintext_credentials` | `forbid` (default): a credential is written out in its configuration |
+| `require_owner` | `true` (default): it has no known owner (low) |
+
+In CI or a login script, `--fail-on` exits with code 3 when any violation
+is at or above a severity:
+
+```bash
+rewrap-agentwatch agents --policy policy.json --fail-on high
+```
+
 ## What it reads, and what it never keeps
 
 It reads the configuration files above and the process list (`ps`, or
