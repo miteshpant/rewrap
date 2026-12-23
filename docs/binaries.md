@@ -63,7 +63,7 @@ rewrap_<version>_<os>_<arch>             rewrap, rewrap-server, rewrap-agent
 rewrap-finder_<version>_<os>_<arch>      rewrap-finder
 rewrap-scanner_<version>_<os>_<arch>     rewrap-scanner
 rewrap-remediator_<version>_<os>_<arch>  rewrap-remediator
-rewrap-agentwatch_<version>_<os>_<arch>  rewrap-agentwatch (from the next release)
+rewrap-agentwatch_<version>_<os>_<arch>  rewrap-agentwatch (from v0.8.6)
 ```
 
 From source:
@@ -86,8 +86,8 @@ go build -tags rewrap_agentwatch -o rewrap-agentwatch ./cmd/rewrap
 
 `make build` builds all five into `bin/`.
 
-With Homebrew, each binary is its own formula (rewrap-agentwatch from the
-next release), and `rewrap` installs all
+With Homebrew, each binary is its own formula (rewrap-agentwatch from
+v0.8.6), and `rewrap` installs all
 five. A machine has either `rewrap` or the separate formulas: Homebrew
 refuses to install both, since they hold the same binaries.
 
@@ -109,7 +109,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/miteshpant/rewrap-scanner scan /data
 | `ghcr.io/miteshpant/rewrap-finder` | `rewrap-finder` |
 | `ghcr.io/miteshpant/rewrap-scanner` | `rewrap-scanner` |
 | `ghcr.io/miteshpant/rewrap-remediator` | `rewrap-remediator` |
-| `ghcr.io/miteshpant/rewrap-agentwatch` | `rewrap-agentwatch` (from the next release; mount the home folders it should read) |
+| `ghcr.io/miteshpant/rewrap-agentwatch` | `rewrap-agentwatch` (from v0.8.6; mount the home folders it should read) |
 
 Linux packages and the Windows installer still carry the all-in-one `rewrap`
 only.

@@ -352,8 +352,9 @@ From source:
 go build -tags rewrap_agentwatch -o rewrap-agentwatch ./cmd/rewrap
 ```
 
-From the next release, each release has `rewrap-agentwatch_…` archives, and
-the install script takes `REWRAP_BINARY=rewrap-agentwatch`.
+From v0.8.6, each release has `rewrap-agentwatch_…` archives, the install
+script takes `REWRAP_BINARY=rewrap-agentwatch`, and Homebrew has its own
+formula (`brew install miteshpant/tap/rewrap-agentwatch`).
 
 ## Limits
 
