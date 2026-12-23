@@ -16,6 +16,9 @@ r="$work/rewrap"
 "$r" scan "$work/demo/data" --format cyclonedx -o "$work/demo.cdx.json" 2>/dev/null
 "$r" scan "$src" --format cyclonedx -o "$work/source.cdx.json" 2>/dev/null
 "$r" scan "$work/demo/data" --format cyclonedx-files -o "$work/demo-files.cdx.json" 2>/dev/null
+# A crypto-agility drill's CBOM: the affected findings with their switch paths.
+"$r" scan "$work/demo/data" --format json -o "$work/demo-scan.json" 2>/dev/null || true
+"$r" drill "$work/demo-scan.json" --format cyclonedx -o "$work/drill.cdx.json" 2>/dev/null
 # Import other tools' CBOMs and export them again.
 for f in "$src"/pkg/cbom/testdata/cyclonedx-examples/*.json; do
   n=$(basename "$f" .json)

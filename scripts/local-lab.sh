@@ -8,7 +8,7 @@
 #
 #   scripts/local-lab.sh up       start the lab (and print the address and token)
 #   scripts/local-lab.sh status   what is running
-#   scripts/local-lab.sh check    end-to-end test: scan, fix, tickets, SCIM, AI agents
+#   scripts/local-lab.sh check    end-to-end test: scan, drill, fix, tickets, SCIM, AI agents
 #   scripts/local-lab.sh down     stop the lab, keep its data
 #   scripts/local-lab.sh reset    stop the lab and delete it
 #
@@ -34,6 +34,10 @@ die() { echo "local-lab: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
 
 bin() {
+  # The binaries up used, unless REWRAP_BIN says otherwise.
+  if [ -z "${REWRAP_BIN:-}" ] && [ -f "$LAB/bin-dir" ]; then
+    REWRAP_BIN=$(cat "$LAB/bin-dir")
+  fi
   if [ -n "${REWRAP_BIN:-}" ]; then
     [ -x "$REWRAP_BIN/$1" ] || die "no $1 in REWRAP_BIN=$REWRAP_BIN"
     echo "$REWRAP_BIN/$1"
@@ -86,8 +90,10 @@ up() {
   need openssl "it comes with macOS"
   need go "brew install go (to build the test Jira)"
   local rewrap server agent
+  rm -f "$LAB/bin-dir"
   rewrap=$(bin rewrap); server=$(bin rewrap-server); agent=$(bin rewrap-agent)
   mkdir -p "$LAB" && chmod 700 "$LAB"
+  dirname "$server" >"$LAB/bin-dir"
 
   if [ ! -f "$LAB/lab.env" ]; then
     say "New lab in $LAB"
@@ -220,7 +226,7 @@ J
   call -X PUT "$api/ee/plan/config" --data-binary @- >/dev/null <<J
 {"organization": "Example Corp",
  "systems": [
-  {"id":"finance-backups","name":"Finance backups","owner":"finance-platform@example.com","classification":"restricted","secrecy_years":25,"exposure":"backup","patterns":["$d/backups/","$d/archive/","$d/exports/"],"target_date":"2027-03-31"},
+  {"id":"finance-backups","name":"Finance backups","owner":"finance-platform@example.com","classification":"restricted","secrecy_years":25,"exposure":"backup","hva":"yes","patterns":["$d/backups/","$d/archive/","$d/exports/"],"target_date":"2027-03-31"},
   {"id":"identity","name":"Identity and tokens","owner":"iam-team@example.com","classification":"confidential","exposure":"internet","patterns":["$d/tokens/","$d/keys/"],"target_date":"2027-06-30"},
   {"id":"edge","name":"Edge and certificates","owner":"netops@example.com","classification":"internal","exposure":"internet","patterns":["$d/certs/"],"target_date":"2027-09-30"},
   {"id":"dev-tools","name":"Developer tools","owner":"devex@example.com","team":"Developer Experience","patterns":["$LAB/ai-agents/lee"]}],
@@ -247,14 +253,29 @@ check() {
   [ -f "$LAB/lab.env" ] || die "no lab in $LAB: run scripts/local-lab.sh up first"
   running server && running agent && running jira || die "the lab is not running: scripts/local-lab.sh up"
   local before after s1 s2 c u x
-  say "1/6 The web UI answers"
+  say "1/7 The web UI answers"
   curl -sf "$url/" | grep -qi '<html' || die "no web UI at $url"
-  say "2/6 A fresh scan finds quantum-vulnerable data"
+  say "2/7 A fresh scan finds quantum-vulnerable data"
   job scan ',"secrecy_years":10'
   read -r before s1 <<<"$(at_risk)"
   echo "    quantum-vulnerable: $before, exposure score $s1"
   [ "$before" -gt 0 ] || die "the scan found nothing at risk"
-  say "3/6 Tickets: one per application in the test Jira, and a second sync changes nothing"
+  say "3/7 Crypto-agility drill: a scenario on the inventory, saved for the trend, then rehearsed in a sandbox"
+  local dr
+  dr=$(call -X POST "$api/ee/drill/runs?scenario=quantum")
+  echo "    quantum: agility score $(echo "$dr" | jq -r .score)/100, $(echo "$dr" | jq -r .affected) affected findings in $(echo "$dr" | jq -r '[.systems[] | select(.id != "")] | length') applications"
+  [ "$(echo "$dr" | jq -r .affected)" -gt 0 ] || die "the drill found nothing affected"
+  [ "$(echo "$dr" | jq -r '[.items[].path] | index("reencrypt") != null')" = true ] || die "the drill has no re-encryption work for the sample archives"
+  call "$api/ee/drill?scenario=quantum&format=html" | grep -q "Crypto-agility drill" || die "no drill board report"
+  [ "$(call "$api/ee/drill/runs?scenario=quantum" | jq length)" -gt 0 ] || die "the drill run was not saved"
+  local rw reh
+  rw=$(bin rewrap)
+  "$rw" scan "$LAB/demo/data" --format json -o "$LAB/scan.json" >/dev/null 2>&1 || true
+  reh=$("$rw" rehearsal --staging "$LAB/demo/data/" --keyring "$LAB/demo/keys/keyring.json" --pgp-key "$LAB/demo/keys/pgp-private.asc" --format json "$LAB/scan.json")
+  echo "    rehearsal in a sandbox: $(echo "$reh" | jq -r '.counts.pass // 0') passed, $(echo "$reh" | jq -r '.counts.break // 0') broke; originals unchanged: $(echo "$reh" | jq -r .originals_unchanged)"
+  [ "$(echo "$reh" | jq -r '.counts.pass // 0')" -gt 0 ] || die "the rehearsal passed nothing"
+  [ "$(echo "$reh" | jq -r .originals_unchanged)" = true ] && [ "$(echo "$reh" | jq -r .sandbox_removed)" = true ] || die "the rehearsal touched the originals or left its sandbox"
+  say "4/7 Tickets: one per application in the test Jira, a second sync changes nothing, and drill tickets"
   connect_jira
   read -r c u x <<<"$(sync_tickets)"
   echo "    first sync:  $c created, $u updated, $x closed"
@@ -262,16 +283,22 @@ check() {
   read -r c u x <<<"$(sync_tickets)"
   echo "    second sync: $c created, $u updated, $x closed"
   [ "$c" = 0 ] && [ "$u" = 0 ] || die "the second sync changed tickets again"
-  say "4/6 Fix: upgrade the sample data to post-quantum, then rescan"
+  local dt
+  dt=$(call -X POST "$api/ee/drill/tickets?scenario=quantum&apply=true" | jq '[.actions[] | select(.kind == "create")] | length')
+  echo "    drill tickets: $dt opened (one per application with work), apart from the plan's"
+  [ "$dt" -gt 0 ] || die "the drill opened no tickets"
+  say "5/7 Fix: upgrade the sample data to post-quantum, then rescan"
   job migrate ',"policy":"pq-hybrid"'
   job scan ',"secrecy_years":10'
   read -r after s2 <<<"$(at_risk)"
   echo "    quantum-vulnerable: $before before, $after after; exposure score $s1 before, $s2 after"
   [ "$after" -lt "$before" ] || die "the fix did not reduce what is at risk"
+  dr=$(call -X POST "$api/ee/drill/runs?scenario=quantum")
+  echo "    drill after the fix: $(echo "$dr" | jq -r .affected) affected findings, agility score $(echo "$dr" | jq -r .score)/100"
   read -r c u x <<<"$(sync_tickets)"
   echo "    sync after the fix: $c created, $u updated, $x closed"
   [ $((u + x)) -gt 0 ] || die "the tickets did not follow the fix"
-  say "5/6 SCIM"
+  say "6/7 SCIM"
   if [ -f "$LAB/server.json" ] && grep -q scim "$LAB/server.json"; then
     local st
     st=$(sed -n 's/^REWRAP_SCIM_TOKEN=//p' "$LAB/lab.env")
@@ -281,7 +308,7 @@ check() {
   else
     echo "    skipped (start the lab with LAB_SCIM=1 to include it)"
   fi
-  say "6/6 AI agents: the agent reports the lab's fake agents, the policy flags them, tickets per owner"
+  say "7/7 AI agents: the agent reports the lab's fake agents, the policy flags them, tickets per owner"
   local aw i secret
   for i in $(seq 60); do
     aw=$(call "$api/ee/agentwatch")

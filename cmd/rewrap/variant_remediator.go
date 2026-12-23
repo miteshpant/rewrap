@@ -18,6 +18,8 @@ Upgrade quantum-vulnerable cryptography. Every change is shown first
 Data
   plan <location>                  Show what migrate would change (dry run)
   migrate <location>               Upgrade RWP, OpenPGP, age, CMS and ZIP files (see -h for the policies)
+  rehearsal --staging PATH <scan.json>...   Crypto-agility drill for real, in staging: post-quantum-only
+                                   handshakes, stored data migrated in a sandbox; nothing in use changes
   pgp keygen | age keygen | cms keygen   Create post-quantum keys for those formats
   keygen [--scheme S] [--label L] [--rotate]   Create a Rewrap key (X25519MLKEM768, Ed25519MLDSA65)
   keys | policies                  List keys and policies

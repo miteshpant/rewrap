@@ -33,6 +33,8 @@ Inventory
   agents [--home USER=PATH]        AI agents on this machine: who has them, which run, their MCP servers
   board --config plan.json <scan.json>...   Prioritized migration plan and board report
                                    (html, json or csv): systems, owners, target dates, exceptions
+  drill --scenario quantum --config plan.json <scan.json>...   Crypto-agility drill: what would have
+                                   to change if an algorithm broke, who owns it, in what order, how long
   inspect <file>                   Show the header of an RWP file (no key needed)
   misuse <dir> [--fix]             Find crypto misuse in Go, Python and Java code (static nonces, math/rand keys, disabled
                                    TLS verification, hardcoded keys, weak KDFs, ECB); --fix the safe ones
@@ -52,6 +54,8 @@ Rollout
 Upgrade
   plan <location>                  Show what migrate would change (dry run)
   migrate <location>               Upgrade RWP files and import OpenPGP archives
+  rehearsal --staging PATH <scan.json>...   Crypto-agility drill for real, in staging: post-quantum-only
+                                   handshakes, stored data migrated in a sandbox; nothing in use changes
 
 Encryption
   encrypt [-p policy] [-o out] [file]   Encrypt a file or stdin by policy

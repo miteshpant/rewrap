@@ -73,6 +73,8 @@ targets.
 | `rewrap azure --subscription S` / `rewrap gcp --project P` | Read-only Azure (Key Vault, Application Gateway) and Google Cloud (Cloud KMS, load balancer SSL policies, certificates) inventory |
 | `rewrap misuse <dir> [--fix]` | Crypto misuse in Go code, with SARIF and safe autofixes ([benchmark](misuse.md)) |
 | `rewrap board --config plan.json <scan.json>...` | Prioritized migration plan: board report, CSV work list or JSON ([planning](planning.md)) |
+| `rewrap drill --scenario quantum <scan.json>...` | Crypto-agility drill: what would have to change if an algorithm, CA or library broke, who owns it, in what order and how long; agility score and critical path ([drill](drill.md)) |
+| `rewrap rehearsal --staging PATH <scan.json>...` | The drill for real, in staging: post-quantum-only handshakes to staging endpoints, staging data migrated in a sandbox and verified; nothing in use changes ([drill](drill.md#rehearsal-the-drill-for-real-in-staging)) |
 | `rewrap demo [dir]` | Generate sample data |
 
 S3 uses the standard AWS credential chain. Set `REWRAP_S3_ENDPOINT` for MinIO

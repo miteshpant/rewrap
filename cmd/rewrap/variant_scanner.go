@@ -37,6 +37,8 @@ Platforms (read-only APIs)
 Reports
   report <scan.json> -o <file>     Convert a saved scan to html, json, sarif, csv or cyclonedx
   import-cbom --vendor V <cbom.json> -o scan.json   Import a supplier's CycloneDX CBOM as a scan
+  drill --scenario quantum <scan.json>...   Crypto-agility drill: what would have to change if an
+                                   algorithm broke, who owns it, in what order, how long (--list)
   policies                         List policies
   version                          Print the version
 

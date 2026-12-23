@@ -100,6 +100,15 @@ rewrap discover -range
 rewrap discover -range-ports
 rewrap discover -rate
 rewrap discover -traffic
+rewrap drill
+rewrap drill -config
+rewrap drill -format
+rewrap drill -list
+rewrap drill -min-score
+rewrap drill -o
+rewrap drill -param
+rewrap drill -scenario
+rewrap drill -settings
 rewrap encrypt
 rewrap encrypt -keyring
 rewrap encrypt -kms-config
@@ -229,6 +238,23 @@ rewrap pqcheck -json
 rewrap reconcile
 rewrap reconcile -cmdb
 rewrap reconcile -o
+rewrap rehearsal
+rewrap rehearsal -age-identity
+rewrap rehearsal -age-recipient
+rewrap rehearsal -cms-key
+rewrap rehearsal -cms-recipient
+rewrap rehearsal -config
+rewrap rehearsal -format
+rewrap rehearsal -keyring
+rewrap rehearsal -o
+rewrap rehearsal -param
+rewrap rehearsal -pgp-key
+rewrap rehearsal -pgp-recipient
+rewrap rehearsal -policy
+rewrap rehearsal -scenario
+rewrap rehearsal -settings
+rewrap rehearsal -staging
+rewrap rehearsal -zip-password-file
 rewrap remediate
 rewrap remediate -json
 rewrap report

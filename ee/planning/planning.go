@@ -58,6 +58,7 @@ func (x *Extension) Register(s *server.Server) error {
 	s.Route("PUT /api/v1/ee/tickets/settings", api.RoleAdmin, x.putTicketsSettings)
 	s.Route("DELETE /api/v1/ee/tickets/settings", api.RoleAdmin, x.deleteTicketsSettings)
 	s.Route("POST /api/v1/ee/tickets/test", api.RoleAdmin, x.testTickets)
+	x.registerDrill(s)
 	s.OnRefresh(func() {
 		if c, err := x.config(); err == nil {
 			x.planView(c, x.Now(), nil)

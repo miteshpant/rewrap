@@ -279,6 +279,10 @@ route GET /api/v1/ee/audit/export
 route GET /api/v1/ee/cbom
 route GET /api/v1/ee/compliance
 route GET /api/v1/ee/compliance/{pack}
+route GET /api/v1/ee/drill
+route GET /api/v1/ee/drill/runs
+route GET /api/v1/ee/drill/scenarios
+route GET /api/v1/ee/drill/settings
 route GET /api/v1/ee/plan
 route GET /api/v1/ee/plan/config
 route GET /api/v1/ee/tickets
@@ -312,6 +316,8 @@ route POST /api/v1/agent/jobs/{id}/complete
 route POST /api/v1/agents
 route POST /api/v1/ee/agentwatch/reports
 route POST /api/v1/ee/agentwatch/tickets
+route POST /api/v1/ee/drill/runs
+route POST /api/v1/ee/drill/tickets
 route POST /api/v1/ee/plan/cbom
 route POST /api/v1/ee/plan/owners
 route POST /api/v1/ee/tickets/sync
@@ -324,6 +330,7 @@ route POST /auth/logout
 route POST /scim/v2/Groups
 route POST /scim/v2/Users
 route PUT /api/v1/ee/agentwatch/policy
+route PUT /api/v1/ee/drill/settings
 route PUT /api/v1/ee/plan/config
 route PUT /api/v1/ee/tickets/settings
 route PUT /api/v1/policies
