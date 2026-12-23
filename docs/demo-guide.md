@@ -160,6 +160,24 @@ full CBOM, which CBOMkit reads. The second is for Dependency-Track 4, which
 does not accept cryptographic assets yet, so each file is a component with
 its risk as properties. Both are tested against the real tools."*
 
+**What if RSA broke tomorrow?** The same scan, as a crypto-agility drill:
+what would have to change, in what order, and how long it would take.
+
+```bash
+rewrap-scanner scan data --format json -o scan.json
+rewrap-scanner drill scan.json
+```
+
+You should see an agility score, a critical path, and the work: reissue
+the certificates and keys, re-encrypt the archives and backups. `drill
+--list` shows the other scenarios (a CA compromised, a library flaw, the
+US 2030/2031 deadlines, lattice cryptography weakened, legacy algorithms
+switched off).
+
+ *"Everyone tells you to be crypto-agile; this measures it. It reads the
+inventory you already have and changes nothing. With a planning file it
+knows the owners and deadlines, and runs each team's work in parallel."*
+
 ## 7. Source code, read like a programmer would
 
 ```bash
@@ -232,7 +250,23 @@ keys or writes tickets."*
 
 # Part 3: rewrap-remediator, the fix
 
-## 12. Fix it: preview, then upgrade
+## 12. Fix it: rehearse, preview, then upgrade
+
+First a rehearsal: the drill from step 6, for real, on copies. Stored data
+is migrated in a sandbox and verified, the originals are hashed before and
+after, and the sandbox is deleted.
+
+```bash
+rewrap-remediator rehearsal --staging data/ --keyring keys/keyring.json --pgp-key keys/pgp-private.asc scan.json
+```
+
+You should see `5 passed, 0 broke` and `Originals: unchanged`.
+
+ *"Before touching anything, we know the upgrade works on these files, and
+how fast. A staging TLS endpoint would get a handshake offering post-quantum
+key exchange only: would it still work if classical were switched off?"*
+
+Then the real thing:
 
 ```bash
 rewrap-remediator plan data --keyring keys/keyring.json --pgp-key keys/pgp-private.asc

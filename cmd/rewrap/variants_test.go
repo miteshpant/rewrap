@@ -14,8 +14,8 @@ var (
 	everyCommand       = []string{"version"}
 	sharedCommands     = []string{"inspect", "pqcheck", "policies", "verify"} // scanner and remediator
 	finderCommands     = []string{"assign", "discover", "reconcile"}
-	scannerCommands    = []string{"aws", "azure", "gcp", "import-cbom", "k8s", "libs", "misuse", "report", "scan", "traffic", "windows"}
-	remediatorCommands = []string{"age", "cert", "cms", "decrypt", "demo", "encrypt", "keygen", "keys", "migrate", "pgp", "plan", "remediate", "sign"}
+	scannerCommands    = []string{"aws", "azure", "drill", "gcp", "import-cbom", "k8s", "libs", "misuse", "report", "scan", "traffic", "windows"}
+	remediatorCommands = []string{"age", "cert", "cms", "decrypt", "demo", "encrypt", "keygen", "keys", "migrate", "pgp", "plan", "rehearsal", "remediate", "sign"}
 	allOnlyCommands    = []string{"board", "index", "owners", "tickets", "up"}
 )
 

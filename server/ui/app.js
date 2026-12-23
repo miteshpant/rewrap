@@ -757,6 +757,104 @@ views.trends = async function trends(v) {
   ], t.systems, 'No applications yet. Import owners on the Plan page to see each application\'s trend.'));
 };
 
+// ---------------------------------------------------------------- agility drill
+
+// A tabletop crypto-agility drill: "if this algorithm broke tomorrow, what
+// would have to change, who owns it, in what order, and how long". It reads
+// the latest scans and the plan, and changes nothing.
+const PATH_LABEL = { config: 'Change a setting', library: 'Upgrade a library', reissue: 'Reissue keys or certificates', code: 'Change code',
+  reencrypt: 'Re-encrypt stored data', vendor: 'Wait for the vendor', hardware: 'Replace hardware', unknown: 'Not enough evidence' };
+const STAGE_LABEL = { 1: 'Libraries, suppliers, hardware', 2: 'Certificate authorities', 3: 'Certificates, settings, code', 4: 'Stored data' };
+function dayRange(r) { return r[0] === r[1] ? String(r[0]) : `${r[0]}–${r[1]}`; }
+function workLabel(it) { return (it.ca ? 'Reissue certificate authorities' : PATH_LABEL[it.path] || it.path) + (it.vendor ? ` (${it.vendor})` : ''); }
+
+views.drill = async function drill(v) {
+  const q = new URLSearchParams(location.hash.split('?')[1] || '');
+  const scenarios = await api('GET', '/api/v1/ee/drill/scenarios');
+  const id = q.get('scenario') || 'quantum';
+  const sc = scenarios.find(s => s.id === id) || scenarios[0];
+  const params = new URLSearchParams({ scenario: sc.id });
+  for (const p of sc.params || []) if (q.get('param.' + p.name)) params.set('param.' + p.name, q.get('param.' + p.name));
+  const pick = h('select', { id: 'scenario', 'aria-label': 'Scenario', onchange: e => { location.hash = '#/drill?scenario=' + e.target.value; } },
+    scenarios.map(s => h('option', { value: s.id, selected: s.id === sc.id }, s.name)));
+  const inputs = (sc.params || []).map(p => h('input', { id: 'p-' + p.name, placeholder: p.name + (p.required ? '' : ' (optional)'), title: p.help, value: q.get('param.' + p.name) || '',
+    onchange: e => { const n = new URLSearchParams(q); n.set('scenario', sc.id); n.set('param.' + p.name, e.target.value.trim()); location.hash = '#/drill?' + n.toString(); } }));
+  const save = can('operator') && !scoped() ? h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+    try { await api('POST', '/api/v1/ee/drill/runs?' + params.toString()); toast('Drill saved: it appears in the trend'); route(true); } catch (e) { toast(e.message); }
+  } }, 'Save this run') : null;
+  v.append(h('div', { class: 'head' },
+    h('div', {}, h('h1', {}, 'Crypto-agility drill'), h('div', { class: 'muted' }, 'If an algorithm broke tomorrow: what would have to change, who owns it, in what order, and how long. Read-only: nothing is changed.')),
+    h('div', { class: 'actions' }, pick, ...inputs,
+      h('button', { class: 'btn', type: 'button', onclick: () => openBlob('/api/v1/ee/drill?format=html&' + params.toString()) }, 'Board report'),
+      h('button', { class: 'btn', type: 'button', onclick: () => download('/api/v1/ee/drill?format=csv&' + params.toString(), `rewrap-drill-${sc.id}.csv`) }, 'CSV'),
+      save)));
+  v.append(h('p', { class: 'muted' }, sc.summary, ' ', h('strong', {}, 'Replace with: '), sc.replace));
+  // Tickets: one per application with work, in the tracker connected on the
+  // Plan page, apart from the plan's own tickets.
+  const tk = can('operator') && !scoped() ? await api('GET', '/api/v1/ee/tickets').catch(() => ({})) : {};
+  const tkOut = h('div', { role: 'status', 'aria-live': 'polite' });
+  const drillTickets = async apply => {
+    tkOut.replaceChildren(h('span', { class: 'spin', 'aria-hidden': 'true' }), apply ? ' Opening tickets…' : ' Previewing…');
+    try {
+      const run = await api('POST', `/api/v1/ee/drill/tickets?${params.toString()}${apply ? '&apply=true' : ''}`);
+      tkOut.replaceChildren(h('div', { class: 'card' }, h('strong', {}, (run.dry_run ? 'Preview: ' : 'Done: ') + (run.actions.length ? plural(run.actions.length, 'change') : 'nothing to change')),
+        run.error ? h('div', { class: 'error' }, run.error) : null,
+        h('ul', {}, run.actions.map(a => h('li', {}, pill(a.kind, a.error ? 'st-failed' : 'st-done'), ' ', a.system, a.ticket ? [' · ', a.url ? h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.ticket) : a.ticket] : null, h('span', { class: 'muted' }, ' — ' + (a.error || a.reason)))))));
+    } catch (e) { tkOut.replaceChildren(h('div', { class: 'card error' }, e.message)); }
+  };
+  if (tk.configured) {
+    v.append(h('div', { class: 'card' }, h('strong', {}, 'Drill tickets'),
+      h('p', { class: 'muted' }, `One ${tk.tracker === 'jira' ? 'Jira issue' : 'ServiceNow ticket'} per application with work, saying what it would have to change if this happened, in order. Separate from the plan's tickets; running it again updates them and closes those with nothing left.`),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn', type: 'button', onclick: () => drillTickets(false) }, 'Preview tickets'),
+        can('admin') ? h('button', { class: 'btn', type: 'button', onclick: () => { if (confirm('Open and update drill tickets now?')) drillTickets(true); } }, 'Open tickets') : null),
+      tkOut));
+  }
+  const missing = (sc.params || []).filter(p => p.required && !params.get('param.' + p.name));
+  if (missing.length) {
+    v.append(h('div', { class: 'card empty' }, `This scenario needs ${missing.map(p => p.name + ' (' + p.help + ')').join(', ')}: type it above and press Enter.`));
+    return;
+  }
+  let r;
+  try { r = await api('GET', '/api/v1/ee/drill?' + params.toString()); }
+  catch (e) { v.append(h('div', { class: 'card error' }, e.message)); return; }
+  if (!r.affected) {
+    v.append(h('div', { class: 'card empty' }, `Nothing in the ${r.scanned} findings is affected by this scenario: agility score 100/100.`));
+    return;
+  }
+  v.append(h('div', { class: 'tiles' },
+    h('div', { class: 'card tile' }, h('strong', { class: 'c-' + scoreClass(r.score) }, r.score + '/100'), h('div', { class: 'muted' }, `agility score: affected usage that could switch within ${r.window_days} days`)),
+    h('div', { class: 'card tile' }, h('strong', {}, String(r.affected)), h('div', { class: 'muted' }, `affected findings of ${r.scanned}, in ${plural(r.systems.filter(x => x.id).length, 'system')}`)),
+    h('div', { class: 'card tile' }, h('strong', {}, `${r.median_days} / ${r.p90_days} d`), h('div', { class: 'muted' }, 'until half / 90% could switch')),
+    h('div', { class: 'card tile' }, h('strong', {}, `${r.slowest_days} d`), h('div', { class: 'muted' }, 'slowest system, most estimate')),
+    h('div', { class: 'card tile' }, h('strong', { class: r.unknown_findings ? 'c-high' : '' }, String(r.unknown_findings)), h('div', { class: 'muted' }, 'findings with no estimate'))));
+  const runs = await api('GET', '/api/v1/ee/drill/runs?scenario=' + encodeURIComponent(sc.id));
+  if (runs.length > 1) {
+    v.append(h('div', { class: 'card' }, h('strong', {}, 'Agility score over time'), h('div', { class: 'legend' }, h('span', {}, `${runs.length} saved runs of this scenario`)),
+      seriesChart(runs.map(x => ({ date: x.time.slice(0, 10), score: x.score })), [{ key: 'score', kind: 'line', cls: 'line' }], { label: 'Agility score per saved run', max: 100 })));
+  }
+  if ((r.critical_path || []).length) {
+    const crit = r.systems[0];
+    v.append(h('h2', {}, `Critical path: ${crit.name}, up to ${crit.end_days[1]} days`),
+      h('ol', { class: 'card' }, r.critical_path.map(it => h('li', {}, h('strong', {}, STAGE_LABEL[it.stage] + ': '), `${workLabel(it)}, ${dayRange(it.effort_days)} days (${plural(it.findings, 'finding')})`, h('div', { class: 'muted' }, it.why)))));
+  }
+  v.append(h('h2', {}, 'Systems'), table([
+    { label: 'System', render: s => [h('strong', {}, s.name), s.owner ? h('div', { class: 'muted' }, s.owner) : null] },
+    { label: 'Findings', num: true, render: s => s.findings },
+    { label: 'Days', num: true, render: s => [dayRange(s.end_days), s.unknown ? h('div', {}, pill('+ unknown', 'st-queued')) : null] },
+    { label: 'Deadline', render: s => [s.deadline || s.target_date || '', s.late ? h('div', {}, pill('late', 'st-failed')) : null] },
+  ], r.systems));
+  v.append(h('h2', {}, 'Work, by owner'), table([
+    { label: 'Work', render: it => [h('strong', {}, workLabel(it)), it.excepted ? h('div', { class: 'muted' }, `${it.excepted} under an exception`) : null] },
+    { label: 'System', render: it => [it.system_name, it.owner ? h('div', { class: 'muted' }, it.owner) : null] },
+    { label: 'Stage', render: it => STAGE_LABEL[it.stage] },
+    { label: 'Findings', num: true, render: it => it.findings },
+    { label: 'Done by day', num: true, render: it => it.unknown ? pill('unknown', 'st-queued') : dayRange(it.end_days) },
+    { label: 'Why', render: it => [h('span', { class: 'muted' }, it.why), (it.examples || []).length ? h('div', { class: 'mono muted' }, it.examples[0]) : null] },
+  ], r.items));
+  v.append(h('h2', {}, 'How to read it'), h('ul', { class: 'muted' }, r.notes.map(n => h('li', {}, n))));
+};
+
 // ---------------------------------------------------------------- setup wizard
 
 // The first-run guide: name the organization, choose what to scan, connect an
@@ -1029,7 +1127,7 @@ async function route(quiet) {
   // would redraw whichever page is open, resetting its filters and search.
   clearTimeout(timer);
   const name = (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'overview';
-  const needs = { compliance: 'compliance', plan: 'planning', trends: 'planning', users: 'users', tokens: 'users' }[name];
+  const needs = { compliance: 'compliance', plan: 'planning', trends: 'planning', drill: 'planning', users: 'users', tokens: 'users' }[name];
   if (needs && !hasExt(needs)) { location.hash = '#/'; return; }
   const fn = views[name] || views.overview;
   document.querySelectorAll('.side a').forEach(a => a.classList.toggle('active', a.dataset.route === name));

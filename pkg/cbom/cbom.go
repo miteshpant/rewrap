@@ -207,6 +207,24 @@ func paramSet(name string) string {
 	return ""
 }
 
+// drillProps turns a crypto-agility drill's labels (drill:switch_path and
+// the rest, set by rewrap drill --format cyclonedx) into properties, in a
+// stable order. Findings from a plain scan have none.
+func drillProps(f scan.Finding) []property {
+	var keys []string
+	for k := range f.Labels {
+		if strings.HasPrefix(k, "drill:") {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	out := make([]property, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, property{"rewrap:" + k, f.Labels[k]})
+	}
+	return out
+}
+
 // Write renders one or more scans as a single CBOM.
 func Write(w io.Writer, results ...*scan.Result) error {
 	comps := map[string]component{}
@@ -234,7 +252,7 @@ func Write(w io.Writer, results ...*scan.Result) error {
 		for _, f := range r.Findings {
 			fileRef := "file:" + f.Location
 			add(component{Type: "file", BOMRef: fileRef, Name: f.Location, Description: f.Format,
-				Properties: []property{{"rewrap:risk", f.Risk.String()}, {"rewrap:quantumVulnerable", fmt.Sprint(f.QuantumVulnerable)}, {"rewrap:migrate", f.Migrate}}})
+				Properties: append([]property{{"rewrap:risk", f.Risk.String()}, {"rewrap:quantumVulnerable", fmt.Sprint(f.QuantumVulnerable)}, {"rewrap:migrate", f.Migrate}}, drillProps(f)...)})
 			var firstAlgo string
 			for _, a := range f.Algorithms {
 				ref := "algorithm:" + a.Name
@@ -339,6 +357,7 @@ func WriteFiles(w io.Writer, results ...*scan.Result) error {
 			if f.Advice != "" {
 				props = append(props, property{"rewrap:advice", f.Advice})
 			}
+			props = append(props, drillProps(f)...)
 			files["file:"+f.Location] = component{Type: "file", BOMRef: "file:" + f.Location, Name: f.Location, Description: f.Format, Properties: props}
 		}
 	}

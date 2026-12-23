@@ -292,10 +292,14 @@ into one list per agent by labels; each agent reads its own list
 rewrap-scanner scan --sources sources.json -o report.html
 rewrap-scanner scan /srv/share                      # or any single location, as with rewrap
 rewrap-scanner aws --region eu-west-1               # and azure, gcp, k8s, windows, traffic, libs, misuse
+rewrap-scanner drill --config plan.json --scenario quantum scan.json -o drill.html
 ```
 
 It has every scanning command of `rewrap` and none that changes data: there is
-no `migrate`, and `misuse` cannot rewrite code.
+no `migrate`, and `misuse` cannot rewrite code. `drill` asks "what if this
+algorithm broke tomorrow?" of saved scans: what would have to change, who owns
+it, in what order and how long, with an agility score
+([Crypto-agility drill](docs/drill.md)). It reads only.
 
 **rewrap-remediator**
 
@@ -304,10 +308,14 @@ rewrap-remediator plan /srv/share --keyring keys/keyring.json --pgp-key keys/pgp
 rewrap-remediator migrate /srv/share --keyring keys/keyring.json --pgp-key keys/pgp-private.asc --yes
 rewrap-remediator cert renew --cert site.crt --key site.key
 rewrap-remediator remediate nginx
+rewrap-remediator rehearsal --staging /srv/staging/ --keyring keys/keyring.json --pgp-key keys/pgp-private.asc scan.json
 ```
 
 Every upgrade is previewed by `plan`, decrypted again and compared before it
-counts as done, and journaled.
+counts as done, and journaled. `rehearsal` tries a drill for real on staging
+only: post-quantum-only handshakes to staging endpoints, and staging data
+migrated as copies in a sandbox that is deleted afterwards; the originals are
+hashed before and after to show they were not touched.
 
 ### In the web UI
 
@@ -385,6 +393,12 @@ is one page from install to the first tickets. From there:
    shows the fix. No duplicates.
 4. **Show progress.** Trends by day for the whole organization and each
    application, with CSV for board slides.
+5. **Measure crypto-agility.** A drill asks "if RSA, a CA or a library
+   broke tomorrow, what would have to change, who owns it, in what order,
+   and how long?", and answers from the inventory with an agility score and
+   the critical path ([Crypto-agility drill](docs/drill.md)). It changes
+   nothing, so it also runs in `rewrap-scanner drill`; `rewrap-remediator
+   rehearsal` then tries it in staging, on copies.
 
 <table>
 <tr>
@@ -394,6 +408,10 @@ is one page from install to the first tickets. From there:
 <tr>
 <td><b>Tickets in Jira or ServiceNow</b><br><img src="docs/assets/tickets.png" alt="Tickets panel: Sync now opened a ServiceNow ticket for the File Server application"></td>
 <td><b>Trends</b><br><img src="docs/assets/trends.png" alt="Trends page: findings at risk falling from 603 to 244 over 90 days, progress rising to 59%"></td>
+</tr>
+<tr>
+<td><b>Crypto-agility drill</b><br><img src="docs/assets/drill-page.png" alt="Agility drill page: score 94/100, time to switch, critical path through a supplier's committed date, work by owner"></td>
+<td><b>Drill board report</b> (<a href="https://miteshpant.github.io/rewrap/drill-report.html">sample</a>)<br><img src="docs/assets/drill-report.png" alt="Drill board report: score, critical path, systems with a late one, work by owner"></td>
 </tr>
 </table>
 

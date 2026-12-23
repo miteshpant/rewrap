@@ -10,7 +10,7 @@ recorded.
 | --- | --- | --- |
 | [0](#0-one-time-setup) | One-time setup | 10 min |
 | [1](#1-the-command-line-finder-scanner-remediator) | The command line: finder, scanner, remediator | 25 min (2 min automated) |
-| [2](#2-the-team-lab-server-agent-test-jira-scim) | The team lab: web UI, scans and fixes from the server, Jira tickets, SCIM | 20 min (3 min automated) |
+| [2](#2-the-team-lab-server-agent-test-jira-scim) | The team lab: web UI, scans and fixes from the server, the crypto-agility drill, Jira tickets, SCIM | 25 min (3 min automated) |
 | [3](#3-the-control-plane-as-customers-install-it) | The control plane as customers install it (Docker) | 10 min |
 | [4](#4-load-test) | Load test: hundreds of agents, a million objects | 2 to 40 min |
 | [5](#5-record-it) | Recording a demo | |
@@ -81,7 +81,8 @@ You should see `demo guide test passed (score 19 -> 23)`.
 steps 1 to 16. It covers, in order:
 
 - **Finder:** list what to scan, find what nobody listed (steps 3 and 4).
-- **Scanner:** what is at risk, the HTML report and CBOM, source code,
+- **Scanner:** what is at risk, the HTML report and CBOM, the
+  crypto-agility drill, source code,
   network logs, Active Directory templates, websites' key exchange, and that
   the scanner cannot change anything (steps 5 to 11).
 - **Remediator:** preview then upgrade the data, a password-protected ZIP,
@@ -145,7 +146,59 @@ Click **New scan** (top right of the Overview). On the Jobs page, keep
 and click **Queue job**. The agent picks it up within 3 seconds; the job
 shows *done* and the Overview updates.
 
-### 2.4 Tickets in the test Jira
+### 2.4 The crypto-agility drill
+
+Open **Agility drill**. It asks: if a quantum computer broke RSA and
+elliptic curves tomorrow, what would have to change, who owns it, in what
+order, and how long would it take? It reads the latest scans and the plan,
+and changes nothing.
+
+- **The tiles:** the agility score (the share of affected usage that could
+  switch within 30 days), the affected findings, the days until half and 90%
+  could switch, the slowest application, and the findings with no estimate.
+- **Critical path:** the slowest application's chain of work.
+- **Systems** and **Work, by owner:** each application's work by switch path
+  (re-encrypt the archives, reissue the certificates and keys, wait for the
+  supplier), in order, with late applications marked against their deadlines.
+- Click **Save this run**: the score joins the trend. **Board report** opens
+  the page to share or print; **CSV** downloads the work items.
+- Pick other scenarios from the list. *US Executive Order 14412 deadlines*
+  covers only Finance backups, the application marked high value. *A
+  certificate authority is compromised* and *A flaw in a cryptographic
+  library* take a parameter: type it (for example `openssl`) and press Enter.
+
+The same drill from the command line, on a scan of the lab's data:
+
+```bash
+rewrap scan ~/rewrap-lab/demo/data --format json -o ~/rewrap-lab/scan.json
+```
+
+```bash
+rewrap drill ~/rewrap-lab/scan.json
+```
+
+```bash
+rewrap drill --list
+```
+
+Without a planning file every finding is "not assigned", so add
+`--config plan.json` to see owners and applications run in parallel.
+
+**The drill for real, on copies.** A rehearsal migrates the lab's archives
+and backups in a sandbox with the real migration, verifies them, proves the
+originals were not touched, and deletes the sandbox:
+
+```bash
+rewrap rehearsal --staging ~/rewrap-lab/demo/data/ --keyring ~/rewrap-lab/demo/keys/keyring.json --pgp-key ~/rewrap-lab/demo/keys/pgp-private.asc ~/rewrap-lab/scan.json
+```
+
+You should see `5 passed, 0 broke`, the rate, and `Originals: unchanged`.
+Certificates and keys are listed as not rehearsed, with why.
+
+[docs/drill.md](drill.md) explains the scenarios, the switch paths, the
+estimates and how to write your own scenario.
+
+### 2.5 Tickets in the test Jira
 
 Open the Jira board in a second window, next to Rewrap:
 
@@ -173,12 +226,18 @@ Click **Test connection** (it should say *connected*), then **Save**.
 - **Sync now** again: nothing changes, because Rewrap never opens a
   duplicate.
 
+Now open **Agility drill** again: with Jira connected it shows **Drill
+tickets**. **Preview tickets** lists one ticket per application with work;
+**Open tickets** opens them, and the board shows three more issues titled
+"Crypto-agility drill (quantum): ...", each with its work in order. They are
+separate from the plan's tickets and never change them.
+
 The test Jira follows Jira Cloud's API rules (sign-in, labels, workflow
 transitions) but is not Atlassian's. To use a real Jira Cloud site instead,
 enter its address, your email and an API token from
 [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens).
 
-### 2.5 Fix, and watch the tickets follow
+### 2.6 Fix, and watch the tickets follow
 
 Click **New scan** again. First choose **Kind** *Plan migration (dry run)*
 with target policy `pq-hybrid` and **Queue job**: the result lists every
@@ -191,11 +250,15 @@ counts as done. Then queue a *Scan*, and on **Plan** click **Sync now**:
   application has nothing left at risk is closed.
 - The audit log shows the migration, the scans and the syncs, with who
   asked for each.
+- On **Agility drill**, **Save this run** again: fewer findings are affected.
+  The score can dip, because the quick wins are done and the slower work
+  (certificates, the supplier) is what remains; read it with the affected
+  count.
 
 What is left (certificates and keys to reissue, tokens to change at their
 source) cannot be fixed by rewriting files; the plan says who owns each.
 
-### 2.6 Accounts from SCIM (Okta, Entra ID)
+### 2.7 Accounts from SCIM (Okta, Entra ID)
 
 The lab started SCIM with an access rule: members of the identity
 provider's group `rewrap-operators` get the operator role. These commands
@@ -237,18 +300,19 @@ curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Bearer wrong' $scim/
 
 prints `401`.
 
-### 2.7 The automated check
+### 2.8 The automated check
 
 ```bash
 scripts/local-lab.sh check
 ```
 
-It runs a scan, connects the test Jira and syncs twice (three tickets, then
-no change), migrates and rescans (fewer findings at risk, a ticket
-updated), and checks SCIM. It ends with `All checks passed.` It changes the
+It runs a scan, runs and saves a crypto-agility drill (and its board
+report) and rehearses it in a sandbox, connects the test Jira and syncs twice (three tickets, then no
+change), opens drill tickets, migrates and rescans (fewer findings at risk, the drill again, a
+ticket updated), and checks SCIM. It ends with `All checks passed.` It changes the
 sample data, so run it after a demo, or reset first.
 
-### 2.8 Stop, start again, start over
+### 2.9 Stop, start again, start over
 
 ```bash
 scripts/local-lab.sh down
@@ -348,15 +412,17 @@ narrate. Stop from the menu bar. The file lands on the desktop as `.mov`.
 - The tokens on screen belong to the lab and stop working after `reset`;
   reset after recording if you share the video.
 
-**A 10-minute recording**, in this order:
+**A 12-minute recording**, in this order:
 
 1. The command line (Part 1 by hand, steps 3, 5, 6, 11, 12 and 13): find,
    scan, report, "the scanner cannot change anything", fix.
 2. The web UI (2.2 and 2.3): the overview, the plan, a scan from the server.
-3. Tickets (2.4): connect Jira, sync, three issues appear on the board.
-4. The fix (2.5): migrate, rescan, sync; the score rises and a ticket updates.
-5. SCIM (2.6): a person is created, gets access from a group, and loses it.
-6. Scale: the result table of a load test run before recording (Part 4).
+3. The drill (2.4): "if RSA broke tomorrow": the score, the critical path,
+   who owns what; save the run; open the board report.
+4. Tickets (2.5): connect Jira, sync, three issues appear on the board.
+5. The fix (2.6): migrate, rescan, sync; the score rises and a ticket updates.
+6. SCIM (2.7): a person is created, gets access from a group, and loses it.
+7. Scale: the result table of a load test run before recording (Part 4).
 
 **Smaller file or a GIF** (`brew install ffmpeg`):
 
@@ -377,6 +443,7 @@ Every change to Rewrap must pass, among the rest of its tests:
 | `local-lab`, on macOS and Linux | Part 2: `local-lab.sh up`, then `check` |
 | `local-lab`, on macOS | Part 1: `scripts/test-demo-guide.sh` |
 | `demo-guide` | Part 1 on Linux |
+| `ui-e2e` | The web UI in a browser, including the Agility drill page |
 | `self-hosting` | Part 3: `rewrap up` with Docker |
 | `load` | Part 4, quick size |
 
@@ -387,9 +454,6 @@ the existing steps must keep passing unchanged.
 
 These sections will be added as the features land:
 
-- **Crypto-agility drill:** run a "what if this algorithm broke tomorrow"
-  scenario against the lab's inventory, read the agility score and the
-  critical path, then run it live against the lab with automatic rollback.
 - **Migration agent:** let the agent turn the lab's findings into pull
   requests against a local Git repository, each one tested and re-scanned,
   and watch the drill's score rise after merging them.
