@@ -705,15 +705,16 @@ func MergeReport(c *Config, imported []System, source string) (*Config, MergeRes
 		}
 	}
 	// A re-import that shares no application with the previous import of
-	// this source is most likely a different export given the same name
-	// (two files called cmdb.csv): it must not remove the other's systems.
+	// this source (of two or more applications) is most likely a different
+	// export given the same name (two files called cmdb.csv): it must not
+	// remove the other's systems.
 	overlap := false
 	for _, s := range imported {
 		if old, ok := byID[s.ID]; ok && old.Source == source {
 			overlap = true
 		}
 	}
-	keepOld := fromSource > 0 && !overlap
+	keepOld := fromSource >= 2 && !overlap
 	seen := map[string]bool{}
 	var systems []System
 	for _, s := range imported {

@@ -263,3 +263,21 @@ func TestBoardCSVNeutralizesEveryCell(t *testing.T) {
 		}
 	}
 }
+
+// A configuration change is described, not only counted: an exception
+// extended by a year must be visible in the audit trail.
+func TestDiffConfigShowsExceptionEdits(t *testing.T) {
+	old := &Config{Systems: []System{{ID: "pay", Name: "Pay", Owner: "a", Patterns: []string{"/srv/pay"}}},
+		Exceptions: []Exception{{ID: "e1", Pattern: "/srv/pay/k.pem", Reason: "r", Approver: "ciso", Expires: "2027-01-01"}}}
+	cur := &Config{Systems: []System{{ID: "pay", Name: "Pay", Owner: "b", Patterns: []string{"/srv/pay", "/srv/pay2"}}},
+		Exceptions: []Exception{{ID: "e1", Pattern: "/srv/pay/*", Reason: "r", Approver: "ciso", Expires: "2027-12-01"}, {ID: "e2", Pattern: "/x/y", Reason: "=cmd", Approver: "me", Expires: "2027-02-01"}}}
+	got := strings.Join(DiffConfig(old, cur), "\n")
+	for _, want := range []string{`exception "e1" changed: pattern "/srv/pay/k.pem" → "/srv/pay/*"; expires "2027-01-01" → "2027-12-01"`, `exception "e2" added`, `approver "me"`, `owner "a" → "b"`, "patterns added /srv/pay2"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in:\n%s", want, got)
+		}
+	}
+	if d := DiffConfig(cur, cur); len(d) != 0 {
+		t.Fatalf("no change described as %v", d)
+	}
+}

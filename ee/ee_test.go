@@ -270,6 +270,10 @@ func TestPlanningRoutes(t *testing.T) {
 	if code != 200 || !strings.Contains(body, "plan.config.update") || !strings.Contains(body, "scan.import") {
 		t.Fatalf("config change not audited: %d", code)
 	}
+	// The entry says what changed, not only the counts.
+	if !strings.Contains(body, `changes`) || !strings.Contains(body, `vendor \\\"acme\\\" added`) {
+		t.Fatalf("config change audited without the change: %s", body)
+	}
 }
 
 // Configs written for v0.1.0 may still name a license file; licenses are

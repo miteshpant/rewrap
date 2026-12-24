@@ -97,12 +97,15 @@ func (x *Extension) putConfig(w http.ResponseWriter, r *http.Request, p *api.Pri
 		server.WriteError(w, 400, err.Error())
 		return
 	}
+	before, _ := x.config()
 	norm, _ := json.Marshal(c)
 	if err := x.s.SetSetting(settingKey, string(norm)); err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
 	}
-	x.s.Audit(api.Actor(p), "plan.config.update", "", summary(c))
+	// The audit entry says what changed, not only how many there are now:
+	// an exception added or extended hides findings.
+	x.s.Audit(api.Actor(p), "plan.config.update", "", summaryWithChanges(c, plan.DiffConfig(before, c)))
 	server.WriteJSON(w, 200, c)
 }
 
@@ -196,10 +199,18 @@ func (x *Extension) importOwners(w http.ResponseWriter, r *http.Request, p *api.
 	})
 }
 
-func summary(c *plan.Config) string {
-	b, _ := json.Marshal(map[string]int{"systems": len(c.Systems), "exceptions": len(c.Exceptions), "vendors": len(c.Vendors)})
+// summaryWithChanges counts what the configuration holds and lists what
+// changed.
+func summaryWithChanges(c *plan.Config, changes []string) string {
+	b, _ := json.Marshal(struct {
+		Systems    int      `json:"systems"`
+		Exceptions int      `json:"exceptions"`
+		Vendors    int      `json:"vendors"`
+		Changes    []string `json:"changes"`
+	}{len(c.Systems), len(c.Exceptions), len(c.Vendors), changes})
 	return string(b)
 }
+
 
 // Limits on the plan's item list. Every finding is still counted.
 const (
