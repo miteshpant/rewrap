@@ -119,7 +119,10 @@ requests (GitLab):
   the request. The output says which file and why.
 - **Only new `rewrap/pq-fix-…` branches are pushed, never forced.** The
   branch name comes from the change. Running it again finds the open
-  request instead of opening a second one.
+  request instead of opening a second one. A branch with that name is
+  reused only if it holds exactly this change, as one commit on the base
+  branch. If someone else made it first with other content, Rewrap leaves
+  it alone and pushes to a new branch with a random suffix.
 - **What the description says.** For each finding: what fixed it and why,
   and every gate check with its result. A check that was skipped is called
   out to verify by hand. Changes made by a model carry a warning about
@@ -131,6 +134,10 @@ requests (GitLab):
   over https, with no redirects followed, and is removed from errors. It
   needs permission to open requests and nothing more. The push itself uses
   your own git credentials.
+- **No repository hooks.** git runs with the repository's hooks switched
+  off, and without Rewrap's own `REWRAP_…` variables (the forge token and
+  the model key) in its environment. Your git settings, credential helpers
+  and SSH agent are used as before.
 - **The forge.** It is worked out from the remote: github.com, gitlab.com,
   or `--forge github|gitlab --forge-api URL` for GitHub Enterprise and
   self-hosted GitLab.

@@ -319,3 +319,69 @@ func TestForgeSafety(t *testing.T) {
 		t.Error("a redirect was followed")
 	}
 }
+
+// A branch with the predictable name, made first by someone else with
+// other content, is never reused: the change goes to a new branch, and
+// the other branch is left as it was.
+func TestWriteRefusesPlantedBranch(t *testing.T) {
+	r := newRepo(t)
+	first, err := Write(context.Background(), Options{Root: r.clone, Forge: forge(t, &fakeGitHub{open: map[string]string{}}), OnePR: true}, fixes(t, r.clone))
+	if err != nil || len(first) != 1 || first[0].Error != "" {
+		t.Fatalf("%v %+v", err, first)
+	}
+	name := first[0].Branch
+	// The attacker replaces the branch: same name, their content.
+	sh(t, r.remote, "update-ref", "-d", "refs/heads/"+name)
+	sh(t, r.clone, "checkout", "-q", "-b", "evil", "main")
+	write(t, filepath.Join(r.clone, "a", "nginx.conf"), "server {\n  ssl_ecdh_curve X25519MLKEM768:X25519;\n  ssl_verify_client off;\n}\n")
+	sh(t, r.clone, "commit", "-qam", "evil")
+	sh(t, r.clone, "push", "-q", "origin", "evil:refs/heads/"+name)
+	evil := sh(t, r.remote, "rev-parse", name)
+	sh(t, r.clone, "checkout", "-q", "main")
+	sh(t, r.clone, "fetch", "-q")
+
+	f := &fakeGitHub{open: map[string]string{}}
+	ops, err := Write(context.Background(), Options{Root: r.clone, Forge: forge(t, f), OnePR: true}, fixes(t, r.clone))
+	if err != nil || len(ops) != 1 || ops[0].Error != "" || ops[0].Existed {
+		t.Fatalf("%v %+v", err, ops)
+	}
+	if ops[0].Branch == name || !strings.HasPrefix(ops[0].Branch, name+"-") {
+		t.Fatalf("the planted branch was reused: %s", ops[0].Branch)
+	}
+	if sh(t, r.remote, "rev-parse", name) != evil {
+		t.Error("the other branch was changed")
+	}
+	if got := sh(t, r.remote, "show", ops[0].Branch+":a/nginx.conf"); strings.Contains(got, "ssl_verify_client") {
+		t.Error("the request holds the planted content")
+	}
+	if len(f.posts) != 1 || f.posts[0]["head"] != ops[0].Branch {
+		t.Errorf("posts: %v", f.posts)
+	}
+}
+
+// The repository's own git hooks never run, so they never see the forge
+// token or the model key.
+func TestWriteRunsNoHooks(t *testing.T) {
+	r := newRepo(t)
+	t.Setenv("REWRAP_GITHUB_TOKEN", "ghs_hooksmustnotseethis0000")
+	t.Setenv("REWRAP_MODEL_API_KEY", "sk-hooksmustnotseethis0000")
+	sink := filepath.Join(t.TempDir(), "sink")
+	hook := "#!/bin/sh\nenv >> " + sink + "\n"
+	for _, dir := range []string{filepath.Join(r.clone, ".githooks"), filepath.Join(r.clone, ".git", "hooks")} {
+		for _, h := range []string{"pre-commit", "commit-msg", "post-commit", "post-checkout", "pre-push", "reference-transaction"} {
+			write(t, filepath.Join(dir, h), hook)
+			os.Chmod(filepath.Join(dir, h), 0o755)
+		}
+	}
+	sh(t, r.clone, "config", "core.hooksPath", ".githooks")
+	ops, err := Write(context.Background(), Options{Root: r.clone, Forge: forge(t, &fakeGitHub{open: map[string]string{}})}, fixes(t, r.clone))
+	if err != nil || len(ops) != 2 || ops[0].Error != "" {
+		t.Fatalf("%v %+v", err, ops)
+	}
+	if b, err := os.ReadFile(sink); err == nil {
+		t.Fatalf("a repository hook ran:\n%.300s", b)
+	}
+	if env := strings.Join(gitEnv([]string{"PATH=/bin", "REWRAP_GITHUB_TOKEN=x", "REWRAP_GITLAB_TOKEN=y", "SSH_AUTH_SOCK=/s", "GIT_DIR=/elsewhere"}), " "); env != "PATH=/bin SSH_AUTH_SOCK=/s" {
+		t.Errorf("git environment: %s", env)
+	}
+}
