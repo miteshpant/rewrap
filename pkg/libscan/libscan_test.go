@@ -56,7 +56,9 @@ func TestOpenSSLVersions(t *testing.T) {
 		label   string
 	}{
 		{"3.5.1 1 Jul 2025", algo.RiskNone, false, "post-quantum TLS available"},
-		{"3.6.0 1 Oct 2025", algo.RiskNone, false, "post-quantum TLS available"},
+		// 3.6 is newer than the support table: post-quantum, but its support
+		// end date is not known here, so it is not rated clean.
+		{"3.6.0 1 Oct 2025", algo.RiskLow, false, "post-quantum TLS available"},
 		{"3.0.13 30 Jan 2024", algo.RiskCritical, true, "end of life"},
 		{"3.2.1 30 Jan 2024", algo.RiskCritical, true, "end of life"}, // non-LTS, support ended 2025-11
 		{"1.1.1w  11 Sep 2023", algo.RiskCritical, true, "end of life"},
@@ -307,5 +309,34 @@ func TestNestedJars(t *testing.T) {
 	fs := Inspect("app.jar", buf.Bytes(), Options{})
 	if len(fs) != 1 || fs[0].Labels["library"] != "Bouncy Castle 1.60" || !strings.Contains(fs[0].Location, "BOOT-INF/lib/bcprov") {
 		t.Fatalf("Bouncy Castle inside a Spring Boot jar: %+v", fs)
+	}
+}
+
+// Node.js embeds "OpenSSL 3.0.13+quic"; OpenSSL series newer than the
+// support table are not rated clean; unsupported Go releases are flagged.
+func TestMatrixEdges(t *testing.T) {
+	now := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	node := []byte("\x7fELF padpadpad OpenSSL 3.0.13+quic 30 Jan 2024 more")
+	f := find(t, Inspect("opt/app/bin/node", node, Options{Now: now}), "node")
+	if !strings.HasPrefix(f.Labels["library"], "OpenSSL 3.0.13") || f.Risk != algo.RiskCritical {
+		t.Fatalf("node +quic: %+v", f)
+	}
+	for v, want := range map[string]algo.Risk{"3.6.0": algo.RiskLow, "4.0.1": algo.RiskLow, "3.5.4": algo.RiskNone, "3.4.1": algo.RiskCritical} {
+		c := opensslCapability(v, now)
+		if c.risk != want {
+			t.Errorf("OpenSSL %s: risk %v, want %v (%s)", v, c.risk, want, c.capability)
+		}
+		if want == algo.RiskLow && !strings.Contains(c.capability, "not in the capability matrix") {
+			t.Errorf("OpenSSL %s: %s", v, c.capability)
+		}
+	}
+	for v, want := range map[string]algo.Risk{"go1.27.5": algo.RiskNone, "go1.26.0": algo.RiskNone, "go1.25.3": algo.RiskMedium, "go1.24.1": algo.RiskMedium, "go1.23.4": algo.RiskMedium, "go1.21.0": algo.RiskHigh} {
+		c := goCapability(v)
+		if c.risk != want {
+			t.Errorf("%s: risk %v, want %v", v, c.risk, want)
+		}
+		if unsupported := strings.Contains(c.capability, "no longer supported"); unsupported != (want != algo.RiskNone) {
+			t.Errorf("%s: %s", v, c.capability)
+		}
 	}
 }

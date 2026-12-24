@@ -34,7 +34,9 @@ func Matrix() []Entry {
 }
 
 // OpenSSL support end dates (OpenSSL release strategy: LTS 5 years, other
-// releases 2 years). Versions before 3.0 are long out of support.
+// releases 2 years). Versions before 3.0 are long out of support. A newer
+// series (3.6, 4.0, …) is recognised, but without its end date here it is
+// rated low, not clean.
 var opensslEOL = map[string]string{
 	"3.0": "2026-09-07", "3.1": "2025-03-14", "3.2": "2025-11-23", "3.3": "2026-04-09", "3.4": "2026-10-22",
 	"3.5": "2030-04-08",
@@ -79,6 +81,21 @@ func atLeast(v, min string) bool {
 	return true
 }
 
+// Go supports each major release until two newer ones are out (Go release
+// policy, go.dev/doc/devel/release). newestGo is the newest major release
+// the matrix knows of; with it, Go 1.26 and 1.27 are supported and older
+// releases are not.
+const newestGo = "1.27"
+
+func goSupported(v string) bool {
+	n := version(newestGo)
+	if len(n) < 2 {
+		return true
+	}
+	oldest := strconv.Itoa(n[0]) + "." + strconv.Itoa(n[1]-1)
+	return atLeast(v, oldest)
+}
+
 func opensslCapability(v string, now time.Time) capability {
 	nums := version(v)
 	if len(nums) < 2 {
@@ -95,9 +112,14 @@ func opensslCapability(v string, now time.Time) capability {
 		}
 		return capability{algo.RiskCritical, true, "end of life (support ended " + when + "); no post-quantum algorithms",
 			"OpenSSL " + series + " no longer receives security fixes. Upgrade to OpenSSL 3.5 (LTS) or later: it adds ML-KEM and offers X25519MLKEM768 in TLS by default."}
-	case atLeast(v, "3.5.0"):
+	case atLeast(v, "3.5.0") && known:
 		return capability{algo.RiskNone, false, "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
 			"Check that applications do not override the TLS groups (for example ssl_ecdh_curve or SSL_CTX_set1_groups) without X25519MLKEM768."}
+	case atLeast(v, "3.5.0"):
+		// A series newer than the matrix: post-quantum TLS is there (it is
+		// in 3.5 and later), but when its support ends is not known here.
+		return capability{algo.RiskLow, false, "post-quantum TLS available; support end date of OpenSSL " + series + " not in the capability matrix",
+			"OpenSSL " + series + " is newer than Rewrap's support table, so Rewrap cannot say whether it still gets security fixes: check openssl-library.org/policies/releasestrat. Non-LTS releases are supported for a short time; 3.5 is the long-term release."}
 	default:
 		return capability{algo.RiskHigh, true, "no post-quantum algorithms in this version",
 			"Upgrade to OpenSSL 3.5 (LTS) or later for ML-KEM and post-quantum TLS key exchange."}
@@ -105,6 +127,18 @@ func opensslCapability(v string, now time.Time) capability {
 }
 
 func goCapability(v string) capability {
+	c := goPQCapability(v)
+	if !goSupported(v) {
+		c.capability += "; this Go release is no longer supported"
+		c.advice = "Go " + strings.TrimPrefix(v, "go") + " no longer gets security fixes (Go supports only the two newest major releases; " + newestGo + " is the newest Rewrap knows of). Rebuild with a supported Go release. " + c.advice
+		if c.risk < algo.RiskMedium {
+			c.risk = algo.RiskMedium
+		}
+	}
+	return c
+}
+
+func goPQCapability(v string) capability {
 	switch {
 	case atLeast(v, "1.24"):
 		return capability{algo.RiskNone, false, "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",

@@ -32,6 +32,13 @@ post-quantum feature. OpenSSL support follows the OpenSSL release strategy
 | 3.3 | 2026-04-09 |
 | 3.4 | 2026-10-22 |
 | 3.5 (LTS) | 2030-04-08 |
+| 3.6, 4.0 and later | Not in this table yet: rated low ("support end date not in the capability matrix") until added. Check [the OpenSSL release strategy](https://openssl-library.org/policies/releasestrat/). |
+
+Go supports each major release until two newer ones are out
+([Go release policy](https://go.dev/doc/devel/release)). The newest release
+Rewrap knows of is Go 1.27, so Go 1.26 and 1.27 are supported; a binary
+built with an older Go is rated at least medium ("this Go release is no
+longer supported"), because it lacks security fixes made since.
 
 ## How findings are rated
 
@@ -42,7 +49,9 @@ post-quantum feature. OpenSSL support follows the OpenSSL release strategy
 | Supported, no post-quantum algorithms | high |
 | Pre-standard or partial support (Go 1.23 draft Kyber, JDK before 24, Bouncy Castle before 1.79) | medium |
 | Post-quantum APIs present, use not assessed (JDK 24+, Bouncy Castle 1.79+) | low |
-| Post-quantum TLS on by default (OpenSSL 3.5+, Go 1.24+) | none |
+| Post-quantum TLS available, but the support end date is not in the table (OpenSSL 3.6, 4.x) | low |
+| Unsupported Go release (older than the two newest) | at least medium |
+| Post-quantum TLS on by default, supported release (OpenSSL 3.5, Go 1.26+) | none |
 
 "Available" is not "in use": an application can still restrict TLS groups to
 classical curves. Endpoint scans (`rewrap scan tls://…`) show what a service

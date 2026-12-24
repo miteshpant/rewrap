@@ -54,8 +54,9 @@ func (o Options) withDefaults() Options {
 
 var (
 	// "OpenSSL 3.0.13 30 Jan 2024", and distribution builds such as
-	// "OpenSSL 3.0.9-fips 30 May 2023" or "OpenSSL 1.1.1k  FIPS 25 Mar 2021".
-	opensslRe = regexp.MustCompile(`OpenSSL (\d+\.\d+\.\d+[a-z]?)(?:-[A-Za-z0-9.]+)?(?:\s+FIPS)?\s+\d{1,2} [A-Z][a-z]{2} \d{4}`)
+	// "OpenSSL 3.0.9-fips 30 May 2023" or "OpenSSL 1.1.1k  FIPS 25 Mar 2021",
+	// and Node.js's "OpenSSL 3.0.13+quic 30 Jan 2024".
+	opensslRe = regexp.MustCompile(`OpenSSL (\d+\.\d+\.\d+[a-z]?)(?:[-+][A-Za-z0-9.]+)*(?:\s+FIPS)?\s+\d{1,2} [A-Z][a-z]{2} \d{4}`)
 	// Other TLS libraries: found and reported, though not (yet) in the
 	// capability matrix.
 	otherTLS = []struct {
