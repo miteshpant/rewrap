@@ -18,6 +18,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
@@ -274,6 +276,26 @@ func matches(pattern, loc string) (bool, int) {
 	if !strings.ContainsAny(pattern, "*?") {
 		return prefixAtBoundary(loc, pattern), len(pattern)
 	}
+	re := globRegexp(pattern)
+	return re != nil && re.MatchString(loc), len(pattern)
+}
+
+// globs caches compiled glob patterns: a plan matches every finding
+// against every pattern, and compiling each time made globs about 70
+// times slower than prefixes. Patterns come from the planning file, so
+// the cache stays small; past maxGlobs entries, patterns are compiled
+// without being kept.
+var (
+	globs     sync.Map // pattern → *regexp.Regexp
+	globCount atomic.Int64
+)
+
+const maxGlobs = 100000
+
+func globRegexp(pattern string) *regexp.Regexp {
+	if re, ok := globs.Load(pattern); ok {
+		return re.(*regexp.Regexp)
+	}
 	var b strings.Builder
 	b.WriteString("^")
 	for _, r := range pattern {
@@ -287,8 +309,16 @@ func matches(pattern, loc string) (bool, int) {
 		}
 	}
 	b.WriteString("$")
-	ok, _ := regexp.MatchString(b.String(), loc)
-	return ok, len(pattern)
+	re, err := regexp.Compile(b.String())
+	if err != nil {
+		return nil
+	}
+	if globCount.Load() < maxGlobs {
+		if _, loaded := globs.LoadOrStore(pattern, re); !loaded {
+			globCount.Add(1)
+		}
+	}
+	return re
 }
 
 // prefixAtBoundary reports whether loc is prefix, or starts with it and

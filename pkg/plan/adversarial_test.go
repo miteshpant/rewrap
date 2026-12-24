@@ -212,3 +212,19 @@ func TestExceptionPatterns(t *testing.T) {
 		t.Fatalf("host: exception not applied: %+v", p.Totals)
 	}
 }
+
+// Glob patterns are compiled once, not for every finding.
+func TestGlobPatternsCompiledOnce(t *testing.T) {
+	matches("/srv/pay*/keys/?.pem", "/srv/payroll/keys/a.pem")
+	allocs := testing.AllocsPerRun(100, func() {
+		if ok, _ := matches("/srv/pay*/keys/?.pem", "/srv/payroll/keys/a.pem"); !ok {
+			t.Fatal("no match")
+		}
+	})
+	if allocs > 2 {
+		t.Fatalf("%v allocations per match: the glob is compiled each time", allocs)
+	}
+	if ok, _ := matches("a.b*", "axb"); ok {
+		t.Fatal("a dot in a pattern matched any character")
+	}
+}
