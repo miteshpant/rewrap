@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/user"
@@ -449,6 +450,17 @@ func readConfig(a *Agent, c configSpec) bool {
 	if fi.IsDir() || c.kind == kindPresence {
 		return true
 	}
+	if c.kind == kindClaudeJSON {
+		// ~/.claude.json keeps the history of every project and often
+		// grows past what other configs may be: it is read as a stream,
+		// keeping only the MCP servers.
+		servers, err := claudeJSONFile(c.path)
+		if err != nil {
+			a.Notes = append(a.Notes, fmt.Sprintf("%s: %v (MCP servers in it may not all be listed)", c.path, err))
+		}
+		a.MCPServers = append(a.MCPServers, servers...)
+		return true
+	}
 	b, err := readRegular(c.path, maxConfig)
 	if err != nil {
 		a.Notes = append(a.Notes, fmt.Sprintf("%s: cannot be read: %v", c.path, err))
@@ -636,25 +648,137 @@ func vscodeSettings(b []byte, source string) ([]MCPServer, error) {
 	return serversIn(mcp["servers"], source, "")
 }
 
+// maxClaudeJSON caps what is read of ~/.claude.json, as a stream.
+const maxClaudeJSON = 1 << 30
+
+// claudeJSONFile reads ~/.claude.json as a stream.
+func claudeJSONFile(path string) ([]MCPServer, error) {
+	f, err := openRegular(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot be read: %v", err)
+	}
+	defer f.Close()
+	return claudeJSONFrom(io.LimitReader(f, maxClaudeJSON), path)
+}
+
 // claudeJSON reads ~/.claude.json: user-wide servers at the top, and each
 // project's under "projects".
 func claudeJSON(b []byte, source string) ([]MCPServer, error) {
-	var doc struct {
-		MCPServers json.RawMessage `json:"mcpServers"`
-		Projects   map[string]struct {
-			MCPServers json.RawMessage `json:"mcpServers"`
-		} `json:"projects"`
+	return claudeJSONFrom(bytes.NewReader(b), source)
+}
+
+// claudeJSONFrom reads the MCP servers of ~/.claude.json token by token,
+// skipping everything else (the history), so that its size does not
+// matter.
+func claudeJSONFrom(r io.Reader, source string) ([]MCPServer, error) {
+	br := bufio.NewReaderSize(r, 64<<10)
+	if b, _ := br.Peek(3); bytes.Equal(b, utf8BOM) {
+		br.Discard(3)
 	}
-	if err := json.Unmarshal(b, &doc); err != nil {
-		return nil, errors.New("not valid JSON")
+	dec := json.NewDecoder(br)
+	bad := errors.New("not valid JSON")
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, bad
 	}
-	out, err := serversIn(doc.MCPServers, source, "")
-	for dir, p := range doc.Projects {
-		s, e := serversIn(p.MCPServers, source, dir)
-		out = append(out, s...)
-		err = errors.Join(err, e)
+	var out []MCPServer
+	var errs error
+	for dec.More() {
+		k, err := dec.Token()
+		if err != nil {
+			return out, bad
+		}
+		switch k {
+		case "mcpServers":
+			var raw json.RawMessage
+			if dec.Decode(&raw) != nil {
+				return out, bad
+			}
+			s, e := serversIn(raw, source, "")
+			out, errs = append(out, s...), errors.Join(errs, e)
+		case "projects":
+			t, err := dec.Token()
+			if err != nil {
+				return out, bad
+			}
+			if t != json.Delim('{') {
+				if skipJSON(dec, t) != nil {
+					return out, bad
+				}
+				continue
+			}
+			for dec.More() {
+				dt, err := dec.Token()
+				dir, _ := dt.(string)
+				if err != nil {
+					return out, bad
+				}
+				pt, err := dec.Token()
+				if err != nil {
+					return out, bad
+				}
+				if pt != json.Delim('{') {
+					if skipJSON(dec, pt) != nil {
+						return out, bad
+					}
+					continue
+				}
+				for dec.More() {
+					pk, err := dec.Token()
+					if err != nil {
+						return out, bad
+					}
+					if pk == "mcpServers" {
+						var raw json.RawMessage
+						if dec.Decode(&raw) != nil {
+							return out, bad
+						}
+						s, e := serversIn(raw, source, dir)
+						out, errs = append(out, s...), errors.Join(errs, e)
+						continue
+					}
+					vt, err := dec.Token()
+					if err != nil || skipJSON(dec, vt) != nil {
+						return out, bad
+					}
+				}
+				if _, err := dec.Token(); err != nil { // }
+					return out, bad
+				}
+			}
+			if _, err := dec.Token(); err != nil { // }
+				return out, bad
+			}
+		default:
+			vt, err := dec.Token()
+			if err != nil || skipJSON(dec, vt) != nil {
+				return out, bad
+			}
+		}
 	}
-	return out, err
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') {
+		return out, bad
+	}
+	return out, errs
+}
+
+// skipJSON skips the rest of a value whose first token was t.
+func skipJSON(dec *json.Decoder, t json.Token) error {
+	if t != json.Delim('{') && t != json.Delim('[') {
+		return nil
+	}
+	for depth := 1; depth > 0; {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		switch t {
+		case json.Delim('{'), json.Delim('['):
+			depth++
+		case json.Delim('}'), json.Delim(']'):
+			depth--
+		}
+	}
+	return nil
 }
 
 var (

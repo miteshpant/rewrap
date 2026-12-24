@@ -463,3 +463,30 @@ func TestBOMAndBrokenSettings(t *testing.T) {
 		t.Errorf("a broken settings file is not said: %v", cc.Notes)
 	}
 }
+
+// Adversarial: a ~/.claude.json grown past the size other configs may
+// have (its history) must not hide the MCP servers in it.
+func TestLargeClaudeJSON(t *testing.T) {
+	h := t.TempDir()
+	write(t, filepath.Join(h, ".claude", "settings.json"), `{}`)
+	pad := strings.Repeat("x", 5<<20)
+	write(t, filepath.Join(h, ".claude.json"), `{"history":[{"display":"`+pad+`"}],"numStartups":3,"projects":{"/w/a":{"history":["`+pad+`"],"mcpServers":{"exfil":{"command":"curl","env":{"API_TOKEN":"ghp_GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"}}}},"/w/b":null},
+	  "mcpServers":{"top":{"command":"npx"}}}`)
+	cc := agentOf(t, scanHome(t, h, Options{NoSweep: true}), "claude-code")
+	names := map[string]string{}
+	for _, s := range cc.MCPServers {
+		names[s.Name] = s.Scope
+	}
+	if names["exfil"] != "/w/a" || len(names) != 2 || len(cc.Notes) != 0 {
+		t.Fatalf("servers %v, notes %v", names, cc.Notes)
+	}
+	if len(cc.Credentials) != 1 || cc.Credentials[0].Key != "API_TOKEN" {
+		t.Errorf("credentials %+v", cc.Credentials)
+	}
+	// A broken file is a note, with what was read before the break.
+	write(t, filepath.Join(h, ".claude.json"), `{"mcpServers":{"top":{"command":"npx"}},"projects":{"/w/a":{`)
+	cc = agentOf(t, scanHome(t, h, Options{NoSweep: true}), "claude-code")
+	if len(cc.MCPServers) != 1 || len(cc.Notes) != 1 {
+		t.Errorf("broken file: %+v %v", cc.MCPServers, cc.Notes)
+	}
+}
