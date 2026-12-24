@@ -837,23 +837,43 @@ views['ai-agents'] = async function aiAgents(v) {
       { label: 'Violations', cls: 'paths', render: c => (c.violations || []).length ? h('ul', { class: 'plain' }, c.violations.map(x => h('li', {}, pill(x.severity, 'c-' + x.severity), ' ', x.message))) : h('span', { class: 'muted' }, 'none') },
     ], d.mcp_configs, ''));
   }
-  v.append(h('h2', {}, 'Alerts'), h('p', { class: 'muted' }, 'Alerts go to the audit log (and so to your SIEM) always; here they can also go to a webhook or Slack. ',
-    ch.webhook || ch.slack ? `Sending to: ${[ch.webhook && 'webhook', ch.slack && 'Slack'].filter(Boolean).join(' and ')}, from ${ch.min_severity} up.` : 'No channel set.'));
+  const sendingTo = c => c.webhook || c.slack ? `Sending to: ${[c.webhook && 'webhook', c.slack && 'Slack'].filter(Boolean).join(' and ')}, from ${c.min_severity} up.` : 'No channel set.';
+  const chState = h('span', { id: 'aw-channels' }, sendingTo(ch));
+  v.append(h('h2', {}, 'Alerts'), h('p', { class: 'muted' }, 'Alerts go to the audit log (and so to your SIEM) always; here they can also go to a webhook or Slack. ', chState));
   if (can('admin')) {
-    const wh = h('input', { id: 'aw-webhook', type: 'url', placeholder: 'https://siem.example.com/hook (kept secret: not shown again)', autocomplete: 'off' });
-    const sl = h('input', { id: 'aw-slack', type: 'url', placeholder: 'https://hooks.slack.com/services/… (kept secret)', autocomplete: 'off' });
+    // Plain text, not type=url: a browser that rejects a URL blocks the form
+    // with a bubble that is easy to miss, and nothing is saved. Rewrap
+    // checks the address and says why, below the buttons.
+    const wh = h('input', { id: 'aw-webhook', type: 'text', inputmode: 'url', spellcheck: 'false', placeholder: 'https://siem.example.com/hook (kept secret: not shown again)', autocomplete: 'off' });
+    const sl = h('input', { id: 'aw-slack', type: 'text', inputmode: 'url', spellcheck: 'false', placeholder: 'https://hooks.slack.com/services/… (kept secret)', autocomplete: 'off' });
+    const result = h('p', { id: 'aw-alerts-result', role: 'status', 'aria-live': 'polite', class: 'muted', style: 'margin:10px 0 0' });
+    const say = (text, bad) => { result.className = bad ? 'error' : 'muted'; result.textContent = text; };
+    const looksLikeURL = v => /^https?:\/\/\S+$/i.test(v);
     const min = h('select', { id: 'aw-min', 'aria-label': 'Minimum severity' }, ['critical', 'high', 'medium', 'low'].map(s => h('option', { value: s, selected: s === ch.min_severity }, 'from ' + s)));
     v.append(h('form', { class: 'card', onsubmit: async e => {
       e.preventDefault();
       const body = { min_severity: min.value };
-      if (wh.value.trim()) body.webhook_url = wh.value.trim();
-      if (sl.value.trim()) body.slack_webhook_url = sl.value.trim();
-      try { await api('PUT', '/api/v1/ee/agentwatch/alerts', body); toast('Alert channels saved'); route(); } catch (err) { toast(err.message); }
+      for (const [field, key, name] of [[wh, 'webhook_url', 'Webhook'], [sl, 'slack_webhook_url', 'Slack']]) {
+        const v = field.value.trim();
+        if (!v) continue;
+        if (!looksLikeURL(v)) { say(`Not saved: the ${name} address must start with https:// (or http:// to this machine).`, true); field.focus(); return; }
+        body[key] = v;
+      }
+      try {
+        const r = await api('PUT', '/api/v1/ee/agentwatch/alerts', body);
+        const to = [r.webhook && 'webhook', r.slack && 'Slack'].filter(Boolean);
+        wh.value = ''; sl.value = ''; chState.textContent = sendingTo(r);
+        say(to.length ? `Saved: sending to ${to.join(' and ')}, from ${r.min_severity} up. Send a test alert to check.` : `Saved: no channel set, so alerts go only to the audit log.`);
+        toast('Alert channels saved');
+      } catch (err) { say('Not saved: ' + err.message, true); }
     } }, h('label', { for: 'aw-webhook' }, 'Webhook URL (JSON)'), wh, h('label', { for: 'aw-slack' }, 'Slack incoming webhook'), sl, h('label', { for: 'aw-min' }, 'Send'), min,
       h('div', { class: 'actions', style: 'margin-top:10px' },
         h('button', { class: 'btn primary', type: 'submit' }, 'Save channels'),
         h('button', { class: 'btn', type: 'button', onclick: async () => { if (!confirm('Stop sending alerts to the webhook and Slack?')) return; try { await api('PUT', '/api/v1/ee/agentwatch/alerts', { webhook_url: '', slack_webhook_url: '' }); toast('Alert channels cleared'); route(); } catch (err) { toast(err.message); } } }, 'Clear channels'),
-        h('button', { class: 'btn', type: 'button', onclick: async () => { try { const r = await api('POST', '/api/v1/ee/agentwatch/alerts/test'); toast(r.ok ? 'Test alert sent' : 'Not delivered: ' + r.error); } catch (err) { toast(err.message); } } }, 'Send test alert'))));
+        h('button', { class: 'btn', type: 'button', onclick: async () => {
+          try { const r = await api('POST', '/api/v1/ee/agentwatch/alerts/test'); say(r.ok ? 'Test alert sent.' : 'Test alert not delivered: ' + r.error, !r.ok); }
+          catch (err) { say(/no alert channel/.test(err.message) ? 'No channel saved yet: enter a webhook or Slack address and choose Save channels first.' : 'Test alert not sent: ' + err.message, true); }
+        } }, 'Send test alert')), result));
   }
   v.append(h('h2', {}, 'Policy'));
   if (can('admin')) {
