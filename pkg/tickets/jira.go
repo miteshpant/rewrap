@@ -5,12 +5,15 @@ package tickets
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -49,8 +52,66 @@ func jiraLabel(prefix, v string) string {
 	return s
 }
 
+// keyLabel is the label a key is found by. Labels hold only lower-case
+// letters, digits and -_. , so a key with anything else (upper case, a
+// space, a letter of another script, or _ itself) would share its label
+// with another key: /srv/Pay and /srv/pay, or two folders in Cyrillic of
+// the same length. Such keys get a short hash of the exact key appended.
 func (j *Jira) keyLabel(key string) string {
+	v := strings.TrimPrefix(key, "rewrap:")
+	l := jiraLabel("rewrap-", v)
+	if losslessLabel(v) && len(l) < 255 {
+		return l
+	}
+	h := sha256.Sum256([]byte(key))
+	suffix := "-" + hex.EncodeToString(h[:])[:12]
+	if len(l) > 255-len(suffix) {
+		l = l[:255-len(suffix)]
+	}
+	return l + suffix
+}
+
+// legacyLabel is the label earlier versions gave a key.
+func (j *Jira) legacyLabel(key string) string {
 	return jiraLabel("rewrap-", strings.TrimPrefix(key, "rewrap:"))
+}
+
+// losslessLabel reports whether jiraLabel keeps every character of v,
+// apart from ":" (the only character written as _).
+func losslessLabel(v string) bool {
+	for _, r := range v {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == ':') {
+			return false
+		}
+	}
+	return true
+}
+
+// jqlString quotes a value for JQL.
+func jqlString(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
+// adfText is the text of an Atlassian Document.
+func adfText(v any) string {
+	var b strings.Builder
+	var walk func(any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			if t, ok := x["text"].(string); ok {
+				b.WriteString(t)
+				b.WriteByte('\n')
+			}
+			walk(x["content"])
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		}
+	}
+	walk(v)
+	return b.String()
 }
 
 func (j *Jira) do(ctx context.Context, method, path string, in, out any) error {
@@ -106,8 +167,9 @@ type jiraIssue struct {
 	ID     string `json:"id"`
 	Key    string `json:"key"`
 	Fields struct {
-		Labels []string `json:"labels"`
-		Status struct {
+		Labels      []string `json:"labels"`
+		Description any      `json:"description"`
+		Status      struct {
 			StatusCategory struct {
 				Key string `json:"key"` // new, indeterminate, done
 			} `json:"statusCategory"`
@@ -127,17 +189,29 @@ func (j *Jira) ticket(is jiraIssue) *Ticket {
 }
 
 // Find returns the open ticket with the key's label, else the newest one.
+// A ticket an earlier version labelled with a label several keys share is
+// taken only if its description names this exact key.
 func (j *Jira) Find(ctx context.Context, key string) (*Ticket, error) {
-	jql := fmt.Sprintf(`project = "%s" AND labels = "%s" ORDER BY created DESC`, j.Project, j.keyLabel(key))
+	label, legacy := j.keyLabel(key), j.legacyLabel(key)
+	labels := "labels = " + jqlString(label)
+	fields := []string{"status", "labels", "created"}
+	if legacy != label {
+		labels = "labels in (" + jqlString(label) + ", " + jqlString(legacy) + ")"
+		fields = append(fields, "description")
+	}
+	jql := fmt.Sprintf(`project = %s AND %s ORDER BY created DESC`, jqlString(j.Project), labels)
 	var res struct {
 		Issues []jiraIssue `json:"issues"`
 	}
-	err := j.do(ctx, "POST", "/rest/api/3/search/jql", map[string]any{"jql": jql, "fields": []string{"status", "labels", "created"}, "maxResults": 20}, &res)
+	err := j.do(ctx, "POST", "/rest/api/3/search/jql", map[string]any{"jql": jql, "fields": fields, "maxResults": 20}, &res)
 	if err != nil {
 		return nil, err
 	}
 	var newest *Ticket
 	for _, is := range res.Issues {
+		if !slices.Contains(is.Fields.Labels, label) && !strings.Contains(adfText(is.Fields.Description), "("+key+")") {
+			continue // another key's ticket under the shared old label
+		}
 		t := j.ticket(is)
 		if t.Open {
 			return t, nil

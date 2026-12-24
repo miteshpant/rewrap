@@ -126,3 +126,52 @@ func TestSyncWithoutUnassignedLeavesUnownedTickets(t *testing.T) {
 		}
 	}
 }
+
+// Places whose keys differ only in what a Jira label cannot hold (case,
+// spaces, letters of other scripts) keep separate tickets.
+func TestJiraLabelsKeepPlacesApart(t *testing.T) {
+	ctx := context.Background()
+	f := &trackertest.Jira{Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	j := &Jira{BaseURL: srv.URL, Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	pairs := [][2]string{
+		{"rewrap:unowned:/srv/Pay", "rewrap:unowned:/srv/pay"},
+		{"rewrap:unowned:/srv/Платежи", "rewrap:unowned:/srv/Зарплата"},
+		{"rewrap:unowned:/srv/a b", "rewrap:unowned:/srv/a_b"},
+		{"rewrap:pay_api", "rewrap:pay:api"},
+	}
+	for _, p := range pairs {
+		if j.keyLabel(p[0]) == j.keyLabel(p[1]) {
+			t.Fatalf("%s and %s share label %s", p[0], p[1], j.keyLabel(p[0]))
+		}
+		if _, err := j.Create(ctx, Content{Key: p[0], Summary: "s", Body: "This ticket is managed by Rewrap (" + p[0] + ").", Priority: 2, Digest: "v2-x"}); err != nil {
+			t.Fatal(err)
+		}
+		if tk, err := j.Find(ctx, p[1]); err != nil || tk != nil {
+			t.Fatalf("%s found %s's ticket: %+v %v", p[1], p[0], tk, err)
+		}
+		if tk, err := j.Find(ctx, p[0]); err != nil || tk == nil {
+			t.Fatalf("%s lost its ticket: %v", p[0], err)
+		}
+	}
+	// Plain keys keep the label earlier versions gave them.
+	if got := j.keyLabel("rewrap:unowned:host:shadow.corp"); got != "rewrap-unowned_host_shadow.corp" {
+		t.Fatalf("plain key label changed: %s", got)
+	}
+	// A ticket an earlier version opened under the shared old label is
+	// found again by the key its description names, and only by that key.
+	f.Lock()
+	f.Issues = append(f.Issues, &trackertest.Issue{Key: "SEC-99", Labels: []string{"rewrap", "rewrap-unowned__srv_old"},
+		Description: map[string]any{"type": "doc", "content": []any{map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": "This ticket is managed by Rewrap (rewrap:unowned:/srv/Old)."}}}}}})
+	f.Unlock()
+	if tk, _ := j.Find(ctx, "rewrap:unowned:/srv/Old"); tk == nil || tk.Ref != "SEC-99" {
+		t.Fatalf("legacy ticket not found: %+v", tk)
+	}
+	if tk, _ := j.Find(ctx, "rewrap:unowned:/srv/OLD"); tk != nil {
+		t.Fatalf("legacy ticket of another key found: %+v", tk)
+	}
+	if tk, _ := j.Find(ctx, "rewrap:unowned:/srv/Ol"); tk != nil {
+		t.Fatalf("legacy ticket of another key found: %+v", tk)
+	}
+}

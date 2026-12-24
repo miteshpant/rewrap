@@ -32,6 +32,7 @@ type Jira struct {
 type Issue struct {
 	Key, Summary, Priority, Assignee string
 	Labels                           []string
+	Description                      any // the ADF document, as sent
 	Done                             bool
 	Comments                         []string
 }
@@ -86,17 +87,27 @@ func (f *Jira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/rest/api/3/project/"):
 		jsonOut(404, map[string]any{"errorMessages": []string{"No project could be found with key '" + strings.TrimPrefix(r.URL.Path, "/rest/api/3/project/") + "'."}})
 	case r.Method == "POST" && r.URL.Path == "/rest/api/3/search/jql":
-		m := regexp.MustCompile(`labels = "([^"]+)"`).FindStringSubmatch(body["jql"].(string))
+		jql := body["jql"].(string)
+		want := map[string]bool{}
+		if m := regexp.MustCompile(`labels = "([^"]+)"`).FindStringSubmatch(jql); m != nil {
+			want[m[1]] = true
+		}
+		if m := regexp.MustCompile(`labels in \(([^)]*)\)`).FindStringSubmatch(jql); m != nil {
+			for _, q := range regexp.MustCompile(`"([^"]+)"`).FindAllStringSubmatch(m[1], -1) {
+				want[q[1]] = true
+			}
+		}
 		out := []any{}
 		for n := len(f.Issues) - 1; n >= 0; n-- { // ORDER BY created DESC
 			i := f.Issues[n]
 			for _, l := range i.Labels {
-				if m != nil && l == m[1] {
+				if want[l] {
 					cat := "new"
 					if i.Done {
 						cat = "done"
 					}
-					out = append(out, map[string]any{"id": i.Key, "key": i.Key, "fields": map[string]any{"labels": i.Labels, "status": map[string]any{"statusCategory": map[string]any{"key": cat}}}})
+					out = append(out, map[string]any{"id": i.Key, "key": i.Key, "fields": map[string]any{"labels": i.Labels, "description": i.Description, "status": map[string]any{"statusCategory": map[string]any{"key": cat}}}})
+					break
 				}
 			}
 		}
@@ -121,6 +132,7 @@ func (f *Jira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			jsonOut(400, map[string]any{"errorMessages": []string{"bad project or description"}})
 			return
 		}
+		i.Description = fl["description"]
 		f.Issues = append(f.Issues, i)
 		jsonOut(201, map[string]any{"id": i.Key, "key": i.Key})
 	case len(parts) >= 2 && parts[0] == "issue":
@@ -133,6 +145,7 @@ func (f *Jira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 2 && r.Method == "PUT":
 			fl := body["fields"].(map[string]any)
 			i.Summary = fl["summary"].(string)
+			i.Description = fl["description"]
 			i.Labels = nil
 			for _, l := range fl["labels"].([]any) {
 				i.Labels = append(i.Labels, l.(string))
