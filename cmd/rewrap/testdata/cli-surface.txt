@@ -117,6 +117,10 @@ rewrap encrypt -kms-config
 rewrap encrypt -o
 rewrap encrypt -p
 rewrap encrypt -policies
+rewrap enforce
+rewrap enforce -agent
+rewrap enforce -o
+rewrap enforce -policy
 rewrap gcp
 rewrap gcp -fail-on
 rewrap gcp -format

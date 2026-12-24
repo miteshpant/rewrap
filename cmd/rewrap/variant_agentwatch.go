@@ -22,6 +22,7 @@ keeps metadata only, never arguments, secret values or prompts.
   agents --home USER=PATH          Read one home folder (repeatable)
   agents --format json -o agents.json   Save the report
   agents --families                List the agent families it recognizes
+  enforce --policy policy.json -o settings   Each agent's own deny settings for the protected paths, to deploy
   version                          Print the version
 
 Run 'rewrap-agentwatch <command> -h' for the flags of one command.

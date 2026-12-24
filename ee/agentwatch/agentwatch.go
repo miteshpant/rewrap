@@ -75,6 +75,7 @@ func (x *Extension) Register(s *server.Server) error {
 	s.Route("PUT /api/v1/ee/agentwatch/families", api.RoleAdmin, x.putFamilies)
 	s.Route("GET /api/v1/agent/agentwatch/families", api.RoleAgent, x.getFamilies)
 	s.Route("POST /api/v1/agent/agentwatch/events", api.RoleAgent, x.agentEvents)
+	s.Route("GET /api/v1/ee/agentwatch/enforce", api.RoleViewer, x.enforce)
 	s.Route("GET /api/v1/ee/agentwatch/alerts", api.RoleViewer, x.getAlerts)
 	s.Route("PUT /api/v1/ee/agentwatch/alerts", api.RoleAdmin, x.putAlerts)
 	s.Route("POST /api/v1/ee/agentwatch/alerts/test", api.RoleAdmin, x.testAlerts)
@@ -764,4 +765,40 @@ func (x *Extension) putFamilies(w http.ResponseWriter, r *http.Request, p *api.P
 	}
 	x.s.Audit(api.Actor(p), "agentwatch.families.update", "", strings.Join(ids, ", "))
 	server.WriteJSON(w, 200, ff)
+}
+
+// enforce returns, from the central policy's protected paths, the settings
+// an agent family enforces itself (?family=claude-code), for MDM or
+// configuration management to deploy; ?format=file returns the file alone.
+func (x *Extension) enforce(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
+	pol, err := x.policy()
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	fam := r.URL.Query().Get("family")
+	if fam == "" {
+		var all []*aw.Enforcement
+		for _, f := range aw.EnforceFamilies {
+			en, err := aw.Enforce(pol, f)
+			if err != nil {
+				server.WriteError(w, 409, err.Error())
+				return
+			}
+			all = append(all, en)
+		}
+		server.WriteJSON(w, 200, all)
+		return
+	}
+	en, err := aw.Enforce(pol, fam)
+	if err != nil {
+		server.WriteError(w, 409, err.Error())
+		return
+	}
+	if r.URL.Query().Get("format") == "file" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, en.File))
+		io.WriteString(w, en.Content)
+		return
+	}
+	server.WriteJSON(w, 200, en)
 }

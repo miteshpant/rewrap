@@ -262,6 +262,7 @@ field or value is refused, so a typo cannot silently turn a rule off):
   "bypass": "forbid",
   "secrets_in_reach": "unencrypted",
   "forbidden_paths": ["/srv/keys/**", "~/.ssh/**"],
+  "protected_paths": ["/srv/keys/**", "~/.ssh/**"],
   "allowed_mcp": {"names": ["github"], "commands": ["npx"], "hosts": ["mcp.linear.app"]},
   "no_shell_hosts": ["build-*", "jump-*"],
   "plaintext_credentials": "forbid",
@@ -428,6 +429,40 @@ keys (`*.key`, `id_*`); it cannot see a path built at run time or encoded
 program reads by itself. Agents that keep no log are seen through their
 configuration only. Kernel-level file monitoring is EDR's job and out of
 scope.
+
+## Prevention: each agent's own deny rules
+
+Alerts say an agent touched a protected key; better is that it cannot. From
+the policy's `protected_paths`, agentwatch writes the settings each agent
+enforces itself, for an administrator to deploy with MDM or configuration
+management. It installs nothing.
+
+```bash
+rewrap-agentwatch enforce --policy policy.json -o agent-settings
+```
+
+| Agent | File | Deploy to | What it does |
+| --- | --- | --- | --- |
+| Claude Code | `managed-settings.json` | `/Library/Application Support/ClaudeCode/` (macOS), `/etc/claude-code/` (Linux), `C:\ProgramData\ClaudeCode\` (Windows) | **blocks**: `Read` and `Edit` denied on every protected path, bypass mode turned off, for every user; users cannot override managed settings |
+| Cursor | `cli-config.json` | `~/.cursor/` for each user | **blocks** reads and writes by the command-line agent; set the editor's agent to ask before running tools |
+| VS Code with Copilot | `settings.json` | user, workspace or organization settings | **asks**: no per-path deny exists, so every tool asks first |
+| Codex | `config.toml` | `~/.codex/` for each user | **limits**: Codex cannot deny reading a path; approval on request and a sandbox without network |
+| Gemini CLI | `settings.json` | `~/.gemini/` for each user | **limits**: no per-path deny; a sandbox, and never `--yolo` |
+
+The control plane serves the same files from the central policy for a
+deployment pipeline: `GET /api/v1/ee/agentwatch/enforce?family=claude-code&format=file`.
+After deploying, agentwatch confirms it: the protected keys leave the
+agents' reach and bypass shows as turned off.
+
+Protected paths are written with forward slashes and start with `/`, `~/`
+or `**/`. A path with characters that could break or widen an agent's rule
+(parentheses, quotes, backslashes, line breaks), or one that would deny
+everything (`/**`), is refused when the policy is saved.
+
+**Limit:** path rules cover an agent's file tools; a shell command that
+names the file (`cat`, `cp`) is a command, not a file read. Keep shell
+commands on approval rather than bypass, and let the alerts above catch
+the rest.
 
 ## What it reads, and what it never keeps
 

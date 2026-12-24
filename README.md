@@ -336,6 +336,7 @@ rewrap-agentwatch agents --logs --logs-since 30d
 rewrap-agentwatch agents --home ana=/Users/ana --no-processes
 rewrap-agentwatch agents --families
 rewrap-agentwatch agents --families-file families.json
+rewrap-agentwatch enforce --policy policy.json -o agent-settings
 ```
 
 | Option | Does |
@@ -370,6 +371,10 @@ API key) so they can be classified with a families file
 reach one, or whose log shows it touched one, raises an alert within about
 two minutes, to your SIEM, a webhook or Slack
 ([details](docs/agentwatch.md#protected-resources-and-alerts)).
+**Prevention:** `rewrap-agentwatch enforce` turns the protected paths into
+each agent's own deny settings (Claude Code managed settings, Cursor,
+VS Code, Codex, Gemini CLI) to deploy with MDM, and says plainly what each
+agent's controls can and cannot block ([details](docs/agentwatch.md#prevention-each-agents-own-deny-rules)).
 Each agent gets an owner, or is reported as unowned. Finally, every agent
 is checked against a policy: by default no bypass mode, no agent that can
 read an unencrypted key, no plain-text credentials and an owner for each;

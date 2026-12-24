@@ -56,7 +56,7 @@ while IFS= read -r cmd; do
   [ -n "$cmd" ] || continue
   cmd=${cmd//\/Users\/ana/$home}
   case "$cmd" in
-    *"--home"*) ;;
+    *"--home"* | *" enforce "*) ;;
     *) cmd="$cmd --home ana=$home" ;; # the docs' default reads your own home
   esac
   [[ "$cmd" == *--families* ]] && cmd=${cmd% --home*}
@@ -84,6 +84,15 @@ out=$(rewrap-agentwatch agents --home "ana=$home" --no-processes) || true
 grep -q "MCP db in $home/src/payments" <<<"$out" || fail "project .mcp.json not added to Claude Code: $out"
 grep -q "MCP configurations outside the known agents' folders (1)" <<<"$out" || fail "loose MCP file not listed: $out"
 ! grep -q "docs_test_secret" <<<"$out" || fail "a secret reached the output"
+# enforce, as the README writes it, then the settings take effect.
+printf '{"protected_paths":["%s/deploy/**"]}' "$home" >"$work/protect.json"
+rewrap-agentwatch enforce --policy protect.json -o agent-settings >/dev/null || fail "enforce"
+out=$(rewrap-agentwatch agents --home "ana=$home" --no-processes --with scan.json --policy protect.json) || true
+grep -q "Claude Code can read 1 unencrypted key" <<<"$out" || fail "before the deny rules, Claude Code should reach the key: $out"
+cp agent-settings/claude-code/managed-settings.json "$home/.claude/settings.json"
+out=$(rewrap-agentwatch agents --home "ana=$home" --no-processes --with scan.json --policy protect.json) || true
+! grep -q "Claude Code can read 1 unencrypted key" <<<"$out" || fail "the generated deny rules did not take the key out of Claude Code's reach: $out"
+echo '{}' >"$home/.claude/settings.json"
 out=$(rewrap-agentwatch agents --home "ana=$home" --no-processes --families-file families.json)
 grep -q "Acme Assist" <<<"$out" || fail "custom family not found: $out"
 out=$(rewrap-agentwatch agents --home "ana=$home" --no-processes --people people.csv)

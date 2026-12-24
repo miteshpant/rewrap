@@ -1174,3 +1174,29 @@ func TestAgentsTerminalInjection(t *testing.T) {
 		}
 	}
 }
+
+func TestEnforceCommand(t *testing.T) {
+	dir := t.TempDir()
+	pol := filepath.Join(dir, "policy.json")
+	os.WriteFile(pol, []byte(`{"protected_paths":["/srv/keys/**","~/.ssh/**"]}`), 0o600)
+	r := cli(t, "", "enforce", "--policy", pol, "--agent", "claude-code")
+	if r.code != 0 || !strings.Contains(r.stdout, `"Read(//srv/keys/**)"`) || !strings.Contains(r.stdout, "/etc/claude-code/managed-settings.json") {
+		t.Fatalf("print: %+v", r)
+	}
+	out := filepath.Join(dir, "settings")
+	if r := cli(t, "", "enforce", "--policy", pol, "-o", out); r.code != 0 {
+		t.Fatalf("all: %+v", r)
+	}
+	for _, f := range []string{"claude-code/managed-settings.json", "cursor/cli-config.json", "vscode-copilot/settings.json", "codex/config.toml", "gemini-cli/settings.json"} {
+		if _, err := os.Stat(filepath.Join(out, f)); err != nil {
+			t.Errorf("%s not written", f)
+		}
+	}
+	os.WriteFile(pol, []byte(`{"protected_paths":["/**"]}`), 0o600)
+	if r := cli(t, "", "enforce", "--policy", pol); r.code != 2 {
+		t.Fatalf("a deny-everything path accepted: %+v", r)
+	}
+	if r := cli(t, "", "enforce"); r.code != 2 {
+		t.Fatalf("no --policy: %+v", r)
+	}
+}

@@ -275,6 +275,7 @@ route GET /api/v1/audit
 route GET /api/v1/audit/verify
 route GET /api/v1/ee/agentwatch
 route GET /api/v1/ee/agentwatch/alerts
+route GET /api/v1/ee/agentwatch/enforce
 route GET /api/v1/ee/agentwatch/export
 route GET /api/v1/ee/agentwatch/families
 route GET /api/v1/ee/agentwatch/policy

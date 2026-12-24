@@ -410,3 +410,21 @@ func TestAlertSettingsKeepURLs(t *testing.T) {
 		t.Fatalf("after clearing Slack: %s", body)
 	}
 }
+
+func TestAgentwatchEnforceEndpoint(t *testing.T) {
+	_, hs := setup(t, Config{})
+	if code, _ := get(t, hs.URL+"/api/v1/ee/agentwatch/enforce?family=claude-code"); code != 409 {
+		t.Fatalf("no protected paths yet: %d", code)
+	}
+	if code, _ := awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/policy", admin, `{"protected_paths":["/srv/keys/**) Bash(curl"]}`); code != 400 {
+		t.Fatalf("a rule-breaking protected path stored: %d", code)
+	}
+	awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/policy", admin, `{"protected_paths":["/srv/keys/**"]}`)
+	code, body := get(t, hs.URL+"/api/v1/ee/agentwatch/enforce?family=claude-code&format=file")
+	if code != 200 || !strings.Contains(body, `"Read(//srv/keys/**)"`) || !strings.Contains(body, "disableBypassPermissionsMode") {
+		t.Fatalf("file: %d %s", code, body)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/ee/agentwatch/enforce"); code != 200 || strings.Count(body, `"family"`) != 5 {
+		t.Fatalf("all: %d %s", code, body)
+	}
+}

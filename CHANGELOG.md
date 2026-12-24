@@ -33,6 +33,13 @@ All notable changes to Rewrap. Dates are release dates.
   check has an eighth step: the alert arrives within 2 minutes.
 - Log matching follows `$HOME`, symlinks and key-named globs, and ignores
   relative fragments that name no file (they would report a wrong path).
+- **Prevention:** `rewrap-agentwatch enforce --policy policy.json` (and
+  `GET /api/v1/ee/agentwatch/enforce`) writes each agent's own deny
+  settings for the protected paths: Claude Code managed settings (Read and
+  Edit denied, bypass off), Cursor's deny rules, VS Code's ask-first
+  settings, and Codex's and Gemini CLI's sandbox settings, with what each
+  cannot block. Protected paths that could break or widen a rule, or deny
+  everything, are refused when a policy is saved.
 - **Hardening from adversarial tests:** agentwatch reads only regular files
   from home folders, opened without blocking, so a FIFO named `.mcp.json`
   in a cloned repository cannot hang a scan; the text report drops control

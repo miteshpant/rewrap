@@ -31,6 +31,7 @@ Inventory
   tickets sync --plan plan.json --jira URL --project KEY | --servicenow URL [--apply] <scan.json>...
                                    One ticket per application at risk; updated on change, closed when fixed
   agents [--home USER=PATH]        AI agents on this machine: who has them, which run, their MCP servers
+  enforce --policy policy.json     Each AI agent's own deny settings for the policy's protected paths
   board --config plan.json <scan.json>...   Prioritized migration plan and board report
                                    (html, json or csv): systems, owners, target dates, exceptions
   drill --scenario quantum --config plan.json <scan.json>...   Crypto-agility drill: what would have
