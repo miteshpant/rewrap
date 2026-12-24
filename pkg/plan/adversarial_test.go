@@ -185,3 +185,30 @@ func TestLatestScansKeepsNewestOnce(t *testing.T) {
 		t.Fatalf("kept %d scans, %d findings, notes %v", len(kept), n, notes)
 	}
 }
+
+// Exceptions name one place: patterns that would cover a whole kind of
+// place or a top folder are refused, and host: and bucket: exceptions
+// match as system patterns do.
+func TestExceptionPatterns(t *testing.T) {
+	for _, p := range []string{"*", "/", "s3://", "tls:", "tls:*", "host:*", "host:", "bucket:*", "/tmp*", "/*", "/t?p/x", `C:\*`, "C:/Users*", "ssh://*", " /tmp* "} {
+		if !blanket(p) {
+			t.Errorf("%q accepted", p)
+		}
+	}
+	for _, p := range []string{"/tmp/build/key.pem", "/srv/pay*", "tls://pay.corp:443", "tls://*.corp.example.com", "host:db01", "host:pay*", "bucket:logs", "s3://logs/2024/", `C:\Data\app\*`} {
+		if blanket(p) {
+			t.Errorf("%q refused", p)
+		}
+	}
+	exp := now.AddDate(0, 1, 0).Format(dateLayout)
+	ex := []Exception{{ID: "e1", Pattern: "host:legacy-db", Reason: "vendor", Approver: "ciso", Expires: exp}}
+	c := Config{Exceptions: ex}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	p := Build([]*scan.Result{{Source: "tls://legacy-db.corp:443", Findings: []scan.Finding{{Location: "tls://legacy-db.corp:443", Risk: algo.RiskHigh, QuantumVulnerable: true}}},
+		{Source: "/var/lib", Host: "legacy-db", Findings: []scan.Finding{{Location: "/var/lib/k.pem", Risk: algo.RiskHigh, QuantumVulnerable: true}}}}, nil, ex, now)
+	if p.Totals.Excepted != 2 || p.Totals.AtRisk != 0 {
+		t.Fatalf("host: exception not applied: %+v", p.Totals)
+	}
+}

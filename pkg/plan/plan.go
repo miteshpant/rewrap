@@ -194,7 +194,7 @@ func (c *Config) Validate() error {
 	for i, e := range c.Exceptions {
 		where := fmt.Sprintf("exceptions[%d] (%s)", i, e.ID)
 		if blanket(e.Pattern) {
-			errs = append(errs, fmt.Errorf("%s: pattern %q would cover everything; name the specific location the risk was accepted for", where, e.Pattern))
+			errs = append(errs, fmt.Errorf("%s: pattern %q would cover everything, or a whole top folder or kind of place; name the specific location the risk was accepted for", where, e.Pattern))
 		}
 		if validDate(e.Expires) && e.Expires > maxExpiry {
 			errs = append(errs, fmt.Errorf("%s: expires %s is more than a year away; accepted risks must be reviewed at least yearly", where, e.Expires))
@@ -216,14 +216,40 @@ func (c *Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-// blanket reports whether an exception pattern would cover everything: empty,
-// only wildcards and separators, or a bare scheme such as "s3://".
+// blanket reports whether an exception pattern would cover everything or
+// far more than one place: empty, only wildcards and separators, a bare
+// scheme or kind ("s3://", "tls:", "host:*"), or a local path with a
+// wildcard in its top folder ("/*", "/tmp*", "C:\\*").
 func blanket(p string) bool {
 	rest := strings.TrimSpace(p)
+	local := true
 	if i := strings.Index(rest, "://"); i >= 0 {
-		rest = rest[i+3:]
+		rest, local = rest[i+3:], false
+	} else if k, v, ok := strings.Cut(rest, ":"); ok && len(k) >= 2 && isWord(k) {
+		rest, local = v, false // tls:, host:NAME, bucket:NAME
+	} else if len(rest) >= 2 && rest[1] == ':' && isWord(rest[:1]) {
+		rest = rest[2:] // a Windows drive
 	}
-	return strings.Trim(rest, "*?/ ") == "" || strings.HasPrefix(strings.TrimLeft(p, "/"), "*")
+	if strings.Trim(rest, "*?/\\.- ") == "" {
+		return true
+	}
+	if local {
+		top := strings.TrimLeft(rest, "/\\")
+		if i := strings.IndexAny(top, "/\\"); i >= 0 {
+			top = top[:i]
+		}
+		return strings.ContainsAny(top, "*?")
+	}
+	return false
+}
+
+func isWord(s string) bool {
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '+' || r == '-' || r == '.') {
+			return false
+		}
+	}
+	return s != ""
 }
 
 // ParseConfig decodes and validates a JSON configuration.
@@ -941,7 +967,7 @@ func BuildSeq(results iter.Seq[*scan.Result], systems []System, exceptions []Exc
 				}
 			}
 			for _, e := range active {
-				if ok, _ := matches(e.Pattern, f.Location); ok && !ready(f) {
+				if ok, _ := matchesOn(e.Pattern, f.Location, r.Host); ok && !ready(f) {
 					it.Exception = e.ID
 					break
 				}

@@ -87,7 +87,7 @@ func FederalInventorySeq(results iter.Seq[*scan.Result], systems []System, excep
 			}
 			excepted := false
 			for _, e := range exceptions {
-				if ok, _ := matches(e.Pattern, f.Location); ok {
+				if ok, _ := matchesOn(e.Pattern, f.Location, r.Host); ok {
 					excepted = true
 					break
 				}

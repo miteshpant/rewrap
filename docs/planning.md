@@ -65,7 +65,7 @@ The board report:
 | `secrecy_years` | How long the data must stay confidential; overrides the classification default. |
 | `exposure` | `internet`, `third-party`, `backup` or `internal`. |
 | `target_date` | The system's migration milestone. A system with work left after this date is **overdue**, and so is one with no evidence it is done (never scanned, or a place not rescanned completely). |
-| Exceptions | Documented risk acceptances. An approver and an expiry date at most one year away are required, and the pattern must name a specific location (`*`, `/` or a bare `s3://` are refused). Expired exceptions are listed and their findings return to the plan. |
+| Exceptions | Documented risk acceptances. An approver and an expiry date at most one year away are required, and the pattern must name a specific location (`*`, `/`, a bare `s3://` or `tls:`, `host:*`, and a wildcard in a top folder such as `/tmp*` are refused). Patterns work as system patterns do, so `host:NAME` and `bucket:NAME` exceptions match. Expired exceptions are listed and their findings return to the plan. |
 
 Suppliers go in a `vendors` list; see
 [The cryptography you don't own](supply-chain.md#vendor-register).
