@@ -685,17 +685,36 @@ func normalize(res *scan.Result) {
 	res.Finished = time.Now().UTC()
 }
 
+// finishedFormat writes scan times at a fixed width, so that comparing
+// them as text (MAX, ORDER BY) orders them in time.
+const finishedFormat = "2006-01-02T15:04:05.000000000Z07:00"
+
+// nextFinished returns the time to record for a new scan of a source: now,
+// or just after the source's newest stored scan when that is later. Servers
+// sharing a database have their own clocks; without this, a new scan stored
+// by a server whose clock is behind would not be its source's newest, and
+// the inventory would keep showing the old one (review SRV-4).
+func nextFinished(now time.Time, newest string) time.Time {
+	now = now.UTC()
+	if newest == "" {
+		return now
+	}
+	last, err := time.Parse(time.RFC3339Nano, newest)
+	if err != nil || now.After(last) && now.Format(finishedFormat) > newest {
+		return now
+	}
+	next := last.UTC().Add(time.Microsecond)
+	if next.Format(finishedFormat) <= newest {
+		// Written by an earlier version in a variable-width form that
+		// sorts after this one: move to the next whole second.
+		next = last.UTC().Truncate(time.Second).Add(time.Second)
+	}
+	return next
+}
+
 func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	normalize(res)
-	b, err := json.Marshal(res)
-	if err != nil {
-		return "", err
-	}
 	id := newID("scan_")
-	fin := res.Finished
-	if fin.IsZero() {
-		fin = time.Now().UTC()
-	}
 	sm := res.Summary
 	sumJSON, _ := json.Marshal(sm)
 	tx, err := s.db.Begin()
@@ -703,8 +722,18 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 		return "", err
 	}
 	defer tx.Rollback()
+	var newest sql.NullString
+	if err := tx.QueryRow(`SELECT MAX(finished) FROM scans WHERE agent_id = ? AND location = ?`, j.AgentID, j.Location).Scan(&newest); err != nil {
+		return "", err
+	}
+	fin := nextFinished(res.Finished, newest.String)
+	res.Finished = fin
+	b, err := json.Marshal(res)
+	if err != nil {
+		return "", err
+	}
 	_, err = tx.Exec(`INSERT INTO scans(id, job_id, agent_id, location, finished, score, objects, findings, qv, critical, high, result, errors, assessment, summary, indexed, host) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)`,
-		id, j.ID, j.AgentID, j.Location, fin.UTC().Format(time.RFC3339Nano), res.Score, sm.Objects, sm.Findings, sm.QuantumVulnerable,
+		id, j.ID, j.AgentID, j.Location, fin.Format(finishedFormat), res.Score, sm.Objects, sm.Findings, sm.QuantumVulnerable,
 		sm.ByRisk["critical"], sm.ByRisk["high"], string(b), sm.Errors, res.Assessment, string(sumJSON), res.Host)
 	if err != nil {
 		return "", err
@@ -717,7 +746,9 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	}
 	// The findings index holds the newest scan of each source only: the
 	// inventory is built from those, and older scans keep their full result.
-	s.db.Exec(`DELETE FROM findings WHERE scan_id IN (SELECT id FROM scans WHERE agent_id = ? AND location = ? AND id <> ?)`, j.AgentID, j.Location, id)
+	// "Newest" is what the inventory reads as newest, so that scan's rows
+	// are kept even if a concurrent upload stored one that sorts later.
+	s.db.Exec(`DELETE FROM findings WHERE scan_id IN (SELECT s.id FROM scans s WHERE s.agent_id = ? AND s.location = ? AND NOT (`+latestCond+`))`, j.AgentID, j.Location)
 	keep := s.cfg.KeepScans
 	if keep <= 0 {
 		keep = 100
