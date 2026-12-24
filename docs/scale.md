@@ -89,9 +89,10 @@ polling and 10 people using the UI from the first second:
 | Trends fast (about 0.01 s) | 82 s after start |
 | Agents during that time | 48 ms to ask for work, 55 ms per heartbeat (99th percentile), no errors |
 
-**Uploads take their turn.** The server stores four uploads at a time, so a
+**Uploads take their turn.** The server stores four uploads at a time, and
+at most 256 MB of them at once (a larger upload is stored alone), so a
 burst of large scans cannot take every database connection or all its
-memory. An agent that waits more than 30 seconds is asked to retry, and
+memory. Storing an upload takes several times its size in memory. An agent that waits more than 30 seconds is asked to retry, and
 does. In a separate run where 1,000 agents finished 1,000,000 objects'
 worth of scans within 30 seconds, uploads were stored at 22,000 objects a
 second and agents asking for work still answered in 54 ms at the 99th

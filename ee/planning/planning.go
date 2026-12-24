@@ -34,6 +34,9 @@ type Extension struct {
 
 	tallyMu sync.Mutex
 	tallies map[string]*tally // trend contributions, by scan, configuration and exceptions
+	// syncMu runs one ticket sync at a time for this organization; each
+	// tenant of a multi-tenant server has its own (review SRV-13).
+	syncMu sync.Mutex
 }
 
 // Name implements server.Extension.
@@ -119,7 +122,7 @@ func (x *Extension) importCBOM(w http.ResponseWriter, r *http.Request, p *api.Pr
 		server.WriteError(w, 400, err.Error())
 		return
 	}
-	id, err := x.s.ImportScan(p.Name, res)
+	id, err := x.s.ImportScan(api.Actor(p), res)
 	if err != nil {
 		server.WriteError(w, 500, err.Error())
 		return

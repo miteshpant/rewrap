@@ -30,10 +30,15 @@ import (
 
 // Config is the enterprise configuration file.
 type Config struct {
-	SSO          *sso.Config           `json:"sso,omitempty"`
-	SessionTTL   string                `json:"session_ttl,omitempty"`
-	SecureCookie *bool                 `json:"secure_cookie,omitempty"` // default true; false only for local plain HTTP
-	AuditForward *auditx.ForwardConfig `json:"audit_forward,omitempty"`
+	SSO          *sso.Config `json:"sso,omitempty"`
+	SessionTTL   string      `json:"session_ttl,omitempty"`
+	SecureCookie *bool       `json:"secure_cookie,omitempty"` // default true; false only for local plain HTTP
+	// TokenSignInDays, when set, stops personal API tokens working once
+	// their owner has not signed in for that many days (accounts SCIM
+	// manages are exempt). Use it with single sign-on without SCIM, so the
+	// tokens of people who left stop working.
+	TokenSignInDays int                   `json:"token_sign_in_days,omitempty"`
+	AuditForward    *auditx.ForwardConfig `json:"audit_forward,omitempty"`
 	// Tickets connects the migration plan to Jira or ServiceNow.
 	Tickets *planning.TicketsConfig `json:"tickets,omitempty"`
 	// Access grants identity-provider groups a role, for the whole
@@ -48,7 +53,8 @@ type Config struct {
 }
 
 // Load reads a JSON config. The SSO client secret may be left empty and
-// supplied with REWRAP_OIDC_CLIENT_SECRET.
+// supplied with REWRAP_OIDC_CLIENT_SECRET (or the variable client_secret_env
+// names).
 func Load(path string) (Config, error) {
 	var c Config
 	b, err := os.ReadFile(path)
@@ -69,7 +75,11 @@ func Load(path string) (Config, error) {
 		return c, fmt.Errorf("ee config %s: %w", path, err)
 	}
 	if c.SSO != nil && c.SSO.ClientSecret == "" {
-		c.SSO.ClientSecret = os.Getenv("REWRAP_OIDC_CLIENT_SECRET")
+		env := c.SSO.ClientSecretEnv
+		if env == "" {
+			env = "REWRAP_OIDC_CLIENT_SECRET"
+		}
+		c.SSO.ClientSecret = os.Getenv(env)
 	}
 	return c, nil
 }
@@ -93,7 +103,10 @@ func Extensions(c Config) ([]server.Extension, error) {
 		}
 		ttl = d
 	}
-	u := users.New(users.Config{SessionTTL: ttl, InsecureCookie: c.SecureCookie != nil && !*c.SecureCookie})
+	if c.TokenSignInDays < 0 {
+		return nil, fmt.Errorf("token_sign_in_days must be a number of days, or 0 for no limit")
+	}
+	u := users.New(users.Config{SessionTTL: ttl, InsecureCookie: c.SecureCookie != nil && !*c.SecureCookie, TokenSignInDays: c.TokenSignInDays})
 	pl := &planning.Extension{Tickets: c.Tickets}
 	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, pl, &agentwatch.Extension{Tracker: pl.TicketTracker}}
 	var orgRoles map[string]string

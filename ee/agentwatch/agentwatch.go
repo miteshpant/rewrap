@@ -63,6 +63,10 @@ func (x *Extension) Register(s *server.Server) error {
 		return err
 	}
 	x.alerts = newAlerter(x.Now)
+	x.alerts.publicOnly = s.PublicOutboundOnly()
+	if err := x.sealStoredURLs(); err != nil {
+		return fmt.Errorf("agentwatch: sealing the stored alert URLs: %w", err)
+	}
 	s.Route("POST /api/v1/agent/agentwatch", api.RoleAgent, x.agentUpload)
 	s.Route("POST /api/v1/ee/agentwatch/reports", api.RoleOperator, x.upload)
 	s.Route("DELETE /api/v1/ee/agentwatch/reports/{id}", api.RoleAdmin, x.deleteReport)
@@ -89,6 +93,33 @@ func (x *Extension) agentUpload(w http.ResponseWriter, r *http.Request, p *api.P
 	x.store(w, r, p, "agent:"+p.ID)
 }
 
+// agentHost is the host an agent's report is shown under: the host it
+// names when that is the agent's own (its registered host name or agent
+// name), else the agent's registered host name, or its name. An agent
+// cannot pass its report, and the alerts that follow from it, off as
+// another machine's (review SRV-11).
+func (x *Extension) agentHost(agentID, claimed string) string {
+	var name, hostname string
+	if err := x.db.QueryRow(`SELECT name, COALESCE(hostname,'') FROM agents WHERE id = ?`, agentID).Scan(&name, &hostname); err != nil {
+		return claimed
+	}
+	short := func(h string) string {
+		h = strings.ToLower(strings.TrimSuffix(h, "."))
+		if i := strings.IndexByte(h, '.'); i > 0 {
+			h = h[:i]
+		}
+		return h
+	}
+	c := short(claimed)
+	if c != "" && (c == short(hostname) || c == short(name)) {
+		return claimed
+	}
+	if hostname != "" {
+		return hostname
+	}
+	return name
+}
+
 func (x *Extension) upload(w http.ResponseWriter, r *http.Request, p *api.Principal) {
 	x.store(w, r, p, "")
 }
@@ -110,6 +141,8 @@ func (x *Extension) store(w http.ResponseWriter, r *http.Request, p *api.Princip
 	}
 	if id == "" {
 		id = "upload:" + strings.ToLower(rep.Host)
+	} else if p.Role == api.RoleAgent {
+		rep.Host = x.agentHost(p.ID, rep.Host)
 	}
 	before := map[string]bool{}
 	if old, err := x.load(id); err == nil && old != nil {
@@ -469,9 +502,10 @@ func (x *Extension) view(w http.ResponseWriter, r *http.Request, p *api.Principa
 			for _, vi := range a.Violations {
 				vs = append(vs, vi.Severity+": "+vi.Message)
 			}
-			cw.Write([]string{row.Host, a.Name, a.User, row.OwnerLabel, a.Owner.SystemName, fmt.Sprint(a.Running), a.Version,
-				a.Capabilities.Approval, a.Capabilities.Shell, a.Capabilities.Sandbox, fmt.Sprint(len(a.MCPServers)),
-				fmt.Sprint(len(a.Reach)), fmt.Sprint(len(a.Credentials)), row.Worst, strings.Join(vs, "; ")})
+			c := csvCell
+			cw.Write([]string{c(row.Host), c(a.Name), c(a.User), c(row.OwnerLabel), c(a.Owner.SystemName), fmt.Sprint(a.Running), c(a.Version),
+				c(a.Capabilities.Approval), c(a.Capabilities.Shell), c(a.Capabilities.Sandbox), fmt.Sprint(len(a.MCPServers)),
+				fmt.Sprint(len(a.Reach)), fmt.Sprint(len(a.Credentials)), c(row.Worst), c(strings.Join(vs, "; "))})
 		}
 		cw.Flush()
 		return
@@ -818,4 +852,13 @@ func (x *Extension) enforce(w http.ResponseWriter, r *http.Request, _ *api.Princ
 		return
 	}
 	server.WriteJSON(w, 200, en)
+}
+
+// csvCell keeps a spreadsheet from reading a value as a formula: reports
+// are written by the machines that upload them.
+func csvCell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }

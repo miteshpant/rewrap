@@ -72,8 +72,12 @@ docker run -p 8080:8080 -v rewrap:/data -e REWRAP_ADMIN_TOKEN \
 
 Open `http://localhost:8080` and sign in with the admin token. If
 `REWRAP_ADMIN_TOKEN` is not set on the first start, a token is generated and
-printed once. Serve HTTPS with `--tls-cert` and `--tls-key`, or put the
-server behind a TLS-terminating proxy.
+printed once. An admin token shorter than 32 characters still works but is
+reported as a warning when the server starts: use a random one. Once 50
+different tokens have been refused from one address within 10 minutes,
+every request with a token from that address is refused (HTTP 429) until
+the 10 minutes are up. Serve HTTPS with `--tls-cert` and `--tls-key`, or
+put the server behind a TLS-terminating proxy.
 
 ### PostgreSQL and several servers
 
@@ -256,7 +260,10 @@ database that never logged anything; when the server starts and finds the
 log and its head missing in a database that already holds data, it logs a
 warning, seals the log again with a first entry `audit.resealed`, and
 `GET /api/v1/audit/verify` returns `"resealed": true` with `resealed_at`
-and a `note`: entries before that time may have been erased. Entries name the actor by display
+and a `note`: entries before that time may have been erased. The same
+happens when the head is missing but the log still holds entries written
+while it was sealed (the newest entries and the head were deleted while the
+server was stopped). Entries name the actor by display
 name and immutable ID (`alice <usr_…>`). If audit writes fail, `/healthz`
 reports `503 degraded`. Repeated reads of reports and exports are recorded
 once per minute per person.

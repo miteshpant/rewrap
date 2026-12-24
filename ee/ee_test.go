@@ -167,6 +167,49 @@ func TestAuditForwarder(t *testing.T) {
 	}
 }
 
+// Review SRV-2: a collector that refuses large requests (most do, at a
+// megabyte or so) must not stall forwarding for good. Many large entries
+// go in several smaller requests, and an entry written whole by an earlier
+// version (megabytes of agent error text) is forwarded shortened.
+func TestAuditForwarderBoundsRequests(t *testing.T) {
+	var mu sync.Mutex
+	lines, biggest := 0, 0
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > 1_000_000 {
+			w.WriteHeader(413)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		lines += strings.Count(string(b), "\n")
+		biggest = max(biggest, len(b))
+		mu.Unlock()
+	}))
+	defer sink.Close()
+	s, _ := setup(t, Config{})
+	for i := range 200 {
+		s.Audit("agent", "job.complete", fmt.Sprint(i), strings.Repeat("E", 15<<10))
+	}
+	// As an earlier version stored it: 5 MB of details in one entry.
+	var seq int64
+	s.DB().QueryRow(`SELECT MAX(seq) FROM audit`).Scan(&seq)
+	if _, err := s.DB().Exec(`INSERT INTO audit(seq, ts, actor, action, target, details, prev_hash, hash, hv) VALUES(?,?,?,?,?,?,?,?,2)`,
+		seq+1, time.Now().UTC().Format(time.RFC3339Nano), "rogue", "job.complete", "job_x", strings.Repeat("X", 5<<20), "p", "h"); err != nil {
+		t.Fatal(err)
+	}
+	f := &auditx.Forwarder{Server: s, Config: auditx.ForwardConfig{URL: sink.URL, Format: "jsonl"}}
+	n, err := f.FlushOnce(context.Background())
+	if err != nil {
+		t.Fatalf("flush stalled after %d entries: %v", n, err)
+	}
+	if n < 201 || lines != n || biggest > 1_000_000 {
+		t.Fatalf("sent %d entries, collector got %d lines, biggest request %d bytes", n, lines, biggest)
+	}
+	if n, _ := f.FlushOnce(context.Background()); n != 0 {
+		t.Fatalf("second flush resent %d entries", n)
+	}
+}
+
 func TestLoadConfig(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "ee.json")
 	os.WriteFile(p, []byte(`{"session_ttl": "8h", "secure_cookie": true, "audit_forward": {"url": "https://siem.example.com/ingest", "format": "cef"}}`), 0o600)
@@ -185,6 +228,17 @@ func TestLoadConfig(t *testing.T) {
 	}
 	if _, err := Extensions(Config{SessionTTL: "soon"}); err == nil {
 		t.Fatal("bad duration accepted")
+	}
+	// Review SRV-1: each tenant can name its own client secret variable.
+	t.Setenv("REWRAP_OIDC_CLIENT_SECRET", "shared")
+	t.Setenv("ACME_OIDC_SECRET", "acme-own")
+	os.WriteFile(p, []byte(`{"sso":{"issuer":"https://idp.example","client_id":"x","redirect_url":"https://x/cb","client_secret_env":"ACME_OIDC_SECRET"}}`), 0o600)
+	if cfg, err := Load(p); err != nil || cfg.SSO.ClientSecret != "acme-own" {
+		t.Fatalf("client_secret_env: %v %+v", err, cfg.SSO)
+	}
+	os.WriteFile(p, []byte(`{"sso":{"issuer":"https://idp.example","client_id":"x","redirect_url":"https://x/cb"}}`), 0o600)
+	if cfg, err := Load(p); err != nil || cfg.SSO.ClientSecret != "shared" {
+		t.Fatalf("default variable: %v %+v", err, cfg.SSO)
 	}
 }
 
@@ -831,5 +885,50 @@ func TestDrillTicketsRoute(t *testing.T) {
 	_, body = req("GET", "/api/v1/audit", "")
 	if !strings.Contains(body, `"drill.tickets"`) {
 		t.Fatal("drill tickets not audited")
+	}
+}
+
+// Review SRV-12: a tenant administrator on a multi-tenant server cannot
+// point the ticket tracker or alert webhooks at the provider's network.
+func TestBrowserSettingsReachOnlyPublicAddressesForTenants(t *testing.T) {
+	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(500)
+		w.Write([]byte(`{"errorMessages":["INTERNAL-ONLY-DATA"]}`))
+	}))
+	defer internal.Close()
+	db, key := servertest.DB(t)
+	s, err := server.New(server.Config{DBPath: db, AuditKeyFile: key, AdminToken: admin, PublicOutbound: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exts, _ := Extensions(Config{})
+	if err := s.Use(exts...); err != nil {
+		t.Fatal(err)
+	}
+	hs := httptest.NewServer(s.Handler())
+	defer func() { hs.Close(); s.Close() }()
+	req := func(method, path, body string) (int, string) {
+		r, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+admin)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	port := internal.URL[strings.LastIndex(internal.URL, ":"):]
+	for _, u := range []string{internal.URL, "http://localhost" + port, "https://10.0.0.5"} {
+		body := fmt.Sprintf(`{"tracker":"jira","url":%q,"project":"sec","email":"bot@example.com","token":"x"}`, u)
+		if code, out := req("POST", "/api/v1/ee/tickets/test", body); code != 400 || strings.Contains(out, "INTERNAL-ONLY-DATA") {
+			t.Errorf("tracker test at %s: %d %s", u, code, out)
+		}
+		if code, _ := req("PUT", "/api/v1/ee/tickets/settings", body); code != 400 {
+			t.Errorf("tracker saved at %s: %d", u, code)
+		}
+		if code, _ := req("PUT", "/api/v1/ee/agentwatch/alerts", fmt.Sprintf(`{"webhook_url":%q}`, u)); code != 400 {
+			t.Errorf("alert webhook saved at %s: %d", u, code)
+		}
 	}
 }

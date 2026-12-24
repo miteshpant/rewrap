@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -27,6 +28,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -58,8 +60,16 @@ type Config struct {
 	// UploadLimit is how many scan uploads are stored at once (default 4);
 	// others wait their turn.
 	UploadLimit int
-	Logger      *slog.Logger  // default: discard
-	OnlineFor   time.Duration // agents seen within this window are online (default 2m)
+	// UploadBytes bounds the total size of the uploads being stored at
+	// once (default 256 MiB of request bodies; storing takes several times
+	// that in memory). A larger upload is stored alone.
+	UploadBytes int64
+	// PublicOutbound limits requests to addresses entered in the browser
+	// (ticket tracker, alert webhooks) to public internet addresses. Set
+	// for each organization a multi-tenant server serves.
+	PublicOutbound bool
+	Logger         *slog.Logger  // default: discard
+	OnlineFor      time.Duration // agents seen within this window are online (default 2m)
 }
 
 // Server is the control plane.
@@ -82,6 +92,7 @@ type Server struct {
 	analysisMu sync.Mutex
 	heavy      chan struct{} // limits heavy computations running at once
 	uploads    chan struct{} // limits uploads stored at once
+	upBytes    byteBudget    // limits the bytes of uploads stored at once
 	sweptAt    atomic.Int64  // when job leases were last swept (unix nanoseconds)
 
 	scopes         ScopeResolver
@@ -89,6 +100,7 @@ type Server struct {
 	refreshPending atomic.Bool // a refresh of slow views is scheduled
 	warmers        []func()    // keep views fresh (OnRefresh)
 	closed         atomic.Bool
+	authFails      failLimiter // failed authentication per client address
 }
 
 // Authenticator turns a request into a principal. It returns (nil, nil) when
@@ -164,7 +176,11 @@ func New(cfg Config) (*Server, error) {
 	if cfg.UploadLimit <= 0 {
 		cfg.UploadLimit = 4
 	}
+	if cfg.UploadBytes <= 0 {
+		cfg.UploadBytes = 256 << 20
+	}
 	s := &Server{cfg: cfg, db: db, log: cfg.Logger, mux: http.NewServeMux(), analyses: map[string]*analysis{}, heavy: make(chan struct{}, cfg.HeavyLimit), uploads: make(chan struct{}, cfg.UploadLimit)}
+	s.upBytes.cap = cfg.UploadBytes
 	var entries int
 	db.QueryRow(`SELECT COUNT(*) FROM audit`).Scan(&entries)
 	if s.auditKey, err = loadAuditKey(cfg, entries); err != nil {
@@ -344,12 +360,21 @@ func (s *Server) setSetting(key, value string) error {
 	return err
 }
 
+// MinAdminToken is the shortest admin token the server accepts without a
+// warning.
+const MinAdminToken = 32
+
 func (s *Server) bootstrapAdmin() error {
 	if s.cfg.DisableAdminToken {
 		_, err := s.db.Exec(`DELETE FROM settings WHERE key = 'admin_token_hash'`)
 		return err
 	}
 	if s.cfg.AdminToken != "" {
+		if len(s.cfg.AdminToken) < MinAdminToken {
+			// Not refused, so existing installations keep starting; but a
+			// short token can be guessed (review SRV-10).
+			s.log.Warn(fmt.Sprintf("the admin token is shorter than %d characters and could be guessed: set a random one (for example: openssl rand -hex 32)", MinAdminToken))
+		}
 		return s.setSetting("admin_token_hash", HashToken(s.cfg.AdminToken))
 	}
 	h, err := s.setting("admin_token_hash")
@@ -413,7 +438,16 @@ func (s *Server) Route(pattern, minRole string, h ctxHandler) {
 func (s *Server) route(pattern, minRole string, scoped bool, h ctxHandler) {
 	s.patterns = append(s.patterns, pattern)
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		ip, tok := clientIP(r), r.Header.Get("Authorization")
+		if tok != "" && s.authFails.blocked(ip, time.Now()) {
+			w.Header().Set("Retry-After", strconv.Itoa(int(AuthFailWindow.Seconds())))
+			writeErr(w, http.StatusTooManyRequests, "too many different tokens refused from this address; try again later")
+			return
+		}
 		p, err := s.authenticate(r)
+		if p == nil && tok != "" && err == nil {
+			s.authFails.fail(ip, HashToken(tok), time.Now())
+		}
 		if errors.Is(err, ErrForbidden) {
 			writeErr(w, 403, err.Error())
 			return
@@ -452,6 +486,66 @@ func (s *Server) route(pattern, minRole string, scoped bool, h ctxHandler) {
 		}
 		h(w, r, p)
 	})
+}
+
+// Guessing tokens is limited per client address: once AuthFailLimit
+// different tokens were refused from an address within AuthFailWindow,
+// every request with a token from it is refused (429) until the window
+// ends, valid ones too, so guessing learns nothing meanwhile (review
+// SRV-10). Different tokens are counted, not attempts: an agent that was
+// deleted but keeps running repeats one token, and must not lock out the
+// people and agents sharing its address.
+var (
+	AuthFailLimit  = 50
+	AuthFailWindow = 10 * time.Minute
+)
+
+type failLimiter struct {
+	mu sync.Mutex
+	m  map[string]*failCount
+}
+
+type failCount struct {
+	tokens map[string]bool
+	start  time.Time
+}
+
+func (l *failLimiter) blocked(ip string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	c := l.m[ip]
+	return c != nil && now.Sub(c.start) < AuthFailWindow && len(c.tokens) >= AuthFailLimit
+}
+
+func (l *failLimiter) fail(ip, tokenHash string, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.m == nil {
+		l.m = map[string]*failCount{}
+	}
+	c := l.m[ip]
+	if c == nil || now.Sub(c.start) >= AuthFailWindow {
+		if len(l.m) >= 10000 {
+			for k, v := range l.m {
+				if now.Sub(v.start) >= AuthFailWindow {
+					delete(l.m, k)
+				}
+			}
+		}
+		c = &failCount{tokens: map[string]bool{}, start: now}
+		l.m[ip] = c
+	}
+	if len(c.tokens) < AuthFailLimit {
+		c.tokens[tokenHash] = true
+	}
+}
+
+// clientIP is the address the request came from (the proxy's, behind one).
+func clientIP(r *http.Request) string {
+	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return h
+	}
+	return r.RemoteAddr
 }
 
 // Handle registers an unauthenticated route (used by login flows).
@@ -578,11 +672,25 @@ func (s *Server) ensureAuditHead(entries int) error {
 		s.log.Warn("the audit log and its sealed head are missing, but the database holds data: the log may have been erased. It is sealed again from now on; compare with an external copy (SIEM) of the log")
 		return s.appendAudit("rewrap-server", ActionAuditResealed, "", "the audit log and its sealed head were missing while the database held data: earlier entries, if there were any, are not here; compare with an external copy of the log")
 	}
+	// Only versions before sealing wrote unsealed logs, and they wrote
+	// format-1 hashes only. Format 2 came with sealing: a log holding a
+	// format-2 entry had a sealed head, and the head is gone because
+	// someone deleted it, most likely with the newest entries (review
+	// SRV-3). Adopting that log silently would hide the deletion.
+	var sealedEra int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM audit WHERE hv >= 2`).Scan(&sealedEra); err != nil {
+		return err
+	}
+	if sealedEra > 0 {
+		s.log.Warn("the audit log's sealed head is missing, but the log was written while sealed: its newest entries may have been deleted. It is sealed again from now on; compare with an external copy (SIEM) of the log")
+		return s.appendAudit("rewrap-server", ActionAuditResealed, "", fmt.Sprintf("the sealed head of the audit log was missing while the log held %d entries written after sealing began: the newest entries before this one may have been deleted; compare with an external copy of the log", entries))
+	}
 	return s.appendAudit("rewrap-server", "audit.sealed", "", fmt.Sprintf("sealing started; %d earlier entries adopted", entries))
 }
 
 // ActionAuditResealed is the audit action recorded when the log had to be
-// sealed again because it and its head were missing (see ensureAuditHead).
+// sealed again because its head was missing, with all of the log or with
+// entries written while it was sealed (see ensureAuditHead).
 const ActionAuditResealed = "audit.resealed"
 
 // AuditResealed returns when the audit log was last sealed again after it
@@ -638,7 +746,36 @@ func (s *Server) Audit(actor, action, target, details string) {
 	}
 }
 
+// Limits on audit entry fields, in bytes. Fields come partly from clients
+// (an agent's error text, an uploaded source name); an entry stays small
+// enough for any log collector to take.
+const (
+	maxAuditActor   = 512
+	maxAuditAction  = 128
+	maxAuditTarget  = 2048
+	maxAuditDetails = 16 << 10
+)
+
+// MaxJobError is the longest job error kept, in bytes.
+const MaxJobError = 4 << 10
+
+// Clip shortens s to at most n bytes, on a character boundary, marking the
+// cut with "…".
+func Clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	const mark = "… (shortened)"
+	cut := max(n-len(mark), 0)
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + mark
+}
+
 func (s *Server) appendAudit(actor, action, target, details string) error {
+	actor, action = Clip(actor, maxAuditActor), Clip(action, maxAuditAction)
+	target, details = Clip(target, maxAuditTarget), Clip(details, maxAuditDetails)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()

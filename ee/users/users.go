@@ -34,6 +34,12 @@ type Config struct {
 	// local testing over plain HTTP; never in production.
 	InsecureCookie bool
 	SecureCookie   bool // set by New: !InsecureCookie
+	// TokenSignInDays, when above 0, stops a person's API tokens working
+	// once they have not signed in for that many days. Without SCIM nothing
+	// tells the server that someone left: their account stays, and so do
+	// their tokens until they expire. Accounts SCIM manages are exempt
+	// (deprovisioning ends their tokens at once).
+	TokenSignInDays int
 }
 
 // Token lifetimes: tokens without an expiry get the default, and no token
@@ -396,6 +402,11 @@ func (u *Users) tokenAuth(tok string) (*api.Principal, error) {
 	x, err := u.user(userID)
 	if err != nil || x.Disabled {
 		return nil, nil
+	}
+	if d := u.cfg.TokenSignInDays; d > 0 && x.ManagedBy != "scim" {
+		if x.LastLogin == nil || time.Since(*x.LastLogin) > time.Duration(d)*24*time.Hour {
+			return nil, nil // the owner may have left: they must sign in again
+		}
 	}
 	if api.RoleRank(x.Role) < api.RoleRank(role) {
 		role = x.Role // a demoted owner demotes their tokens
