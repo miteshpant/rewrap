@@ -25,3 +25,37 @@ func TestMigratePromptSaysClassicalTargetIsNotAnUpgrade(t *testing.T) {
 		t.Fatalf("prompt for a post-quantum policy: %+v", r)
 	}
 }
+
+// REM-6: --keep-original was ignored for RWP (the originals were replaced),
+// and --keep-original with --replace-original was accepted.
+func TestKeepOriginalIsNotIgnored(t *testing.T) {
+	dir := t.TempDir()
+	cli(t, "", "demo", dir)
+	data := filepath.Join(dir, "data")
+	kr := filepath.Join(dir, "keys", "keyring.json")
+	before, _ := os.ReadFile(filepath.Join(data, "backups", "ledger-2019-q4.db.rwp"))
+	r := cli(t, "", "migrate", "--keyring", kr, "--keep-original", "--yes", data)
+	if r.code != exitUsage || !strings.Contains(r.stderr, "RWP") {
+		t.Fatalf("--keep-original with an RWP policy: %+v", r)
+	}
+	if after, _ := os.ReadFile(filepath.Join(data, "backups", "ledger-2019-q4.db.rwp")); len(before) == 0 || string(after) != string(before) {
+		t.Fatal("an original was replaced")
+	}
+	r = cli(t, "", "migrate", "--keyring", kr, "--policy", "openpgp-pq", "--keep-original", "--replace-original", "--yes", data)
+	if r.code != exitUsage || !strings.Contains(r.stderr, "contradict") {
+		t.Fatalf("--keep-original --replace-original: %+v", r)
+	}
+}
+
+// REM-5: the prompt says that in-place OpenPGP, age and CMS upgrades need
+// post-quantum readers.
+func TestInPlacePromptWarns(t *testing.T) {
+	dir := t.TempDir()
+	cli(t, "", "demo", dir)
+	priv, pub := filepath.Join(dir, "k.asc"), filepath.Join(dir, "k.pub.asc")
+	cli(t, "", "pgp", "keygen", "--email", "a@example.com", "-o", priv, "--public", pub)
+	r := cli(t, "n\n", "migrate", filepath.Join(dir, "data"), "--policy", "openpgp-pq", "--pgp-key", priv, "--pgp-recipient", pub)
+	if r.code == 0 || !strings.Contains(r.stderr, "replaced in place") || !strings.Contains(r.stderr, "--keep-original") {
+		t.Fatalf("prompt: %+v", r)
+	}
+}

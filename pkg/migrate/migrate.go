@@ -215,6 +215,14 @@ func (r *runner) otherRecipients(h *rwp.Header) []string {
 	return out
 }
 
+// inPlaceUpgrade lists the actions that replace a file with a post-quantum
+// copy of the same format, which older readers cannot open.
+var inPlaceUpgrade = map[string]bool{ActionUpgradePGP: true, ActionUpgradeAge: true, ActionUpgradeCMS: true}
+
+// InPlaceWarning is the report warning when OpenPGP, age or CMS files are
+// replaced by post-quantum copies (REM-5).
+const InPlaceWarning = "%d %s file(s) replaced in place by post-quantum copies: only software with post-quantum support for this format can open them (older versions cannot, and Rewrap does not decrypt this format itself). Check that every reader can open one before migrating the rest, or pass --keep-original to write the copies next to the originals"
+
 // NotPostQuantumWarning is the report warning for a target policy that is
 // not post-quantum.
 const NotPostQuantumWarning = "the target policy %q is not post-quantum: a quantum computer could decrypt files migrated to it. Files that are already post-quantum are left as they are"
@@ -328,6 +336,17 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 	wg.Wait()
 	if r.zipSamePassword {
 		r.rep.Warnings = append(r.rep.Warnings, ZipSamePasswordWarning)
+	}
+	if !o.KeepOriginal {
+		n := 0
+		for _, it := range r.rep.Items {
+			if (it.Status == StatusDone || it.Status == StatusPlanned) && inPlaceUpgrade[it.Action] {
+				n++
+			}
+		}
+		if n > 0 {
+			r.rep.Warnings = append(r.rep.Warnings, fmt.Sprintf(InPlaceWarning, n, formatName(r.format)))
+		}
 	}
 	rank := map[string]int{StatusFailed: 0, StatusDone: 1, StatusPlanned: 2, StatusSkipped: 3}
 	sort.SliceStable(r.rep.Items, func(i, j int) bool {
@@ -944,6 +963,11 @@ func (r *runner) planAgeUpgrade(ctx context.Context, it Item, head []byte) Item 
 		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "already post-quantum age"
 		return it
 	}
+	if agex.IsPassphrase(head) {
+		// It was planned, then failed: identities cannot open it (REM-8).
+		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, PassphraseAgeNote
+		return it
+	}
 	if r.o.KeepOriginal {
 		if _, _, err := r.st.ReadHead(ctx, pqName(it.Key), 1); err == nil {
 			it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "post-quantum copy already exists"
@@ -966,6 +990,10 @@ func (r *runner) planAgeUpgrade(ctx context.Context, it Item, head []byte) Item 
 	}
 	return r.written(ctx, r.upgradeAge(ctx, it))
 }
+
+// PassphraseAgeNote explains why passphrase-protected age files are left
+// alone.
+const PassphraseAgeNote = "passphrase-protected age file (scrypt): it has no public-key cryptography for a quantum computer to break, and it is not converted to recipient keys; left as it is"
 
 // ageRecipients refuses an upgrade to fewer recipients than the age file's
 // header names, and otherwise returns the note for one to more.

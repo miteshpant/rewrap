@@ -34,6 +34,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/kms"
 	"github.com/miteshpant/rewrap/pkg/migrate"
 	"github.com/miteshpant/rewrap/pkg/pgp"
+	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/remediate"
 	"github.com/miteshpant/rewrap/pkg/sig"
 	"github.com/miteshpant/rewrap/pkg/store"
@@ -342,17 +343,31 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 		return err
 	}
 	dryRun := forceDry || *dry
-	pq := true
-	if p, ok := cl.Policies.Get(policyName(cl, *pol)); ok && !p.PostQuantum() {
-		pq = false
+	pq, format := true, policy.FormatRWP
+	if p, ok := cl.Policies.Get(policyName(cl, *pol)); ok {
+		pq, format = p.PostQuantum(), p.EffectiveFormat()
+	}
+	if *keep && *replace {
+		return exitError{exitUsage, "--keep-original and --replace-original contradict each other: choose one"}
+	}
+	if *keep && format == policy.FormatRWP {
+		// It used to be ignored, and RWP files were replaced (REM-6).
+		return exitError{exitUsage, fmt.Sprintf("--keep-original applies to openpgp, age, cms and zip policies; policy %q upgrades RWP files, which are always replaced in place after verification (copy the folder first to keep the originals)", policyName(cl, *pol))}
 	}
 	if !dryRun && !*yes {
-		if pq {
-			fmt.Fprintf(e.stderr, "Upgrade cryptography in %s to policy %q? Each file is verified before it is replaced. [y/N] ", st.URL(""), policyName(cl, *pol))
-		} else {
+		if !pq {
 			// Not an upgrade: say so before asking (REM-3).
-			fmt.Fprintf(e.stderr, "Policy %q is NOT post-quantum: a quantum computer could decrypt files migrated to it (files that are already post-quantum are left as they are).\nMigrate cryptography in %s to policy %q anyway? Each file is verified before it is replaced. [y/N] ", policyName(cl, *pol), st.URL(""), policyName(cl, *pol))
+			fmt.Fprintf(e.stderr, "Policy %q is NOT post-quantum: a quantum computer could decrypt files migrated to it (files that are already post-quantum are left as they are).\n", policyName(cl, *pol))
 		}
+		if !*keep && (format == policy.FormatOpenPGP || format == policy.FormatAge || format == policy.FormatCMS) {
+			// REM-5: the new files need post-quantum-capable readers.
+			fmt.Fprintf(e.stderr, "Files are replaced in place: only software with post-quantum support for this format can open the new copies, and Rewrap does not decrypt it. Pass --keep-original to keep the originals.\n")
+		}
+		verb := "Upgrade"
+		if !pq {
+			verb = "Migrate"
+		}
+		fmt.Fprintf(e.stderr, "%s cryptography in %s to policy %q? Each file is verified before it is replaced. [y/N] ", verb, st.URL(""), policyName(cl, *pol))
 		line, _ := bufio.NewReader(e.stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
 			return exitError{exitErr, "aborted"}

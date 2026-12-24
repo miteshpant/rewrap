@@ -246,8 +246,9 @@ rewrap migrate /data/backups --policy age-pq \
 The same rules apply as for OpenPGP: each file is verified with the new
 identity before it replaces the original, armored files stay armored, reruns
 skip finished files, and `--keep-original` writes `name.pq.age` next to the
-original. Passphrase-protected (scrypt) files need their passphrase identity
-and are upgraded the same way. Readers need age v1.3 or later, or another
+original. Passphrase-protected (scrypt) files are left as they are and
+reported as skipped: they have no public-key cryptography for a quantum
+computer to break, and Rewrap does not convert them to recipient keys. Readers need age v1.3 or later, or another
 implementation with post-quantum hybrid support. Agents use `age_identities`,
 `age_recipients` and `keep_original`.
 

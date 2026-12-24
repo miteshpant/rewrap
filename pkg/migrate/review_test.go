@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"filippo.io/age"
+
 	"github.com/miteshpant/rewrap"
+	"github.com/miteshpant/rewrap/pkg/agex"
 	"github.com/miteshpant/rewrap/pkg/kem"
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/policy"
@@ -108,5 +111,73 @@ func TestMigrateNeverDowngradesPostQuantumFiles(t *testing.T) {
 				t.Fatalf("no warning: %v", rep.Warnings)
 			}
 		})
+	}
+}
+
+// REM-8: a passphrase (scrypt) age file was "planned" and then failed:
+// no identity opens it. It is skipped with the reason instead.
+func TestAgePassphraseFilesAreSkipped(t *testing.T) {
+	f := setupAge(t)
+	sr, err := age.NewScryptRecipient("correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sr.SetWorkFactor(10)
+	for _, armored := range []bool{false, true} {
+		var buf bytes.Buffer
+		if err := agex.Encrypt(&buf, strings.NewReader("pw"), []age.Recipient{sr}, armored); err != nil {
+			t.Fatal(err)
+		}
+		if !agex.IsPassphrase(buf.Bytes()) {
+			t.Fatalf("armored=%v: not detected", armored)
+		}
+		name := "pw.age"
+		if armored {
+			name = "pw-armored.age"
+		}
+		os.WriteFile(filepath.Join(f.root, name), buf.Bytes(), 0o644)
+	}
+	if agex.IsPassphrase(f.originals["backups/db.sql.age"]) {
+		t.Fatal("recipient file reported as passphrase")
+	}
+	for _, dry := range []bool{true, false} {
+		o := f.opts()
+		o.DryRun = dry
+		rep, err := Run(context.Background(), f.st, f.client, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, it := range rep.Items {
+			if strings.HasPrefix(it.Key, "pw") {
+				n++
+				if it.Status != StatusSkipped || !strings.Contains(it.Reason, "passphrase") {
+					t.Fatalf("dry=%v %s: %+v", dry, it.Key, it)
+				}
+			}
+		}
+		if n != 2 || rep.Counts[StatusFailed] != 0 {
+			t.Fatalf("dry=%v: %+v", dry, rep.Items)
+		}
+	}
+}
+
+// REM-5: replacing OpenPGP, age or CMS files with post-quantum copies that
+// older readers cannot open is said in the report; --keep-original is not.
+func TestInPlaceUpgradeWarns(t *testing.T) {
+	f := setupAge(t)
+	rep, err := Run(context.Background(), f.st, f.client, f.opts())
+	if err != nil || rep.Counts[StatusDone] != 2 {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	if w := strings.Join(rep.Warnings, " "); !strings.Contains(w, "replaced in place") || !strings.Contains(w, "--keep-original") {
+		t.Fatalf("warnings: %v", rep.Warnings)
+	}
+	g := setupAge(t)
+	o := g.opts()
+	o.KeepOriginal = true
+	rep, _ = Run(context.Background(), g.st, g.client, o)
+	if strings.Contains(strings.Join(rep.Warnings, " "), "replaced in place") {
+		t.Fatalf("warned with --keep-original: %v", rep.Warnings)
 	}
 }
