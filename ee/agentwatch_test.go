@@ -428,3 +428,30 @@ func TestAgentwatchEnforceEndpoint(t *testing.T) {
 		t.Fatalf("all: %d %s", code, body)
 	}
 }
+
+// Agents get the central policy's protected paths, and an ordinary file an
+// agent touched there is a critical alert; elsewhere it is nothing.
+func TestAgentwatchProtectedAnyFile(t *testing.T) {
+	_, hs := setup(t, Config{})
+	awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/policy", admin, `{"protected_paths":["/srv/pay/**"]}`)
+	var a api.AgentCreated
+	_, body := awCall(t, "POST", hs.URL+"/api/v1/agents", admin, `{"name":"laptop-3"}`)
+	json.Unmarshal([]byte(body), &a)
+	if code, body := awCall(t, "GET", hs.URL+"/api/v1/agent/agentwatch/protected", a.Token, ""); code != 200 || !strings.Contains(body, `"/srv/pay/**"`) {
+		t.Fatalf("protected paths for agents: %d %s", code, body)
+	}
+	if code, _ := awCall(t, "GET", hs.URL+"/api/v1/agent/agentwatch/protected", admin, ""); code != 403 {
+		t.Errorf("an admin token on the agent route: %d", code)
+	}
+	post := func(path string) string {
+		b, _ := json.Marshal([]map[string]any{{"host": "x", "user": "ana", "family": "claude-code", "agent": "Claude Code", "path": path, "kind": aw.ProtectedFileKind, "tool": "Read", "action": "read", "time": time.Now()}})
+		_, body := awCall(t, "POST", hs.URL+"/api/v1/agent/agentwatch/events", a.Token, string(b))
+		return body
+	}
+	if body := post("/srv/pay/customers.csv"); !strings.Contains(body, `"alerts":1`) {
+		t.Errorf("ordinary file in a protected path: %s", body)
+	}
+	if body := post("/srv/other/customers.csv"); !strings.Contains(body, `"alerts":0`) {
+		t.Errorf("ordinary file outside protected paths alerted: %s", body)
+	}
+}

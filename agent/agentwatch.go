@@ -114,6 +114,7 @@ func (a *Agent) watch(ctx context.Context, now time.Time) error {
 			a.Log.Warn("agentwatch: the control plane's families are not valid", "err", err)
 		}
 	}
+	o.Protected = a.protectedPaths(ctx)
 	rep, err := agentwatch.Scan(o)
 	if err != nil {
 		return fmt.Errorf("agentwatch: %w", err)
@@ -159,6 +160,7 @@ func (a *Agent) watchEvents(ctx context.Context, now time.Time) error {
 		u, p, _ := strings.Cut(h, "=")
 		o.Homes = append(o.Homes, agentwatch.Home{User: u, Path: p})
 	}
+	o.Protected = a.protectedPaths(ctx)
 	evs, err := agentwatch.Events(o, since)
 	if err != nil {
 		return fmt.Errorf("agentwatch events: %w", err)
@@ -178,4 +180,17 @@ func (a *Agent) watchEvents(ctx context.Context, now time.Time) error {
 	}
 	a.Log.Info("agentwatch events sent", "events", len(fresh))
 	return nil
+}
+
+// protectedPaths are the control plane's protected paths, so the agents'
+// logs record any file touched there. A server without them (older, or no
+// agentwatch extension) answers 404: then keys and credentials only.
+func (a *Agent) protectedPaths(ctx context.Context) []string {
+	var out struct {
+		Paths []string `json:"protected_paths"`
+	}
+	if err := a.call(ctx, "GET", "/api/v1/agent/agentwatch/protected", nil, &out); err != nil {
+		return nil
+	}
+	return out.Paths
 }

@@ -143,6 +143,11 @@ type Options struct {
 	Systems []System
 	// Policy to check agents against (default Baseline).
 	Policy *Policy
+	// Protected are paths whose every file an agent touches is recorded
+	// from its logs, not only keys and credentials (the policy's own
+	// protected_paths are added). rewrap-agent gets them from the control
+	// plane's policy.
+	Protected []string
 	// Families are custom agent families to recognize besides the built-in
 	// ones (LoadFamilies).
 	Families []Family
@@ -295,6 +300,10 @@ func Scan(o Options) (*Report, error) {
 	}
 	secrets = uniqSecrets(secrets)
 	rep.Secrets = len(secrets)
+	protected := append([]string(nil), o.Protected...)
+	if o.Policy != nil {
+		protected = append(protected, o.Policy.ProtectedPaths...)
+	}
 	for _, a := range agents {
 		a.Capabilities = capabilities(a, goos)
 		a.Reach = reach(a, secrets)
@@ -302,7 +311,7 @@ func Scan(o Options) (*Report, error) {
 		a.Owner = owner(a, host, o.People, o.Systems)
 		if o.Logs {
 			var notes []string
-			a.Evidence, notes = evidence(a, secrets, o.LogsSince)
+			a.Evidence, notes = evidence(a, secrets, protected, o.LogsSince)
 			a.Notes = append(a.Notes, notes...)
 		}
 		a.Violations = pol.Check(a, host)
@@ -901,7 +910,8 @@ func (r *Report) Reassess(p Policy, people []Person, systems []System) {
 }
 
 // Events reads the agents' own logs from since on and returns each time
-// one touched a key or credential file: the fast path between full
+// one touched a key or credential file, or any file in a protected path
+// (Options.Protected): the fast path between full
 // reports (rewrap-agent's alert_interval). It reads configs and logs
 // only, not the process list.
 func Events(o Options, since time.Time) ([]Event, error) {
