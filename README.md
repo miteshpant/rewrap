@@ -328,13 +328,16 @@ and the server refuses it anyway.
 
 ## How fast and how accurate
 
-Measured on v0.4.0 (December 2026), 4-CPU Linux machine, with
+Measured on the v0.9.5 code (December 2026), 4-CPU Linux machine, with
 [`scripts/baseline.py`](scripts/baseline.py). Run it yourself:
-`python3 scripts/baseline.py`.
+`python3 scripts/baseline.py`. These are generated files with planted keys
+and certificates, not a real estate: real data has more formats and more
+edge cases, and the [detection benchmark](docs/benchmark.md) is the better
+guide to what is found.
 
 | Test | Result |
 | --- | --- |
-| Scan 100,000 files (289 MB) | about 6 seconds, 36 MB of memory |
+| Scan 100,000 files (289 MB) | about 9 seconds, 43 MB of memory (v0.4.0 took 6 seconds; the scanner now checks far more formats) |
 | Files with cryptography planted among them | all 467 found |
 | Ordinary files wrongly flagged | 0 of 99,500 |
 | Download, sample data and first report | 3.5 seconds (scripted) |
