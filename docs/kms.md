@@ -27,6 +27,13 @@ Then define a policy that uses it:
 | Azure Key Vault / Managed HSM (`A256KW`) | `kms:azure` | `AZURE_ACCESS_TOKEN` or managed identity |
 | Azure Key Vault with RSA keys (`RSA-OAEP-256`) | `kms:azure-rsa` | as above |
 
+The Vault address must use `https://`. Plain `http://` is accepted only to
+this machine (`localhost`, `127.0.0.1`, `::1`), because the token and every
+data key would otherwise cross the network unencrypted; set
+`"allow_http": true` in the `vault` section to accept it on a network you
+trust. Rewrap never follows a redirect from a KMS, so the token and data
+keys are sent only to the address you configured.
+
 Symmetric KMS keys (AES-256) are considered quantum-resistant. Azure RSA
 wrapping is **not**, so it gets its own recipient type and the scanner
 reports it as quantum-vulnerable.
