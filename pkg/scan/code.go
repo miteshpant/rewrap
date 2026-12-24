@@ -14,6 +14,12 @@ import (
 // FormatCode is reported for source files that call cryptographic APIs.
 const FormatCode = "Source code"
 
+var (
+	goCurvePrefs = regexp.MustCompile(`CurvePreferences:\s*\[\]tls\.CurveID\{([^}]*)\}`)
+	goCurveNames = regexp.MustCompile(`tls\.(\w+)`)
+	goCurve      = map[string]string{"X25519": "X25519", "CurveP256": "ECDH-P256", "CurveP384": "ECDH-P384", "CurveP521": "ECDH-P521"}
+)
+
 type codeRule struct {
 	re *regexp.Regexp
 	// algo returns the algorithm for a match (submatches available).
@@ -167,6 +173,26 @@ func detectCode(name string, data []byte, o Options) *Finding {
 				}
 			}
 			hits = append(hits, hit{line: 1 + strings.Count(src[:idx[0]], "\n"), names: r.algo(m), match: strings.TrimSpace(m[0])})
+		}
+	}
+	// Go: an explicit tls.Config CurvePreferences without the hybrid group
+	// keeps every connection on classical key exchange (Go 1.24's default
+	// already prefers X25519MLKEM768).
+	if lang == "go" {
+		for _, m := range goCurvePrefs.FindAllStringSubmatchIndex(src, 20) {
+			list := src[m[2]:m[3]]
+			if strings.Contains(list, "X25519MLKEM768") {
+				continue
+			}
+			var names []string
+			for _, c := range goCurveNames.FindAllStringSubmatch(list, -1) {
+				if n := goCurve[c[1]]; n != "" {
+					names = append(names, n)
+				}
+			}
+			if len(names) > 0 {
+				hits = append(hits, hit{line: 1 + strings.Count(src[:m[0]], "\n"), names: names, match: "tls.Config CurvePreferences without X25519MLKEM768"})
+			}
 		}
 	}
 	var hardcoded int

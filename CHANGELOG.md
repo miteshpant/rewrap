@@ -12,6 +12,8 @@ All notable changes to Rewrap. Dates are release dates.
   exchange, and `go.mod` below Go 1.24 and Bouncy Castle below 1.79 in
   Maven and Gradle builds, each with its file and line and how to fix it.
   Only explicit settings are reported; examples in documentation are not.
+- Go source with an explicit `tls.Config` `CurvePreferences` that leaves
+  out `tls.X25519MLKEM768` is reported (Go 1.24's default prefers it).
 
 ### Fixed
 

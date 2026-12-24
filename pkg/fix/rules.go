@@ -141,7 +141,8 @@ func Rules(path string, data []byte) (*Edit, error) {
 	}
 	after := apply(src, reps)
 	e := &Edit{Path: path, Before: data, After: []byte(after), Rule: rule, Summary: strings.Join(notes, "; ")}
-	if f := scan.Detect(path, e.After, scan.Options{}); f != nil && (f.Format == scan.FormatTLSConfig || f.Format == scan.FormatSSHConfig || f.Format == scan.FormatManifest) {
+	if f := scan.Detect(path, e.After, scan.Options{}); f != nil && (f.Format == scan.FormatTLSConfig || f.Format == scan.FormatSSHConfig || f.Format == scan.FormatManifest ||
+		strings.Contains(f.Detail, "CurvePreferences")) {
 		return nil, fmt.Errorf("rule %s left the finding in place: %s", rule, f.Detail)
 	}
 	return e, nil

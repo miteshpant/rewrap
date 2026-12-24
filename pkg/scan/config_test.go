@@ -96,3 +96,19 @@ func TestNginxInlineDirectives(t *testing.T) {
 		t.Fatalf("inline directive after { and ;: %+v", f)
 	}
 }
+
+func TestGoCurvePreferences(t *testing.T) {
+	classical := "package x\n\nimport \"crypto/tls\"\n\nvar C = &tls.Config{\n\tCurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256},\n}\n"
+	f := Detect("srv.go", []byte(classical), Options{})
+	if f == nil || f.Format != FormatCode || f.Line != 6 || !f.QuantumVulnerable || !strings.Contains(f.Detail, "CurvePreferences") {
+		t.Fatalf("classical CurvePreferences: %+v", f)
+	}
+	for _, ok := range []string{
+		strings.Replace(classical, "tls.X25519, ", "tls.X25519MLKEM768, tls.X25519, ", 1),           // hybrid first, fallbacks kept
+		"package x\n\nimport \"crypto/tls\"\n\nvar C = &tls.Config{MinVersion: tls.VersionTLS13}\n", // the default
+	} {
+		if f := Detect("srv.go", []byte(ok), Options{}); f != nil {
+			t.Errorf("reported: %s\n%s", f.Detail, ok)
+		}
+	}
+}
