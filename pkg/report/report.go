@@ -67,11 +67,20 @@ func CSV(w io.Writer, r *scan.Result) error {
 	cw := csv.NewWriter(w)
 	cw.Write([]string{"location", "format", "risk", "quantum_vulnerable", "algorithms", "migrate", "advice", "detail"})
 	for _, f := range r.Findings {
-		cw.Write([]string{f.Location, f.Format, f.Risk.String(), fmt.Sprint(f.QuantumVulnerable),
-			algoNames(f.Algorithms), f.Migrate, f.Advice, f.Detail})
+		cw.Write([]string{csvCell(f.Location), csvCell(f.Format), f.Risk.String(), fmt.Sprint(f.QuantumVulnerable),
+			csvCell(algoNames(f.Algorithms)), csvCell(f.Migrate), csvCell(f.Advice), csvCell(f.Detail)})
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+// csvCell keeps a spreadsheet from reading a value as a formula: findings
+// can come from uploads anyone with an agent or import token writes.
+func csvCell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }
 
 func algoNames(as []algo.Info) string {

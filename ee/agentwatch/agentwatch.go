@@ -469,9 +469,10 @@ func (x *Extension) view(w http.ResponseWriter, r *http.Request, p *api.Principa
 			for _, vi := range a.Violations {
 				vs = append(vs, vi.Severity+": "+vi.Message)
 			}
-			cw.Write([]string{row.Host, a.Name, a.User, row.OwnerLabel, a.Owner.SystemName, fmt.Sprint(a.Running), a.Version,
-				a.Capabilities.Approval, a.Capabilities.Shell, a.Capabilities.Sandbox, fmt.Sprint(len(a.MCPServers)),
-				fmt.Sprint(len(a.Reach)), fmt.Sprint(len(a.Credentials)), row.Worst, strings.Join(vs, "; ")})
+			c := csvCell
+			cw.Write([]string{c(row.Host), c(a.Name), c(a.User), c(row.OwnerLabel), c(a.Owner.SystemName), fmt.Sprint(a.Running), c(a.Version),
+				c(a.Capabilities.Approval), c(a.Capabilities.Shell), c(a.Capabilities.Sandbox), fmt.Sprint(len(a.MCPServers)),
+				fmt.Sprint(len(a.Reach)), fmt.Sprint(len(a.Credentials)), c(row.Worst), c(strings.Join(vs, "; "))})
 		}
 		cw.Flush()
 		return
@@ -818,4 +819,13 @@ func (x *Extension) enforce(w http.ResponseWriter, r *http.Request, _ *api.Princ
 		return
 	}
 	server.WriteJSON(w, 200, en)
+}
+
+// csvCell keeps a spreadsheet from reading a value as a formula: reports
+// are written by the machines that upload them.
+func csvCell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }
