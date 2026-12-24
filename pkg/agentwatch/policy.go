@@ -200,16 +200,11 @@ func (p Policy) Check(a *Agent, host string) []Violation {
 			add("forbidden-paths", "high", "%s can reach %s, under forbidden path %s", a.Name, hit, fp)
 		}
 	}
-	if m := p.AllowedMCP; m != nil {
+	if p.AllowedMCP != nil {
 		for _, s := range a.MCPServers {
-			if contains(m.Names, s.Name) || (s.Command != "" && contains(m.Commands, s.Command)) || (s.Host != "" && contains(m.Hosts, s.Host)) {
-				continue
+			if !p.mcpAllowed(s) {
+				add("allowed-mcp", "medium", "MCP server %s (%s) is not on the allowed list", s.Name, mcpTarget(s))
 			}
-			target := s.Command
-			if target == "" {
-				target = s.Host
-			}
-			add("allowed-mcp", "medium", "MCP server %s (%s) is not on the allowed list", s.Name, target)
 		}
 	}
 	for _, h := range p.NoShellHosts {
@@ -268,6 +263,72 @@ func (p Policy) Check(a *Agent, host string) []Violation {
 	return v
 }
 
+// mcpAllowed reports whether the allowed_mcp list allows a server.
+//
+// A local (stdio) server is checked against commands, a remote one against
+// hosts. A launcher (npx, uvx, docker, node) runs whatever its arguments
+// name, so it is allowed only by the package, image or script it runs
+// ("@modelcontextprotocol/server-github", or "npx
+// @modelcontextprotocol/server-github"): "npx" alone allows nothing. A
+// server's name is chosen by whoever writes the config, so a name allows a
+// server only when the policy lists no commands (for a local server) or no
+// hosts (for a remote one) to check it against.
+func (p Policy) mcpAllowed(s MCPServer) bool {
+	m := p.AllowedMCP
+	if m == nil {
+		return true
+	}
+	if s.Host != "" || s.Transport == "http" || s.Transport == "sse" {
+		if s.Host != "" && contains(m.Hosts, s.Host) {
+			return true
+		}
+		return len(m.Hosts) == 0 && contains(m.Names, s.Name)
+	}
+	if s.Command != "" && s.Command != redacted {
+		if isLauncher(s.Command) {
+			if s.Package != "" && s.Package != redacted {
+				for _, c := range m.Commands {
+					if l, rest, ok := strings.Cut(c, " "); ok && isLauncher(l) {
+						c = strings.TrimSpace(rest)
+					}
+					if c == s.Package || bareName(c) == bareName(s.Package) {
+						return true
+					}
+				}
+			}
+		} else if contains(m.Commands, s.Command) {
+			return true
+		}
+	}
+	return len(m.Commands) == 0 && contains(m.Names, s.Name)
+}
+
+// bareName drops a version from a package (@playwright/mcp@latest,
+// mcp-server-fetch==1.2) or a tag from an image (ghcr.io/x/y:1.0).
+func bareName(pkg string) string {
+	if i := strings.LastIndex(pkg, "@"); i > 0 {
+		pkg = pkg[:i]
+	}
+	if i := strings.Index(pkg, "=="); i > 0 {
+		pkg = pkg[:i]
+	}
+	if i := strings.LastIndex(pkg, ":"); i > strings.LastIndex(pkg, "/") {
+		pkg = pkg[:i]
+	}
+	return pkg
+}
+
+// mcpTarget names what a server runs or reaches, for messages.
+func mcpTarget(s MCPServer) string {
+	switch {
+	case s.Command != "" && s.Package != "":
+		return s.Command + " " + s.Package
+	case s.Command != "":
+		return s.Command
+	}
+	return s.Host
+}
+
 func countOf(n int, what string) string {
 	if n == 1 {
 		return "1 " + what
@@ -283,16 +344,11 @@ func countOf(n int, what string) string {
 // allowed list.
 func (p Policy) CheckMCP(c MCPConfig) []Violation {
 	var v []Violation
-	if m := p.AllowedMCP; m != nil {
+	if p.AllowedMCP != nil {
 		for _, s := range c.Servers {
-			if contains(m.Names, s.Name) || (s.Command != "" && contains(m.Commands, s.Command)) || (s.Host != "" && contains(m.Hosts, s.Host)) {
-				continue
+			if !p.mcpAllowed(s) {
+				v = append(v, Violation{Rule: "allowed-mcp", Severity: "medium", Message: fmt.Sprintf("MCP server %s (%s) in %s is not on the allowed list", s.Name, mcpTarget(s), c.Path)})
 			}
-			target := s.Command
-			if target == "" {
-				target = s.Host
-			}
-			v = append(v, Violation{Rule: "allowed-mcp", Severity: "medium", Message: fmt.Sprintf("MCP server %s (%s) in %s is not on the allowed list", s.Name, target, c.Path)})
 		}
 	}
 	if p.PlaintextCredentials != "allow" && len(c.Credentials) > 0 {

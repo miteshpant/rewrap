@@ -280,7 +280,7 @@ field or value is refused, so a typo cannot silently turn a rule off):
   "secrets_in_reach": "unencrypted",
   "forbidden_paths": ["/srv/keys/**", "~/.ssh/**"],
   "protected_paths": ["/srv/keys/**", "~/.ssh/**"],
-  "allowed_mcp": {"names": ["github"], "commands": ["npx"], "hosts": ["mcp.linear.app"]},
+  "allowed_mcp": {"commands": ["npx @modelcontextprotocol/server-github", "/usr/local/bin/mcp-files"], "hosts": ["mcp.linear.app"]},
   "no_shell_hosts": ["build-*", "jump-*"],
   "plaintext_credentials": "forbid",
   "require_owner": true
@@ -294,13 +294,23 @@ field or value is refused, so a typo cannot silently turn a rule off):
 | `bypass` | `forbid` (default): an agent runs in a bypass mode |
 | `secrets_in_reach` | `unencrypted` (default): it can read an unencrypted key; `any`: any key or credential file; `off` |
 | `forbidden_paths` | it can read a secret, or is given a folder, under one of these (high) |
-| `allowed_mcp` | it starts an MCP server not listed by name, command or host (medium) |
+| `allowed_mcp` | it starts an MCP server not listed by command or host (medium); see below |
 | `no_shell_hosts` | on a matching machine, it runs shell commands without asking (high) |
 | `plaintext_credentials` | `forbid` (default): a credential is written out in its configuration |
 | `protected_paths` | it can reach one (high), or its log shows it touched one (critical); alerts go out for both |
 | `secrets_touched` | `forbid` (default): with `--logs`, its own log shows it touching a key or credential file (high) |
 | `unknown_agents`, `ignore_unknown` | `report` (default): a process looks like an AI agent agentwatch does not recognize (low), unless its executable is in `ignore_unknown`; `off` |
 | `require_owner` | `true` (default): it has no known owner (low) |
+
+**`allowed_mcp`:** a local server is checked against `commands`, a remote
+one against `hosts`. A launcher (`npx`, `uvx`, `docker`, `node`,
+`python`) runs whatever its arguments name, so list what it runs: the
+package, image or script (`@modelcontextprotocol/server-github`, or
+`npx @modelcontextprotocol/server-github`; a version such as `@latest` is
+ignored). `"npx"` alone allows no server. A server's name is chosen by
+whoever writes the configuration, so `names` allow a server only when the
+policy lists no `commands` (for a local server) or no `hosts` (for a remote
+one) to check it against.
 
 In CI or a login script, `--fail-on` exits with code 3 when any violation
 (of an agent, of an MCP configuration outside the agents' folders, or of a
@@ -508,7 +518,11 @@ It reads the configuration files above and the process list (`ps`, or
 `tasklist` on Windows). It keeps metadata only:
 
 - **never** a process's command-line arguments (they can hold tokens or a
-  prompt): only the executable;
+  prompt): only the executable. For an MCP server, only the program its
+  `command` runs (`env GITHUB_TOKEN=... npx` is kept as `npx`) and, for a
+  launcher such as `npx`, `uvx` or `docker`, the package, image or script it
+  runs (its first argument that is not an option), so that an allow list can
+  name it; a name or value in a token's shape is replaced by `[redacted]`;
 - **never** an environment variable's value: only its name
   (`GITHUB_TOKEN`, not the token);
 - **never** a URL's path, query or credentials: only its host;
