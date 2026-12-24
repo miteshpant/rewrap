@@ -9,6 +9,11 @@ leaves your machine, except the optional steps at the end.
 `scripts/test-every-command.sh` runs every command on this page and checks
 what it prints, so the page and the binaries are tested together.
 
+> **Who this page is for:** contributors and release testers. It needs a
+> clone of the repository and Go, because the corpus and the local test
+> tracker are built from source. To try Rewrap without either, follow the
+> [live demo guide](demo-guide.md): it uses only the released programs.
+
 You need:
 
 - Rewrap 0.8.7 or later (`brew install miteshpant/tap/rewrap`, or the

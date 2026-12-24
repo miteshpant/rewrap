@@ -94,6 +94,11 @@ All notable changes to Rewrap. Dates are release dates.
   tests no longer catch their own failed assertions.
 - **The code scanner reports Go crypto functions taken as values**
   (`var enc = rsa.EncryptOAEP`), which ran unreported.
+- **A shorter README.** Its first screen says who Rewrap is for, what
+  you get and why now; each program's options moved to
+  [Binaries](docs/binaries.md#each-programs-options). The every-command
+  walkthrough says it is for contributors (it needs a clone and Go) and
+  points evaluators to the demo guide.
 - **Licensing questions answered.** [LICENSING.md](LICENSING.md) answers
   what service providers, consultancies and product makers (OEMs) may do,
   in plain words, with a pointer to the licence text.
