@@ -753,7 +753,7 @@ func (s *Server) importScan(w http.ResponseWriter, r *http.Request, p *api.Princ
 		writeErr(w, 400, "invalid scan: "+err.Error())
 		return
 	}
-	id, err := s.ImportScan(p.Name, &res)
+	id, err := s.ImportScan(api.Actor(p), &res) // the immutable ID, not only a display name
 	if err != nil {
 		writeErr(w, 400, err.Error())
 		return

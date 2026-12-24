@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/server/api"
 	"github.com/miteshpant/rewrap/server/servertest"
 )
@@ -100,5 +101,17 @@ func TestDeletedNewestEntriesAndHeadAreReported(t *testing.T) {
 	re.DB().QueryRow(`SELECT action FROM audit ORDER BY seq DESC LIMIT 1`).Scan(&action)
 	if action != ActionAuditResealed {
 		t.Fatalf("newest entry %q, want %s", action, ActionAuditResealed)
+	}
+}
+
+// Review SRV-7: the audit entry of an import names the importer by their
+// immutable ID, not only by a display name anyone signing in can choose.
+func TestImportAuditNamesTheImporterByID(t *testing.T) {
+	h := newHarness(t)
+	h.json("POST", "/api/v1/scans/import", admin, sampleScan("/srv/a", algo.RiskHigh), nil, 201)
+	var actor string
+	h.s.DB().QueryRow(`SELECT actor FROM audit WHERE action = 'scan.import'`).Scan(&actor)
+	if actor != api.Actor(&api.Principal{ID: "admin-token", Name: "admin (token)"}) {
+		t.Fatalf("import recorded as %q", actor)
 	}
 }

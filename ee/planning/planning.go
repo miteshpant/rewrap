@@ -119,7 +119,7 @@ func (x *Extension) importCBOM(w http.ResponseWriter, r *http.Request, p *api.Pr
 		server.WriteError(w, 400, err.Error())
 		return
 	}
-	id, err := x.s.ImportScan(p.Name, res)
+	id, err := x.s.ImportScan(api.Actor(p), res)
 	if err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
