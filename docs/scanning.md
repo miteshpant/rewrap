@@ -60,7 +60,10 @@ recommends: its classical half is reported as "X25519 (hybrid with
 ML-KEM)", risk none, not as a quantum exposure. RSA and signature
 algorithms in the same file are judged as before. This is decided per
 file: a file that uses ML-KEM for one thing and bare X25519 for something
-unrelated is under-reported.
+unrelated is under-reported. Comments never count: in every language a comment that
+names ML-KEM, or a commented-out call, is not code, and in C, C#, PHP, Ruby,
+Swift and Rust (read with patterns) text inside a string is not a call
+either. Go, Python, Java and JavaScript are read with their syntax.
 
 Not detected: `openssl enc -nosalt` output (it has no header, so it cannot be
 told from random data), and 7z archives whose compressed header hides the

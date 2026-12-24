@@ -215,3 +215,35 @@ func TestJavaBouncyCastleHybrid(t *testing.T) {
 		t.Errorf("X25519 alone: %+v", f)
 	}
 }
+
+// SCF-8, SCF-16: in the languages read with patterns (C, C#, PHP, Ruby,
+// Swift, Rust), a comment is not code and text in a string is not a call:
+// a comment naming ML-KEM does not make a file a hybrid, and a commented
+// out call is not reported.
+func TestPatternLanguagesSkipCommentsAndStrings(t *testing.T) {
+	swift := "import CryptoKit\n// TODO: migrate to MLKEM768 someday\n/* MLKEM768 */\nlet k = P256.KeyAgreement.PrivateKey()\n"
+	if f := Detect("a.swift", []byte(swift), Options{}); f == nil || !f.QuantumVulnerable || f.Labels["hybrid"] == "yes" {
+		t.Errorf("a comment made a hybrid: %+v", f)
+	}
+	hybrid := "import CryptoKit\nlet m = try MLKEM768.PrivateKey()\nlet k = P256.KeyAgreement.PrivateKey()\n"
+	if f := Detect("b.swift", []byte(hybrid), Options{}); f == nil || f.QuantumVulnerable {
+		t.Errorf("a real hybrid: %+v", f)
+	}
+	c := "#include <openssl/rsa.h>\n/* RSA_generate_key_ex(rsa, 1024, e, NULL); */\n// MD5(x)\nconst char *doc = \"call RSA_generate_key_ex( to make keys\";\nint main(){ return 0; }\n"
+	if f := Detect("x.c", []byte(c), Options{}); f != nil {
+		t.Errorf("comments and strings reported: %+v", f)
+	}
+	if f := Detect("y.c", []byte(c+"void g(){ EVP_PKEY *p = EVP_PKEY_Q_keygen(NULL, NULL, \"RSA\", (size_t)1024); }\n"), Options{}); f == nil || f.Line != 6 {
+		t.Errorf("a real call after comments: %+v", f)
+	}
+	for name, src := range map[string]string{
+		"a.rb":  "# OpenSSL::PKey::RSA.new(1024)\n=begin\nOpenSSL::PKey::RSA.generate(512)\n=end\nputs 'OpenSSL::PKey::RSA.new'\n",
+		"a.php": "<?php\n# openssl_pkey_new()\n// md5($x)\n/* sha1($x) */\necho 'openssl_pkey_new(';\n",
+		"a.rs":  "// RsaPrivateKey::new(&mut rng, 1024)\nfn main() { let s = \"Md5::new(\"; }\n",
+		"a.cs":  "// RSA.Create()\n/* MD5.Create() */\nclass A { string s = \"DES.Create()\"; }\n",
+	} {
+		if f := Detect(name, []byte(src), Options{}); f != nil {
+			t.Errorf("%s: comments and strings reported: %+v", name, f)
+		}
+	}
+}

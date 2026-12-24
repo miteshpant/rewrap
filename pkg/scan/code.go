@@ -2,6 +2,7 @@ package scan
 
 import (
 	"fmt"
+	"sort"
 
 	"github.com/miteshpant/rewrap/pkg/srcan"
 
@@ -143,6 +144,83 @@ var codeLang = map[string]string{
 	".php": "php", ".rb": "ruby", ".swift": "swift",
 }
 
+// maskComments blanks out the comments of a C-like, PHP, Ruby, Swift or
+// Rust file (keeping line breaks, so offsets and lines stay) and reports
+// which offsets lie inside a string literal.
+func maskComments(lang, src string) (string, func(int) bool) {
+	b := []byte(src)
+	var strs [][2]int
+	hash := lang == "php" || lang == "ruby" // # line comments
+	slash := lang != "ruby"
+	single := lang == "php" || lang == "ruby" || lang == "c" // 'x' is a string or a char
+	blank := func(from, to int) {
+		for k := from; k < to && k < len(b); k++ {
+			if b[k] != '\n' {
+				b[k] = ' '
+			}
+		}
+	}
+	for i := 0; i < len(b); {
+		c := b[i]
+		switch {
+		case slash && c == '/' && i+1 < len(b) && b[i+1] == '/', hash && c == '#' && !(lang == "php" && i+1 < len(b) && b[i+1] == '['):
+			j := i
+			for j < len(b) && b[j] != '\n' {
+				j++
+			}
+			blank(i, j)
+			i = j
+		case slash && c == '/' && i+1 < len(b) && b[i+1] == '*':
+			j := strings.Index(src[i+2:], "*/")
+			end := len(b)
+			if j >= 0 {
+				end = i + 2 + j + 2
+			}
+			blank(i, end)
+			i = end
+		case lang == "ruby" && c == '=' && strings.HasPrefix(src[i:], "=begin") && (i == 0 || b[i-1] == '\n'):
+			j := strings.Index(src[i:], "\n=end")
+			end := len(b)
+			if j >= 0 {
+				end = i + j + 5
+			}
+			blank(i, end)
+			i = end
+		case c == '"' || single && c == '\'':
+			q := c
+			triple := q == '"' && strings.HasPrefix(src[i:], `"""`)
+			j := i + 1
+			if triple {
+				j = i + 3
+			}
+			for j < len(b) {
+				if b[j] == '\\' {
+					j += 2
+					continue
+				}
+				if triple {
+					if strings.HasPrefix(src[j:], `"""`) {
+						j += 3
+						break
+					}
+				} else if b[j] == q || b[j] == '\n' && q == '\'' {
+					j++
+					break
+				}
+				j++
+			}
+			strs = append(strs, [2]int{i, min(j, len(b))})
+			i = j
+		default:
+			i++
+		}
+	}
+	return string(b), func(off int) bool {
+		k := sort.Search(len(strs), func(k int) bool { return strs[k][1] > off })
+		return k < len(strs) && strs[k][0] < off
+	}
+}
+
 // isCodeName reports a file name the source code detector reads.
 func isCodeName(name string) bool {
 	_, ok := codeLang[strings.ToLower(filepath.Ext(name))]
@@ -183,8 +261,17 @@ func detectCode(name string, data []byte, o Options) *Finding {
 			hits = append(hits, hit{line: h.Line, names: h.Names, match: h.Match})
 		}
 	}
+	// Pattern languages: comments are blanked out and a match that starts
+	// inside a string literal is text, not a call.
+	code, inString := src, func(int) bool { return false }
+	if len(codeRules[lang]) > 0 {
+		code, inString = maskComments(lang, src)
+	}
 	for _, r := range codeRules[lang] {
-		for _, idx := range r.re.FindAllStringSubmatchIndex(src, 20) {
+		for _, idx := range r.re.FindAllStringSubmatchIndex(code, 20) {
+			if inString(idx[0]) {
+				continue
+			}
 			var m []string
 			for i := 0; i+1 < len(idx); i += 2 {
 				if idx[i] < 0 {
