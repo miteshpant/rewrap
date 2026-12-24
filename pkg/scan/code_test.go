@@ -299,3 +299,32 @@ func TestGoDotImportAndAssignedCurves(t *testing.T) {
 		t.Errorf("with X25519MLKEM768: %+v", f)
 	}
 }
+
+// SCF-19: more libraries: paramiko, PyNaCl, PyJWT, node-forge,
+// jsonwebtoken, OpenSSL DH and DSA, .NET DSA and RC2, Rust ring and des.
+func TestMoreLibraries(t *testing.T) {
+	for name, c := range map[string]struct{ src, want string }{
+		"p.py": {"import paramiko\nk = paramiko.RSAKey.generate(1024)\n", "RSA-1024"},
+		"n.py": {"from nacl.public import PrivateKey\nk = PrivateKey.generate()\n", "X25519"},
+		"s.py": {"from nacl.signing import SigningKey\nk = SigningKey.generate()\n", "Ed25519"},
+		"j.py": {"import jwt\nt = jwt.encode({'a': 1}, key, algorithm='RS256')\n", "RSA signature"},
+		"f.js": {"const forge = require('node-forge');\nforge.pki.rsa.generateKeyPair({bits: 1024});\n", "RSA-1024"},
+		"w.js": {"const jwt = require('jsonwebtoken');\njwt.sign(p, key, {algorithm: 'ES256'});\n", "ECDSA-P256"},
+		"d.c":  {"int main(){ DH *dh = DH_new(); return 0; }\n", "Diffie-Hellman"},
+		"b.c":  {"int main(){ const EVP_CIPHER *c = EVP_bf_cbc(); return 0; }\n", "Blowfish"},
+		"x.cs": {"class A { void F() { var d = DSA.Create(); } }\n", "DSA"},
+		"r.cs": {"class A { void F() { var r = new RC2CryptoServiceProvider(); } }\n", "RC2"},
+		"r.rs": {"fn main(){ let k = RsaPrivateKey::new(&mut rng, 1024).unwrap(); }\n", "RSA-1024"},
+		"g.rs": {"fn main(){ let r = ring::signature::RsaKeyPair::from_pkcs8(&d); }\n", "RSA"},
+		"t.rs": {"fn main(){ let c = des::TdesEde3::new(&key); }\n", "3DES"},
+	} {
+		f := Detect(name, []byte(c.src), Options{})
+		if f == nil || !hasAlgo(f, c.want) {
+			t.Errorf("%s: want %s, got %+v", name, c.want, f)
+		}
+	}
+	// HMAC tokens are not public-key cryptography.
+	if f := Detect("h.py", []byte("import jwt\nt = jwt.encode({'a': 1}, key, algorithm='HS256')\n"), Options{}); f != nil {
+		t.Errorf("HS256: %+v", f)
+	}
+}

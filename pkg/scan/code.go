@@ -69,6 +69,10 @@ var codeRules = map[string][]codeRule{
 		rule(`\bEVP_des_ede3?_\w+\(`, fixed("3DES")),
 		rule(`\bEVP_rc4\(`, fixed("RC4")),
 		rule(`\bEVP_aes_\d+_ecb\(`, fixed("AES-ECB")),
+		rule(`\bDH_new\(|\bDH_generate_parameters(?:_ex)?\(|\bEVP_PKEY_DH\b|\bDH_generate_key\(`, fixed("Diffie-Hellman")),
+		rule(`\bDSA_new\(|\bDSA_generate_parameters(?:_ex)?\(|\bEVP_PKEY_DSA\b`, fixed("DSA")),
+		rule(`\bEVP_bf_\w+\(|\bBF_set_key\(`, fixed("Blowfish")),
+		rule(`\bEVP_rc2_\w+\(`, fixed("RC2")),
 		rule(`\bMD5\(|\bEVP_md5\(`, fixed("MD5")),
 		rule(`\bSHA1\(|\bEVP_sha1\(`, fixed("SHA-1")),
 	},
@@ -81,6 +85,9 @@ var codeRules = map[string][]codeRule{
 		rule(`\bMD5\.Create\(|\bMD5CryptoServiceProvider\b`, fixed("MD5")),
 		rule(`\bSHA1\.Create\(|\bSHA1Managed\b`, fixed("SHA-1")),
 		rule(`\bCipherMode\.ECB\b`, fixed("AES-ECB")),
+		rule(`\bDSA\.Create\(|\bDSACryptoServiceProvider\b`, fixed("DSA")),
+		rule(`\bRC2\.Create\(|\bRC2CryptoServiceProvider\b`, fixed("RC2")),
+		rule(`\bnew ECDiffieHellmanCng\(`, fixed("ECDH")),
 	},
 	"php": {
 		rule(`\bopenssl_pkey_new\(|\bOPENSSL_KEYTYPE_RSA\b`, fixed("RSA")),
@@ -118,7 +125,19 @@ var codeRules = map[string][]codeRule{
 		rule(`\bMLKEM1024\b`, fixed("ML-KEM-1024")),
 	},
 	"rust": {
-		rule(`\bRsaPrivateKey::new\(`, fixed("RSA")),
+		rule(`\bRsaPrivateKey::new\((?:[^,()]*,\s*(\d+)\s*\))?`, func(m []string) []string {
+			if m[1] != "" {
+				return []string{"RSA-" + m[1]}
+			}
+			return []string{"RSA"}
+		}),
+		rule(`\bring::signature::RsaKeyPair\b|\bRsaKeyPair::from_(?:pkcs8|der)\(`, fixed("RSA")),
+		rule(`\bring::signature::ECDSA_P256_\w+|\bECDSA_P256_SHA256_\w+`, fixed("ECDSA-P256")),
+		rule(`\bring::signature::ECDSA_P384_\w+|\bECDSA_P384_SHA384_\w+`, fixed("ECDSA-P384")),
+		rule(`\bring::agreement::X25519\b|\bagreement::X25519\b`, fixed("X25519")),
+		rule(`\bring::agreement::ECDH_P256\b|\bagreement::ECDH_P256\b`, fixed("ECDH-P256")),
+		rule(`\bdes::(?:TdesEde3|TdesEde2|TdesEee3|TdesEee2)\b`, fixed("3DES")),
+		rule(`\bdes::Des\b`, fixed("DES-CBC")),
 		rule(`\bp256::ecdsa\b|\bp384::ecdsa\b`, fixed("ECDSA")),
 		rule(`\bx25519_dalek\b`, fixed("X25519")),
 		rule(`\bMd5::new\(`, fixed("MD5")),

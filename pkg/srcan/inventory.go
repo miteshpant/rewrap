@@ -325,6 +325,29 @@ func (f *File) pyHits() []Hit {
 			if Has(c.Arg(1, "mode"), "MODE_ECB") {
 				out = append(out, hit(c, "AES-ECB"))
 			}
+		case strings.HasPrefix(n, "paramiko.") && suffix(n, "RSAKey.generate", "DSSKey.generate", "ECDSAKey.generate"):
+			// SSH keys made with paramiko.
+			switch {
+			case suffix(n, "RSAKey.generate"):
+				bits, ok := f.Int(c.Arg(0, "bits"))
+				out = append(out, hit(c, sized("RSA", bits, ok)))
+			case suffix(n, "DSSKey.generate"):
+				bits, ok := f.Int(c.Arg(0, "bits"))
+				out = append(out, hit(c, sized("DSA", bits, ok)))
+			default:
+				out = append(out, hit(c, "ECDSA"))
+			}
+		case n == "nacl.public.PrivateKey.generate" || n == "nacl.public.Box" || n == "nacl.public.SealedBox":
+			out = append(out, hit(c, "X25519")) // PyNaCl: Curve25519 boxes
+		case n == "nacl.signing.SigningKey.generate" || n == "nacl.signing.SigningKey":
+			out = append(out, hit(c, "Ed25519"))
+		case n == "jwt.encode" || n == "jose.jwt.encode" || n == "jwt.JWT.encode":
+			// PyJWT and python-jose: the JWS algorithm (HMAC by default).
+			if a, ok := f.Str(c.Arg(2, "algorithm")); ok {
+				if jn := joseAlg(a); jn != "" {
+					out = append(out, hit(c, jn))
+				}
+			}
 		case suffix(n, "KeyEncapsulation") && strings.Contains(n, "oqs"):
 			if s, ok := f.Str(c.Arg(0, "")); ok && strings.Contains(strings.ToUpper(s), "ML-KEM") {
 				out = append(out, hit(c, strings.ToUpper(s)))
@@ -622,6 +645,20 @@ func (f *File) jsHits() []Hit {
 		n := c.Full
 		fn := n[strings.LastIndex(n, ".")+1:]
 		switch {
+		case n == "node-forge.pki.rsa.generateKeyPair" || n == "node-forge.rsa.generateKeyPair" || strings.HasSuffix(n, "pki.rsa.generateKeyPair") && strings.Contains(n, "forge"):
+			// node-forge: generateKeyPair(bits) or generateKeyPair({bits}).
+			bits, ok := f.Int(c.Arg(0, ""))
+			if !ok {
+				bits, ok = f.Int(f.Props(c.Arg(0, ""))["bits"])
+			}
+			out = append(out, hit(c, sized("RSA", bits, ok)))
+		case (fn == "sign") && (n == "jsonwebtoken.sign" || strings.HasPrefix(n, "jsonwebtoken.")):
+			// jsonwebtoken: the algorithm option (HMAC by default).
+			if a, ok := f.Str(f.Props(c.Arg(2, ""))["algorithm"]); ok {
+				if jn := joseAlg(a); jn != "" {
+					out = append(out, hit(c, jn))
+				}
+			}
 		case fn == "generateKeyPair" && strings.HasPrefix(n, "jose."):
 			if t, ok := f.Str(c.Arg(0, "")); ok {
 				if jn := joseAlg(t); jn != "" {
