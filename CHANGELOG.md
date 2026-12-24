@@ -153,6 +153,15 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- **Upgrades keep working.** Three of the review's stricter checks apply
+  to new input only. A planning file or stored plan with an exception
+  covering everything (`tls:`, `/tmp*`) or a system claiming every
+  finding still loads, with those patterns left out and a warning each
+  (saving a new one is refused). A stored AI agents policy with an
+  every-file protected path (`**/*`) still loads, without that path. A
+  single-organization server still sends alerts to a webhook on its own
+  network (an internal SIEM); a multi-tenant server refuses private
+  addresses unless started with `REWRAP_ALERTS_ALLOW_PRIVATE=1`.
 - ServiceNow ticket sync no longer lets an application id, host or folder name change the search it sends: query characters are escaped, and only a ticket whose key matches exactly is ever updated or closed. Before, a folder named like `x^ORactive=true` could make Rewrap close another team's incidents.
 - A ticket is now closed, and an application shown as 100% done, only when every one of its places (each host, bucket and folder in its patterns) was rescanned by a scan that read everything. A host left out of the scans, or one that could not be reached, no longer counts as fixed. The plan lists such places under `unscanned` (new `unscanned_count`, `unscanned`, `incomplete_scans` and `systems_unscanned` fields), and progress stays below 100% until they are rescanned.
 - `rewrap tickets sync` without `--unassigned` no longer closes the tickets an earlier run with `--unassigned` opened for unowned places, and such a ticket is closed only when its place was rescanned completely.
