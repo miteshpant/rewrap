@@ -9,9 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	iofs "io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
@@ -411,25 +409,11 @@ func cmdMisuse(e *env, args []string) error {
 	}
 	scan.ToolVersion = rewrap.Version
 	if *fix {
-		n := 0
-		err := filepath.WalkDir(pos[0], func(p string, d iofs.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") {
-				return err
-			}
-			src, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			out, fixed, err := misuse.Fix(p, src)
-			if err != nil || len(fixed) == 0 {
-				return nil // unparsable files are reported by the check below
-			}
-			n += len(fixed)
-			for _, f := range fixed {
-				fmt.Fprintf(e.stderr, "fixed %s:%d %s\n", f.File, f.Line, f.Rule)
-			}
-			info, _ := d.Info()
-			return os.WriteFile(p, out, info.Mode().Perm())
+		// Only the files the check reads: the project's own Go files, not
+		// vendored, hidden or generated ones, not test code unless
+		// --include-tests, and never through a symbolic link.
+		n, err := misuse.FixDir(e.ctx, pos[0], misuse.Options{IncludeTests: *tests}, func(f misuse.Finding) {
+			fmt.Fprintf(e.stderr, "fixed %s:%d %s\n", f.File, f.Line, f.Rule)
 		})
 		if err != nil {
 			return err

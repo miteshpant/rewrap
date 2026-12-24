@@ -68,6 +68,13 @@ same function signatures, so the fixed code compiles wherever the original
 did; the tests compile every fix. The rest need a decision (where does the
 key come from?) and come with advice instead.
 
+`--fix` edits only the files the check reads: Go files under the directory
+you name, not in `vendor`, hidden directories (such as `.git`) or build
+directories, not test files unless `--include-tests` is given, and not
+generated files (`// Code generated ... DO NOT EDIT.`). It never follows a
+symbolic link, so no file outside the directory is changed, and each file is
+replaced in one step, keeping its permissions.
+
 ## Suppressing a finding
 
 Some patterns are safe by design: an all-zero AEAD nonce is fine when every
