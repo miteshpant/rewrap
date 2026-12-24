@@ -167,6 +167,49 @@ func TestAuditForwarder(t *testing.T) {
 	}
 }
 
+// Review SRV-2: a collector that refuses large requests (most do, at a
+// megabyte or so) must not stall forwarding for good. Many large entries
+// go in several smaller requests, and an entry written whole by an earlier
+// version (megabytes of agent error text) is forwarded shortened.
+func TestAuditForwarderBoundsRequests(t *testing.T) {
+	var mu sync.Mutex
+	lines, biggest := 0, 0
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > 1_000_000 {
+			w.WriteHeader(413)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		lines += strings.Count(string(b), "\n")
+		biggest = max(biggest, len(b))
+		mu.Unlock()
+	}))
+	defer sink.Close()
+	s, _ := setup(t, Config{})
+	for i := range 200 {
+		s.Audit("agent", "job.complete", fmt.Sprint(i), strings.Repeat("E", 15<<10))
+	}
+	// As an earlier version stored it: 5 MB of details in one entry.
+	var seq int64
+	s.DB().QueryRow(`SELECT MAX(seq) FROM audit`).Scan(&seq)
+	if _, err := s.DB().Exec(`INSERT INTO audit(seq, ts, actor, action, target, details, prev_hash, hash, hv) VALUES(?,?,?,?,?,?,?,?,2)`,
+		seq+1, time.Now().UTC().Format(time.RFC3339Nano), "rogue", "job.complete", "job_x", strings.Repeat("X", 5<<20), "p", "h"); err != nil {
+		t.Fatal(err)
+	}
+	f := &auditx.Forwarder{Server: s, Config: auditx.ForwardConfig{URL: sink.URL, Format: "jsonl"}}
+	n, err := f.FlushOnce(context.Background())
+	if err != nil {
+		t.Fatalf("flush stalled after %d entries: %v", n, err)
+	}
+	if n < 201 || lines != n || biggest > 1_000_000 {
+		t.Fatalf("sent %d entries, collector got %d lines, biggest request %d bytes", n, lines, biggest)
+	}
+	if n, _ := f.FlushOnce(context.Background()); n != 0 {
+		t.Fatalf("second flush resent %d entries", n)
+	}
+}
+
 func TestLoadConfig(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "ee.json")
 	os.WriteFile(p, []byte(`{"session_ttl": "8h", "secure_cookie": true, "audit_forward": {"url": "https://siem.example.com/ingest", "format": "cef"}}`), 0o600)

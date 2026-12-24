@@ -27,6 +27,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -638,7 +639,36 @@ func (s *Server) Audit(actor, action, target, details string) {
 	}
 }
 
+// Limits on audit entry fields, in bytes. Fields come partly from clients
+// (an agent's error text, an uploaded source name); an entry stays small
+// enough for any log collector to take.
+const (
+	maxAuditActor   = 512
+	maxAuditAction  = 128
+	maxAuditTarget  = 2048
+	maxAuditDetails = 16 << 10
+)
+
+// MaxJobError is the longest job error kept, in bytes.
+const MaxJobError = 4 << 10
+
+// Clip shortens s to at most n bytes, on a character boundary, marking the
+// cut with "…".
+func Clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	const mark = "… (shortened)"
+	cut := max(n-len(mark), 0)
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + mark
+}
+
 func (s *Server) appendAudit(actor, action, target, details string) error {
+	actor, action = Clip(actor, maxAuditActor), Clip(action, maxAuditAction)
+	target, details = Clip(target, maxAuditTarget), Clip(details, maxAuditDetails)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()

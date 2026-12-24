@@ -267,6 +267,7 @@ func scanJob(row interface{ Scan(...any) error }) (api.Job, error) {
 	}
 	j.Created, _ = time.Parse(time.RFC3339Nano, created)
 	j.Started, j.Finished = parseTime(started), parseTime(finished)
+	j.Error = Clip(j.Error, MaxJobError) // stored by versions that kept it whole
 	if result != "" {
 		json.Unmarshal([]byte(result), &j.Counts) // counts only: reports can be large
 	}
@@ -543,6 +544,9 @@ func (s *Server) completeJob(w http.ResponseWriter, r *http.Request, p *api.Prin
 		writeErr(w, 400, "status must be done or failed")
 		return
 	}
+	// The error is free text from the agent: keep it to a readable size, so
+	// a faulty or hostile agent cannot bloat job lists and the audit log.
+	c.Error = Clip(c.Error, MaxJobError)
 	j, err := s.job(id)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && j.AgentID != p.ID) {
 		writeErr(w, 404, "no such job")
