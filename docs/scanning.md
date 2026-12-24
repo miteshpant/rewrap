@@ -27,6 +27,28 @@ ones included), PKCS#12 and JWE. Detection is by content, so misnamed files
 are found too. Directories named `.git`, `node_modules`, `vendor`, `.venv`
 and similar are skipped.
 
+### Server configurations and dependency files
+
+Rewrap also reads the settings that decide what a server or program
+negotiates, so a classical-only setup is found in a repository or on a
+server's disk before it is deployed, with the file and line:
+
+| Format | What is reported |
+| --- | --- |
+| TLS server configuration | nginx `ssl_ecdh_curve`, ingress-nginx `ssl-ecdh-curve`, Apache `SSLOpenSSLConfCmd Groups`/`Curves`, HAProxy `ssl-default-bind-curves` and `bind ... curves`, Envoy `ecdh_curves`, Caddy `curves`: a list with no post-quantum group (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024) |
+| SSH server configuration | OpenSSH `KexAlgorithms` with no post-quantum method (mlkem768x25519-sha256, sntrup761x25519-sha512), or `-` removing them |
+| Dependency manifest | `go.mod` below Go 1.24 (crypto/tls without X25519MLKEM768 by default; 1.23 has the pre-standard Kyber draft), Bouncy Castle below 1.79 in `pom.xml`, `build.gradle(.kts)` and `libs.versions.toml` |
+
+Only what the file decides is reported. A server that does not list its
+groups uses its TLS library's default, which on OpenSSL 3.5 and later
+already includes X25519MLKEM768, so no list is not a finding. OpenSSH
+`KexAlgorithms +…` and `^…` keep the defaults, which include the
+post-quantum methods. Examples in documentation (`.md`, `.txt`, `.html`)
+are not configurations and are not reported. The minimum versions come
+from the capability matrix (`rewrap libs --matrix`); Node.js and Python
+dependencies are not checked yet, as the matrix has no verified version for
+them.
+
 Not detected: `openssl enc -nosalt` output (it has no header, so it cannot be
 told from random data), and 7z archives whose compressed header hides the
 AES coder (large archives made without `-mhe=on`).

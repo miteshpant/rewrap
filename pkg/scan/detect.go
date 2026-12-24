@@ -173,6 +173,7 @@ var detectors = []detector{
 	detectRWP, detectRWS, detectAge, detectPGP, detectPEM, detectCMS,
 	detectOpenSSL, detectZip, detectJKS, detectDERCert, detectDERKey, detectPKCS12, detectJWE,
 	detectAgeIdentity, detectPuTTY, detectSSHPublic, detect7z, detectUTF16,
+	detectServerConfig, detectManifest,
 	detectCode,
 }
 

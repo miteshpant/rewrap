@@ -272,7 +272,9 @@ func Classify(name string) Info {
 		return set(Signature, true, RiskHigh, adviceQuantumSig)
 	case n == "DSA" || strings.HasPrefix(n, "DSA"):
 		return set(Signature, true, RiskCritical, adviceDSA)
-	case has("X25519", "X448", "ECDH", "ECIES", "ELGAMAL", "DIFFIEHELLMAN", "SECP", "BRAINPOOL", "CURVE25519") ||
+	// OpenSSL names P-256 "prime256v1" (and P-192, P-239 "prime192v1",
+	// "prime239v1"): elliptic curves like the rest.
+	case has("X25519", "X448", "ECDH", "ECIES", "ELGAMAL", "DIFFIEHELLMAN", "SECP", "BRAINPOOL", "CURVE25519", "PRIME256V1", "PRIME192V1", "PRIME239V1") ||
 		n == "DH" || n == "EC" || strings.HasPrefix(n, "P256") || strings.HasPrefix(n, "P384") || strings.HasPrefix(n, "P521"):
 		return set(Asymmetric, true, RiskHigh, adviceQuantumKEM)
 	}

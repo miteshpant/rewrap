@@ -4,6 +4,21 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+### Added
+
+- **Server configurations and dependency files:** the scanner reports TLS
+  server configurations (nginx, ingress-nginx, Apache, HAProxy, Envoy,
+  Caddy) and OpenSSH `KexAlgorithms` that list no post-quantum key
+  exchange, and `go.mod` below Go 1.24 and Bouncy Castle below 1.79 in
+  Maven and Gradle builds, each with its file and line and how to fix it.
+  Only explicit settings are reported; examples in documentation are not.
+
+### Fixed
+
+- OpenSSL's name for P-256, `prime256v1`, is classified as the
+  quantum-vulnerable elliptic curve it is (it was medium and not
+  quantum-vulnerable).
+
 ## v0.8.7
 
 AI agents, from seeing to stopping: agentwatch recognizes agents you

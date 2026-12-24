@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: FSL-1.1-ALv2
+
+package scan
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestServerConfigAndManifests(t *testing.T) {
+	for _, c := range []struct {
+		name, src string
+		format    string // "" = must not be reported
+		line      int
+		want      string // in the algorithms or detail
+	}{
+		// TLS server configurations that leave out post-quantum groups.
+		{"nginx.conf", "server {\n  listen 443 ssl;\n  ssl_ecdh_curve X25519:prime256v1:secp384r1;\n}\n", FormatTLSConfig, 3, "ECDH-P256"},
+		{"sites-enabled/app", "  ssl_ecdh_curve prime256v1;\n", FormatTLSConfig, 1, "ECDH-P256"},
+		{"ssl.conf", "SSLEngine on\nSSLOpenSSLConfCmd Groups X25519:secp384r1\n", FormatTLSConfig, 2, "X25519"},
+		{"haproxy.cfg", "global\n  ssl-default-bind-curves X25519:P-256\n", FormatTLSConfig, 2, "X25519"},
+		{"haproxy.cfg", "frontend f\n  bind :443 ssl crt /etc/s.pem curves P-384\n", FormatTLSConfig, 2, "ECDH-P384"},
+		{"envoy.yaml", "tls_params:\n  ecdh_curves: [X25519, P-256]\n", FormatTLSConfig, 2, "ECDH-P256"},
+		{"envoy.yaml", "tls_params:\n  ecdh_curves:\n  - X25519\n  - P-256\nother: 1\n", FormatTLSConfig, 2, "X25519"},
+		{"Caddyfile", "example.com {\n  tls {\n    curves x25519 secp256r1\n  }\n}\n", FormatTLSConfig, 3, "ECDH-P256"},
+		{"ingress-nginx-controller.yaml", "data:\n  ssl-ecdh-curve: \"X25519:prime256v1\"\n", FormatTLSConfig, 2, "X25519"},
+		// SSH.
+		{"sshd_config", "Port 22\nKexAlgorithms curve25519-sha256,ecdh-sha2-nistp256\n", FormatSSHConfig, 2, "curve25519-sha256"},
+		{"sshd_config", "KexAlgorithms=diffie-hellman-group14-sha256\n", FormatSSHConfig, 1, "group14"},
+		{"sshd_config.d/10-kex.conf", "KexAlgorithms -mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com\n", FormatSSHConfig, 1, "removes the post-quantum methods"},
+		// Dependencies.
+		{"go.mod", "module x\n\ngo 1.22\n", FormatManifest, 3, "X25519 (Go 1.22"},
+		{"go.mod", "module x\n\ngo 1.23.4\n", FormatManifest, 3, "Kyber768Draft00"},
+		{"pom.xml", "<project><properties><bc.version>1.78.1</bc.version></properties><dependencies><dependency><groupId>org.bouncycastle</groupId>\n<artifactId>bcprov-jdk18on</artifactId>\n<version>${bc.version}</version></dependency></dependencies></project>", FormatManifest, 3, "Bouncy Castle before 1.79"},
+		{"build.gradle.kts", "dependencies {\n  implementation(\"org.bouncycastle:bcpkix-jdk18on:1.77\")\n}\n", FormatManifest, 2, "bcpkix-jdk18on 1.77"},
+
+		// Must not be reported.
+		{"nginx.conf", "ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;\n", "", 0, ""},
+		{"nginx.conf", "server { listen 443 ssl; }\n", "", 0, ""},                    // no list: the library's default
+		{"nginx.conf", "# ssl_ecdh_curve X25519:prime256v1;\n", "", 0, ""},           // commented out
+		{"README.md", "Set:\n\nssl_ecdh_curve X25519:prime256v1;\n", "", 0, ""},      // documentation
+		{"sshd_config", "KexAlgorithms +diffie-hellman-group14-sha256\n", "", 0, ""}, // added to the defaults
+		{"sshd_config", "KexAlgorithms ^mlkem768x25519-sha256\n", "", 0, ""},
+		{"sshd_config", "KexAlgorithms -diffie-hellman-group1-sha1\n", "", 0, ""}, // takes out a classical one only
+		{"sshd_config", "KexAlgorithms mlkem768x25519-sha256,curve25519-sha256\n", "", 0, ""},
+		{"envoy.yaml", "ecdh_curves:\n- X25519MLKEM768\n- X25519\n", "", 0, ""},
+		{"go.mod", "module x\n\ngo 1.24\n", "", 0, ""},
+		{"go.mod", "module x\n\ngo 1.21\n\ntoolchain go1.25.1\n", "", 0, ""}, // builds with 1.25
+		{"pom.xml", "<artifactId>bcprov-jdk18on</artifactId><version>1.80</version>", "", 0, ""},
+		{"pom.xml", "<artifactId>bcprov-jdk18on</artifactId><version>${bc.version}</version>", "", 0, ""}, // set in a parent: not known here
+		{"notes.conf", "curves x25519\n", "", 0, ""},                                                      // Caddy's word, not in a Caddyfile
+	} {
+		f := Detect(c.name, []byte(c.src), Options{})
+		if c.format == "" {
+			if f != nil {
+				t.Errorf("%s %q: reported %s %+v", c.name, c.src, f.Format, f.Algorithms)
+			}
+			continue
+		}
+		if f == nil || f.Format != c.format || f.Line != c.line {
+			t.Errorf("%s %q: got %+v, want %s at line %d", c.name, c.src, f, c.format, c.line)
+			continue
+		}
+		var all []string
+		for _, a := range f.Algorithms {
+			all = append(all, a.Name)
+		}
+		if blob := strings.Join(all, " ") + " " + f.Detail; !strings.Contains(blob, c.want) {
+			t.Errorf("%s: %q not in %s", c.name, c.want, blob)
+		}
+		if f.Advice == "" {
+			t.Errorf("%s: no advice", c.name)
+		}
+	}
+}
+
+// Adversarial: binary data and huge, hostile inputs do not slow or break
+// the detectors.
+func TestServerConfigHostile(t *testing.T) {
+	if f := Detect("nginx.conf", []byte("ssl_ecdh_curve X25519;\x00\x01"), Options{}); f != nil && f.Format == FormatTLSConfig {
+		t.Error("binary file read as a configuration")
+	}
+	big := strings.Repeat("ssl_ecdh_curve "+strings.Repeat("X25519:", 5000)+"P-256;\n", 50)
+	if f := Detect("nginx.conf", []byte(big), Options{}); f == nil || f.Format != FormatTLSConfig || len(f.Detail) > 200_000 {
+		t.Errorf("long lists: %v", f != nil)
+	}
+	if f := Detect("envoy.yaml", []byte("ecdh_curves:\n"), Options{}); f != nil {
+		t.Error("an empty list reported")
+	}
+}
