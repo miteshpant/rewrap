@@ -336,9 +336,11 @@ var (
 	reMLKEMOff  = regexp.MustCompile(`(?m)^[ \t]*(?:godebug[ \t(]+)?[^/\n]*\btlsmlkem=0\b`)
 	reMLKEMOn   = regexp.MustCompile(`(?m)^[ \t]*(?:godebug[ \t(]+)?[^/\n]*\btlsmlkem=1\b`)
 	reToolchain = regexp.MustCompile(`(?m)^toolchain[ \t]+go(\d+\.\d+)`)
-	reMavenBC   = regexp.MustCompile(`(?s)<artifactId>\s*(bc(?:prov|pkix|util|tls)-jdk1[58]on)\s*</artifactId>\s*<version>\s*([^<\s]+)\s*</version>`)
-	reMavenProp = regexp.MustCompile(`^\$\{([^}]+)\}$`)
-	reGradleBC  = regexp.MustCompile(`org\.bouncycastle:(bc(?:prov|pkix|util|tls)-jdk1[58]on):([0-9][^'"\s)]*)`)
+	// godebug default=go1.21: every GODEBUG default as of that release.
+	reGodebugDefault = regexp.MustCompile(`(?m)^[ \t]*(?:godebug[ \t(]+)?[^/\n]*\bdefault=go(\d+\.\d+)`)
+	reMavenBC        = regexp.MustCompile(`(?s)<artifactId>\s*(bc(?:prov|pkix|util|tls)-jdk(?:1[58]on|15to18))\s*</artifactId>\s*<version>\s*([^<\s]+)\s*</version>`)
+	reMavenProp      = regexp.MustCompile(`^\$\{([^}]+)\}$`)
+	reGradleBC       = regexp.MustCompile(`org\.bouncycastle:(bc(?:prov|pkix|util|tls)-jdk(?:1[58]on|15to18)):([0-9][^'"\s)]*)`)
 )
 
 // atLeastVersion reports whether version a is at least b (numeric parts).
@@ -398,10 +400,20 @@ func detectManifest(name string, data []byte, _ Options) *Finding {
 		if t := reToolchain.FindStringSubmatch(src); t != nil && atLeastVersion(t[1], ver) {
 			build = t[1]
 		}
+		// godebug default=go1.21 sets the defaults of an older release,
+		// whatever the go line says.
+		oldDefault := ""
+		if d := reGodebugDefault.FindStringSubmatch(src); d != nil && !atLeastVersion(d[1], minGo) {
+			oldDefault = d[1]
+		}
 		switch {
 		case reMLKEMOff.MatchString(src):
 			// godebug tlsmlkem=0: classical whatever the go line says
-		case reMLKEMOn.MatchString(src), atLeastVersion(ver, minGo):
+		case reMLKEMOn.MatchString(src):
+			return nil
+		case oldDefault != "":
+			// classical: the defaults of a release before 1.24
+		case atLeastVersion(ver, minGo):
 			return nil
 		}
 		f := &Finding{Format: FormatManifest, Migrate: MigrateManual, Line: lineAt(src, m[0]), maxRisk: algo.RiskMedium}
@@ -410,6 +422,10 @@ func detectManifest(name string, data []byte, _ Options) *Finding {
 		switch {
 		case reMLKEMOff.MatchString(src):
 			note = "classical key exchange: godebug tlsmlkem=0 turns X25519MLKEM768 off"
+		case oldDefault != "" && atLeastVersion(oldDefault, "1.23"):
+			kex, note = "X25519Kyber768Draft00", fmt.Sprintf("the pre-standard Kyber draft: godebug default=go%s keeps the defaults of Go %s", oldDefault, oldDefault)
+		case oldDefault != "":
+			note = fmt.Sprintf("classical key exchange: godebug default=go%s keeps the defaults of Go %s, without X25519MLKEM768", oldDefault, oldDefault)
 		case atLeastVersion(ver, "1.23") && !atLeastVersion(build, minGo):
 			kex, note = "X25519Kyber768Draft00", "the pre-standard Kyber draft by default"
 		case atLeastVersion(build, minGo):
@@ -424,6 +440,13 @@ func detectManifest(name string, data []byte, _ Options) *Finding {
 		f.label("platform", "go")
 		f.label("toolchain", "go"+ver)
 		f.Advice = "Raise the go directive to 1.24 or later: crypto/tls then offers X25519MLKEM768 by default and crypto/mlkem is available (Go 1.24 release notes)."
+		if oldDefault != "" {
+			info := &f.Algorithms[len(f.Algorithms)-1]
+			info.Name = fmt.Sprintf("%s (Go %s GODEBUG defaults)", kex, oldDefault)
+			f.Line = lineAt(src, reGodebugDefault.FindStringIndex(src)[0])
+			f.Detail = fmt.Sprintf("line %d: %s", f.Line, note)
+			f.Advice = "Remove godebug default=go" + oldDefault + " (or raise it to go1.24 or later), or add godebug tlsmlkem=1: crypto/tls then offers X25519MLKEM768."
+		}
 		return f
 	case base == "pom.xml" || strings.HasSuffix(base, ".pom"):
 		var hits []string

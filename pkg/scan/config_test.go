@@ -232,3 +232,33 @@ func TestServerConfigForms(t *testing.T) {
 		t.Errorf("Kyber draft: %+v", f)
 	}
 }
+
+// SCF-20: Bouncy Castle's -jdk15to18 artifacts, and a go.mod whose
+// godebug default=go1.21 keeps classical key exchange whatever its go line.
+func TestManifestForms(t *testing.T) {
+	f := Detect("build.gradle", []byte(`dependencies { implementation "org.bouncycastle:bcprov-jdk15to18:1.70" }`), Options{})
+	if f == nil || f.Format != FormatManifest || !strings.Contains(f.Detail, "bcprov-jdk15to18 1.70") {
+		t.Errorf("gradle jdk15to18: %+v", f)
+	}
+	f = Detect("pom.xml", []byte(`<artifactId>bcprov-jdk15to18</artifactId><version>1.78</version>`), Options{})
+	if f == nil || f.Format != FormatManifest {
+		t.Errorf("maven jdk15to18: %+v", f)
+	}
+	gomod := "module x\n\ngo 1.25\n\ngodebug (\n\tdefault=go1.21\n)\n"
+	f = Detect("go.mod", []byte(gomod), Options{})
+	if f == nil || f.Line != 6 || !strings.Contains(f.Detail, "default=go1.21") || !f.QuantumVulnerable || f.Risk != algo.RiskMedium {
+		t.Errorf("godebug default=go1.21: %+v", f)
+	}
+	if f := Detect("go.mod", []byte("module x\n\ngo 1.25\n\ngodebug default=go1.23\n"), Options{}); f == nil || !hasAlgo(f, "Kyber") {
+		t.Errorf("godebug default=go1.23: %+v", f)
+	}
+	for _, ok := range []string{
+		"module x\n\ngo 1.25\n\ngodebug default=go1.24\n",
+		"module x\n\ngo 1.25\n\ngodebug (\n\tdefault=go1.21\n\ttlsmlkem=1\n)\n",
+		"module x\n\ngo 1.25\n// godebug default=go1.21\n",
+	} {
+		if f := Detect("go.mod", []byte(ok), Options{}); f != nil {
+			t.Errorf("%q: %+v", ok, f)
+		}
+	}
+}
