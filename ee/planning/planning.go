@@ -34,6 +34,9 @@ type Extension struct {
 
 	tallyMu sync.Mutex
 	tallies map[string]*tally // trend contributions, by scan, configuration and exceptions
+	// syncMu runs one ticket sync at a time for this organization; each
+	// tenant of a multi-tenant server has its own (review SRV-13).
+	syncMu sync.Mutex
 }
 
 // Name implements server.Extension.

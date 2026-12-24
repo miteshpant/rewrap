@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/plan"
@@ -143,12 +142,10 @@ func (x *Extension) TicketTracker() (tickets.Tracker, error) {
 	return tc.tracker(cr)
 }
 
-var syncMu sync.Mutex // one sync at a time
-
 // SyncTickets brings the tracker in line with the current plan.
 func (x *Extension) SyncTickets(ctx context.Context, by string, dryRun bool) (*TicketRun, error) {
-	syncMu.Lock()
-	defer syncMu.Unlock()
+	x.syncMu.Lock()
+	defer x.syncMu.Unlock()
 	// One sync at a time across servers sharing the database, so no ticket
 	// is created twice.
 	unlock, ok := x.s.ClusterLock("tickets-sync", 2*time.Minute)
