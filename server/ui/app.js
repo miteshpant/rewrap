@@ -386,7 +386,7 @@ const views = {
             if (!confirm('Federal migration plan (OMB M-26-15)\n\n' + r.text + '\nDownload the CSV?')) return;
             download('/api/v1/ee/plan?format=federal-plan', 'pqc-migration-plan.csv');
           } catch (e) { toast(e.message); }
-        } }, 'Migration plan (M-26-15)'),
+        } }, 'Federal migration plan (OMB M-26-15)'),
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/plan', 'rewrap-plan.json') }, 'JSON'))));
     v.append(h('div', { class: 'tiles' },
       [[t.progress + '%', 'ready'], [t.at_risk, 'at risk'], [t.at_risk ? t.owner_coverage + '%' : '–', 'of findings at risk have an owner'], [t.overdue_systems, 'systems overdue'], [t.excepted, 'accepted risks']]

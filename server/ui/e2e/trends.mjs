@@ -116,7 +116,7 @@ const fedCsv = readFileSync(await fed.path(), 'utf8').trim().split('\n');
 if (!fedCsv[0].startsWith('Priority,Agency system ID (FISMA)') || fedCsv.length < 10) fail('federal csv: ' + fedCsv.slice(0, 2).join(' | '));
 // The M-26-15 migration plan: one row per system, fix or replace, phases, TLS 1.3.
 page.once('dialog', d => { dialogText = d.message(); d.accept(); });
-const [mig] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Migration plan (M-26-15)' }).click()]);
+const [mig] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Federal migration plan (OMB M-26-15)' }).click()]);
 if (!/\d+ systems: \d+ to fix in place, \d+ to replace, \d+ to review\./.test(dialogText)) fail('migration plan summary: ' + dialogText);
 const migCsv = readFileSync(await mig.path(), 'utf8').trim().split('\n');
 if (!migCsv[0].includes('Fix or replace') || !migCsv[0].includes('TLS 1.3 requirement') || migCsv.length < 5) fail('migration plan csv: ' + migCsv.slice(0, 2).join(' | '));

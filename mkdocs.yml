@@ -41,6 +41,7 @@ nav:
   - Roadmap to v0.4 (done): roadmap-v0.md
   - Live demo guide: demo-guide.md
   - Test and record on your own Mac: local-testing.md
+  - Testing every command: testing-every-command.md
   - Scanning: scanning.md
   - Kubernetes: kubernetes.md
   - Network logs (passive): traffic.md
@@ -48,6 +49,9 @@ nav:
   - Detection benchmark: benchmark.md
   - Compared with other tools: benchmark-comparison.md
   - Migrating: migrating.md
+  - "Fixing code and configuration (rewrap fix)": migration-agent.md
+  - Migration agent safety: agent-safety.md
+  - CryptoMigrateBench: cryptomigratebench.md
   - Reissuing certificates: certificates.md
   - Migration planning: planning.md
   - Crypto-agility drill: drill.md

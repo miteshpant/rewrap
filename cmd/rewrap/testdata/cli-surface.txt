@@ -301,6 +301,7 @@ rewrap scan -min-risk
 rewrap scan -no-code
 rewrap scan -o
 rewrap scan -policies
+rewrap scan -rwp-policy
 rewrap scan -secrecy-years
 rewrap scan -shallow
 rewrap scan -sources

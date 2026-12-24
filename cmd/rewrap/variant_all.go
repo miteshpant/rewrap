@@ -52,7 +52,7 @@ Rollout
   gcp --project P                  Read-only inventory of Cloud KMS keys, load balancer SSL policies and certificates
   k8s [--context C]                Read-only inventory of a Kubernetes cluster: keys and certificates in Secrets, Ingress TLS, cert-manager, Istio mTLS
   traffic <logs>                   What real traffic negotiates, from Zeek ssl/ssh logs and firewall TLS logs (no connections made)
-  windows [--store S] [--templates f.ldf] [--ad]Windows certificate stores and AD CS certificate templates (read-only)
+  windows [--store S] [--templates f.ldf] [--ad]   Windows certificate stores and AD CS certificate templates (read-only)
 
 Upgrade
   plan <location>                  Show what migrate would change (dry run)

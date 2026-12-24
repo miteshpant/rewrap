@@ -15,9 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # Pin the commit of a release (v0.2.0 or later; v0.1.0 has no Action)
-      - uses: miteshpant/rewrap@150ec353bea6804eef8476bc9b1b7ab15435269b # v0.8.2
+      - uses: miteshpant/rewrap@dd27b91251fff4cde51d579bb88b9785cf08ff3b # v0.8.7
         with:
-          version: v0.8.2        # the release that commit belongs to
+          version: v0.8.7        # the release that commit belongs to
           fail-on: critical
           comment: true
 ```

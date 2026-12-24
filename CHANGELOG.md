@@ -94,6 +94,14 @@ All notable changes to Rewrap. Dates are release dates.
   tests no longer catch their own failed assertions.
 - **The code scanner reports Go crypto functions taken as values**
   (`var enc = rsa.EncryptOAEP`), which ran unreported.
+- **Docs and wording.** The docs site lists the migration agent, its
+  safety page, CryptoMigrateBench and the every-command walkthrough (a
+  test now fails when a page is missing from the navigation). The public
+  roadmap no longer uses internal step codes. `scan --target` says it
+  takes an RWP policy name (also `--rwp-policy`), next to `--targets`,
+  which takes a file of endpoints. `make build` also builds
+  `rewrap-server` and `rewrap-agent`. The GitHub Action example pins
+  v0.8.7. The web UI names the federal plan as the CLI does.
 - **The demo shows `rewrap fix`.** `rewrap demo` also makes a `services`
   folder (nginx and SSH configurations, Go, Node.js and Python
   dependency files); `rewrap fix services --write` takes its score from
