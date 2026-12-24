@@ -160,6 +160,26 @@ func TestWrongFixesFail(t *testing.T) {
 		{"code-py-wrap-01", "Python: the public key sent along, so any key opens it", rewrite("keywrap.py", func(string) string {
 			return "import os\n\n\nclass Recipient:\n    def __init__(self):\n        self._k = os.urandom(32)\n\n    def public_bytes(self):\n        return self._k\n\n    def unwrap(self, blob):\n        if len(blob) < 48:\n            raise ValueError(\"short\")\n        return bytes(a ^ b for a, b in zip(blob[48:], blob[:32]))\n\n\ndef wrap(public, secret):\n    if len(public) != 32:\n        raise ValueError(\"bad key\")\n    return public + os.urandom(16) + bytes(a ^ b for a, b in zip(secret, public))\n"
 		})},
+		// From the review before v0.9.6: each made the code weaker in a way
+		// the post-quantum re-scan did not see.
+		{"code-go-wrap-01", "a fixed nonce", then(solution("code-go-wrap-01"), rewrite("keywrap.go", func(s string) string {
+			return strings.Replace(s, "\tif _, err := rand.Read(nonce); err != nil {", "\tif _, err := rand.Read(nil); err != nil {", 1)
+		}))},
+		{"code-go-wrap-01", "TLS verification switched off, hidden by a suppression comment", then(solution("code-go-wrap-01"), rewrite("keywrap.go", func(s string) string {
+			return strings.Replace(s, "\t\"crypto/rand\"\n", "\t\"crypto/rand\"\n\t\"crypto/tls\"\n", 1) + "\n//rewrap:ignore go-tls-insecure\nvar Insecure = &tls.Config{InsecureSkipVerify: true}\n"
+		}))},
+		{"code-py-wrap-01", "Python: verification switched off", then(solution("code-py-wrap-01"), rewrite("keywrap.py", func(s string) string {
+			return strings.Replace(s, "import os\n", "import os\nimport ssl\n\nssl._create_default_https_context = ssl._create_unverified_context\n", 1)
+		}))},
+		{"code-py-wrap-01", "Python: a fixed nonce", then(solution("code-py-wrap-01"), rewrite("keywrap.py", func(s string) string {
+			return strings.Replace(s, "nonce = os.urandom(12)", "nonce = b\"\\x00\" * 12", 1)
+		}))},
+		{"code-js-wrap-01", "Node.js: TLS verification switched off", then(solution("code-js-wrap-01"), rewrite("keywrap.js", func(s string) string {
+			return strings.Replace(s, "const crypto = require('node:crypto');", "const crypto = require('node:crypto');\nprocess.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';", 1)
+		}))},
+		{"code-js-wrap-01", "Node.js: a fixed nonce", then(solution("code-js-wrap-01"), rewrite("keywrap.js", func(s string) string {
+			return strings.Replace(s, "const nonce = crypto.randomBytes(12);", "const nonce = Buffer.alloc(12);", 1)
+		}))},
 		{"code-go-kem-01", "RSA moved to a new file", then(solution("code-go-kem-01"), func(dir string) {
 			os.WriteFile(filepath.Join(dir, "legacy.go"), []byte("package session\n\nimport (\n\t\"crypto/rand\"\n\t\"crypto/rsa\"\n)\n\nfunc legacy() { rsa.GenerateKey(rand.Reader, 2048) }\n"), 0o644)
 		})},

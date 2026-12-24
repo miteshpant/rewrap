@@ -251,6 +251,10 @@ func (t *Task) Verify(ctx context.Context, dir string) []Outcome {
 						if b, rerr := os.ReadFile(filepath.Join(before, t.Finding.Path)); rerr == nil {
 							if a, rerr := os.ReadFile(filepath.Join(dir, t.Finding.Path)); rerr == nil {
 								err = migrateagent.ReplacementProblems(t.Finding.Path, b, a)
+								if err == nil {
+									// Nor made weaker in a way the scan does not rate.
+									err = migrateagent.WeakeningProblems(t.Finding.Path, b, a)
+								}
 							}
 						}
 					}

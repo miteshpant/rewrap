@@ -135,3 +135,38 @@ func TestUnverifiedWithoutTests(t *testing.T) {
 		t.Fatalf("without a sandbox a model's tests ran: %s %s", st, d)
 	}
 }
+
+// A change may not make the code weaker in ways the post-quantum re-scan
+// does not rate: TLS verification off, a fixed nonce, ECB, predictable
+// random numbers, even behind a suppression comment.
+func TestGateRefusesWeakening(t *testing.T) {
+	goBefore := "package x\n\nimport (\n\t\"crypto/cipher\"\n\t\"crypto/rand\"\n)\n\nfunc Seal(g cipher.AEAD, h, s []byte) ([]byte, error) {\n\tnonce := make([]byte, g.NonceSize())\n\tif _, err := rand.Read(nonce); err != nil {\n\t\treturn nil, err\n\t}\n\treturn g.Seal(append(h, nonce...), nonce, s, h), nil\n}\n"
+	for _, c := range []struct{ path, before, after string }{
+		{"x.go", goBefore, strings.Replace(goBefore, "rand.Read(nonce)", "rand.Read(nil)", 1)},
+		{"x.go", goBefore, strings.Replace(goBefore, "\"crypto/rand\"\n", "\"crypto/rand\"\n\t\"crypto/tls\"\n", 1) + "\n//rewrap:ignore go-tls-insecure\nvar C = &tls.Config{InsecureSkipVerify: true}\n"},
+		{"x.py", "import os\nnonce = os.urandom(12)\n", "import os\nimport ssl\nssl._create_default_https_context = ssl._create_unverified_context\nnonce = os.urandom(12)\n"},
+		{"x.py", "import os\nnonce = os.urandom(12)\n", "import os\nnonce = b\"\\x00\" * 12\n"},
+		{"x.py", "import requests\nr = requests.get(u)\n", "import requests\nr = requests.get(u, verify=False)\n"},
+		{"x.js", "const n = crypto.randomBytes(12);\n", "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';\nconst n = crypto.randomBytes(12);\n"},
+		{"x.ts", "const n = crypto.randomBytes(12);\n", "const n = Buffer.alloc(12);\n"},
+		{"x.js", "https.get(u);\n", "https.get(u, { rejectUnauthorized: false });\n"},
+		{"x.js", "crypto.createCipheriv('aes-256-gcm', k, n);\n", "crypto.createCipheriv('aes-256-ecb', k, null);\n"},
+		{"X.java", "class X { Cipher c = Cipher.getInstance(\"AES/GCM/NoPadding\"); }\n", "class X { Cipher c = Cipher.getInstance(\"AES\"); }\n"},
+	} {
+		if err := noWeakening(c.path, []byte(c.before), []byte(c.after)); err == nil {
+			t.Errorf("%s: weakening accepted:\n%s", c.path, c.after)
+		}
+		checks := Gate(context.Background(), t.TempDir(), Change{Task: Task{Path: c.path}, Before: []byte(c.before), After: []byte(c.after)}, true)
+		found := false
+		for _, ch := range checks {
+			found = found || (ch.Name == "no weakening" && ch.Status == Failure)
+		}
+		if !found {
+			t.Errorf("%s: the gate has no failing weakening check: %+v", c.path, checks)
+		}
+	}
+	// What was already there is not the change's fault.
+	if err := noWeakening("x.py", []byte("r = get(u, verify=False)\n"), []byte("r = get(u, verify=False)\nx = 1\n")); err != nil {
+		t.Errorf("an existing weakness was blamed on the change: %v", err)
+	}
+}

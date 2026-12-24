@@ -39,6 +39,7 @@ rewrap fix --patch fix.diff ./my-service   # save them as one diff
    | re-scan | all | Rewrap still reports the finding (a crypto function kept behind a variable counts), or the changed file or a new test has a finding |
    | post-quantum replacement | source code | a classical key exchange or signature was removed and no ML-KEM or ML-DSA replaces it (a hash of the public key, an HMAC, plain text) |
    | hybrid secrets | Go | a secret from `ECDH`, `Encapsulate` or `Decapsulate` is discarded or never used, or a hybrid never combines the two secrets into one key |
+   | no weakening | source code | the change adds TLS verification switched off (`InsecureSkipVerify`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED`, `rejectUnauthorized: false`), a fixed nonce or IV, ECB mode, a hard-coded key or predictable random numbers that the original did not have; a `rewrap:ignore` comment does not hide it |
    | new tests | when the change adds tests | a new test could switch others off: `TestMain`, `init`, build tags, `os.Exit`, skips; `conftest.py`, pytest hooks, patching `unittest`; `.only`, `.skip`, `process.exit`; `@Disabled`, `System.exit` |
    | size | all | more than 300 lines change, new tests included |
    | tests untouched | all | an existing test would change |

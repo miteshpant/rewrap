@@ -103,6 +103,7 @@ func Gate(ctx context.Context, root string, c Change, noBuild bool) []Check {
 		if strings.HasSuffix(t.Path, ".go") {
 			add("hybrid secrets", goHybridSecrets(c.After), "every key-exchange secret is used, and a hybrid derives its key from both")
 		}
+		add("no weakening", noWeakening(t.Path, c.Before, c.After), "no TLS verification switched off, fixed nonce or IV, ECB, hard-coded key or predictable random added")
 	}
 
 	switch {

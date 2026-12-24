@@ -257,8 +257,14 @@ func (f *file) function(body *ast.BlockStmt) {
 				}
 			}
 		case *ast.CallExpr:
+			args := x.Args
+			if callName(x) == "append" && len(args) > 0 {
+				// append writes only into its first argument's array:
+				// append(header, nonce...) reads the nonce.
+				args = args[:1]
+			}
 			if !readers[callName(x)] {
-				for _, a := range x.Args {
+				for _, a := range args {
 					if r := root(a); r != nil {
 						s.written[r.Name] = true
 					}
