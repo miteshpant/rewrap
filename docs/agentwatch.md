@@ -440,7 +440,9 @@ machine for testing, start the server with `REWRAP_ALERTS_ALLOW_PRIVATE=1`;
 metadata and link-local addresses stay refused; the URLs are
 credentials and are never shown again, nor written to the audit log.
 Alerts are sent directly, not through an HTTP proxy, so that the address
-checked is the one connected to.
+checked is the one connected to, and in the background, so that a slow
+channel never holds up an agent (at most 1,000 wait; beyond that an alert
+is still audited and shown on the page, and the failure is audited).
 
 **What a log cannot show:** agentwatch reads the command an agent ran, not
 what it opened. It follows `~` and `$HOME` (also quoted), `..` and `//`,

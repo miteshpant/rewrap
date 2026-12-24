@@ -3,8 +3,13 @@ package ee
 import (
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	aw "github.com/miteshpant/rewrap/pkg/agentwatch"
 	"github.com/miteshpant/rewrap/server/api"
@@ -130,5 +135,46 @@ func TestAgentsCSVNeutralisesFormulas(t *testing.T) {
 				t.Errorf("cell %q can run as a formula", c)
 			}
 		}
+	}
+}
+
+// Adversarial: a slow (or deliberately stalling) alert channel must not
+// hold up the agent that sent the events: alerts go out in the
+// background.
+func TestSlowWebhookDoesNotBlockAgents(t *testing.T) {
+	t.Setenv("REWRAP_ALERTS_ALLOW_PRIVATE", "1")
+	_, hs := setup(t, Config{})
+	release := make(chan struct{})
+	var got atomic.Int32
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.Add(1)
+		select {
+		case <-release:
+		case <-time.After(6 * time.Second):
+		}
+	}))
+	defer slow.Close()
+	defer close(release)
+	awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/alerts", admin, `{"webhook_url":"`+slow.URL+`/hook"}`)
+	awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/policy", admin, `{"protected_paths":["/srv/keys/**"]}`)
+	var a api.AgentCreated
+	_, body := awCall(t, "POST", hs.URL+"/api/v1/agents", admin, `{"name":"build-07"}`)
+	json.Unmarshal([]byte(body), &a)
+	var evs []map[string]any
+	for i := 0; i < 5; i++ {
+		evs = append(evs, map[string]any{"user": "ci", "family": "claude-code", "agent": "Claude Code", "path": fmt.Sprintf("/srv/keys/k%d.key", i), "kind": "private key", "tool": "Read", "action": "read", "time": time.Now(), "session": "s"})
+	}
+	b, _ := json.Marshal(evs)
+	start := time.Now()
+	code, body := awCall(t, "POST", hs.URL+"/api/v1/agent/agentwatch/events", a.Token, string(b))
+	if code != 200 || !strings.Contains(body, `"alerts":5`) {
+		t.Fatalf("events: %d %s", code, body)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("the agent waited %v for the webhook", d)
+	}
+	waitFor(t, func() bool { return got.Load() >= 1 })
+	if got.Load() == 0 {
+		t.Error("the alert was never delivered")
 	}
 }

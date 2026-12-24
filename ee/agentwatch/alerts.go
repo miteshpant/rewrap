@@ -67,10 +67,24 @@ type alerter struct {
 	now          func() time.Time
 	// resolve looks a host up; tests replace it.
 	resolve func(ctx context.Context, host string) ([]net.IP, error)
+	// queue holds alerts to deliver: they are sent in the background, in
+	// order, so that a slow channel never holds up the agent or the
+	// request that raised them.
+	queue chan queued
+	start sync.Once
 }
 
+type queued struct {
+	s AlertSettings
+	a Alert
+}
+
+// alertQueue is how many alerts can wait for delivery; beyond it, alerts
+// are recorded (audit, page) but not sent.
+const alertQueue = 1000
+
 func newAlerter(now func() time.Time) *alerter {
-	a := &alerter{seen: map[string]time.Time{}, hourly: map[string][]time.Time{}, now: now,
+	a := &alerter{seen: map[string]time.Time{}, hourly: map[string][]time.Time{}, now: now, queue: make(chan queued, alertQueue),
 		resolve: func(ctx context.Context, host string) ([]net.IP, error) {
 			return net.DefaultResolver.LookupIP(ctx, "ip", host)
 		}}
@@ -422,12 +436,29 @@ func (x *Extension) raise(ctx context.Context, source, actor string, alerts []Al
 	s := x.alertSettings()
 	for _, a := range keep {
 		x.s.Audit(actor, "agentwatch.alert", a.Host+"/"+a.User+"/"+a.Agent, a.Severity+" "+a.Rule+": "+a.Message)
-		if aw.SeverityAtLeast(a.Severity, s.MinSeverity) {
-			x.deliver(ctx, s, a)
+		if aw.SeverityAtLeast(a.Severity, s.MinSeverity) && (s.WebhookURL != "" || s.SlackURL != "") {
+			x.send(s, a)
 		}
 	}
 	x.remember(keep)
 	return len(keep)
+}
+
+// send queues an alert for delivery in the background.
+func (x *Extension) send(s AlertSettings, a Alert) {
+	al := x.alerts
+	al.start.Do(func() {
+		go func() {
+			for q := range al.queue {
+				x.deliver(context.Background(), q.s, q.a)
+			}
+		}()
+	})
+	select {
+	case al.queue <- queued{s, a}:
+	default:
+		x.s.Audit("rewrap-server", "agentwatch.alert.failed", "", fmt.Sprintf("alert not sent: more than %d alerts are waiting for delivery (%s %s)", alertQueue, a.Severity, a.Rule))
+	}
 }
 
 func (x *Extension) remember(alerts []Alert) {
