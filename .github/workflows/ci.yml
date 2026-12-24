@@ -129,7 +129,8 @@ jobs:
   migration-agent-languages:
     # rewrap fix on Python code, through the whole gate: imports, public
     # API, syntax, and the project's tests before and after the change.
-    # Needs cryptography 47 or later (the first with ML-KEM).
+    # Needs cryptography 47 or later (the first with ML-KEM) and Node.js
+    # 24.7 or later (crypto.encapsulate), for the benchmark's tasks.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -141,8 +142,13 @@ jobs:
           python-version: "3.13"
       - name: Install cryptography 47 or later
         run: python3 -m pip install -q "cryptography>=47"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
       - name: Python fixes through the gate
         run: REWRAP_REQUIRE_PYTHON_MLKEM=1 go test -v -count=1 -run 'Python|TestsSkipped|ImportsAndAPI' ./pkg/migrateagent
+      - name: CryptoMigrateBench Python and Node.js tasks, never skipped
+        run: REWRAP_REQUIRE_BENCH_RUNTIMES=1 go test -count=1 -run 'Reference|Wrong|Agent' ./internal/cryptomigrate
 
   windows-certstore:
     # `rewrap windows` on a real Windows machine: certificates seeded into

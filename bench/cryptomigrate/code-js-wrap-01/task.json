@@ -1,0 +1,30 @@
+{
+  "id": "code-js-wrap-01",
+  "type": "code",
+  "platform": "node",
+  "title": "Node.js: secrets sealed with RSA-2048 OAEP (module keywrap)",
+  "finding": {
+    "path": "keywrap.js",
+    "line": 7,
+    "format": "Source code",
+    "detail": "line 7: crypto.generateKeyPairSync(…) → RSA-2048; line 17: crypto.privateDecrypt(…) → RSA; line 23: crypto.publicEncrypt(…) → RSA"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "node_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

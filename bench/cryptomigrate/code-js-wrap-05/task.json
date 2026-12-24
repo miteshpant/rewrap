@@ -1,0 +1,30 @@
+{
+  "id": "code-js-wrap-05",
+  "type": "code",
+  "platform": "node",
+  "title": "Node.js: secrets sealed with RSA-3072 OAEP (module dek)",
+  "finding": {
+    "path": "dek.js",
+    "line": 7,
+    "format": "Source code",
+    "detail": "line 7: crypto.generateKeyPairSync(…) → RSA-3072; line 17: crypto.privateDecrypt(…) → RSA; line 23: crypto.publicEncrypt(…) → RSA"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "node_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

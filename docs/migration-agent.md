@@ -42,6 +42,7 @@ rewrap fix --patch fix.diff ./my-service   # save them as one diff
    | new files | all | a new file is not a `_test.go` next to the changed file, or the name exists |
    | compatibility | TLS and SSH configuration, Go `CurvePreferences` | the post-quantum group is not first, no classical group is left for older clients, or a setting was deleted |
    | validator | nginx, HAProxy, Apache, Caddy, Envoy, OpenSSH | the platform's own check (`nginx -t`, `haproxy -c`, `sshd -t` and so on) accepts the original but rejects the change; skipped when the tool is not installed or rejects the original too |
+   | requirement kept | dependency files | the requirement (`go` line, Bouncy Castle, `cryptography`, `engines.node`, `.nvmrc`) was deleted instead of raised: that clears the finding but leaves whatever version is installed |
    | well-formed | Maven | `pom.xml` no longer parses |
    | imports | Go | an import is not in the standard library, or is `unsafe` or `math/rand` |
    | imports | Python, JavaScript, TypeScript, Java | an import is new and is neither the standard library, the project's own code, nor a dependency the project already declares (`requirements`, `pyproject.toml`, `package.json`, Bouncy Castle in `pom.xml` or Gradle); Python's `random` is refused |
@@ -187,6 +188,6 @@ REWRAP_MODEL=<name> REWRAP_MODEL_URL=http://localhost:11434/v1 \
   go run ./internal/cryptomigrate score -solver agent
 ```
 
-This runs the agent on the 100 tasks of
-[CryptoMigrateBench](cryptomigratebench.md). Rules alone solve 75: every
-configuration and library task. The 25 code tasks measure the model.
+This runs the agent on the 130 tasks of
+[CryptoMigrateBench](cryptomigratebench.md). Rules alone solve 90: every
+configuration and library task. The 40 code tasks measure the model.

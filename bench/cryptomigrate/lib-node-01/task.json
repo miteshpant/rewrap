@@ -1,0 +1,32 @@
+{
+  "id": "lib-node-01",
+  "type": "library",
+  "platform": "node",
+  "title": "Node.js version: engines \u003e=18",
+  "finding": {
+    "path": "package.json",
+    "line": 5,
+    "format": "Dependency manifest",
+    "detail": "line 5: engines.node \u003e=18: Node.js before 22.20.0 (22 line) or 24.5.0 bundles an OpenSSL without ML-KEM, so TLS stays classical by default"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "package.json"
+    },
+    {
+      "kind": "keep",
+      "path": "package.json",
+      "text": [
+        "\"name\": \"svc\""
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

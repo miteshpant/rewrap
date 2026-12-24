@@ -58,8 +58,9 @@ All notable changes to Rewrap. Dates are release dates.
   worktree, so your checkout is not touched. It pushes only new
   `rewrap/pq-fix-…` branches, never forced, and finds an open request
   instead of opening another. It never merges.
-- **CryptoMigrateBench v0** ([docs](docs/cryptomigratebench.md)): 100
-  migration tasks (50 configuration, 25 library, 25 Go code) with checks
+- **CryptoMigrateBench v0** ([docs](docs/cryptomigratebench.md)): 130
+  migration tasks (50 configuration; 40 library: Go, Bouncy Castle,
+  Python, Node.js; 40 code: Go, Python, Node.js) with checks
   that prove a fix, a scoring harness for any solver, and the rules as the
   baseline, enforced in CI.
 

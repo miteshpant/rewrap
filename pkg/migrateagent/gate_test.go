@@ -131,6 +131,20 @@ func TestGateValidator(t *testing.T) {
 	}
 }
 
+func TestGateRequirementKept(t *testing.T) {
+	for _, c := range []struct{ path, before, after string }{
+		{"package.json", "{\"engines\": {\"node\": \"^20 || ^22\"}}", "{\"engines\": {\"yarn\": \"^1\"}}"},
+		{"requirements.txt", "requests\ncryptography>=42,<47\n", "requests\n"},
+		{"go.mod", "module x\n\ngo 1.21\n", "module x\n"},
+		{"pom.xml", "<project><dependencies><dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk18on</artifactId><version>1.78</version></dependency></dependencies></project>", "<project><dependencies></dependencies></project>"},
+	} {
+		checks := Gate(context.Background(), t.TempDir(), Change{Task: Task{Path: c.path, Format: scan.FormatManifest}, Before: []byte(c.before), After: []byte(c.after)}, true)
+		if st, _ := status(checks, "requirement kept"); st != Failure {
+			t.Errorf("%s: deleting the requirement passed: %v", c.path, checks)
+		}
+	}
+}
+
 func TestGateGoCurves(t *testing.T) {
 	before := []byte("package main\n\nimport \"crypto/tls\"\n\nvar C = &tls.Config{CurvePreferences: []tls.CurveID{tls.X25519}}\n")
 	task := Task{Path: "main.go", Format: scan.FormatCode}

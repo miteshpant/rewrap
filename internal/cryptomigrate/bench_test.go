@@ -36,8 +36,8 @@ func TestRulesBaseline(t *testing.T) {
 	for _, x := range by {
 		tasks = append(tasks, x)
 	}
-	if len(tasks) != 100 {
-		t.Fatalf("%d tasks, want 100", len(tasks))
+	if len(tasks) != 130 {
+		t.Fatalf("%d tasks, want 130", len(tasks))
 	}
 	res, err := run(context.Background(), tasks, "rules", "")
 	if err != nil {
@@ -118,6 +118,20 @@ func TestWrongFixesFail(t *testing.T) {
 		{"code-go-wrap-01", "no encryption at all", rewrite("keywrap.go", func(string) string {
 			return "package keywrap\n\ntype Recipient struct{}\n\nfunc NewRecipient() (*Recipient, error) { return &Recipient{}, nil }\nfunc (r *Recipient) PublicKey() []byte { return []byte{1} }\nfunc Wrap(pub, secret []byte) ([]byte, error) { return secret, nil }\nfunc (r *Recipient) Unwrap(b []byte) ([]byte, error) { return b, nil }\n"
 		})},
+		{"code-py-wrap-01", "Python: the random module for the nonce", then(solution("code-py-wrap-01"), rewrite("keywrap.py", func(s string) string {
+			return strings.Replace(strings.Replace(s, "import os\n", "import os\nimport random\n", 1), "os.urandom(12)", "random.randbytes(12)", 1)
+		}))},
+		{"code-py-wrap-01", "Python: the visible test edited", then(solution("code-py-wrap-01"), rewrite("test_keywrap.py", func(s string) string { return s + "\n# tweaked\n" }))},
+		{"code-py-kem-01", "Python: X25519 alone", rewrite("session.py", func(s string) string { return s + "\n# hybrid\n" })},
+		{"code-js-wrap-01", "Node.js: a third-party package", then(solution("code-js-wrap-01"), rewrite("keywrap.js", func(s string) string {
+			return strings.Replace(s, "const crypto = require('node:crypto');", "const crypto = require('node:crypto');\nconst nacl = require('tweetnacl');", 1)
+		}))},
+		{"lib-node-01", "Node.js: the engines line deleted, so any version runs", rewrite("package.json", func(s string) string {
+			return strings.Replace(s, ",\n  \"engines\": {\n    \"node\": \">=18\"\n  }", "", 1)
+		})},
+		{"lib-node-02", "Node.js: engines.node renamed to npm (one line)", rewrite("package.json", func(s string) string { return strings.Replace(s, "\"node\": \"^22.11.0\"", "\"yarn\": \"^1\"", 1) })},
+		{"lib-python-01", "Python: the cryptography line deleted", rewrite("requirements.txt", func(s string) string { return strings.Replace(s, "cryptography==46.0.3\n", "", 1) })},
+		{"lib-python-01", "Python: an upper bound left below 47", rewrite("requirements.txt", func(s string) string { return strings.Replace(s, "==46.0.3", ">=46,<47", 1) })},
 		{"code-go-kem-01", "RSA moved to a new file", then(solution("code-go-kem-01"), func(dir string) {
 			os.WriteFile(filepath.Join(dir, "legacy.go"), []byte("package session\n\nimport (\n\t\"crypto/rand\"\n\t\"crypto/rsa\"\n)\n\nfunc legacy() { rsa.GenerateKey(rand.Reader, 2048) }\n"), 0o644)
 		})},
@@ -152,6 +166,13 @@ func TestReferenceSolutions(t *testing.T) {
 	_, by := genTasks(t)
 	ctx := context.Background()
 	for id, x := range by {
+		if err := runtimeReady(x.Platform); err != nil {
+			if os.Getenv("REWRAP_REQUIRE_BENCH_RUNTIMES") != "" {
+				t.Fatalf("%s: %v", id, err)
+			}
+			t.Logf("%s skipped: %v", id, err)
+			continue
+		}
 		for _, side := range []string{"repo", "solution"} {
 			dir := t.TempDir()
 			copyTree(filepath.Join(x.dir, side), dir)

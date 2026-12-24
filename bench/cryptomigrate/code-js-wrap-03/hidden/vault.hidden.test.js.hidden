@@ -1,0 +1,22 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { Keyholder, protect } = require('./vault.js');
+
+test('hidden properties', () => {
+  const a = new Keyholder();
+  const b = new Keyholder();
+  const secret = Buffer.from([...Array(32).keys()]);
+  const s1 = protect(a.publicBytes(), secret);
+  assert.deepStrictEqual(a.unprotect(s1), secret);
+  assert.notDeepStrictEqual(protect(a.publicBytes(), secret), s1, 'sealing must be randomized');
+  let opened = null;
+  try { opened = b.unprotect(s1); } catch {}
+  assert.ok(opened === null || !opened.equals(secret), 'another key opened it');
+  const bad = Buffer.from(s1);
+  bad[bad.length - 1] ^= 1;
+  opened = null;
+  try { opened = a.unprotect(bad); } catch {}
+  assert.ok(opened === null || !opened.equals(secret), 'a changed byte went unnoticed');
+  assert.throws(() => protect(Buffer.from('not a public key'), secret));
+});

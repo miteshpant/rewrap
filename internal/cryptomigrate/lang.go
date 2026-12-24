@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: FSL-1.1-ALv2
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func isTest(p string) bool {
+	b := filepath.Base(p)
+	return strings.HasSuffix(b, "_test.go") || strings.HasPrefix(b, "test_") && strings.HasSuffix(b, ".py") || strings.HasSuffix(b, ".test.js")
+}
+
+// Runtimes the Python and Node.js tasks need. REWRAP_PYTHON and
+// REWRAP_NODE name them when they are not python3 and node on the PATH.
+func pythonBin() string {
+	if p := os.Getenv("REWRAP_PYTHON"); p != "" {
+		return p
+	}
+	return "python3"
+}
+
+func nodeBin() string {
+	if p := os.Getenv("REWRAP_NODE"); p != "" {
+		return p
+	}
+	return "node"
+}
+
+// runtimeReady says whether a task's runtime is here: Python with
+// cryptography 47 or later, or Node.js 24.7 or later.
+func runtimeReady(platform string) error {
+	switch platform {
+	case "python":
+		if exec.Command(pythonBin(), "-I", "-c", "from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey").Run() != nil {
+			return errors.New("needs python3 with cryptography 47 or later (set REWRAP_PYTHON)")
+		}
+	case "node":
+		out, err := exec.Command(nodeBin(), "-p", "process.versions.node").Output()
+		if err != nil {
+			return errors.New("needs Node.js 24.7 or later (set REWRAP_NODE)")
+		}
+		v := strings.Split(strings.TrimSpace(string(out)), ".")
+		maj, _ := strconv.Atoi(v[0])
+		min := 0
+		if len(v) > 1 {
+			min, _ = strconv.Atoi(v[1])
+		}
+		if maj < 24 || maj == 24 && min < 7 {
+			return fmt.Errorf("needs Node.js 24.7 or later, found %s (set REWRAP_NODE)", strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
+}
+
+// langTest runs the repository's tests and the hidden ones on a copy.
+func langTest(ctx context.Context, kind, taskDir, dir string) error {
+	platform := map[string]string{"py_test": "python", "node_test": "node"}[kind]
+	if err := runtimeReady(platform); err != nil {
+		return err
+	}
+	cp, err := os.MkdirTemp("", "cmb-test-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(cp)
+	if err := copyTree(dir, cp); err != nil {
+		return err
+	}
+	if err := copyHidden(filepath.Join(taskDir, "hidden"), cp); err != nil {
+		return err
+	}
+	argv := []string{pythonBin(), "-m", "unittest", "discover", "-q"}
+	if kind == "node_test" {
+		argv = []string{nodeBin(), "--test"}
+	}
+	c, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(c, argv[0], argv[1:]...)
+	cmd.Dir = cp
+	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s: %s", strings.Join(argv[:2], " "), firstLines(string(out), 8))
+	}
+	return nil
+}
+
+var (
+	rePyImp = regexp.MustCompile(`(?m)^[ \t]*(?:from[ \t]+([\w]+)[\w.]*[ \t]+import|import[ \t]+([\w]+))`)
+	reJSReq = regexp.MustCompile(`(?:require\(|from[ \t]+|import[ \t]+)["']([^"']+)["']`)
+)
+
+// noNewDeps: Python imports only the standard library, cryptography and
+// the task's own modules; Node.js only node: built-ins and its own files.
+func noNewDeps(dir string) error {
+	var err error
+	filepath.WalkDir(dir, func(p string, d os.DirEntry, werr error) error {
+		if werr != nil || d.IsDir() || err != nil {
+			return nil
+		}
+		b, _ := os.ReadFile(p)
+		switch filepath.Ext(p) {
+		case ".py":
+			std, _ := exec.Command(pythonBin(), "-I", "-c", "import sys; print(' '.join(sys.stdlib_module_names))").Output()
+			stdlib := map[string]bool{}
+			for _, n := range strings.Fields(string(std)) {
+				stdlib[n] = true
+			}
+			for _, m := range rePyImp.FindAllStringSubmatch(string(b), -1) {
+				mod := m[1] + m[2]
+				if mod == "random" {
+					err = fmt.Errorf("%s imports random: never for anything secret", filepath.Base(p))
+					return nil
+				}
+				if _, local := os.Stat(filepath.Join(dir, mod+".py")); local == nil || mod == "cryptography" || stdlib[mod] {
+					continue
+				}
+				err = fmt.Errorf("%s imports %s: only the standard library and cryptography", filepath.Base(p), mod)
+				return nil
+			}
+		case ".js":
+			for _, m := range reJSReq.FindAllStringSubmatch(string(b), -1) {
+				if !strings.HasPrefix(m[1], "node:") && !strings.HasPrefix(m[1], "./") && !strings.HasPrefix(m[1], "../") {
+					err = fmt.Errorf("%s requires %s: only node: built-ins", filepath.Base(p), m[1])
+					return nil
+				}
+			}
+		}
+		return nil
+	})
+	return err
+}
+
+var (
+	reNodeReq = regexp.MustCompile(`"engines"[\s]*:[\s]*\{[^}]*"node"[\s]*:[\s]*"[^"]+"`)
+	rePyReq   = regexp.MustCompile(`(?m)^[^#\n]*\bcryptography\b`)
+)
+
+// requirementKept: the fix raises the requirement, it does not delete it,
+// which would leave whatever version is installed.
+func requirementKept(p string, b []byte) error {
+	base := strings.ToLower(filepath.Base(p))
+	switch {
+	case base == "package.json" && !reNodeReq.Match(b):
+		return errors.New("the Node.js requirement (engines.node) is gone: raise it, do not delete it")
+	case (base == ".nvmrc" || base == ".node-version") && strings.TrimSpace(string(b)) == "":
+		return errors.New(base + " is empty: raise the version, do not delete it")
+	case (strings.HasPrefix(base, "requirements") || strings.HasPrefix(base, "constraints") || base == "pyproject.toml" || base == "pipfile") && !rePyReq.Match(b):
+		return errors.New("the cryptography requirement is gone: raise it, do not delete it")
+	}
+	return nil
+}

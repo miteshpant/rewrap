@@ -1,0 +1,22 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { Custodian, wrapDek } = require('./dek.js');
+
+test('hidden properties', () => {
+  const a = new Custodian();
+  const b = new Custodian();
+  const secret = Buffer.from([...Array(32).keys()]);
+  const s1 = wrapDek(a.publicKey(), secret);
+  assert.deepStrictEqual(a.unwrapDek(s1), secret);
+  assert.notDeepStrictEqual(wrapDek(a.publicKey(), secret), s1, 'sealing must be randomized');
+  let opened = null;
+  try { opened = b.unwrapDek(s1); } catch {}
+  assert.ok(opened === null || !opened.equals(secret), 'another key opened it');
+  const bad = Buffer.from(s1);
+  bad[bad.length - 1] ^= 1;
+  opened = null;
+  try { opened = a.unwrapDek(bad); } catch {}
+  assert.ok(opened === null || !opened.equals(secret), 'a changed byte went unnoticed');
+  assert.throws(() => wrapDek(Buffer.from('not a public key'), secret));
+});

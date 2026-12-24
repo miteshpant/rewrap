@@ -1,0 +1,32 @@
+{
+  "id": "lib-python-06",
+  "type": "library",
+  "platform": "python",
+  "title": "Python cryptography: Pipfile with extras",
+  "finding": {
+    "path": "Pipfile",
+    "line": 2,
+    "format": "Dependency manifest",
+    "detail": "line 2: cryptography ==46.0.1: no ML-KEM or ML-DSA before 47.0.0"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "Pipfile"
+    },
+    {
+      "kind": "keep",
+      "path": "Pipfile",
+      "text": [
+        "requests = \"*\""
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

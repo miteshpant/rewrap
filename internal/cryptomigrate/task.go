@@ -332,6 +332,9 @@ func (t *Task) Verify(ctx context.Context, dir string) []Outcome {
 		case "versions":
 			b, err := os.ReadFile(filepath.Join(dir, c.Path))
 			if err == nil {
+				err = requirementKept(c.Path, b)
+			}
+			if err == nil {
 				if v := scan.OldVersions(c.Path, b); len(v) > 0 {
 					err = fmt.Errorf("%s %s is below %s", v[0].What, v[0].Version, v[0].Want)
 				} else if strings.HasSuffix(c.Path, ".xml") {
@@ -360,10 +363,14 @@ func (t *Task) Verify(ctx context.Context, dir string) []Outcome {
 				return nil
 			})
 			add(c.Kind, err)
+		case "py_test", "node_test":
+			add(c.Kind, langTest(ctx, c.Kind, t.dir, dir))
+		case "no_new_deps":
+			add(c.Kind, noNewDeps(dir))
 		case "tests_unchanged":
 			var err error
 			filepath.WalkDir(before, func(p string, d os.DirEntry, werr error) error {
-				if werr == nil && err == nil && strings.HasSuffix(p, "_test.go") {
+				if werr == nil && err == nil && isTest(p) {
 					rel, _ := filepath.Rel(before, p)
 					a, _ := os.ReadFile(p)
 					b, rerr := os.ReadFile(filepath.Join(dir, rel))

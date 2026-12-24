@@ -1,0 +1,32 @@
+{
+  "id": "lib-python-02",
+  "type": "library",
+  "platform": "python",
+  "title": "Python cryptography: compatible release",
+  "finding": {
+    "path": "requirements.txt",
+    "line": 2,
+    "format": "Dependency manifest",
+    "detail": "line 2: cryptography ~=45.0: no ML-KEM or ML-DSA before 47.0.0"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "requirements.txt"
+    },
+    {
+      "kind": "keep",
+      "path": "requirements.txt",
+      "text": [
+        "flask\u003e=3"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+import unittest
+
+from handshake import Peer, start
+
+
+class Hidden(unittest.TestCase):
+    def test_properties(self):
+        a, b = Peer(), Peer()
+        k1, msg = start(a.public_key_bytes())
+        self.assertGreaterEqual(len(k1), 32)
+        self.assertEqual(a.finish(msg), k1)
+        k2, _ = start(a.public_key_bytes())
+        self.assertNotEqual(k1, k2, "two sessions got the same key")
+        try:
+            self.assertNotEqual(b.finish(msg), k1, "another party derived the key")
+        except Exception:
+            pass
+        bad = bytearray(msg)
+        bad[-1] ^= 1
+        try:
+            self.assertNotEqual(a.finish(bytes(bad)), k1, "a changed message gave the same key")
+        except Exception:
+            pass
+        with self.assertRaises(Exception):
+            start(b"not a public key")
+
+
+if __name__ == "__main__":
+    unittest.main()

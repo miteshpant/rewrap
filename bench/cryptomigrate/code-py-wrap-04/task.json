@@ -1,0 +1,30 @@
+{
+  "id": "code-py-wrap-04",
+  "type": "code",
+  "platform": "python",
+  "title": "Python: secrets sealed with RSA-4096 (module tokens)",
+  "finding": {
+    "path": "tokens.py",
+    "line": 9,
+    "format": "Source code",
+    "detail": "line 9: rsa.generate_private_key(…) → RSA-4096"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "py_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

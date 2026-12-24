@@ -1,0 +1,28 @@
+import unittest
+
+from vault import Keyholder, protect
+
+
+class Hidden(unittest.TestCase):
+    def test_properties(self):
+        a, b = Keyholder(), Keyholder()
+        secret = bytes(range(32))
+        s1 = protect(a.export_public(), secret)
+        self.assertEqual(a.unprotect(s1), secret)
+        self.assertNotEqual(s1, protect(a.export_public(), secret), "sealing must be randomized")
+        try:
+            self.assertNotEqual(b.unprotect(s1), secret, "another key opened it")
+        except Exception:
+            pass
+        bad = bytearray(s1)
+        bad[-1] ^= 1
+        try:
+            self.assertNotEqual(a.unprotect(bytes(bad)), secret, "a changed byte went unnoticed")
+        except Exception:
+            pass
+        with self.assertRaises(Exception):
+            protect(b"not a public key", secret)
+
+
+if __name__ == "__main__":
+    unittest.main()

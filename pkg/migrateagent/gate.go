@@ -94,8 +94,11 @@ func Gate(ctx context.Context, root string, c Change, noBuild bool) []Check {
 	case t.Format == scan.FormatTLSConfig || t.Format == scan.FormatSSHConfig:
 		add("compatibility", kexCompatible(t.Path, c.Before, c.After), "post-quantum first, classical fallback kept for older clients, no setting deleted")
 		validate(ctx, t, c.Before, c.After, add, skip)
-	case strings.EqualFold(path.Base(t.Path), "pom.xml") || strings.HasSuffix(t.Path, ".pom"):
-		add("well-formed", wellFormedXML(c.After), "pom.xml parses")
+	case t.Format == scan.FormatManifest:
+		add("requirement kept", requirementKept(t.Path, c.Before, c.After), "the requirement is raised, not deleted")
+		if strings.EqualFold(path.Base(t.Path), "pom.xml") || strings.HasSuffix(t.Path, ".pom") {
+			add("well-formed", wellFormedXML(c.After), "pom.xml parses")
+		}
 	case strings.HasSuffix(t.Path, ".go"):
 		var imp error
 		for p, b := range mergeFiles(t.Path, c.After, c.NewFiles) {
@@ -465,4 +468,27 @@ func coverage(prof, rel string, before, after []byte) (string, error) {
 		return "", fmt.Errorf("tests run only %d%% of the changed statements (at least %d%% needed); add a new _test.go file", pct, int(100*minChangedCoverage))
 	}
 	return detail, nil
+}
+
+// requirementKept: a dependency fix raises a requirement. Deleting it
+// clears the finding but leaves whatever version happens to be installed.
+func requirementKept(p string, before, after []byte) error {
+	base := strings.ToLower(path.Base(p))
+	var re *regexp.Regexp
+	switch {
+	case base == "go.mod":
+		re = regexp.MustCompile(`(?m)^go[ \t]+\d`)
+	case base == "pom.xml" || strings.HasSuffix(base, ".pom") || strings.HasPrefix(base, "build.gradle") || base == "libs.versions.toml":
+		re = regexp.MustCompile(`org\.bouncycastle`)
+	case base == "package.json":
+		re = regexp.MustCompile(`"engines"\s*:\s*\{[^}]*"node"\s*:\s*"[^"]+"`)
+	case base == ".nvmrc" || base == ".node-version":
+		re = regexp.MustCompile(`\S`)
+	default:
+		re = regexp.MustCompile(`(?m)^[^#\n]*\bcryptography\b`)
+	}
+	if re.Match(before) && !re.Match(after) {
+		return fmt.Errorf("the requirement in %s is gone: raise it, do not delete it", p)
+	}
+	return nil
 }

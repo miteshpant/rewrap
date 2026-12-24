@@ -1,0 +1,3 @@
+[packages]
+cryptography = {version = "==47.0.0", extras = ["ssh"]}
+requests = "*"

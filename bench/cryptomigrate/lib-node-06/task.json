@@ -1,0 +1,25 @@
+{
+  "id": "lib-node-06",
+  "type": "library",
+  "platform": "node",
+  "title": "Node.js version: .nvmrc major only",
+  "finding": {
+    "path": ".nvmrc",
+    "line": 1,
+    "format": "Dependency manifest",
+    "detail": "line 1: .nvmrc 18: Node.js before 22.20.0 (22 line) or 24.5.0 bundles an OpenSSL without ML-KEM, so TLS stays classical by default"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": ".nvmrc"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

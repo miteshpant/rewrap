@@ -1,0 +1,30 @@
+{
+  "id": "code-py-wrap-06",
+  "type": "code",
+  "platform": "python",
+  "title": "Python: secrets sealed with RSA-2048 (module dek)",
+  "finding": {
+    "path": "dek.py",
+    "line": 9,
+    "format": "Source code",
+    "detail": "line 9: rsa.generate_private_key(…) → RSA-2048"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "py_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

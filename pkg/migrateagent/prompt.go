@@ -63,8 +63,9 @@ os.urandom or secrets for nonces. Never the random module.`,
 diffieHellman({privateKey, publicKey}); generateKeyPairSync('ml-kem-768'),
 encapsulate(publicKey) returns {sharedKey, ciphertext} and
 decapsulate(privateKey, ciphertext) returns the shared key; hkdfSync('sha256',
-...); createCipheriv('aes-256-gcm', ...) with randomBytes(12). Never
-Math.random.`,
+...), whose info is at most 1024 bytes (bind a long context, such as the
+1088-byte ML-KEM ciphertext, by its SHA-256); createCipheriv('aes-256-gcm',
+...) with randomBytes(12). Never Math.random.`,
 	"java": `Java 24 or later: KeyPairGenerator.getInstance("X25519") with
 KeyAgreement.getInstance("XDH"); KeyPairGenerator.getInstance("ML-KEM-768")
 with KEM.getInstance("ML-KEM") (newEncapsulator(publicKey).encapsulate()
