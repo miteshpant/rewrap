@@ -242,11 +242,13 @@ json scan.Finding.risk
 json scan.Finding.size
 json scan.Result.assessment
 json scan.Result.errors
+json scan.Result.excluded_dirs
 json scan.Result.findings
 json scan.Result.finished
 json scan.Result.host
 json scan.Result.score
 json scan.Result.secrecy_years
+json scan.Result.skipped
 json scan.Result.source
 json scan.Result.started
 json scan.Result.summary
@@ -260,6 +262,7 @@ json scan.Summary.by_storage_sse
 json scan.Summary.bytes
 json scan.Summary.errors
 json scan.Summary.findings
+json scan.Summary.incomplete
 json scan.Summary.objects
 json scan.Summary.quantum_vulnerable
 route DELETE /api/v1/agents/{id}

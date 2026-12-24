@@ -23,6 +23,7 @@ import (
 	"math/big"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -95,6 +96,7 @@ type Finding struct {
 	// under a weak key: the long-secrecy rule does not raise it.
 	maxRisk algo.Risk
 	details []string
+	base64  bool // found in base64-decoded content
 }
 
 // Options tune classification.
@@ -143,6 +145,15 @@ func (f *Finding) SetMinRisk(r algo.Risk) { f.minRisk = max(f.minRisk, r) }
 func (f *Finding) Finalize(o Options) *Finding { return f.finalize(o) }
 
 func (f *Finding) finalize(o Options) *Finding {
+	// A bundle of certificates under the same kind of key names it once.
+	uniq := f.Algorithms[:0]
+	for i, a := range f.Algorithms {
+		if !slices.Contains(f.Algorithms[:i], a) {
+			uniq = append(uniq, a)
+		}
+	}
+	clear(f.Algorithms[len(uniq):])
+	f.Algorithms = uniq
 	best := algo.Info{}
 	f.Risk = f.minRisk
 	for _, a := range f.Algorithms {
@@ -217,6 +228,7 @@ func Detect(name string, data []byte, o Options) *Finding {
 			if f := safe(d, name, dec, o); f != nil {
 				f.note("base64-encoded")
 				f.Detail = ""
+				f.base64 = true
 				return f.finalize(o)
 			}
 		}

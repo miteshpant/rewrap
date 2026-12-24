@@ -253,8 +253,8 @@ func Markdown(w io.Writer, r *scan.Result) error {
 	case scan.AssessmentNone:
 		fmt.Fprintf(&b, "**Not assessed:** nothing could be read (%d errors). This is not a clean result.\n\n", s.Errors)
 	case scan.AssessmentPartial:
-		fmt.Fprintf(&b, "**Exposure score: %d/100 (incomplete evidence: %d of %d objects unreadable)** · %d with cryptography · %d quantum-vulnerable\n\n",
-			r.Score, s.Errors, s.Objects, s.Findings, s.QuantumVulnerable)
+		fmt.Fprintf(&b, "**Exposure score: %d/100 (incomplete evidence: %s)** · %d with cryptography · %d quantum-vulnerable\n\n",
+			r.Score, r.Gaps(), s.Findings, s.QuantumVulnerable)
 	default:
 		fmt.Fprintf(&b, "**Exposure score: %d/100** · %d objects scanned · %d with cryptography · %d quantum-vulnerable\n\n",
 			r.Score, s.Objects, s.Findings, s.QuantumVulnerable)

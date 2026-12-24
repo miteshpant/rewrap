@@ -641,7 +641,7 @@ func (s *Server) importScan(w http.ResponseWriter, r *http.Request, p *api.Princ
 // or pin a scan as "latest" with a future date.
 func normalize(res *scan.Result) {
 	claimed := res.Summary
-	sm := scan.Summary{Objects: res.Summary.Objects, Bytes: res.Summary.Bytes, Errors: res.Summary.Errors,
+	sm := scan.Summary{Objects: res.Summary.Objects, Bytes: res.Summary.Bytes, Errors: res.Summary.Errors, Incomplete: res.Summary.Incomplete,
 		ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, ByStorageSSE: res.Summary.ByStorageSSE}
 	for _, f := range res.Findings {
 		sm.Findings++

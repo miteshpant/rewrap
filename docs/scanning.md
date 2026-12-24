@@ -13,6 +13,7 @@ rewrap scan <path | s3://bucket/prefix> [flags]
 | `--fail-on R` | Exit with code 3 when a finding reaches this risk (for CI) |
 | `--target P` | Flag RWP files that do not meet policy `P` |
 | `--max-objects N`, `--workers N` | Limits and concurrency |
+| `--all-dirs` | Also scan the directories skipped by default (`.git`, `node_modules`, `vendor`, `.venv`, `__pycache__`, `.hg`, `.svn`) |
 
 ## How detection works
 
@@ -24,8 +25,10 @@ and public keys, OpenSSH keys; UTF-8 or UTF-16), OpenSSH public keys,
 detached `multipart/signed` signatures), `openssl enc`, ZIP, 7z with AES,
 Java keystores, DER certificates, public and private keys (post-quantum
 ones included), PKCS#12 and JWE. Detection is by content, so misnamed files
-are found too. Directories named `.git`, `node_modules`, `vendor`, `.venv`
-and similar are skipped.
+are found too. Directories named `.git`, `node_modules`, `vendor`, `.venv`,
+`__pycache__`, `.hg` and `.svn` are skipped; the summary says how many
+were skipped, the JSON report lists them (`excluded_dirs`), and
+`--all-dirs` scans them too.
 
 ### Server configurations and dependency files
 
@@ -84,15 +87,24 @@ Every object's first 256 KiB identify its format. Beyond that, a scan also:
 
 - opens ZIP (including JAR and Office files), tar, tar.gz and gzip files,
   recognised by content whatever their name, three archive levels deep
-  (`outer.zip!mid.zip!inner.zip!key.pem`; members up to 64 MiB, archives up to
-  256 MiB) and reports members as `archive.tgz!path/in/archive`;
+  (`outer.zip!mid.zip!inner.zip!key.pem`) and reports members as
+  `archive.tgz!path/in/archive`. Members up to 64 MiB are read whole; larger
+  ones have their first 256 KiB identified and are searched for keys up to
+  256 MiB. A ZIP is read up to 256 MiB (tar and gzip files are streamed, so
+  they have no size limit of their own). One file's archives unpack to at
+  most 1 GiB in all, so a compression bomb costs bounded time and memory;
 - finds encrypted entries anywhere in a ZIP, not only the first;
 - reads text files in full (up to 256 MiB) for private keys further in, keys
   embedded in JSON with escaped newlines (cloud service-account files), and
-  base64-encoded keys (Kubernetes Secrets, environment files).
+  base64-encoded keys (Kubernetes Secrets, environment files);
+- searches binary files (databases, executables) up to 64 MiB for PEM
+  private keys; larger binary files are searched in their first 256 KiB.
 
-Binary files are judged by their head only. `--shallow` turns the deep pass
-off for speed.
+Whatever a limit leaves unread is never passed over silently: the result
+lists it under `skipped` (an archive nested more than three levels deep, a
+ZIP larger than 256 MiB, the end of a file past 256 MiB, an archive that
+unpacks to more than 1 GiB), and the assessment becomes `partial`.
+`--shallow` turns the deep pass off for speed.
 
 The exposure score runs from 100 (nothing at risk) down to 0. The worst
 finding sets a ceiling: any critical finding keeps it below 40, any high below
@@ -115,7 +127,7 @@ Every result also says how complete its evidence is (`assessment`):
 | Assessment | Meaning |
 | --- | --- |
 | `complete` | Everything was read. |
-| `partial` | Some objects or directories could not be read, or the scan stopped at `--max-objects`. The score covers only what was read. |
+| `partial` | Some objects or directories could not be read, some were read only in part (size or depth limits, listed under `skipped`), or the scan stopped at `--max-objects`. The score covers only what was read. |
 | `none` | Nothing could be read (for example every request was denied). The score is 0 and reports say "not assessed": missing evidence is never a clean result. |
 
 Compliance controls never pass on missing evidence: with no readable sources

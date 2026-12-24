@@ -61,6 +61,7 @@ func cmdScan(e *env, args []string) error {
 	targets := fs.String("targets", "", "file listing network endpoints (tls://host:port, ssh://host), one per line")
 	host := fs.String("host", "", "record this machine name in the result, so host: owner patterns match its local paths (rewrap owners)")
 	sourceList := fs.String("sources", "", "scan every source in this source list (JSON, spec/SOURCES-v1.md) instead of one location")
+	allDirs := fs.Bool("all-dirs", false, "also scan directories skipped by default (.git, node_modules, vendor, .venv, __pycache__, .hg, .svn)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -109,6 +110,9 @@ func cmdScan(e *env, args []string) error {
 		st, err := store.Open(e.ctx, pos[0])
 		if err != nil {
 			return err
+		}
+		if fsys, ok := st.(*store.FS); ok && *allDirs {
+			fsys.Excludes = nil
 		}
 		res, err = scan.Run(e.ctx, st, scan.RunOptions{Options: opts, Workers: *workers, MaxObjects: *maxObjects, MinRisk: mr})
 		if err != nil {
