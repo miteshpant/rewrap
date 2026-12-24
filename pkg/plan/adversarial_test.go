@@ -1,6 +1,9 @@
 package plan
 
 import (
+	"bytes"
+	"encoding/csv"
+	"strings"
 	"testing"
 	"time"
 
@@ -226,5 +229,35 @@ func TestGlobPatternsCompiledOnce(t *testing.T) {
 	}
 	if ok, _ := matches("a.b*", "axb"); ok {
 		t.Fatal("a dot in a pattern matched any character")
+	}
+}
+
+// No cell of the board CSV can start a formula, whichever field the value
+// came from.
+func TestBoardCSVNeutralizesEveryCell(t *testing.T) {
+	evil := "=cmd|' /C calc'!A0"
+	sys := []System{{ID: evil, Name: evil, Owner: "+evil", Patterns: []string{"/srv/x"}}}
+	exp := now.AddDate(0, 1, 0).Format(dateLayout)
+	ex := []Exception{{ID: "@SUM(1+1)", Pattern: "/srv/x/excepted.pem", Reason: "r", Approver: "a", Expires: exp}}
+	vs := []Vendor{{ID: "-2+3", Name: "v", Status: "unknown", Patterns: []string{"/srv/x/vendor"}}}
+	fs := []scan.Finding{
+		{Location: "/srv/x/excepted.pem", Format: "\t=1+1", Migrate: "\r=2", Risk: algo.RiskHigh, QuantumVulnerable: true},
+		{Location: "/srv/x/vendor/k", Format: "=HYPERLINK(\"http://x\")", Risk: algo.RiskHigh, QuantumVulnerable: true},
+	}
+	p := Build([]*scan.Result{{Source: "/srv", Findings: fs}}, sys, ex, now, vs...)
+	var b bytes.Buffer
+	if err := CSV(&b, p); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := csv.NewReader(&b).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows[1:] {
+		for i, c := range row {
+			if c != "" && strings.ContainsRune("=+-@\t\r", rune(c[0])) {
+				t.Fatalf("column %s starts a formula: %q", rows[0][i], c)
+			}
+		}
 	}
 }

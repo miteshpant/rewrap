@@ -138,12 +138,22 @@ func CSV(w io.Writer, p *Plan) error {
 		for _, f := range it.Priority.Factors {
 			why = append(why, fmt.Sprintf("%s (+%d)", f.Why, f.Points))
 		}
-		cw.Write([]string{strconv.Itoa(it.Priority.Score), csvSafe(it.Finding.Location), it.Finding.Format, it.Finding.Risk.String(),
-			strconv.FormatBool(it.Finding.QuantumVulnerable), it.System, csvSafe(it.Owner), it.Vendor, it.Finding.Migrate, it.Exception,
-			strings.Join(why, "; "), csvSafe(it.Finding.Advice)})
+		cw.Write(safeRow([]string{strconv.Itoa(it.Priority.Score), it.Finding.Location, it.Finding.Format, it.Finding.Risk.String(),
+			strconv.FormatBool(it.Finding.QuantumVulnerable), it.System, it.Owner, it.Vendor, it.Finding.Migrate, it.Exception,
+			strings.Join(why, "; "), it.Finding.Advice}))
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+// safeRow neutralizes formula injection in every cell of a row: ids,
+// vendors, exceptions and formats come from planning files and scans as
+// much as locations do.
+func safeRow(row []string) []string {
+	for i := range row {
+		row[i] = csvSafe(row[i])
+	}
+	return row
 }
 
 // csvSafe neutralizes spreadsheet formula injection.
