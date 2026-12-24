@@ -26,8 +26,11 @@ func dial(ctx context.Context, t Target) (net.Conn, error) {
 	return d.DialContext(ctx, "tcp", net.JoinHostPort(host, t.Port))
 }
 
-// pin resolves a host name once, so the probes of one endpoint all go to
-// the same address, and that address can be recorded in the finding.
+// pin fixes the address a host name reaches, so the probes of one
+// endpoint all go to the same server (round-robin DNS could otherwise send
+// each to a different one), and the address can be recorded. It connects
+// once with the ordinary dialer, which tries every address the name has
+// (IPv6 and IPv4), and keeps the one that answered; nothing is sent.
 func pin(ctx context.Context, t Target) (Target, error) {
 	if t.addr != "" {
 		return t, nil
@@ -36,16 +39,16 @@ func pin(ctx context.Context, t Target) (Target, error) {
 		t.addr = ip.String()
 		return t, nil
 	}
-	rctx, cancel := context.WithTimeout(ctx, Timeout)
+	dctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	addrs, err := net.DefaultResolver.LookupIPAddr(rctx, t.Host)
+	c, err := dial(dctx, t)
 	if err != nil {
 		return t, err
 	}
-	if len(addrs) == 0 {
-		return t, fmt.Errorf("lookup %s: no addresses", t.Host)
+	defer c.Close()
+	if a, ok := c.RemoteAddr().(*net.TCPAddr); ok {
+		t.addr = a.IP.String()
 	}
-	t.addr = addrs[0].IP.String()
 	return t, nil
 }
 

@@ -130,9 +130,10 @@ several connections to each endpoint: one as a current browser would, then
 follow-up checks for post-quantum support, old TLS versions and weak cipher
 suites.
 
-- A host name is looked up once and every check goes to that address, so a
-  name with several addresses gives one consistent answer. The address is
-  in the `address` label.
+- A host name is connected to once (trying each of its addresses, as any
+  client does), and every later check goes to the address that answered,
+  so a name with several addresses gives one consistent answer. The address
+  is in the `address` label.
 - `--sni name` (or `tls://192.0.2.7?sni=www.example.com` for one target)
   sends a different server name than the host, to check a virtual host by
   its IP address. The certificate is checked against that name.

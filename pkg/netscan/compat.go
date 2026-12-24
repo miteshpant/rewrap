@@ -127,7 +127,7 @@ func Compat(ctx context.Context, t Target) CompatResult {
 	pt, err := pin(ctx, t)
 	if err != nil {
 		r.Verdict = CompatUnreachable
-		r.Summary = "the host name could not be resolved (" + shortErr(err) + "); the path cannot be judged"
+		r.Summary = "no connection could be made (" + shortErr(err) + "); the path cannot be judged"
 		return r
 	}
 	t = pt

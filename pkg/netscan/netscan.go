@@ -136,7 +136,7 @@ func IsTarget(loc string) bool {
 // connection of the probe goes to that address, recorded in the "address"
 // label.
 func Probe(ctx context.Context, t Target, o scan.Options) (*scan.Finding, error) {
-	if t.Scheme == "tls" || t.Scheme == "ssh" {
+	if t.Scheme == "tls" {
 		var err error
 		if t, err = pin(ctx, t); err != nil {
 			return nil, err
@@ -656,8 +656,9 @@ func probeSSH(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 		return nil, err
 	}
 	f := &scan.Finding{Location: t.String(), Format: FormatSSH, Migrate: scan.MigrateManual, Labels: map[string]string{"banner": banner}}
-	if t.addr != "" && t.addr != t.Host {
-		f.Labels["address"] = t.addr
+	// One connection: record the address it reached.
+	if a, ok := conn.RemoteAddr().(*net.TCPAddr); ok && a.IP.String() != t.Host {
+		f.Labels["address"] = a.IP.String()
 	}
 	var notes []string
 	kexes, hostKeys, ciphers := lists[0], lists[1], lists[2]
