@@ -162,16 +162,6 @@ func (d *deepScan) skip(where, format string, args ...any) {
 	d.skipped = append(d.skipped, msg)
 }
 
-// take accounts for n unpacked bytes; false when the object's budget is
-// spent.
-func (d *deepScan) take(n int64) bool {
-	if d.expanded+n > maxExpand {
-		return false
-	}
-	d.expanded += n
-	return true
-}
-
 func join(where, entry string) string {
 	if where == "" {
 		return entry

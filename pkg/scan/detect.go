@@ -80,9 +80,6 @@ const HeadSize = 256 * 1024
 type Finding struct {
 	Location          string            `json:"location"`
 	Line              int               `json:"line,omitempty"` // for source code findings
-	// Lines lists every line a source or configuration finding covers
-	// (Line is the first), so each can be annotated (SARIF).
-	Lines []int `json:"lines,omitempty"`
 	Size              int64             `json:"size"`
 	Format            string            `json:"format"`
 	Algorithms        []algo.Info       `json:"algorithms"`
@@ -94,6 +91,9 @@ type Finding struct {
 	Policy            string            `json:"policy,omitempty"`
 	KIDs              []string          `json:"kids,omitempty"`
 	Labels            map[string]string `json:"labels,omitempty"`
+	// Lines lists every line a source or configuration finding covers
+	// (Line is the first), so each can be annotated (SARIF).
+	Lines []int `json:"lines,omitempty"`
 
 	minRisk algo.Risk
 	// maxRisk caps a finding that is a build setting, not data or traffic
