@@ -4,6 +4,17 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+## v0.8.7
+
+AI agents, from seeing to stopping: agentwatch recognizes agents you
+define, finds MCP configurations anywhere in a home, flags agents it does
+not recognize, alerts within about two minutes when an agent touches a
+protected key, and writes each agent's own deny settings so it cannot.
+Every part was tested as an attacker would try to beat it. The other
+binaries are unchanged; nothing is removed from any command or API.
+
+### Added
+
 - **Custom agent families:** `rewrap-agentwatch agents --families-file`
   adds in-house or new agents by executable, command-line marker and config
   path; the control plane pushes the same file to every `rewrap-agent`
@@ -40,21 +51,24 @@ All notable changes to Rewrap. Dates are release dates.
   settings, and Codex's and Gemini CLI's sandbox settings, with what each
   cannot block. Protected paths that could break or widen a rule, or deny
   everything, are refused when a policy is saved.
-- **Fixed:** on Windows, agentwatch looked for Claude Code's managed
-  settings in `C:\ProgramData\ClaudeCode\`, a legacy path Claude Code no
-  longer reads, so a file left there could be reported as turning bypass
-  off when it did not. It now reads `C:\Program Files\ClaudeCode\`.
 - Protected paths accept Windows drives (`C:/keys/**`), written into Claude
   Code's rules in its documented form (`//c/keys/**`); agentwatch matches
   a path and a rule in either form.
+- A URL with a password or token in it (a database URL in an MCP server's
+  environment) now counts as a plain-text credential.
+
+### Fixed
+
+- On Windows, agentwatch looked for Claude Code's managed
+  settings in `C:\ProgramData\ClaudeCode\`, a legacy path Claude Code no
+  longer reads, so a file left there could be reported as turning bypass
+  off when it did not. It now reads `C:\Program Files\ClaudeCode\`.
 - **Hardening from adversarial tests:** agentwatch reads only regular files
   from home folders, opened without blocking, so a FIFO named `.mcp.json`
   in a cloned repository cannot hang a scan; the text report drops control
   characters and bidirectional overrides, so names from a repository's MCP
   file cannot inject terminal escape codes; an invalid families file from
   the control plane does not stop an agent's report.
-- A URL with a password or token in it (a database URL in an MCP server's
-  environment) now counts as a plain-text credential.
 
 ## v0.8.6
 

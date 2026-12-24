@@ -2,8 +2,8 @@ apiVersion: v2
 name: rewrap
 description: Rewrap control plane (server) and agents for post-quantum crypto inventory and migration
 type: application
-version: 0.5.6
-appVersion: "0.8.6"
+version: 0.5.7
+appVersion: "0.8.7"
 home: https://github.com/miteshpant/rewrap
 sources:
   - https://github.com/miteshpant/rewrap
