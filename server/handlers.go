@@ -4,6 +4,7 @@ package server
 
 import (
 	"bufio"
+	"context"
 	"database/sql"
 	"embed"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -237,6 +239,56 @@ func cleanLocation(loc string) bool {
 		return false
 	}
 	return plan.NormalLocation(loc)
+}
+
+// normalSource writes a location in its normal form (see cleanLocation):
+// "." and empty parts are dropped and ".." removes the part before it,
+// lexically. Locations already normal are returned unchanged, so stored
+// sources keep their spelling, a trailing separator included.
+func normalSource(loc string) string {
+	if cleanLocation(loc) {
+		return loc
+	}
+	prefix, rest, seps := "", loc, "/\\"
+	if i := strings.Index(loc, "://"); i >= 0 {
+		seps = "/"
+		j := strings.IndexByte(loc[i+3:], '/')
+		if j < 0 {
+			return loc
+		}
+		prefix, rest = loc[:i+3+j], loc[i+3+j:]
+	}
+	lead := len(rest) - len(strings.TrimLeft(rest, seps))
+	keep := min(lead, 1)
+	if prefix == "" && strings.HasPrefix(rest, `\\`) {
+		keep = 2 // UNC: \\server\share
+	}
+	prefix, rest = prefix+rest[:keep], rest[lead:]
+	sep := "/"
+	if k := strings.IndexAny(loc, seps); k >= 0 {
+		sep = loc[k : k+1]
+	}
+	trailing := rest != "" && strings.ContainsRune(seps, rune(rest[len(rest)-1]))
+	var parts []string
+	for _, p := range strings.FieldsFunc(rest, func(r rune) bool { return strings.ContainsRune(seps, r) }) {
+		switch {
+		case p == ".":
+		case p == ".." && len(parts) > 0 && parts[len(parts)-1] != "..":
+			parts = parts[:len(parts)-1]
+		case p == ".." && prefix != "":
+			// Above the root: stays at the root.
+		default:
+			parts = append(parts, p)
+		}
+	}
+	out := prefix + strings.Join(parts, sep)
+	if trailing && len(parts) > 0 {
+		out += sep
+	}
+	if out == "" {
+		return loc // "." alone: nothing better to write
+	}
+	return out
 }
 
 // allowed reports whether loc is one of the agent's sources or inside one.
@@ -514,12 +566,25 @@ var uploadWait = 30 * time.Second
 // arriving together is stored a few at a time: memory stays bounded and
 // the database keeps connections for everything else. It answers 503 with
 // Retry-After when the wait is too long; agents retry.
-func (s *Server) uploadSlot(w http.ResponseWriter, r *http.Request) (release func(), ok bool) {
+//
+// Besides their number, the size of the uploads stored at once is bounded
+// (Config.UploadBytes): decoding and storing a scan takes several times its
+// size in memory, so a few of the largest uploads together could exhaust
+// it (review SRV-5). An upload larger than the budget is stored alone.
+func (s *Server) uploadSlot(w http.ResponseWriter, r *http.Request, limit int64) (release func(), ok bool) {
 	t := time.NewTimer(uploadWait)
 	defer t.Stop()
 	select {
 	case s.uploads <- struct{}{}:
-		return func() { <-s.uploads }, true
+		size := r.ContentLength
+		if size <= 0 || size > limit {
+			size = limit // unknown length: assume the largest allowed
+		}
+		size = max(size, 64<<10)
+		if s.upBytes.acquire(r.Context(), t.C, size) {
+			return func() { s.upBytes.release(size); <-s.uploads }, true
+		}
+		<-s.uploads
 	case <-t.C:
 	case <-r.Context().Done():
 	}
@@ -528,15 +593,65 @@ func (s *Server) uploadSlot(w http.ResponseWriter, r *http.Request) (release fun
 	return nil, false
 }
 
+// byteBudget bounds the bytes of uploads being stored at once.
+type byteBudget struct {
+	mu   sync.Mutex
+	used int64
+	cap  int64
+	wake chan struct{} // closed when bytes are released
+}
+
+// acquire takes n bytes of the budget, waiting until they are free (or the
+// budget is unused: a larger upload goes alone), the timer fires or ctx
+// ends.
+func (b *byteBudget) acquire(ctx context.Context, timeout <-chan time.Time, n int64) bool {
+	for {
+		b.mu.Lock()
+		if b.used == 0 || b.used+n <= b.cap {
+			b.used += n
+			b.mu.Unlock()
+			return true
+		}
+		if b.wake == nil {
+			b.wake = make(chan struct{})
+		}
+		wake := b.wake
+		b.mu.Unlock()
+		select {
+		case <-wake:
+		case <-timeout:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+func (b *byteBudget) release(n int64) {
+	b.mu.Lock()
+	b.used -= n
+	if b.wake != nil {
+		close(b.wake)
+		b.wake = nil
+	}
+	b.mu.Unlock()
+}
+
+// Upload size limits, in bytes of request body.
+const (
+	maxCompletionBytes = 128 << 20 // agents cap uploads well below this
+	maxImportBytes     = 64 << 20
+)
+
 func (s *Server) completeJob(w http.ResponseWriter, r *http.Request, p *api.Principal) {
-	release, ok := s.uploadSlot(w, r)
+	release, ok := s.uploadSlot(w, r, maxCompletionBytes)
 	if !ok {
 		return
 	}
 	defer release()
 	id := r.PathValue("id")
 	var c api.Completion
-	if err := readJSON(r, &c, 128<<20); err != nil { // agents cap uploads well below this
+	if err := readJSON(r, &c, maxCompletionBytes); err != nil {
 		writeErr(w, 400, "bad completion: "+err.Error())
 		return
 	}
@@ -613,6 +728,13 @@ func (s *Server) ImportScan(actor string, res *scan.Result) (string, error) {
 	if res.Source == "" {
 		return "", errors.New("scan source is required")
 	}
+	if strings.ContainsRune(res.Source, 0) {
+		return "", errors.New("scan source must not contain NUL characters")
+	}
+	// Scans are kept, and replaced in the inventory, per source written as
+	// text: /srv/./x and /srv/x must be one source, or every other spelling
+	// would add a source and escape the limit on scans kept (review SRV-5).
+	res.Source = normalSource(res.Source)
 	id, err := s.storeScan(api.Job{AgentID: ImportAgent, Location: res.Source}, res)
 	if err == nil {
 		s.Audit(actor, "scan.import", res.Source, fmt.Sprintf("%d findings", len(res.Findings)))
@@ -621,13 +743,13 @@ func (s *Server) ImportScan(actor string, res *scan.Result) (string, error) {
 }
 
 func (s *Server) importScan(w http.ResponseWriter, r *http.Request, p *api.Principal) {
-	release, ok := s.uploadSlot(w, r)
+	release, ok := s.uploadSlot(w, r, maxImportBytes)
 	if !ok {
 		return
 	}
 	defer release()
 	var res scan.Result
-	if err := readJSON(r, &res, 64<<20); err != nil {
+	if err := readJSON(r, &res, maxImportBytes); err != nil {
 		writeErr(w, 400, "invalid scan: "+err.Error())
 		return
 	}

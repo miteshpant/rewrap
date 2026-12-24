@@ -59,6 +59,10 @@ type Config struct {
 	// UploadLimit is how many scan uploads are stored at once (default 4);
 	// others wait their turn.
 	UploadLimit int
+	// UploadBytes bounds the total size of the uploads being stored at
+	// once (default 256 MiB of request bodies; storing takes several times
+	// that in memory). A larger upload is stored alone.
+	UploadBytes int64
 	Logger      *slog.Logger  // default: discard
 	OnlineFor   time.Duration // agents seen within this window are online (default 2m)
 }
@@ -83,6 +87,7 @@ type Server struct {
 	analysisMu sync.Mutex
 	heavy      chan struct{} // limits heavy computations running at once
 	uploads    chan struct{} // limits uploads stored at once
+	upBytes    byteBudget    // limits the bytes of uploads stored at once
 	sweptAt    atomic.Int64  // when job leases were last swept (unix nanoseconds)
 
 	scopes         ScopeResolver
@@ -165,7 +170,11 @@ func New(cfg Config) (*Server, error) {
 	if cfg.UploadLimit <= 0 {
 		cfg.UploadLimit = 4
 	}
+	if cfg.UploadBytes <= 0 {
+		cfg.UploadBytes = 256 << 20
+	}
 	s := &Server{cfg: cfg, db: db, log: cfg.Logger, mux: http.NewServeMux(), analyses: map[string]*analysis{}, heavy: make(chan struct{}, cfg.HeavyLimit), uploads: make(chan struct{}, cfg.UploadLimit)}
+	s.upBytes.cap = cfg.UploadBytes
 	var entries int
 	db.QueryRow(`SELECT COUNT(*) FROM audit`).Scan(&entries)
 	if s.auditKey, err = loadAuditKey(cfg, entries); err != nil {
