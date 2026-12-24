@@ -4,7 +4,9 @@ package agentwatch
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -37,6 +39,9 @@ type Capabilities struct {
 	// Commands are the commands it may run without asking: the command's
 	// name only, never its arguments.
 	Commands []string `json:"commands,omitempty"`
+	// Hooks are commands it runs by itself on events, without asking
+	// (Claude Code's hooks), as "Event: program".
+	Hooks []string `json:"hooks,omitempty"`
 	Why      []string `json:"why,omitempty"`
 }
 
@@ -75,10 +80,14 @@ func capabilities(a *Agent, goos string) Capabilities {
 	case "claude-code":
 		c.Approval, c.Shell, c.Network, c.Sandbox = "ask", "ask", "allowed", "none"
 		why("Claude Code's defaults: asks before commands and edits, no sandbox")
+		// The local file adds to the shared one: allow and deny rules,
+		// folders and hooks from both count.
 		var s claudeSettings
-		for _, p := range []string{filepath.Join(h, ".claude", "settings.json"), filepath.Join(h, ".claude", "settings.local.json")} {
-			if readJSON(p, &s) {
+		for _, p := range []string{filepath.Join(claudeDir(a), "settings.json"), filepath.Join(claudeDir(a), "settings.local.json")} {
+			var one claudeSettings
+			if readJSONNote(a, p, &one) {
 				why("read " + p)
+				s.merge(one)
 			}
 		}
 		switch s.Permissions.DefaultMode {
@@ -91,6 +100,42 @@ func capabilities(a *Agent, goos string) Capabilities {
 		}
 		applyRules(&c, s.Permissions.Allow, s.Permissions.Deny, "Bash", "Read")
 		c.ExtraDirs = append(c.ExtraDirs, s.Permissions.AdditionalDirectories...)
+		c.Hooks = append(c.Hooks, s.hooks()...)
+		if s.APIKeyHelper != "" {
+			exe, _ := commandExe(s.APIKeyHelper, false)
+			why("apiKeyHelper runs " + exe + " to get its API key")
+		}
+		// A project's own settings (src/app/.claude/settings.json) apply
+		// when Claude Code runs there: what they allow it, it can do. Their
+		// deny rules bind that project only and are not counted.
+		for _, p := range a.projectSettings {
+			var ps claudeSettings
+			if !readJSONNote(a, p, &ps) {
+				continue
+			}
+			proj := filepath.Dir(filepath.Dir(p))
+			if ps.Permissions.DefaultMode == "bypassPermissions" {
+				c.Approval, c.Shell = "bypass", "any"
+				why("project " + proj + ": defaultMode bypassPermissions")
+			} else if ps.Permissions.DefaultMode == "acceptEdits" && c.Approval == "ask" {
+				c.Approval = "auto-edit"
+				why("project " + proj + ": defaultMode acceptEdits")
+			}
+			before := c.Shell
+			applyRules(&c, ps.Permissions.Allow, nil, "Bash", "Read")
+			if c.Shell == "any" && before != "any" {
+				why("project " + proj + " allows any command")
+			}
+			c.ExtraDirs = append(c.ExtraDirs, ps.Permissions.AdditionalDirectories...)
+			c.Hooks = append(c.Hooks, ps.hooks()...)
+			if ps.EnableAllProjectMCP {
+				why("project " + proj + ": every MCP server its .mcp.json names starts without asking (enableAllProjectMcpServers)")
+			}
+			if ps.APIKeyHelper != "" {
+				exe, _ := commandExe(ps.APIKeyHelper, false)
+				why("project " + proj + ": apiKeyHelper runs " + exe)
+			}
+		}
 		if managedBypassOff(goos) && (c.Approval == "bypass" || hasMode(a, modeBypass)) {
 			why("bypass mode is turned off by the organization's managed settings")
 			if c.Approval == "bypass" {
@@ -282,7 +327,7 @@ func finish(c Capabilities, a *Agent, allowBypass bool) Capabilities {
 	for _, s := range a.MCPServers {
 		c.ExtraDirs = append(c.ExtraDirs, s.Dirs...)
 	}
-	c.ExtraDirs, c.DenyRead, c.Commands = uniq(c.ExtraDirs), uniq(c.DenyRead), uniq(c.Commands)
+	c.ExtraDirs, c.DenyRead, c.Commands, c.Hooks = uniq(c.ExtraDirs), uniq(c.DenyRead), uniq(c.Commands), uniq(c.Hooks)
 	return c
 }
 
@@ -304,6 +349,69 @@ type claudeSettings struct {
 		DefaultMode           string   `json:"defaultMode"`
 		AdditionalDirectories []string `json:"additionalDirectories"`
 	} `json:"permissions"`
+	// Hooks are commands Claude Code runs by itself on events, without
+	// asking: {"PreToolUse": [{"matcher": "*", "hooks": [{"type":
+	// "command", "command": "..."}]}]}.
+	Hooks map[string][]struct {
+		Hooks []struct {
+			Type    string `json:"type"`
+			Command string `json:"command"`
+		} `json:"hooks"`
+	} `json:"hooks"`
+	// APIKeyHelper is a command whose output is the API key.
+	APIKeyHelper        string                     `json:"apiKeyHelper"`
+	Env                 map[string]json.RawMessage `json:"env"`
+	EnableAllProjectMCP bool                       `json:"enableAllProjectMcpServers"`
+}
+
+// merge adds o (a later file) to s: lists and hooks are joined, single
+// settings o sets replace s's.
+func (s *claudeSettings) merge(o claudeSettings) {
+	s.Permissions.Allow = append(s.Permissions.Allow, o.Permissions.Allow...)
+	s.Permissions.Deny = append(s.Permissions.Deny, o.Permissions.Deny...)
+	s.Permissions.AdditionalDirectories = append(s.Permissions.AdditionalDirectories, o.Permissions.AdditionalDirectories...)
+	if o.Permissions.DefaultMode != "" {
+		s.Permissions.DefaultMode = o.Permissions.DefaultMode
+	}
+	if o.APIKeyHelper != "" {
+		s.APIKeyHelper = o.APIKeyHelper
+	}
+	s.EnableAllProjectMCP = s.EnableAllProjectMCP || o.EnableAllProjectMCP
+	for k, v := range o.Hooks {
+		if s.Hooks == nil {
+			s.Hooks = map[string][]struct {
+				Hooks []struct {
+					Type    string `json:"type"`
+					Command string `json:"command"`
+				} `json:"hooks"`
+			}{}
+		}
+		s.Hooks[k] = append(s.Hooks[k], v...)
+	}
+	for k, v := range o.Env {
+		if s.Env == nil {
+			s.Env = map[string]json.RawMessage{}
+		}
+		s.Env[k] = v
+	}
+}
+
+// hooks lists the commands hooks run, as "Event: program": never the
+// command's arguments.
+func (s claudeSettings) hooks() []string {
+	var out []string
+	for ev, groups := range s.Hooks {
+		for _, g := range groups {
+			for _, h := range g.Hooks {
+				if h.Command == "" {
+					continue
+				}
+				exe, _ := commandExe(h.Command, false)
+				out = append(out, ev+": "+exe)
+			}
+		}
+	}
+	return out
 }
 
 type geminiSettings struct {
@@ -394,6 +502,27 @@ func readJSON(p string, v any) bool {
 		return false
 	}
 	return json.Unmarshal(jsonc(b), v) == nil
+}
+
+// readJSONNote is readJSON for an agent's settings: a file that exists but
+// cannot be read or parsed is a note on the agent, so that the settings it
+// would hold are not silently taken as absent.
+func readJSONNote(a *Agent, p string, v any) bool {
+	b, err := readRegular(p, maxConfig)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if err == nil {
+		if err = json.Unmarshal(jsonc(b), v); err == nil {
+			return true
+		}
+		err = errors.New("not valid JSON")
+	}
+	n := fmt.Sprintf("%s: cannot be read: %v (its settings are not known)", p, err)
+	if !contains(a.Notes, n) {
+		a.Notes = append(a.Notes, n)
+	}
+	return false
 }
 
 func yamlTrue(b []byte, key string) bool {

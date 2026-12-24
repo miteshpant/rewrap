@@ -57,15 +57,19 @@ operating system's layout (macOS, Linux and Windows).
 ## MCP configurations anywhere in the home
 
 Many MCP servers are configured per project, not in the agent's own folder:
-a repository's `.mcp.json` (Claude Code), `.cursor/mcp.json` or
-`.vscode/mcp.json`, or a tool's own `*-mcp.json`. Agentwatch looks through
-each home folder for them (up to 7 folders deep, skipping dependencies,
-caches and version-control folders, at most 300,000 files or 20 seconds per
-home) and:
+a repository's `.mcp.json` (Claude Code), `.cursor/mcp.json`,
+`.vscode/mcp.json` or `.vscode/settings.json`, `.gemini/settings.json`,
+`.codex/config.toml`, or a tool's own `*-mcp.json`. Agentwatch looks
+through each home folder for them (up to 12 folders deep, skipping
+dependencies, caches and version-control folders, at most 300,000 files or
+20 seconds per home; a note says when a limit was reached) and:
 
 - adds a project file to the agent it belongs to (a repository's
   `.mcp.json` to Claude Code), so that agent's policy applies to its
   servers;
+- reads a project's own Claude Code settings (`.claude/settings.json` and
+  `settings.local.json`): what they allow (bypass mode, any command) counts
+  in the agent's capabilities, and credentials in their `env` are reported;
 - lists every other one under **MCP configurations outside the known
   agents' folders**, with its servers, credentials written in plain text
   (by name only: an API token, a database URL with a password) and
@@ -149,13 +153,14 @@ checked by policy:
 | `extra_dirs` | folders it is given beyond its project: Claude Code's `additionalDirectories`, Codex's `writable_roots`, the folders an MCP file server is given |
 | `deny_read` | paths it is told not to read |
 | `commands` | commands it may run without asking (the command's name only) |
+| `hooks` | commands it runs by itself on events (Claude Code's `hooks`), as `Event: program` |
 
 Each agent's `why` list says how every value was decided. What is read:
 
 | Agent | Settings |
 | --- | --- |
-| Claude Code | `~/.claude/settings.json` and `settings.local.json` (`permissions.defaultMode`, `allow`, `deny`, `additionalDirectories`); the organization's managed settings, which can turn bypass mode off |
-| Codex | `~/.codex/config.toml` (`approval_policy`, `sandbox_mode`, `[sandbox_workspace_write]`) |
+| Claude Code | `~/.claude/settings.json` and `settings.local.json`, joined (`permissions.defaultMode`, `allow`, `deny`, `additionalDirectories`, `hooks`, `apiKeyHelper`, `env`), and projects' own `.claude/settings*.json` found by the sweep; the organization's managed settings, which can turn bypass mode off |
+| Codex | `~/.codex/config.toml` (`approval_policy`, `sandbox_mode`, `[sandbox_workspace_write]`, and the profile chosen with `profile`; another profile that acts without asking is named in `why`) |
 | Gemini CLI | `~/.gemini/settings.json` (sandbox, excluded and core tools) |
 | Cursor | `~/.cursor/cli-config.json` (`permissions`); the editor's auto-run setting is kept in its own database and shows as `unknown` |
 | VS Code with Copilot | `chat.tools.autoApprove` and `chat.tools.terminal.autoApprove` in settings |
@@ -208,7 +213,8 @@ with the reason.
 
 **Plain-text credentials:** a token, password or API key written out in an
 agent's configuration (an MCP server's `env` or `headers`, a URL with a
-password or `?token=`, Claude Code's `env` settings, Aider's `*-api-key`).
+password or a token in it, Claude Code's `env` settings and an
+`apiKeyHelper` that prints a key, Aider's `*-api-key`).
 References such as `${GITHUB_TOKEN}`, `env:NAME` or `op://` do not count.
 Only the file, the MCP server and the setting's name are reported, never the
 value.

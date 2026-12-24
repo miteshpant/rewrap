@@ -96,6 +96,9 @@ type Agent struct {
 	// claudeDir and codexHome are where a running agent was told to keep
 	// its settings (CLAUDE_CONFIG_DIR, CODEX_HOME), when not in the home.
 	claudeDir, codexHome string
+	// projectSettings are projects' own .claude/settings*.json files the
+	// sweep found.
+	projectSettings []string
 }
 
 // claudeDir is the folder Claude Code keeps its settings in.

@@ -329,13 +329,19 @@ func credentials(a *Agent, goos string) []Credential {
 	h := a.Home
 	switch a.Family {
 	case "claude-code":
-		for _, p := range []string{filepath.Join(h, ".claude", "settings.json"), filepath.Join(h, ".claude", "settings.local.json")} {
-			var s struct {
-				Env map[string]json.RawMessage `json:"env"`
-			}
+		files := append([]string{filepath.Join(claudeDir(a), "settings.json"), filepath.Join(claudeDir(a), "settings.local.json")}, a.projectSettings...)
+		for _, p := range files {
+			var s claudeSettings
 			if readJSON(p, &s) {
 				for _, k := range plaintextIn(s.Env) {
+					if looksSecret(k) {
+						k = redacted
+					}
 					out = append(out, Credential{Config: p, Key: k})
+				}
+				// apiKeyHelper prints the key: "echo sk-ant-..." holds it.
+				if _, words := commandExe(s.APIKeyHelper, false); looksSecret(s.APIKeyHelper) || plaintextAssign(words) || len(plaintextArgs(rawArgs(words))) > 0 {
+					out = append(out, Credential{Config: p, Key: "apiKeyHelper"})
 				}
 			}
 		}

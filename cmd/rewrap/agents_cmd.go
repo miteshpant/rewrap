@@ -199,7 +199,7 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 	tw.Flush()
 	for _, a := range r.Agents {
 		c := a.Capabilities
-		if len(a.MCPServers) == 0 && len(a.Notes) == 0 && !c.Bypass() && len(c.ExtraDirs)+len(c.DenyRead)+len(c.Commands)+len(a.Reach)+len(a.Credentials)+len(a.Violations)+len(a.Evidence) == 0 {
+		if len(a.MCPServers) == 0 && len(a.Notes) == 0 && !c.Bypass() && len(c.ExtraDirs)+len(c.DenyRead)+len(c.Commands)+len(c.Hooks)+len(a.Reach)+len(a.Credentials)+len(a.Violations)+len(a.Evidence) == 0 {
 			continue
 		}
 		fmt.Fprintf(w, "\n%s (%s):\n", a.Name, a.User)
@@ -217,6 +217,9 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 		}
 		if len(c.Commands) > 0 {
 			fmt.Fprintf(w, "  Runs without asking: %s\n", strings.Join(c.Commands, ", "))
+		}
+		if len(c.Hooks) > 0 {
+			fmt.Fprintf(w, "  Hooks it runs by itself: %s\n", strings.Join(c.Hooks, ", "))
 		}
 		for _, s := range a.MCPServers {
 			target := s.Command
