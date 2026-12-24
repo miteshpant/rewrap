@@ -42,7 +42,12 @@ These are not defended, or only partly:
   toolchains and package caches inside them are put back, read-only use
   expected). Files outside those folders stay readable. On macOS and
   Windows a model's tests do not run unless you pass
-  `--allow-unsandboxed`; run it in a container instead.
+  `--allow-unsandboxed`; run it in a container instead. Some Linux systems
+  forbid the user namespaces it needs: Ubuntu 24.04 by default
+  (`kernel.apparmor_restrict_unprivileged_userns=1`), and GitHub's hosted
+  Ubuntu runners. There a model's changes come back UNVERIFIED; allow
+  unprivileged user namespaces, or run it in a container or VM with
+  `--allow-unsandboxed`.
 - **The build runs outside the sandbox.** `go build` and `go vet` run the
   compiler, not the model's code, offline.
 - **Passing tests are only as good as your tests.** Coverage is measured

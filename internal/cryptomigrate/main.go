@@ -121,7 +121,10 @@ func solveAgent(ctx context.Context, work string, m migrateagent.Model) error {
 	if err != nil {
 		return err
 	}
-	for _, r := range migrateagent.Run(ctx, work, tasks, migrateagent.Options{Model: m}) {
+	// The harness already runs the hidden tests without a sandbox, so the
+	// agent's own checks run where no sandbox exists too; run the benchmark
+	// where you would run the model's code.
+	for _, r := range migrateagent.Run(ctx, work, tasks, migrateagent.Options{Model: m, AllowUnsandboxed: true}) {
 		if r.Status == migrateagent.Fixed {
 			if err := os.WriteFile(filepath.Join(work, filepath.FromSlash(r.Path)), r.After, 0o644); err != nil {
 				return err

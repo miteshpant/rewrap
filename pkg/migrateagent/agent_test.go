@@ -68,7 +68,11 @@ func runOne(t *testing.T, dir string, m Model) Result {
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("tasks: %v %+v", err, tasks)
 	}
-	o := Options{Attempts: 3}
+	// The scripted models here are this package's own test code: their
+	// tests run even where no sandbox exists (CI runners that forbid user
+	// namespaces). TestGateModelTestsSandboxed and
+	// TestUnverifiedWithoutTests cover the sandbox itself.
+	o := Options{Attempts: 3, AllowUnsandboxed: true}
 	if m != nil {
 		o.Model = m
 	}

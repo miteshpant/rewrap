@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/format"
 	"os"
 	"path/filepath"
 	"strings"
@@ -210,6 +211,7 @@ func configTasks() []spec {
 		if c.list[0] == '\n' {
 			sol = strings.Replace(src, "[]tls.CurveID{\n\t\ttls.X25519,", "[]tls.CurveID{\n\t\ttls.X25519MLKEM768, tls.X25519,", 1)
 		}
+		src, sol = gofmtSource(src), gofmtSource(sol) // as a Go project keeps them
 		gomod := "module example.com/tlsapp\n\ngo 1.24\n"
 		s = append(s, spec{
 			task: Task{ID: n("go", i+1), Type: "config", Platform: "go", Title: "Go crypto/tls: " + c.title, Finding: Finding{Path: "main.go"},
@@ -938,4 +940,14 @@ func generate(dir string) (int, error) {
 		}
 	}
 	return len(all), nil
+}
+
+// gofmtSource formats generated Go source; it panics on source that does
+// not parse, a generator bug.
+func gofmtSource(src string) string {
+	b, err := format.Source([]byte(src))
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
 }

@@ -129,13 +129,18 @@ func (m logMatcher) match(p, cwd string) (string, string) {
 // realPath resolves the links in p, or in its folder when p itself does
 // not exist (an agent may have written or removed it).
 func realPath(p string) string {
-	if real, err := filepath.EvalSymlinks(p); err == nil {
-		return real
+	real := p
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		real = r
+	} else if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+		real = filepath.Join(dir, filepath.Base(p))
 	}
-	if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
-		return filepath.Join(dir, filepath.Base(p))
+	// macOS's own links (/var, /tmp and /etc into /private) name the same
+	// file: they are not an agent's way round a rule.
+	if after, ok := strings.CutPrefix(real, "/private"); ok && after == p {
+		return p
 	}
-	return p
+	return real
 }
 
 // classify decides what an absolute, clean path an agent used is.
