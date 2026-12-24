@@ -75,3 +75,63 @@ func TestRulesLeaveOtherFilesAlone(t *testing.T) {
 		}
 	}
 }
+
+// A list in quotes gets the new group inside the quotes: outside them the
+// server would refuse the setting.
+func TestRulesQuotedLists(t *testing.T) {
+	for _, c := range []struct{ path, before, want string }{
+		{"nginx.conf", "server {\n  ssl_ecdh_curve \"prime256v1:secp384r1\";\n}\n", `ssl_ecdh_curve "X25519MLKEM768:prime256v1:secp384r1";`},
+		{"nginx.conf", "server {\n  ssl_ecdh_curve 'X25519:prime256v1';\n}\n", `ssl_ecdh_curve 'X25519MLKEM768:X25519:prime256v1';`},
+		{"sshd_config", "KexAlgorithms \"curve25519-sha256,ecdh-sha2-nistp256\"\n", `KexAlgorithms "mlkem768x25519-sha256,curve25519-sha256,ecdh-sha2-nistp256"`},
+		{"haproxy.cfg", "global\n  ssl-default-bind-curves 'X25519:P-256'\n", `ssl-default-bind-curves 'X25519MLKEM768:X25519:P-256'`},
+		{"Caddyfile", "x {\n tls {\n  curves \"x25519\" secp256r1\n }\n}\n", `curves x25519mlkem768 "x25519" secp256r1`},
+	} {
+		e, err := Rules(c.path, []byte(c.before))
+		if err != nil {
+			t.Errorf("%s: %v", c.before, err)
+			continue
+		}
+		if !strings.Contains(string(e.After), c.want) {
+			t.Errorf("%s:\n%s\nwant %s", c.path, e.After, c.want)
+		}
+	}
+}
+
+// Bouncy Castle's -jdk15to18 artifacts are found and raised (1.79 is
+// published under that name too), and modules are raised to the newest
+// version the file already has, so they do not end up mixed.
+func TestRulesBouncyCastleVariants(t *testing.T) {
+	for _, c := range []struct {
+		path, before string
+		want, not    []string
+	}{
+		{"build.gradle", "dependencies {\n  implementation 'org.bouncycastle:bcprov-jdk15to18:1.70'\n}\n",
+			[]string{"org.bouncycastle:bcprov-jdk15to18:1.79"}, nil},
+		{"pom.xml", "<project><dependencies><dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk15to18</artifactId><version>1.68</version></dependency></dependencies></project>\n",
+			[]string{"<artifactId>bcprov-jdk15to18</artifactId><version>1.79</version>"}, nil},
+		{"build.gradle", "dependencies {\n  implementation 'org.bouncycastle:bcprov-jdk18on:1.78'\n  implementation 'org.bouncycastle:bcpkix-jdk18on:1.80'\n}\n",
+			[]string{"bcprov-jdk18on:1.80", "bcpkix-jdk18on:1.80"}, []string{"1.79", "1.78"}},
+		{"pom.xml", "<project><dependencies><dependency><artifactId>bcprov-jdk18on</artifactId><version>1.80</version></dependency><dependency><artifactId>bcpkix-jdk15on</artifactId><version>1.70</version></dependency></dependencies></project>\n",
+			[]string{"<artifactId>bcpkix-jdk18on</artifactId><version>1.80</version>"}, []string{"1.79", "1.70"}},
+	} {
+		if f := scan.Detect(c.path, []byte(c.before), scan.Options{}); f == nil {
+			t.Errorf("%s: not detected:\n%s", c.path, c.before)
+			continue
+		}
+		e, err := Rules(c.path, []byte(c.before))
+		if err != nil {
+			t.Errorf("%s: %v", c.before, err)
+			continue
+		}
+		for _, w := range c.want {
+			if !strings.Contains(string(e.After), w) {
+				t.Errorf("%s: lacks %q:\n%s", c.path, w, e.After)
+			}
+		}
+		for _, n := range c.not {
+			if strings.Contains(string(e.After), n) {
+				t.Errorf("%s: still has %q:\n%s", c.path, n, e.After)
+			}
+		}
+	}
+}

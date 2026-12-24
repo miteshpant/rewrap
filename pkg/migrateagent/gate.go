@@ -103,6 +103,7 @@ func Gate(ctx context.Context, root string, c Change, noBuild bool) []Check {
 		if strings.HasSuffix(t.Path, ".go") {
 			add("hybrid secrets", goHybridSecrets(c.After), "every key-exchange secret is used, and a hybrid derives its key from both")
 		}
+		add("no weakening", noWeakening(t.Path, c.Before, c.After), "no TLS verification switched off, fixed nonce or IV, ECB, hard-coded key or predictable random added")
 	}
 
 	switch {
@@ -172,6 +173,9 @@ func newFilesOK(root, changed string, files map[string][]byte) error {
 			return fmt.Errorf("%s: only a new _test.go next to %s may be added", p, changed)
 		case !isTestFile(p):
 			return fmt.Errorf("%s: only new test files may be added", p)
+		}
+		if err := SafeParents(root, p); err != nil {
+			return err
 		}
 		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p))); err == nil {
 			return fmt.Errorf("%s exists: existing tests are never changed", p)

@@ -99,7 +99,8 @@ func Rules(path string, data []byte) (*Edit, error) {
 			notes = append(notes, fmt.Sprintf("line %d: %s added first", s.Line, pq))
 		default:
 			value := src[s.Start:s.End]
-			reps = append(reps, replacement{s.Start, s.Start, pq + separator(s.Platform, value)})
+			at := s.Start + quotedList(value)
+			reps = append(reps, replacement{at, at, pq + separator(s.Platform, value)})
 			notes = append(notes, fmt.Sprintf("line %d: %s added first, %s kept as the fallback", s.Line, pq, strings.Join(s.Groups, ", ")))
 		}
 		rule = "kex-config:" + s.Platform
@@ -190,6 +191,21 @@ func goCurvePreferences(src string) ([]replacement, []string) {
 		notes = append(notes, fmt.Sprintf("line %d: tls.X25519MLKEM768 added first to CurvePreferences (needs Go 1.24 or later)", 1+strings.Count(src[:m[0]], "\n")))
 	}
 	return reps, notes
+}
+
+// quotedList returns where the list starts inside a value that is one
+// quoted string ("X25519:prime256v1"), so the new group goes inside the
+// quotes; 0 otherwise.
+func quotedList(value string) int {
+	t := strings.TrimSpace(value)
+	lead := strings.Index(value, t)
+	if len(t) < 2 || (t[0] != '"' && t[0] != '\'') {
+		return 0
+	}
+	if strings.IndexByte(t[1:], t[0]) != len(t)-2 {
+		return 0 // separate quoted items (Caddy), or no closing quote
+	}
+	return lead + 1
 }
 
 func lineBounds(src string, at int) (int, int) {

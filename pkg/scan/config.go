@@ -293,9 +293,9 @@ var (
 	reMLKEMOff  = regexp.MustCompile(`(?m)^[ \t]*(?:godebug[ \t(]+)?[^/\n]*\btlsmlkem=0\b`)
 	reMLKEMOn   = regexp.MustCompile(`(?m)^[ \t]*(?:godebug[ \t(]+)?[^/\n]*\btlsmlkem=1\b`)
 	reToolchain = regexp.MustCompile(`(?m)^toolchain[ \t]+go(\d+\.\d+)`)
-	reMavenBC   = regexp.MustCompile(`(?s)<artifactId>\s*(bc(?:prov|pkix|util|tls)-jdk1[58]on)\s*</artifactId>\s*<version>\s*([^<\s]+)\s*</version>`)
+	reMavenBC   = regexp.MustCompile(`(?s)<artifactId>\s*(bc(?:prov|pkix|util|tls)-(?:jdk1[58]on|jdk15to18))\s*</artifactId>\s*<version>\s*([^<\s]+)\s*</version>`)
 	reMavenProp = regexp.MustCompile(`^\$\{([^}]+)\}$`)
-	reGradleBC  = regexp.MustCompile(`org\.bouncycastle:(bc(?:prov|pkix|util|tls)-jdk1[58]on):([0-9][^'"\s)]*)`)
+	reGradleBC  = regexp.MustCompile(`org\.bouncycastle:(bc(?:prov|pkix|util|tls)-(?:jdk1[58]on|jdk15to18)):([0-9][^'"\s)]*)`)
 )
 
 // atLeastVersion reports whether version a is at least b (numeric parts).
@@ -438,11 +438,36 @@ type VersionPin struct {
 	Line       int
 	What       string // "go" or a Bouncy Castle artifact
 	Version    string
-	Want       string // the first version with post-quantum support
+	Want       string // the first version with post-quantum support, or a newer one the file already uses for a sibling module
 	Start, End int    // the version's byte range in the file
 	// NoRule: the requirement is a range or an upper bound the fixer does
 	// not rewrite; a person (or the agent's model) does.
 	NoRule bool
+}
+
+// bcVersions lists every literal Bouncy Castle version in a Maven or
+// Gradle file, old or new.
+func bcVersions(base, src string) []string {
+	var out []string
+	switch {
+	case base == "pom.xml" || strings.HasSuffix(base, ".pom"):
+		for _, m := range reMavenBC.FindAllStringSubmatch(src, -1) {
+			v := m[2]
+			if p := reMavenProp.FindStringSubmatch(v); p != nil {
+				pm := regexp.MustCompile(`<` + regexp.QuoteMeta(p[1]) + `>\s*([^<\s]+)\s*</` + regexp.QuoteMeta(p[1]) + `>`).FindStringSubmatch(src)
+				if pm == nil {
+					continue
+				}
+				v = pm[1]
+			}
+			out = append(out, v)
+		}
+	case base == "build.gradle" || base == "build.gradle.kts" || base == "libs.versions.toml":
+		for _, m := range reGradleBC.FindAllStringSubmatch(src, -1) {
+			out = append(out, m[2])
+		}
+	}
+	return out
 }
 
 // OldVersions returns the versions in a go.mod, pom.xml, build.gradle(.kts)
@@ -487,6 +512,20 @@ func OldVersions(name string, data []byte) []VersionPin {
 		}
 	default:
 		out = moreOldVersions(name, src)
+	}
+	// Bouncy Castle's modules must share one version: when the file
+	// already has a newer one, the old ones are raised to it, not to the
+	// minimum, so they do not end up mixed.
+	want := minBouncyCastle
+	for _, v := range bcVersions(base, src) {
+		if atLeastVersion(v, want) {
+			want = v
+		}
+	}
+	for i := range out {
+		if strings.HasPrefix(out[i].What, "bc") && out[i].Want == minBouncyCastle {
+			out[i].Want = want
+		}
 	}
 	// A property used by several artifacts is one place to change.
 	seen := map[int]bool{}

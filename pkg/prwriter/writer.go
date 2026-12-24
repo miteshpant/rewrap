@@ -10,6 +10,7 @@ package prwriter
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -53,16 +54,38 @@ func (g git) run(ctx context.Context, args ...string) (string, error) {
 	return strings.TrimSpace(string(b)), err
 }
 
+// raw runs git with the repository's hooks switched off (they are code
+// from the repository, which may come from anyone who can open a pull
+// request) and without Rewrap's own secrets in its environment: the forge
+// token and the model key are not git's to see. Your own git setup
+// (credential helpers, SSH agent, signing) is kept.
 func (g git) raw(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)...)
 	cmd.Dir = g.dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = append(gitEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("git %s: %s", args[0], strings.TrimSpace(errb.String()))
 	}
 	return out.Bytes(), nil
+}
+
+// gitEnv drops Rewrap's own settings and secrets (REWRAP_…, such as
+// REWRAP_GITHUB_TOKEN and REWRAP_MODEL_API_KEY), and git variables that
+// would point git at another repository than the one it runs in.
+func gitEnv(env []string) []string {
+	var out []string
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		switch u := strings.ToUpper(k); {
+		case strings.HasPrefix(u, "REWRAP_"),
+			u == "GIT_DIR", u == "GIT_WORK_TREE", u == "GIT_INDEX_FILE", u == "GIT_OBJECT_DIRECTORY", u == "GIT_COMMON_DIR":
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 // RemoteURL returns a remote's URL, for FromRemote.
@@ -170,47 +193,78 @@ func open(ctx context.Context, g git, o Options, base string, inRepo func(string
 	}
 	fail := func(err error) Opened { op.Error = err.Error(); return op }
 
-	exists, err := g.run(ctx, "ls-remote", "--heads", o.Remote, "refs/heads/"+op.Branch)
+	// The change is always made and committed first, so a branch that
+	// already has the predictable name can be compared with it.
+	tmp, err := os.MkdirTemp("", "rewrap-pr-")
 	if err != nil {
 		return fail(err)
 	}
-	if exists == "" {
-		tmp, err := os.MkdirTemp("", "rewrap-pr-")
+	defer os.RemoveAll(tmp)
+	wt := filepath.Join(tmp, "wt")
+	if _, err := g.run(ctx, "worktree", "add", "--detach", wt, base); err != nil {
+		return fail(err)
+	}
+	defer g.run(context.Background(), "worktree", "remove", "--force", wt)
+	w := git{wt}
+	var paths []string
+	for _, r := range rs {
+		p := inRepo(r.Path)
+		if err := writeFile(wt, p, r.After, false); err != nil {
+			return fail(err)
+		}
+		paths = append(paths, p)
+		for np, b := range r.NewFiles {
+			if err := writeFile(wt, inRepo(np), b, true); err != nil {
+				return fail(err)
+			}
+			paths = append(paths, inRepo(np))
+		}
+	}
+	if _, err := w.run(ctx, append([]string{"add", "--"}, paths...)...); err != nil {
+		return fail(err)
+	}
+	args := []string{}
+	if name, _ := w.run(ctx, "config", "user.email"); name == "" {
+		args = append(args, "-c", "user.name=Rewrap", "-c", "user.email=rewrap@localhost.invalid")
+	}
+	args = append(args, "commit", "-q", "-m", commitMessage(rs))
+	if _, err := w.run(ctx, args...); err != nil {
+		return fail(err)
+	}
+	tree, err := w.run(ctx, "rev-parse", "HEAD^{tree}")
+	if err != nil {
+		return fail(err)
+	}
+
+	push := true
+	for try := 0; ; try++ {
+		exists, err := g.run(ctx, "ls-remote", "--heads", o.Remote, "refs/heads/"+op.Branch)
 		if err != nil {
 			return fail(err)
 		}
-		defer os.RemoveAll(tmp)
-		wt := filepath.Join(tmp, "wt")
-		if _, err := g.run(ctx, "worktree", "add", "--detach", wt, base); err != nil {
+		if exists == "" {
+			break
+		}
+		// The name is predictable: anyone who can push could have made
+		// it first with other content. It is used only if it holds
+		// exactly this change, as one commit on the base; otherwise the
+		// change goes to a new branch with a random suffix.
+		if same, err := sameChange(ctx, w, o.Remote, op.Branch, base, tree); err != nil {
+			return fail(err)
+		} else if same {
+			push = false
+			break
+		}
+		if try == 3 {
+			return fail(fmt.Errorf("branches named %s already exist with other content", op.Branch))
+		}
+		suffix := make([]byte, 4)
+		if _, err := rand.Read(suffix); err != nil {
 			return fail(err)
 		}
-		defer g.run(context.Background(), "worktree", "remove", "--force", wt)
-		w := git{wt}
-		var paths []string
-		for _, r := range rs {
-			p := inRepo(r.Path)
-			if err := writeFile(wt, p, r.After, false); err != nil {
-				return fail(err)
-			}
-			paths = append(paths, p)
-			for np, b := range r.NewFiles {
-				if err := writeFile(wt, inRepo(np), b, true); err != nil {
-					return fail(err)
-				}
-				paths = append(paths, inRepo(np))
-			}
-		}
-		if _, err := w.run(ctx, append([]string{"add", "--"}, paths...)...); err != nil {
-			return fail(err)
-		}
-		args := []string{}
-		if name, _ := w.run(ctx, "config", "user.email"); name == "" {
-			args = append(args, "-c", "user.name=Rewrap", "-c", "user.email=rewrap@localhost.invalid")
-		}
-		args = append(args, "commit", "-q", "-m", commitMessage(rs))
-		if _, err := w.run(ctx, args...); err != nil {
-			return fail(err)
-		}
+		op.Branch = trimSuffixed(op.Branch) + "-" + hex.EncodeToString(suffix)
+	}
+	if push {
 		// A new branch only: no force, and the refspec names it in full.
 		if _, err := w.run(ctx, "push", "-q", o.Remote, "HEAD:refs/heads/"+op.Branch); err != nil {
 			return fail(err)
@@ -222,6 +276,32 @@ func open(ctx context.Context, g git, o Options, base string, inRepo func(string
 	}
 	op.URL, op.Existed = url, existed
 	return op
+}
+
+// sameChange: the remote branch is one commit on base whose tree is tree.
+func sameChange(ctx context.Context, w git, remote, branch, base, tree string) (bool, error) {
+	if _, err := w.run(ctx, "fetch", "-q", "--no-tags", remote, "refs/heads/"+branch); err != nil {
+		return false, err
+	}
+	line, err := w.run(ctx, "rev-list", "--parents", "-n", "1", "FETCH_HEAD")
+	if err != nil {
+		return false, err
+	}
+	f := strings.Fields(line)
+	if len(f) != 2 || f[1] != base {
+		return false, nil
+	}
+	got, err := w.run(ctx, "rev-parse", "FETCH_HEAD^{tree}")
+	return err == nil && got == tree, err
+}
+
+// trimSuffixed removes a random suffix added by an earlier try.
+func trimSuffixed(b string) string {
+	const n = len("rewrap/pq-fix-") + 12
+	if len(b) > n {
+		return b[:n]
+	}
+	return b
 }
 
 func writeFile(wt, rel string, b []byte, mustBeNew bool) error {
@@ -250,7 +330,7 @@ func writeFile(wt, rel string, b []byte, mustBeNew bool) error {
 
 func title(rs []migrateagent.Result) string {
 	if len(rs) == 1 {
-		return "Post-quantum: " + path.Base(rs[0].Path) + " (" + strings.ToLower(rs[0].Format) + ")"
+		return oneLine("Post-quantum: " + path.Base(rs[0].Path) + " (" + strings.ToLower(rs[0].Format) + ")")
 	}
 	return fmt.Sprintf("Post-quantum: %d fixes from rewrap fix", len(rs))
 }
@@ -259,7 +339,7 @@ func commitMessage(rs []migrateagent.Result) string {
 	var b strings.Builder
 	b.WriteString(title(rs) + "\n\n")
 	for _, r := range rs {
-		fmt.Fprintf(&b, "- %s: %s (by %s)\n", r.Path, firstLine(r.Detail), r.By)
+		fmt.Fprintf(&b, "- %s: %s (by %s)\n", oneLine(r.Path), oneLine(firstLine(r.Detail)), oneLine(r.By))
 	}
 	b.WriteString("\nMade and checked by rewrap fix; review before merging.\n")
 	return b.String()
@@ -279,13 +359,19 @@ func Body(rs []migrateagent.Result, inRepo func(string) string, owners []string)
 	fmt.Fprintf(&b, "Rewrap found quantum-vulnerable cryptography and `rewrap fix` made the change%s below. ", plural(len(rs)))
 	b.WriteString("Each one passed Rewrap's checks before this request was opened. **Rewrap never merges: review and merge it yourself.**\n\n")
 	if len(owners) > 0 {
-		fmt.Fprintf(&b, "Owners (CODEOWNERS): %s\n\n", strings.Join(owners, ", "))
+		var own []string
+		for _, o := range owners {
+			own = append(own, mdOwner(o))
+		}
+		fmt.Fprintf(&b, "Owners (CODEOWNERS): %s\n\n", strings.Join(own, ", "))
 	}
 	model := false
 	for _, r := range rs {
-		fmt.Fprintf(&b, "### `%s`\n\n", inRepo(r.Path))
-		fmt.Fprintf(&b, "- **Finding** (%s, risk %s): %s\n", r.Format, r.Risk, r.Detail)
-		fmt.Fprintf(&b, "- **Fixed by:** %s", r.By)
+		// Text from the repository or a model is escaped: it cannot fake
+		// a check, a heading or a link.
+		fmt.Fprintf(&b, "### %s\n\n", mdCode(inRepo(r.Path)))
+		fmt.Fprintf(&b, "- **Finding** (%s, risk %s): %s\n", mdText(r.Format), mdText(r.Risk), mdText(r.Detail))
+		fmt.Fprintf(&b, "- **Fixed by:** %s", mdText(r.By))
 		if strings.HasPrefix(r.By, "model:") {
 			model = true
 			fmt.Fprintf(&b, " (%d attempt%s", r.Attempts, plural(r.Attempts))
@@ -296,15 +382,15 @@ func Body(rs []migrateagent.Result, inRepo func(string) string, owners []string)
 		}
 		b.WriteString("\n")
 		if r.Explanation != "" {
-			fmt.Fprintf(&b, "- **Why:** %s\n", strings.ReplaceAll(r.Explanation, "\n", " "))
+			fmt.Fprintf(&b, "- **Why:** %s\n", mdText(r.Explanation))
 		}
 		for _, t := range r.NewTests {
-			fmt.Fprintf(&b, "- **New test:** `%s`\n", inRepo(t))
+			fmt.Fprintf(&b, "- **New test:** %s\n", mdCode(inRepo(t)))
 		}
 		b.WriteString("\n| Check | Result | Detail |\n|---|---|---|\n")
 		var skipped []string
 		for _, c := range r.Checks {
-			fmt.Fprintf(&b, "| %s | %s | %s |\n", c.Name, c.Status, strings.ReplaceAll(c.Detail, "|", "\\|"))
+			fmt.Fprintf(&b, "| %s | %s | %s |\n", mdText(c.Name), mdText(c.Status), mdText(c.Detail))
 			if c.Status == migrateagent.Skipped {
 				skipped = append(skipped, c.Name)
 			}

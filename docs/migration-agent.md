@@ -39,6 +39,7 @@ rewrap fix --patch fix.diff ./my-service   # save them as one diff
    | re-scan | all | Rewrap still reports the finding (a crypto function kept behind a variable counts), or the changed file or a new test has a finding |
    | post-quantum replacement | source code | a classical key exchange or signature was removed and no ML-KEM or ML-DSA replaces it (a hash of the public key, an HMAC, plain text) |
    | hybrid secrets | Go | a secret from `ECDH`, `Encapsulate` or `Decapsulate` is discarded or never used, or a hybrid never combines the two secrets into one key |
+   | no weakening | source code | the change adds TLS verification switched off (`InsecureSkipVerify`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED`, `rejectUnauthorized: false`), a fixed nonce or IV, ECB mode, a hard-coded key or predictable random numbers that the original did not have; a `rewrap:ignore` comment does not hide it |
    | new tests | when the change adds tests | a new test could switch others off: `TestMain`, `init`, build tags, `os.Exit`, skips; `conftest.py`, pytest hooks, patching `unittest`; `.only`, `.skip`, `process.exit`; `@Disabled`, `System.exit` |
    | size | all | more than 300 lines change, new tests included |
    | tests untouched | all | an existing test would change |
@@ -95,7 +96,13 @@ rewrap fix --runbook pq-runbook.md ./data
   with shorter lifetimes.
 - **It changes nothing and holds no key material.** Key paths are
   placeholders; the commands run as written once you fill them in, which
-  a test proves on the demo data.
+  a test proves on the demo data. Every command and flag is checked
+  against the real program in a test.
+- **It names the program you have.** A runbook from the all-in-one
+  `rewrap` uses `rewrap` in every command. One from `rewrap-remediator`
+  uses `rewrap-remediator`, and `rewrap-scanner` to scan.
+- **File names are shown as written.** A name with backticks, new lines
+  or Markdown cannot add text or commands to the runbook.
 
 ## Pull requests
 
@@ -119,11 +126,17 @@ requests (GitLab):
   the request. The output says which file and why.
 - **Only new `rewrap/pq-fix-…` branches are pushed, never forced.** The
   branch name comes from the change. Running it again finds the open
-  request instead of opening a second one.
+  request instead of opening a second one. A branch with that name is
+  reused only if it holds exactly this change, as one commit on the base
+  branch. If someone else made it first with other content, Rewrap leaves
+  it alone and pushes to a new branch with a random suffix.
 - **What the description says.** For each finding: what fixed it and why,
   and every gate check with its result. A check that was skipped is called
   out to verify by hand. Changes made by a model carry a warning about
-  existing data in the old format.
+  existing data in the old format. Text written by the model or taken from the
+  repository (the explanation, file names, finding details) is shown as
+  plain text: it cannot add links, images, HTML, table rows or
+  @-mentions that notify people.
 - **Never merges.** Rewrap does not merge, approve or change branch
   protection. The code has no call that could.
 - **The token.** It is read from `REWRAP_GITHUB_TOKEN` or
@@ -131,6 +144,10 @@ requests (GitLab):
   over https, with no redirects followed, and is removed from errors. It
   needs permission to open requests and nothing more. The push itself uses
   your own git credentials.
+- **No repository hooks.** git runs with the repository's hooks switched
+  off, and without Rewrap's own `REWRAP_…` variables (the forge token and
+  the model key) in its environment. Your git settings, credential helpers
+  and SSH agent are used as before.
 - **The forge.** It is worked out from the remote: github.com, gitlab.com,
   or `--forge github|gitlab --forge-api URL` for GitHub Enterprise and
   self-hosted GitLab.
@@ -168,11 +185,17 @@ The same settings can be set as environment variables: `REWRAP_MODEL`,
 - **Not sent: secrets.** Before anything leaves, these are replaced with
   placeholders (`REWRAP_REDACTED_1`):
   - private keys (PEM, OpenSSH, PGP);
-  - API tokens (AWS, GitHub, GitLab, Slack, Google, OpenAI and others);
+  - API tokens (AWS, GitHub, GitLab, Slack, Google, OpenAI, Stripe,
+    SendGrid, Twilio and others) and webhook URLs (Slack, Discord, Teams);
   - JWTs;
-  - passwords in URLs;
-  - values of settings named like secrets;
-  - long hex or base64 literals.
+  - passwords in URLs and connection strings, even short ones;
+  - values of settings named like secrets, including Azure `AccountKey=`;
+  - string values of variables whose name ends in "key" (`signingKey`,
+    `HMAC_KEY`), unless the value is an algorithm name, a path or an
+    environment variable name;
+  - byte arrays of 16 bytes or more (`{0x8f, 0x1a, …}`, `b"\x8f…"`);
+  - base64 key bodies without their PEM header, padded base64 literals,
+    and long hex or base64 literals.
 
   The secrets are put back in the answer. If an answer changes, drops or
   invents a placeholder, it is refused, and a person makes that change.

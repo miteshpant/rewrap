@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -155,11 +156,41 @@ func Run(ctx context.Context, root string, tasks []Task, o Options) []Result {
 	return out
 }
 
-// safeFile reads a regular file under root, refusing symlinks and paths
-// that leave it.
+// SafeParents refuses a path under root that could lead outside it: an
+// absolute path, "..", or a folder on the way that is a symbolic link or
+// not a folder. Folders that do not exist yet are fine (nothing creates
+// them). The file itself is not checked: callers check it.
+func SafeParents(root, rel string) error {
+	slash := filepath.ToSlash(rel)
+	if filepath.IsAbs(rel) || strings.HasPrefix(slash, "/") || strings.Contains("/"+slash+"/", "/../") {
+		return fmt.Errorf("%s: outside the repository", rel)
+	}
+	parts := strings.Split(path.Clean(slash), "/")
+	cur := root
+	for _, part := range parts[:len(parts)-1] {
+		if part == "." || part == "" {
+			continue
+		}
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if fi.Mode()&fs.ModeSymlink != 0 || !fi.IsDir() {
+			return fmt.Errorf("%s: %s is a link or not a folder (links are not followed)", rel, filepath.ToSlash(strings.TrimPrefix(cur, root+string(filepath.Separator))))
+		}
+	}
+	return nil
+}
+
+// safeFile reads a regular file under root, refusing symlinks (the file's
+// or a folder's on the way) and paths that leave it.
 func safeFile(root, rel string) (string, []byte, error) {
-	if filepath.IsAbs(rel) || strings.Contains("/"+filepath.ToSlash(rel)+"/", "/../") {
-		return "", nil, fmt.Errorf("%s: outside the repository", rel)
+	if err := SafeParents(root, rel); err != nil {
+		return "", nil, err
 	}
 	p := filepath.Join(root, filepath.FromSlash(rel))
 	fi, err := os.Lstat(p)
@@ -249,7 +280,7 @@ func modelLoop(ctx context.Context, root string, t Task, before []byte, o Option
 				after := []byte(restored)
 				checks := Gate(ctx, root, Change{Task: t, Before: before, After: after, NewFiles: newFiles, FromModel: true, AllowUnsandboxed: o.AllowUnsandboxed}, o.NoBuild)
 				if problems = failures(checks); len(problems) == 0 {
-					r.Status, r.Explanation, r.Checks, r.After = Fixed, explanation, checks, after
+					r.Status, r.Explanation, r.Checks, r.After = Fixed, PlainText(explanation), checks, after
 					if !behaviourProved(checks) {
 						r.Status = Unverified
 					}
