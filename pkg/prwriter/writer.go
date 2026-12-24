@@ -330,7 +330,7 @@ func writeFile(wt, rel string, b []byte, mustBeNew bool) error {
 
 func title(rs []migrateagent.Result) string {
 	if len(rs) == 1 {
-		return "Post-quantum: " + path.Base(rs[0].Path) + " (" + strings.ToLower(rs[0].Format) + ")"
+		return oneLine("Post-quantum: " + path.Base(rs[0].Path) + " (" + strings.ToLower(rs[0].Format) + ")")
 	}
 	return fmt.Sprintf("Post-quantum: %d fixes from rewrap fix", len(rs))
 }
@@ -339,7 +339,7 @@ func commitMessage(rs []migrateagent.Result) string {
 	var b strings.Builder
 	b.WriteString(title(rs) + "\n\n")
 	for _, r := range rs {
-		fmt.Fprintf(&b, "- %s: %s (by %s)\n", r.Path, firstLine(r.Detail), r.By)
+		fmt.Fprintf(&b, "- %s: %s (by %s)\n", oneLine(r.Path), oneLine(firstLine(r.Detail)), oneLine(r.By))
 	}
 	b.WriteString("\nMade and checked by rewrap fix; review before merging.\n")
 	return b.String()
@@ -359,13 +359,19 @@ func Body(rs []migrateagent.Result, inRepo func(string) string, owners []string)
 	fmt.Fprintf(&b, "Rewrap found quantum-vulnerable cryptography and `rewrap fix` made the change%s below. ", plural(len(rs)))
 	b.WriteString("Each one passed Rewrap's checks before this request was opened. **Rewrap never merges: review and merge it yourself.**\n\n")
 	if len(owners) > 0 {
-		fmt.Fprintf(&b, "Owners (CODEOWNERS): %s\n\n", strings.Join(owners, ", "))
+		var own []string
+		for _, o := range owners {
+			own = append(own, mdOwner(o))
+		}
+		fmt.Fprintf(&b, "Owners (CODEOWNERS): %s\n\n", strings.Join(own, ", "))
 	}
 	model := false
 	for _, r := range rs {
-		fmt.Fprintf(&b, "### `%s`\n\n", inRepo(r.Path))
-		fmt.Fprintf(&b, "- **Finding** (%s, risk %s): %s\n", r.Format, r.Risk, r.Detail)
-		fmt.Fprintf(&b, "- **Fixed by:** %s", r.By)
+		// Text from the repository or a model is escaped: it cannot fake
+		// a check, a heading or a link.
+		fmt.Fprintf(&b, "### %s\n\n", mdCode(inRepo(r.Path)))
+		fmt.Fprintf(&b, "- **Finding** (%s, risk %s): %s\n", mdText(r.Format), mdText(r.Risk), mdText(r.Detail))
+		fmt.Fprintf(&b, "- **Fixed by:** %s", mdText(r.By))
 		if strings.HasPrefix(r.By, "model:") {
 			model = true
 			fmt.Fprintf(&b, " (%d attempt%s", r.Attempts, plural(r.Attempts))
@@ -376,15 +382,15 @@ func Body(rs []migrateagent.Result, inRepo func(string) string, owners []string)
 		}
 		b.WriteString("\n")
 		if r.Explanation != "" {
-			fmt.Fprintf(&b, "- **Why:** %s\n", strings.ReplaceAll(r.Explanation, "\n", " "))
+			fmt.Fprintf(&b, "- **Why:** %s\n", mdText(r.Explanation))
 		}
 		for _, t := range r.NewTests {
-			fmt.Fprintf(&b, "- **New test:** `%s`\n", inRepo(t))
+			fmt.Fprintf(&b, "- **New test:** %s\n", mdCode(inRepo(t)))
 		}
 		b.WriteString("\n| Check | Result | Detail |\n|---|---|---|\n")
 		var skipped []string
 		for _, c := range r.Checks {
-			fmt.Fprintf(&b, "| %s | %s | %s |\n", c.Name, c.Status, strings.ReplaceAll(c.Detail, "|", "\\|"))
+			fmt.Fprintf(&b, "| %s | %s | %s |\n", mdText(c.Name), mdText(c.Status), mdText(c.Detail))
 			if c.Status == migrateagent.Skipped {
 				skipped = append(skipped, c.Name)
 			}

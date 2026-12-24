@@ -280,7 +280,7 @@ func modelLoop(ctx context.Context, root string, t Task, before []byte, o Option
 				after := []byte(restored)
 				checks := Gate(ctx, root, Change{Task: t, Before: before, After: after, NewFiles: newFiles, FromModel: true, AllowUnsandboxed: o.AllowUnsandboxed}, o.NoBuild)
 				if problems = failures(checks); len(problems) == 0 {
-					r.Status, r.Explanation, r.Checks, r.After = Fixed, explanation, checks, after
+					r.Status, r.Explanation, r.Checks, r.After = Fixed, PlainText(explanation), checks, after
 					if !behaviourProved(checks) {
 						r.Status = Unverified
 					}

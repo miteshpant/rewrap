@@ -75,3 +75,16 @@ func TestRedactionLeavesCode(t *testing.T) {
 		}
 	}
 }
+
+func TestPlainAndTerminalText(t *testing.T) {
+	in := "ok\x1b[2K\x1b[1A\u202eevil\u200b\r\nnext\tline\x07\u009b"
+	if got := PlainText(in); got != "ok[2K[1Aevil\nnext\tline" {
+		t.Errorf("PlainText: %q", got)
+	}
+	if got := TerminalSafe(in); got != `ok\x1b[2K\x1b[1A\u202eevil\u200b`+"\r\nnext\tline"+`\x07\u009b` {
+		t.Errorf("TerminalSafe: %q", got)
+	}
+	if got := TerminalSafe("bad\xffbyte"); got != `bad\xffbyte` {
+		t.Errorf("TerminalSafe: %q", got)
+	}
+}

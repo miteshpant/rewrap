@@ -209,3 +209,26 @@ func TestWriteRefusesLinkedFolder(t *testing.T) {
 		t.Fatal("a file was written through a linked folder")
 	}
 }
+
+// Text from the repository or a model never reaches the terminal as
+// control characters: a folder name with escape codes is shown escaped.
+func TestFixOutputEscaped(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "a\x1b[2K\x1b[1Ab\u202e")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Skip(err)
+	}
+	os.WriteFile(filepath.Join(sub, "nginx.conf"), []byte("server {\n  listen 443 ssl;\n  ssl_ecdh_curve X25519:prime256v1;\n}\n"), 0o644)
+	r := cli(t, "", "fix", dir)
+	if r.code != 0 || !strings.Contains(r.stdout, "1 fixed") {
+		t.Fatalf("%+v", r)
+	}
+	for _, out := range []string{r.stdout, r.stderr} {
+		if strings.ContainsAny(out, "\x1b\u202e") {
+			t.Fatalf("a control character reached the terminal: %q", out)
+		}
+	}
+	if !strings.Contains(r.stdout, `a\x1b[2K\x1b[1Ab\u202e/nginx.conf`) {
+		t.Errorf("the name is not shown escaped:\n%s", r.stdout)
+	}
+}

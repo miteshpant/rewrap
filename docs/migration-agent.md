@@ -126,7 +126,10 @@ requests (GitLab):
 - **What the description says.** For each finding: what fixed it and why,
   and every gate check with its result. A check that was skipped is called
   out to verify by hand. Changes made by a model carry a warning about
-  existing data in the old format.
+  existing data in the old format. Text written by the model or taken from the
+  repository (the explanation, file names, finding details) is shown as
+  plain text: it cannot add links, images, HTML, table rows or
+  @-mentions that notify people.
 - **Never merges.** Rewrap does not merge, approve or change branch
   protection. The code has no call that could.
 - **The token.** It is read from `REWRAP_GITHUB_TOKEN` or

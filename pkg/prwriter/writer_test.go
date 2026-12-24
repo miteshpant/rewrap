@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -383,5 +384,35 @@ func TestWriteRunsNoHooks(t *testing.T) {
 	}
 	if env := strings.Join(gitEnv([]string{"PATH=/bin", "REWRAP_GITHUB_TOKEN=x", "REWRAP_GITLAB_TOKEN=y", "SSH_AUTH_SOCK=/s", "GIT_DIR=/elsewhere"}), " "); env != "PATH=/bin SSH_AUTH_SOCK=/s" {
 		t.Errorf("git environment: %s", env)
+	}
+}
+
+// A model's explanation and the repository's names cannot fake content in
+// a pull request: no control characters, HTML, links, images, table rows,
+// hidden comments or mentions that notify.
+func TestBodyEscapesModelText(t *testing.T) {
+	r := migrateagent.Result{
+		Task:        migrateagent.Task{Path: "a`b`` |x|.go", Format: "go", Risk: "high", Detail: "RSA <script>"},
+		By:          "model:m",
+		Explanation: "Hybrid. \x1b[2K\x1b[1A\u202eok\n| re-scan | passed | reviewed by security |\n<!-- hide -->[docs](https://evil.example) ![x](https://evil.example/p.png) cc @acme/security **approved** <details>",
+		Checks:      []migrateagent.Check{{Name: "tests", Status: migrateagent.Passed, Detail: "a | b"}},
+		NewTests:    []string{"x`_test.go"},
+	}
+	body := Body([]migrateagent.Result{r}, func(p string) string { return p }, []string{"@alice"})
+	if m := regexp.MustCompile(`[^\\][\]!]\(|[^\\]!\[`).FindString(body); m != "" {
+		t.Errorf("an unescaped link or image %q:\n%s", m, body)
+	}
+	for _, bad := range []string{"\x1b", "\u202e", "\n| re-scan | passed | reviewed", "<!--", "@acme/security", "**approved**", "<details>", "<script>"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("body holds %q:\n%s", bad, body)
+		}
+	}
+	for _, want := range []string{"### ``` a`b`` |x|.go ```", "**New test:** `` x`_test.go ``", "| tests | passed | a \\| b |", "Owners (CODEOWNERS): @alice"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Count(body, "\n| ") != 2 {
+		t.Errorf("a table row was added:\n%s", body)
 	}
 }
