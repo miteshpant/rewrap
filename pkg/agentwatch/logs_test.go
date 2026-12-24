@@ -153,7 +153,7 @@ func TestLongLogLine(t *testing.T) {
 // What is caught is checked; what cannot be caught from a log is pinned
 // here, and docs/agentwatch.md says so.
 func TestLogEvasion(t *testing.T) {
-	h := t.TempDir()
+	h, _ := filepath.EvalSymlinks(t.TempDir()) // the real path (macOS /private/var, Windows short names)
 	keys := filepath.Join(h, "srv", "keys")
 	write(t, filepath.Join(keys, "ca.key"), "x")
 	write(t, filepath.Join(h, ".ssh", "id_rsa"), "x")

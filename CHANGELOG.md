@@ -40,6 +40,13 @@ All notable changes to Rewrap. Dates are release dates.
   settings, and Codex's and Gemini CLI's sandbox settings, with what each
   cannot block. Protected paths that could break or widen a rule, or deny
   everything, are refused when a policy is saved.
+- **Fixed:** on Windows, agentwatch looked for Claude Code's managed
+  settings in `C:\ProgramData\ClaudeCode\`, a legacy path Claude Code no
+  longer reads, so a file left there could be reported as turning bypass
+  off when it did not. It now reads `C:\Program Files\ClaudeCode\`.
+- Protected paths accept Windows drives (`C:/keys/**`), written into Claude
+  Code's rules in its documented form (`//c/keys/**`); agentwatch matches
+  a path and a rule in either form.
 - **Hardening from adversarial tests:** agentwatch reads only regular files
   from home folders, opened without blocking, so a FIFO named `.mcp.json`
   in a cloned repository cannot hang a scan; the text report drops control

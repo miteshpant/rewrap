@@ -43,8 +43,10 @@ func checkPattern(p string) error {
 		return fmt.Errorf("protected path %q has characters that cannot go in an agent's rule (write paths with forward slashes)", p)
 	case p == "/**" || p == "**" || p == "~/**" || p == "/" || p == "~":
 		return fmt.Errorf("protected path %q would deny everything", p)
-	case !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, "**/"):
-		return fmt.Errorf("protected path %q must start with /, ~/ or **/", p)
+	case hasDrive(p) && strings.Trim(p[3:], "*") == "":
+		return fmt.Errorf("protected path %q would deny a whole drive", p)
+	case !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, "**/") && !hasDrive(p):
+		return fmt.Errorf("protected path %q must start with /, ~/, **/ or a drive (C:/)", p)
 	}
 	return nil
 }
@@ -52,8 +54,8 @@ func checkPattern(p string) error {
 // claudePath writes a protected path the way Claude Code's rules read
 // paths: //abs for an absolute path, ~/ for the home, **/ anywhere.
 func claudePath(p string) string {
-	if strings.HasPrefix(p, "/") {
-		return "/" + p
+	if strings.HasPrefix(p, "/") || hasDrive(p) {
+		return "/" + posixDrive(p) // C:/keys/** is //c/keys/**
 	}
 	return p
 }
@@ -83,7 +85,7 @@ func Enforce(p Policy, family string) (*Enforcement, error) {
 			Where: map[string]string{
 				"darwin":  "/Library/Application Support/ClaudeCode/managed-settings.json",
 				"linux":   "/etc/claude-code/managed-settings.json",
-				"windows": `C:\ProgramData\ClaudeCode\managed-settings.json`,
+				"windows": `C:\Program Files\ClaudeCode\managed-settings.json`,
 			},
 			Limits: "Read and Edit are refused on the protected paths and bypass mode is turned off, for every user, and users cannot override managed settings. A shell command that names the file (cat, cp) is not covered by a path rule: keep shell commands on approval (not bypass), and watch the logs and alerts for them."}, nil
 	case "cursor":

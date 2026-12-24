@@ -178,15 +178,17 @@ func under(p string, dirs []string) bool {
 // patterns: ~ is its home, // and / start an absolute path, anything else
 // matches the end of the path; ** is any number of folders.
 func denied(p string, patterns []string, home string) bool {
-	p = filepath.ToSlash(p)
+	p = posixDrive(filepath.ToSlash(p))
 	for _, pat := range patterns {
 		pat = filepath.ToSlash(pat)
 		anchored := false
 		switch {
 		case strings.HasPrefix(pat, "~/"):
-			pat, anchored = filepath.ToSlash(home)+pat[1:], true
+			pat, anchored = posixDrive(filepath.ToSlash(home))+pat[1:], true
 		case strings.HasPrefix(pat, "//"):
-			pat, anchored = pat[1:], true
+			pat, anchored = posixDrive(pat[1:]), true
+		case hasDrive(pat):
+			pat, anchored = posixDrive(pat), true
 		case strings.HasPrefix(pat, "/") || filepath.IsAbs(pat):
 			anchored = true
 		default:
@@ -310,4 +312,22 @@ func credentials(a *Agent, goos string) []Credential {
 		return out[i].Key < out[j].Key
 	})
 	return out
+}
+
+// hasDrive reports a Windows drive path written with forward slashes (C:/).
+func hasDrive(p string) bool {
+	return len(p) >= 3 && p[1] == ':' && p[2] == '/' && (p[0]|0x20) >= 'a' && (p[0]|0x20) <= 'z'
+}
+
+// posixDrive writes C:/Users/ana as /c/Users/ana, the form Claude Code's
+// rules use for Windows paths, so a path and a rule compare alike in
+// either form. Other paths are unchanged.
+func posixDrive(p string) string {
+	if hasDrive(p) {
+		return "/" + string(p[0]|0x20) + p[2:]
+	}
+	if len(p) == 3 && p[1] == ':' {
+		return "/" + string(p[0]|0x20)
+	}
+	return p
 }

@@ -12,7 +12,9 @@ import (
 // The generated Claude Code and Cursor rules, read back by agentwatch's own
 // settings reader, deny the protected key: it leaves the agent's reach.
 func TestEnforceRoundTrip(t *testing.T) {
-	h := t.TempDir()
+	// The real path: on macOS /var is /private/var, on Windows a temp
+	// folder may be a short name (RUNNER~1).
+	h, _ := filepath.EvalSymlinks(t.TempDir())
 	keys := filepath.ToSlash(filepath.Join(h, "deploy"))
 	key := filepath.Join(h, "deploy", "site.key")
 	write(t, key, "x")
@@ -98,5 +100,31 @@ func TestProtectedPathsRefuseInjection(t *testing.T) {
 	// Enforce checks too, for a policy built in code rather than read.
 	if _, err := Enforce(Policy{ProtectedPaths: []string{"/a/**) Bash(x"}}, "claude-code"); err == nil {
 		t.Error("Enforce accepted a rule-breaking path")
+	}
+}
+
+// Windows: drive paths are accepted, written as //c/... for Claude Code,
+// and match a path in either form.
+func TestEnforceWindowsDrive(t *testing.T) {
+	p, err := ParsePolicy([]byte(`{"protected_paths":["C:/keys/**"]}`), "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc, _ := Enforce(p, "claude-code")
+	if !strings.Contains(cc.Content, `"Read(//c/keys/**)"`) {
+		t.Errorf("drive path in a Claude Code rule: %s", cc.Content)
+	}
+	for _, rule := range []string{"//c/keys/**", "C:/keys/**", "c:/keys/**"} {
+		if !denied("C:/keys/ca.key", []string{rule}, "C:/Users/ana") || denied("D:/keys/ca.key", []string{rule}, "C:/Users/ana") {
+			t.Errorf("rule %s", rule)
+		}
+	}
+	if p.Protects("c:/KEYS/ca.key", "C:/Users/ana") == "" {
+		t.Error("protected drive path, other case")
+	}
+	for _, bad := range []string{"C:/", "C:/**", "C:/*"} {
+		if _, err := ParsePolicy([]byte(`{"protected_paths":["`+bad+`"]}`), "x"); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
 	}
 }

@@ -297,7 +297,9 @@ func managedBypassOff(goos string) bool {
 	case "darwin":
 		paths = []string{"/Library/Application Support/ClaudeCode/managed-settings.json"}
 	case "windows":
-		paths = []string{`C:\ProgramData\ClaudeCode\managed-settings.json`}
+		// Not C:\ProgramData\ClaudeCode: Claude Code no longer reads that
+		// legacy path, so a file there enforces nothing.
+		paths = []string{`C:\Program Files\ClaudeCode\managed-settings.json`}
 	default:
 		paths = []string{"/etc/claude-code/managed-settings.json"}
 	}

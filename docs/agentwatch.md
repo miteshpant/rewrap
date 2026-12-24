@@ -443,7 +443,7 @@ rewrap-agentwatch enforce --policy policy.json -o agent-settings
 
 | Agent | File | Deploy to | What it does |
 | --- | --- | --- | --- |
-| Claude Code | `managed-settings.json` | `/Library/Application Support/ClaudeCode/` (macOS), `/etc/claude-code/` (Linux), `C:\ProgramData\ClaudeCode\` (Windows) | **blocks**: `Read` and `Edit` denied on every protected path, bypass mode turned off, for every user; users cannot override managed settings |
+| Claude Code | `managed-settings.json` | `/Library/Application Support/ClaudeCode/` (macOS), `/etc/claude-code/` (Linux), `C:\Program Files\ClaudeCode\` (Windows; Claude Code no longer reads the older `C:\ProgramData\ClaudeCode\`) | **blocks**: `Read` and `Edit` denied on every protected path, bypass mode turned off, for every user; users cannot override managed settings |
 | Cursor | `cli-config.json` | `~/.cursor/` for each user | **blocks** reads and writes by the command-line agent; set the editor's agent to ask before running tools |
 | VS Code with Copilot | `settings.json` | user, workspace or organization settings | **asks**: no per-path deny exists, so every tool asks first |
 | Codex | `config.toml` | `~/.codex/` for each user | **limits**: Codex cannot deny reading a path; approval on request and a sandbox without network |
@@ -454,8 +454,9 @@ deployment pipeline: `GET /api/v1/ee/agentwatch/enforce?family=claude-code&forma
 After deploying, agentwatch confirms it: the protected keys leave the
 agents' reach and bypass shows as turned off.
 
-Protected paths are written with forward slashes and start with `/`, `~/`
-or `**/`. A path with characters that could break or widen an agent's rule
+Protected paths are written with forward slashes and start with `/`, `~/`,
+`**/` or, on Windows, a drive (`C:/keys/**`, which Claude Code's rules
+write as `//c/keys/**`). A path with characters that could break or widen an agent's rule
 (parentheses, quotes, backslashes, line breaks), or one that would deny
 everything (`/**`), is refused when the policy is saved.
 
