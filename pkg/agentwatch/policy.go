@@ -253,7 +253,7 @@ func (p Policy) Check(a *Agent, host string) []Violation {
 		// reported as protected-touched above.
 		paths := map[string]bool{}
 		for _, e := range a.Evidence {
-			if e.Kind != ProtectedFileKind {
+			if !isProtectedKind(e.Kind) {
 				paths[e.Path] = true
 			}
 		}
@@ -325,9 +325,14 @@ func (p Policy) CheckUnknown(u UnknownAgent) []Violation {
 //
 // Matching ignores case: on macOS and Windows /SRV/KEYS/ca.key is the same
 // file as /srv/keys/ca.key, and a protected path errs towards alerting.
+//
+// A protected folder itself counts too (/srv/keys for /srv/keys/**): an
+// agent that archives or copies it whole takes everything inside.
 func (p Policy) Protects(path, home string) string {
+	lp, lh := strings.ToLower(path), strings.ToLower(home)
 	for _, pp := range p.ProtectedPaths {
-		if denied(strings.ToLower(path), []string{strings.ToLower(pp)}, strings.ToLower(home)) {
+		lpp := strings.ToLower(pp)
+		if denied(lp, []string{lpp}, lh) || denied(strings.TrimSuffix(lp, "/")+"/\x00", []string{lpp}, lh) {
 			return pp
 		}
 	}
@@ -353,7 +358,7 @@ func (p Policy) CheckEvent(e Event) *Violation {
 	if pp := p.Protects(e.Path, e.Home); pp != "" {
 		return &Violation{Rule: "protected-touched", Severity: "critical", Message: fmt.Sprintf("%s on %s (account %s) touched protected %s (%s, %s with %s)", e.Agent, e.Host, e.User, e.Path, pp, e.Action, e.Tool)}
 	}
-	if e.Kind == ProtectedFileKind {
+	if isProtectedKind(e.Kind) {
 		return nil // an ordinary file, sent while its path was protected; it no longer is
 	}
 	if p.SecretsTouched != "allow" {

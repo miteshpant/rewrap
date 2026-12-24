@@ -431,11 +431,15 @@ Alerts are sent directly, not through an HTTP proxy, so that the address
 checked is the one connected to.
 
 **What a log cannot show:** agentwatch reads the command an agent ran, not
-what it opened. It follows `~` and `$HOME`, `..` and `//`, quotes,
-`KEY=path` and `--key=path`, symlinks to a key, and globs whose names are
-keys (`*.key`, `id_*`); it cannot see a path built at run time or encoded
-(`base64 -d`), a bare glob after `cd` (`cd /srv/keys && cat *`), or what a
-program reads by itself. Agents that keep no log are seen through their
+what it opened. It follows `~` and `$HOME` (also quoted), `..` and `//`,
+quotes, `KEY=path` and `--key=path`, `cd` earlier in the same command,
+symlinks to a key and linked folders, globs whose names are keys (`*.key`,
+`id_*`), the folders `Grep`, `Glob` and `LS` look through, and the paths
+given to MCP file tools. A whole folder counts too: a protected folder
+named in any command (`tar czf - /srv/keys`), and a folder holding keys
+when it is copied, archived, sent or searched through (`cp -r ~/.ssh /tmp`,
+`grep -r`). It cannot see a path built at run time or encoded
+(`base64 -d`), or what a program reads by itself. Agents that keep no log are seen through their
 configuration only. Kernel-level file monitoring is EDR's job and out of
 scope.
 
