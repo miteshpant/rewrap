@@ -69,10 +69,16 @@ type System struct {
 	Notes    string `json:"notes,omitempty"`
 }
 
-// secrecy returns the system's secrecy horizon in years.
+// secrecy returns the system's secrecy horizon in years. A system with
+// neither a classification nor secrecy_years is assumed to need the same
+// horizon as a finding outside every system: being listed must never make
+// data look less sensitive than being unknown.
 func (s *System) secrecy() int {
 	if s.SecrecyYears > 0 {
 		return s.SecrecyYears
+	}
+	if s.Classification == "" {
+		return defaultSecrecy
 	}
 	return classifications[s.Classification]
 }
@@ -444,6 +450,9 @@ func Score(f scan.Finding, sys *System) Priority {
 	if sys != nil {
 		years, exposure = sys.secrecy(), sys.Exposure
 		why = fmt.Sprintf("%s data must stay secret for %d years", orDefault(sys.Classification, "unclassified"), years)
+		if sys.Classification == "" && sys.SecrecyYears == 0 {
+			why = fmt.Sprintf("unclassified; assumed %d years", years)
+		}
 	}
 	pts := min(years, 25) * 35 / 25
 	p.Factors = append(p.Factors, Factor{"secrecy horizon", pts, why})

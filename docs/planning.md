@@ -61,7 +61,7 @@ The board report:
 | --- | --- |
 | `patterns` | Location prefixes (a prefix ends at a separator: `/srv/payroll` claims `/srv/payroll/…` but not `/srv/payroll-archive`; use a glob such as `/srv/payroll*` to claim both), globs with `*` and `?`, `host:NAME` or `bucket:NAME`. The most specific pattern wins when systems overlap. `host:db01` claims network findings on that machine (`tls://db01.corp:443`, `ssh://db01`, `postgres://…@db01/…`; a short name also matches the full one) and files an agent scanned on it. `bucket:logs` claims `s3://logs/…`. |
 | `owner`, `team` | Who is accountable, and the support group that does the work. |
-| `classification` | `public`, `internal`, `confidential` or `restricted`. Sets the default secrecy horizon (0, 5, 10, 25 years). |
+| `classification` | `public`, `internal`, `confidential` or `restricted`. Sets the default secrecy horizon (0, 5, 10, 25 years). A system with neither a classification nor `secrecy_years` is assumed to need 10 years, as a finding outside every system is. |
 | `secrecy_years` | How long the data must stay confidential; overrides the classification default. |
 | `exposure` | `internet`, `third-party`, `backup` or `internal`. |
 | `target_date` | The system's migration milestone. A system with work left after this date is **overdue**, and so is one with no evidence it is done (never scanned, or a place not rescanned completely). |

@@ -152,3 +152,17 @@ func TestImportUnderSameNameKeepsOtherExport(t *testing.T) {
 		t.Fatalf("newer export did not replace: %+v %+v", r, c.Systems)
 	}
 }
+
+// A system nobody classified must not rank below a finding no system
+// claims: both are assumed to need ten years of secrecy.
+func TestUnclassifiedSystemScoresAsUnowned(t *testing.T) {
+	fd := scan.Finding{Location: "/srv/x/key.pem", Risk: algo.RiskCritical, QuantumVulnerable: true}
+	owned := Score(fd, &System{ID: "x", Name: "X"})
+	unowned := Score(fd, nil)
+	if owned.Score < unowned.Score {
+		t.Fatalf("unclassified system %d < unowned %d", owned.Score, unowned.Score)
+	}
+	if pub := Score(fd, &System{ID: "p", Name: "P", Classification: "public"}); pub.Score >= owned.Score {
+		t.Fatalf("public %d not below unclassified %d", pub.Score, owned.Score)
+	}
+}
