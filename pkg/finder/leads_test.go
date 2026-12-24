@@ -118,3 +118,37 @@ func TestReadAgentsRefusesNamesThatCollide(t *testing.T) {
 		}
 	}
 }
+
+// Discovery never repeats a password, and says when two records name
+// different owners for one place instead of silently keeping the first.
+func TestDiscoverRedactsAndReportsConflicts(t *testing.T) {
+	f := New()
+	f.Add(sources.Source{Type: "mysql", Location: "postgres://admin:hunter2@db01/pay?sslpassword=s3cret", FoundBy: "cmdb"})
+	f.Add(sources.Source{Type: "postgres", Location: "postgres://admin:hunter2@db01:bad/pay", FoundBy: "cmdb"})
+	for _, m := range append(f.Skipped(), f.Notes()...) {
+		if strings.Contains(m, "hunter2") || strings.Contains(m, "s3cret") {
+			t.Fatalf("password repeated: %s", m)
+		}
+	}
+	if len(f.Skipped()) != 2 {
+		t.Fatalf("skipped: %v", f.Skipped())
+	}
+	cmdb := []byte("Application,Owner,Host name,Database\nPayments,Priya,db01,postgres://app:hunter2@db01/pay\nBilling,Tom,db01,\n")
+	if err := f.CMDB(cmdb, "cmdb.csv", []HostPort{{"tls", 443}}); err != nil {
+		t.Fatal(err)
+	}
+	notes := strings.Join(f.Notes(), "\n")
+	if !strings.Contains(notes, "Payments") || !strings.Contains(notes, "Billing") {
+		t.Fatalf("conflicting owners not reported: %q", notes)
+	}
+	for _, s := range f.List("t").Sources {
+		if strings.Contains(s.Location, "hunter2") {
+			t.Fatalf("password kept: %s", s.Location)
+		}
+	}
+	for _, m := range append(f.Skipped(), f.Notes()...) {
+		if strings.Contains(m, "hunter2") {
+			t.Fatalf("password repeated: %s", m)
+		}
+	}
+}

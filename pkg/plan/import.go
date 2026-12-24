@@ -487,7 +487,30 @@ func rawPattern(v, kind string) string {
 	if !strings.Contains(v, "://") && !strings.HasPrefix(v, "/") && !strings.Contains(v, `\`) && hostRe.MatchString(v) && strings.Contains(v, ".") {
 		return "host:" + strings.ToLower(v) // a bare host name in a location column
 	}
-	return v
+	return withoutPassword(v)
+}
+
+// withoutPassword drops the password from a URL's user information
+// (postgres://app:secret@db/x becomes postgres://app@db/x): scans report
+// locations without it, and a planning file must not keep it.
+func withoutPassword(v string) string {
+	scheme, rest, ok := strings.Cut(v, "://")
+	if !ok {
+		return v
+	}
+	auth, path := rest, ""
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		auth, path = rest[:i], rest[i:]
+	}
+	at := strings.LastIndex(auth, "@")
+	if at < 0 {
+		return v
+	}
+	name, _, hasPw := strings.Cut(auth[:at], ":")
+	if !hasPw {
+		return v
+	}
+	return scheme + "://" + name + auth[at:] + path
 }
 
 // nameKey identifies an application by its name: lower-case letters and
