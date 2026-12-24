@@ -153,6 +153,30 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- `rewrap scan` no longer passes over what it cannot read in full: archives nested more than three levels deep, ZIP files over 256 MiB, the end of files past 256 MiB and archives that unpack to more than 1 GiB are listed under `skipped` in the result, and the assessment becomes partial.
+- Archive members larger than 64 MiB are now searched for keys (up to 256 MiB) instead of being skipped.
+- `rewrap scan` now finds PEM private keys inside binary files, such as a key stored in a SQLite database or compiled into a program (files up to 64 MiB are searched in full).
+- A private key after many other PEM blocks (for example a CA bundle with a key appended) is now found, however many blocks come first.
+- Compression bombs no longer exhaust memory: gzip and tar files are streamed, every file's archives unpack to at most 1 GiB, and deep reads share a memory budget across workers.
+- `rewrap scan` now says how many directories it skipped by name (`.git`, `node_modules`, `vendor` and similar), lists them in the JSON report (`excluded_dirs`), and the new `--all-dirs` flag scans them too.
+- One key, one finding: a base64-encoded key file and a ZIP whose stored member holds a key are each reported once, and a certificate bundle names its algorithm once instead of once per certificate.
+- `rewrap misuse --fix` now edits only the files the check reads: it no longer follows symbolic links out of the directory, and leaves vendored code, hidden directories such as `.git`, generated files and test files (unless `--include-tests`) alone. Each file is replaced in one step, keeping its permissions.
+- Source code, server configurations and dependency files are now analysed in full (up to 16 MiB), so a cryptographic call or setting past the first 256 KiB of a file is found; larger files are listed as read in part.
+- In C, C#, PHP, Ruby, Swift and Rust code, comments and text inside strings are no longer read as code: a comment that names ML-KEM no longer makes a file count as a post-quantum hybrid, and commented-out calls are no longer reported. [SCF-8]
+- `rewrap scan` now finds JSON Web Keys and key sets (JWK, JWKS): a private key is reported as an unencrypted private key, public keys as public keys, with their key IDs.
+- Finite-field Diffie-Hellman private keys, public keys and `DH PARAMETERS` files are now named by their prime's size (for example `DH-2048`) and reported as quantum-vulnerable; below 2048 bits they are critical.
+- JSON reports now write empty lists as `[]` instead of `null` (for example a scan with no findings, or a finding with no named algorithm).
+- The terminal summary of `rewrap scan` and `rewrap misuse` now shows control characters in file and archive member names escaped (for example `\x1b`), so a crafted name can no longer rewrite the table, hide a finding or fake a safe one.
+- Server configuration checks now read nginx `ssl_conf_command Groups`, OpenSSL's `openssl.cnf` `Groups =` and nginx directives spread over several lines; `rewrap fix` updates them too.
+- A TLS configuration whose only post-quantum group is the pre-standard Kyber draft (X25519Kyber768Draft00) is now reported at medium risk, to move to ML-KEM, instead of as classical key exchange at critical risk.
+- Source code that writes a server configuration (for example `KexAlgorithms` inside a Python string) is no longer reported as an SSH or TLS server configuration.
+- SARIF reports now give one result per line for a source or configuration file with several findings (not only the first line), and paths are relative to the root of the git repository the scanned folder is in, so code scanning places results on the right files when you scan a subfolder. JSON findings list every line they cover (`lines`).
+- A made-up private key in source code (a placeholder such as `MIIEow...test0000` or `AAAA...`) is no longer reported as a hardcoded key at critical risk; real key material still is.
+- The Go code scan now follows dot imports (`import . "crypto/rsa"`) and finds `CurvePreferences` set by assignment (`c.CurvePreferences = ...`) as well as in a `tls.Config` literal; `rewrap fix` rewrites both forms.
+- The code scan recognises more libraries: paramiko, PyNaCl, PyJWT and python-jose, node-forge, jsonwebtoken, OpenSSL Diffie-Hellman, DSA, Blowfish and RC2 calls, .NET `DSA.Create` and RC2, and Rust `ring`, `des` and `RsaPrivateKey::new` key sizes.
+- Dependency checks now cover Bouncy Castle's `-jdk15to18` artifacts, and a `go.mod` whose `godebug default=` names a release before Go 1.24 (which keeps classical key exchange whatever its `go` line says).
+- The scanning guide no longer says Python and Node.js dependencies are unchecked; it lists the minimum versions each check uses.
+- `rewrap misuse` now rates a fixed AES-GCM (or other AEAD) nonce in Python and Java as critical, the same as in Go; a fixed CBC IV stays high. Rule IDs, and so existing suppressions, are unchanged.
 - **Upgrades keep working.** Three of the review's stricter checks apply
   to new input only. A planning file or stored plan with an exception
   covering everything (`tls:`, `/tmp*`) or a system claiming every
