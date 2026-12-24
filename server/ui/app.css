@@ -32,6 +32,9 @@ th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);verti
 th{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);background:var(--bg);font-weight:600}
 tr:last-child td{border-bottom:0}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .wrap{word-break:break-all}
+/* Cells that carry file paths: long paths break where needed, so the table
+   stays inside the page; the column keeps room to be read. */
+td.paths{overflow-wrap:anywhere;min-width:16em}
 .pill{display:inline-block;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor;white-space:nowrap}
 .st-done{color:var(--none)}.st-failed{color:var(--critical)}.st-running{color:var(--low)}.st-queued{color:var(--muted)}.st-cancelled{color:var(--muted)}
 .btn{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:7px 14px;cursor:pointer;text-decoration:none;display:inline-block;text-align:center}

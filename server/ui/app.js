@@ -811,7 +811,7 @@ views['ai-agents'] = async function aiAgents(v) {
         { label: 'May', render: r => { const c = r.agent.capabilities; return [c.approval === 'bypass' ? pill('bypass', 'c-critical') : h('span', {}, c.approval), h('div', { class: 'muted' }, `shell ${c.shell} · sandbox ${c.sandbox}`)]; } },
         { label: 'MCP', num: true, render: r => (r.agent.mcp_servers || []).length },
         { label: 'Keys in reach', num: true, render: r => { const n = (r.agent.reach || []).length; return n ? h('span', { class: 'c-high', title: r.agent.reach.map(x => `${x.path} (${x.kind}${x.unencrypted ? ', unencrypted' : ''})`).join('\n') }, String(n)) : '0'; } },
-        { label: 'Violations', render: r => (r.agent.violations || []).length ? h('ul', { class: 'plain' }, r.agent.violations.map(x => h('li', {}, pill(x.severity, 'c-' + x.severity), ' ', x.message))) : h('span', { class: 'muted' }, 'none') },
+        { label: 'Violations', cls: 'paths', render: r => (r.agent.violations || []).length ? h('ul', { class: 'plain' }, r.agent.violations.map(x => h('li', {}, pill(x.severity, 'c-' + x.severity), ' ', x.message))) : h('span', { class: 'muted' }, 'none') },
       ], rows, 'No agent matches.'));
     };
     q.oninput = draw; draw();
@@ -819,7 +819,7 @@ views['ai-agents'] = async function aiAgents(v) {
     if ((d.alerts || []).length) v.append(h('h2', {}, 'Recent alerts'), table([
       { label: 'Severity', render: a => pill(a.severity, 'c-' + a.severity) },
       { label: 'When', render: a => ago(a.time) },
-      { label: 'Alert', render: a => [a.message, h('div', { class: 'muted' }, [a.host, a.user && 'account ' + a.user, a.source === 'event' ? 'from the agent\'s log' : 'from a report'].filter(Boolean).join(' · '))] },
+      { label: 'Alert', cls: 'paths', render: a => [a.message, h('div', { class: 'muted' }, [a.host, a.user && 'account ' + a.user, a.source === 'event' ? 'from the agent\'s log' : 'from a report'].filter(Boolean).join(' · '))] },
     ], d.alerts.slice(0, 20), ''));
     if ((d.unknown_agents || []).length) v.append(h('h2', {}, 'Possible AI agents Rewrap does not recognize'), h('p', { class: 'muted' }, 'Describe them in a families file (PUT /api/v1/ee/agentwatch/families), or ignore them with ignore_unknown in the policy.'), table([
       { label: 'Program', render: u => [h('strong', { class: 'mono' }, u.exe.split('/').pop()), h('div', { class: 'muted' }, u.host + ' · account ' + u.user + ' · pid ' + u.pid)] },
@@ -827,9 +827,9 @@ views['ai-agents'] = async function aiAgents(v) {
     ], d.unknown_agents, ''));
     if ((d.mcp_configs || []).length) v.append(h('h2', {}, 'MCP configurations outside known agents'), table([
       { label: 'Worst', render: c => sevPill(((c.violations || [])[0] || {}).severity) },
-      { label: 'File', render: c => [h('span', { class: 'mono' }, c.path), h('div', { class: 'muted' }, c.host + ' · account ' + c.user)] },
+      { label: 'File', cls: 'paths', render: c => [h('span', { class: 'mono' }, c.path), h('div', { class: 'muted' }, c.host + ' · account ' + c.user)] },
       { label: 'Servers', render: c => (c.servers || []).map(s => s.name).join(', ') },
-      { label: 'Violations', render: c => (c.violations || []).length ? h('ul', { class: 'plain' }, c.violations.map(x => h('li', {}, pill(x.severity, 'c-' + x.severity), ' ', x.message))) : h('span', { class: 'muted' }, 'none') },
+      { label: 'Violations', cls: 'paths', render: c => (c.violations || []).length ? h('ul', { class: 'plain' }, c.violations.map(x => h('li', {}, pill(x.severity, 'c-' + x.severity), ' ', x.message))) : h('span', { class: 'muted' }, 'none') },
     ], d.mcp_configs, ''));
   }
   v.append(h('h2', {}, 'Alerts'), h('p', { class: 'muted' }, 'Alerts go to the audit log (and so to your SIEM) always; here they can also go to a webhook or Slack. ',

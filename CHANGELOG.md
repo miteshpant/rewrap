@@ -85,6 +85,15 @@ binaries are unchanged; nothing is removed from any command or API.
   the control plane does not stop an agent's report.
 - The drill no longer tells you to pass `--config` when you did: findings no
   application claims are described as such.
+- Findings no application claims, from a scan of a local folder, are
+  grouped by project under a home or temporary folder
+  (`/Users/ana/projects/api`, not `/Users/ana`), in `owners check`, the
+  board and `tickets sync --unassigned`; a server's folders keep their
+  grouping (`/srv/payments`). Windows paths are now grouped too, not one
+  group per file. Unowned tickets named after a home folder are closed and
+  replaced by one per project on the next sync.
+- On the AI agents page, long file paths wrap inside their column instead
+  of pushing the table past the edge of the page.
 
 ## v0.8.6
 
