@@ -37,7 +37,7 @@ server's disk before it is deployed, with the file and line:
 | --- | --- |
 | TLS server configuration | nginx `ssl_ecdh_curve`, ingress-nginx `ssl-ecdh-curve`, Apache `SSLOpenSSLConfCmd Groups`/`Curves`, HAProxy `ssl-default-bind-curves` and `bind ... curves`, Envoy `ecdh_curves`, Caddy `curves`: a list with no post-quantum group (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024) |
 | SSH server configuration | OpenSSH `KexAlgorithms` with no post-quantum method (mlkem768x25519-sha256, sntrup761x25519-sha512), or `-` removing them |
-| Dependency manifest | `go.mod` below Go 1.24 (crypto/tls without X25519MLKEM768 by default; 1.23 has the pre-standard Kyber draft), Bouncy Castle below 1.79 in `pom.xml`, `build.gradle(.kts)` and `libs.versions.toml` |
+| Dependency manifest | `go.mod` below Go 1.24 (crypto/tls without X25519MLKEM768 by default; 1.23 has the pre-standard Kyber draft), Bouncy Castle below 1.79 in `pom.xml`, `build.gradle(.kts)` and `libs.versions.toml`; Python `cryptography` pinned below 47.0.0 (no ML-KEM or ML-DSA) in `requirements*.txt`, `constraints*.txt`, `pyproject.toml` and `Pipfile`; a Node.js version whose lowest allowed release bundles an OpenSSL without ML-KEM (before 22.20.0 on the 22 line, any 23, before 24.5.0) in `package.json` `engines.node`, `.nvmrc` and `.node-version`. These are medium at most: they say what a build can use, not what data is exposed |
 
 Only what the file decides is reported. A server that does not list its
 groups uses its TLS library's default, which on OpenSSL 3.5 and later

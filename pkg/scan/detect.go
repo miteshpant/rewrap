@@ -91,6 +91,9 @@ type Finding struct {
 	Labels            map[string]string `json:"labels,omitempty"`
 
 	minRisk algo.Risk
+	// maxRisk caps a finding that is a build setting, not data or traffic
+	// under a weak key: the long-secrecy rule does not raise it.
+	maxRisk algo.Risk
 	details []string
 }
 
@@ -154,6 +157,9 @@ func (f *Finding) finalize(o Options) *Finding {
 				best = a
 			}
 		}
+	}
+	if f.maxRisk > 0 && f.Risk > f.maxRisk {
+		f.Risk = f.maxRisk
 	}
 	if f.Advice == "" {
 		f.Advice = best.Advice

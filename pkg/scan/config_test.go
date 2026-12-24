@@ -5,6 +5,8 @@ package scan
 import (
 	"strings"
 	"testing"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
 )
 
 func TestServerConfigAndManifests(t *testing.T) {
@@ -131,5 +133,68 @@ func TestGoCurvePreferences(t *testing.T) {
 		if f := Detect("srv.go", []byte(ok), Options{}); f != nil {
 			t.Errorf("reported: %s\n%s", f.Detail, ok)
 		}
+	}
+}
+
+func TestPythonAndNodeManifests(t *testing.T) {
+	for _, c := range []struct {
+		name, src string
+		report    bool
+		version   string // the pin's Version
+		norule    bool
+	}{
+		{"requirements.txt", "requests==2.32.0\ncryptography==46.0.3\n", true, "==46.0.3", false},
+		{"requirements-dev.txt", "cryptography~=46.0 ; python_version > '3.9'\n", true, "~=46.0", false},
+		{"requirements.txt", "cryptography[ssh]>=42,<47\n", true, "<47", true},
+		{"requirements.txt", "cryptography>=42\n", false, "", false},
+		{"requirements.txt", "cryptography==47.0.0\n", false, "", false},
+		{"requirements.txt", "# cryptography==46.0.3\ncryptographyx==1\n", false, "", false},
+		{"pyproject.toml", "[project]\ndependencies = [\n  \"cryptography==45.0.7\",\n  \"httpx\",\n]\n", true, "==45.0.7", false},
+		{"pyproject.toml", "[tool.poetry.dependencies]\npython = \"^3.11\"\ncryptography = \"^46.0\"\n", true, "^46.0", false},
+		{"Pipfile", "[packages]\ncryptography = {version = \"==46.0.1\", extras = [\"ssh\"]}\n", true, "==46.0.1", false},
+		{"package.json", "{\n  \"name\": \"svc\",\n  \"engines\": {\n    \"node\": \">=18\"\n  }\n}\n", true, ">=18", false},
+		{"package.json", "{\"engines\": {\"npm\": \">=9\", \"node\": \"^22.11.0\"}}", true, "^22.11.0", false},
+		{"package.json", "{\"engines\": {\"node\": \"^20 || ^22\"}}", true, "^20 || ^22", true},
+		{"package.json", "{\"engines\": {\"node\": \"23.x\"}}", true, "23.x", true},
+		{"package.json", "{\"engines\": {\"node\": \">=22.20.0\"}}", false, "", false},
+		{"package.json", "{\"engines\": {\"node\": \">=24.5\"}}", false, "", false},
+		{"package.json", "{\"engines\": {\"node\": \">=25\"}}", false, "", false},
+		{"package.json", "{\"name\": \"no-engines\"}", false, "", false},
+		{".nvmrc", "v20.11.1\n", true, "v20.11.1", false},
+		{".nvmrc", "lts/*\n", false, "", false},
+		{".node-version", "24.4.0\n", true, "24.4.0", false},
+	} {
+		f := Detect(c.name, []byte(c.src), Options{})
+		if (f != nil) != c.report {
+			t.Errorf("%s %q: reported %v", c.name, c.src, f)
+			continue
+		}
+		if !c.report {
+			continue
+		}
+		if f.Format != FormatManifest || f.Risk > algo.RiskMedium || !f.QuantumVulnerable {
+			t.Errorf("%s: %+v", c.name, f)
+		}
+		pins := OldVersions(c.name, []byte(c.src))
+		if len(pins) != 1 || pins[0].Version != c.version || pins[0].NoRule != c.norule {
+			t.Errorf("%s %q: pins %+v", c.name, c.src, pins)
+		}
+	}
+}
+
+// A dependency setting is medium at most, even under the long-secrecy
+// rule that raises quantum-vulnerable data to critical.
+func TestManifestRiskCapped(t *testing.T) {
+	for name, src := range map[string]string{
+		"go.mod": "module x\n\ngo 1.21\n", "pom.xml": "<artifactId>bcprov-jdk18on</artifactId><version>1.78</version>",
+		"requirements.txt": "cryptography==46.0.3\n", "package.json": "{\"engines\":{\"node\":\">=18\"}}",
+	} {
+		f := Detect(name, []byte(src), Options{SecrecyYears: 25})
+		if f == nil || f.Risk != algo.RiskMedium {
+			t.Errorf("%s: %+v", name, f)
+		}
+	}
+	if f := Detect("nginx.conf", []byte("ssl_ecdh_curve X25519;\n"), Options{SecrecyYears: 25}); f == nil || f.Risk != algo.RiskCritical {
+		t.Errorf("recorded TLS traffic is still raised: %+v", f)
 	}
 }

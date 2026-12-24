@@ -29,6 +29,13 @@ func TestRules(t *testing.T) {
 		{"pom.xml", "<properties><bc.version>1.78.1</bc.version></properties>\n<artifactId>bcprov-jdk18on</artifactId><version>${bc.version}</version>\n<artifactId>bcpkix-jdk18on</artifactId><version>${bc.version}</version>", "<bc.version>1.79</bc.version>"},
 		{"pom.xml", "<artifactId>bcprov-jdk15on</artifactId><version>1.70</version>", "<artifactId>bcprov-jdk18on</artifactId><version>1.79</version>"},
 		{"build.gradle", "implementation 'org.bouncycastle:bcprov-jdk15on:1.68'\n", "org.bouncycastle:bcprov-jdk18on:1.79"},
+		{"requirements.txt", "requests==2.32.0\ncryptography==46.0.3\n", "cryptography==47.0.0\n"},
+		{"requirements.txt", "cryptography~=46.0\n", "cryptography~=47.0\n"},
+		{"pyproject.toml", "[tool.poetry.dependencies]\ncryptography = \"^45.0.2\"\n", "cryptography = \"^47.0.0\""},
+		{"package.json", "{\n  \"engines\": {\n    \"node\": \">=18\"\n  }\n}\n", "\"node\": \">=22.20.0\""},
+		{"package.json", "{\"engines\": {\"node\": \"^24.1.0\"}}", "\"node\": \"^24.5.0\""},
+		{".nvmrc", "v20.11.1\n", "v22.20.0\n"},
+		{".node-version", "23.6.0\n", "24.5.0\n"},
 		{"tls.go", "package x\n\nimport \"crypto/tls\"\n\nvar c = &tls.Config{\n\tCurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256},\n}\n", "[]tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}"},
 	} {
 		e, err := Rules(c.path, []byte(c.before))
@@ -59,6 +66,9 @@ func TestRulesLeaveOtherFilesAlone(t *testing.T) {
 		{"go.mod", "module x\n\ngo 1.25\n"},
 		{"main.go", "package main\n\nimport \"crypto/rsa\"\n\nvar _ = rsa.GenerateKey\n"}, // code: a model's job
 		{"README.md", "ssl_ecdh_curve X25519;\n"},
+		{"requirements.txt", "cryptography>=42,<47\n"},              // a range: a person decides
+		{"package.json", "{\"engines\": {\"node\": \"^20 || ^22\"}}"}, // alternatives: a person decides
+		{"requirements.txt", "cryptography>=42\n"},
 	} {
 		if _, err := Rules(c.path, []byte(c.src)); !errors.Is(err, ErrNoRule) {
 			t.Errorf("%s %q: %v", c.path, c.src, err)

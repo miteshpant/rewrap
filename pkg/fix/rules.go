@@ -105,7 +105,15 @@ func Rules(path string, data []byte) (*Edit, error) {
 		rule = "kex-config:" + s.Platform
 	}
 
-	for _, p := range scan.OldVersions(path, data) {
+	pins := scan.OldVersions(path, data)
+	for _, p := range pins {
+		if p.NoRule {
+			// A range or an upper bound: changing part of it would be a
+			// guess. The whole file is left to a person or the model.
+			return nil, ErrNoRule
+		}
+	}
+	for _, p := range pins {
 		rule = "version:" + p.What
 		if p.What == "go" {
 			reps = append(reps, replacement{p.Start, p.End, p.Want})

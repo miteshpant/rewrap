@@ -361,7 +361,7 @@ func detectManifest(name string, data []byte, _ Options) *Finding {
 		case reMLKEMOn.MatchString(src), atLeastVersion(ver, minGo):
 			return nil
 		}
-		f := &Finding{Format: FormatManifest, Migrate: MigrateManual, Line: lineAt(src, m[0])}
+		f := &Finding{Format: FormatManifest, Migrate: MigrateManual, Line: lineAt(src, m[0]), maxRisk: algo.RiskMedium}
 		kex := "X25519"
 		note := "classical key exchange by default"
 		switch {
@@ -416,14 +416,14 @@ func detectManifest(name string, data []byte, _ Options) *Finding {
 		}
 		return bcFinding(line, hits)
 	}
-	return nil
+	return moreManifest(name, src)
 }
 
 func bcFinding(line int, hits []string) *Finding {
 	if len(hits) == 0 {
 		return nil
 	}
-	f := &Finding{Format: FormatManifest, Migrate: MigrateManual, Line: line}
+	f := &Finding{Format: FormatManifest, Migrate: MigrateManual, Line: line, maxRisk: algo.RiskMedium}
 	f.addInfo(algo.Info{Name: "Bouncy Castle before 1.79", Kind: algo.Asymmetric, QuantumVulnerable: true, Risk: algo.RiskMedium,
 		Advice: "Upgrade Bouncy Castle to 1.79 or later for ML-KEM, ML-DSA and SLH-DSA (FIPS 203, 204, 205)."})
 	f.Detail = strings.Join(hits, "; ") + ": no ML-KEM or ML-DSA before 1.79"
@@ -440,6 +440,9 @@ type VersionPin struct {
 	Version    string
 	Want       string // the first version with post-quantum support
 	Start, End int    // the version's byte range in the file
+	// NoRule: the requirement is a range or an upper bound the fixer does
+	// not rewrite; a person (or the agent's model) does.
+	NoRule bool
 }
 
 // OldVersions returns the versions in a go.mod, pom.xml, build.gradle(.kts)
@@ -482,6 +485,8 @@ func OldVersions(name string, data []byte) []VersionPin {
 				out = append(out, VersionPin{Line: lineAt(src, m[0]), What: src[m[2]:m[3]], Version: ver, Want: minBouncyCastle, Start: m[4], End: m[5]})
 			}
 		}
+	default:
+		out = moreOldVersions(name, src)
 	}
 	// A property used by several artifacts is one place to change.
 	seen := map[int]bool{}

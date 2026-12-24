@@ -12,6 +12,13 @@ All notable changes to Rewrap. Dates are release dates.
   exchange, and `go.mod` below Go 1.24 and Bouncy Castle below 1.79 in
   Maven and Gradle builds, each with its file and line and how to fix it.
   Only explicit settings are reported; examples in documentation are not.
+- Python `cryptography` pinned below 47.0.0, the first release with ML-KEM
+  and ML-DSA, and a Node.js version whose bundled OpenSSL lacks ML-KEM
+  (before 22.20.0 or 24.5.0, or any 23) are reported in `requirements`,
+  `pyproject.toml`, `Pipfile`, `package.json`, `.nvmrc` and
+  `.node-version`. The rules fixer raises simple pins and leaves ranges
+  and upper bounds to a person. Both versions were checked against PyPI
+  and nodejs.org.
 - Go source with an explicit `tls.Config` `CurvePreferences` that leaves
   out `tls.X25519MLKEM768` is reported (Go 1.24's default prefers it).
 - **Rules fixer** (`pkg/fix`): the smallest correct change for those
@@ -50,6 +57,9 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- Dependency findings (`go.mod`, Bouncy Castle, Python, Node.js) are
+  medium at most. The long-secrecy rule raised them to critical as if
+  they were data under a weak key.
 - Node.js `ml-kem-*` and `ml-dsa-*` key types are recognised, so a
   Node hybrid of X25519 and ML-KEM is no longer reported as X25519 alone.
   In Python, an `MLKEM768PrivateKey` that is only imported no longer
