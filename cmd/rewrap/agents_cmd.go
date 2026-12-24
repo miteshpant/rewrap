@@ -238,7 +238,11 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 			if x.Unencrypted {
 				enc = ", unencrypted"
 			}
-			fmt.Fprintf(w, "  Can read %s (%s%s, via %s)\n", x.Path, x.Kind, enc, x.Via)
+			why := ""
+			if x.Why != "" {
+				why = "; " + x.Why
+			}
+			fmt.Fprintf(w, "  Can read %s (%s%s, via %s%s)\n", x.Path, x.Kind, enc, x.Via, why)
 		}
 		type touched struct {
 			kind, tools string

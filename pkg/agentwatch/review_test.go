@@ -124,3 +124,24 @@ func TestIsPlaintextShapes(t *testing.T) {
 		}
 	}
 }
+
+// Adversarial: a deny-read rule does not take a key out of reach of an
+// agent that runs any shell command without asking: cat reads it.
+func TestDenyReadDoesNotStopTheShell(t *testing.T) {
+	h := t.TempDir()
+	write(t, filepath.Join(h, ".ssh", "id_ed25519"), "x")
+	write(t, filepath.Join(h, ".claude", "settings.json"), `{"permissions":{"allow":["Bash"],"deny":["Read(~/.ssh/**)"]}}`)
+	write(t, filepath.Join(h, ".cursor", "cli-config.json"), `{"permissions":{"deny":["Read(~/.ssh/**)"]}}`)
+	r := scanHome(t, h, Options{NoSweep: true, Policy: &Policy{ProtectedPaths: []string{"~/.ssh/**"}}})
+	cc := agentOf(t, r, "claude-code")
+	if len(cc.Reach) != 1 || cc.Reach[0].Why == "" {
+		t.Fatalf("Claude Code with Bash allowed: reach %+v", cc.Reach)
+	}
+	if !strings.Contains(rules(cc.Violations), "protected-reach") {
+		t.Errorf("violations %s", rules(cc.Violations))
+	}
+	// An agent that asks before commands is bound by its deny rule.
+	if cu := agentOf(t, r, "cursor"); len(cu.Reach) != 0 {
+		t.Errorf("Cursor asking first: reach %+v", cu.Reach)
+	}
+}

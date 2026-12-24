@@ -201,7 +201,10 @@ An agent can reach a secret **via** its user's `home`, an `extra-folder` it
 is given, a folder its `mcp` file server is given (the only way for Claude
 Desktop), or as `admin` when it runs as root or Administrator. A secret
 that matches one of its deny-read rules (`~/.ssh/**`, `**/*.pem`) does not
-count.
+count, unless the agent may run any shell command without asking (an
+`allow` rule for every `Bash` command, or bypass): a deny-read rule binds
+its file tools, not `cat` in a shell, so the secret stays in its reach,
+with the reason.
 
 **Plain-text credentials:** a token, password or API key written out in an
 agent's configuration (an MCP server's `env` or `headers`, a URL with a
@@ -457,8 +460,10 @@ rewrap-agentwatch enforce --policy policy.json -o agent-settings
 
 The control plane serves the same files from the central policy for a
 deployment pipeline: `GET /api/v1/ee/agentwatch/enforce?family=claude-code&format=file`.
-After deploying, agentwatch confirms it: the protected keys leave the
-agents' reach and bypass shows as turned off.
+After deploying, agentwatch confirms it: bypass shows as turned off, and
+the protected keys leave the reach of agents that ask before running shell
+commands. An agent that may still run any shell command without asking
+keeps them in its reach, since a path rule does not stop `cat`.
 
 Protected paths are written with forward slashes and start with `/`, `~/`,
 `**/` or, on Windows, a drive (`C:/keys/**`, which Claude Code's rules

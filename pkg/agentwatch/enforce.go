@@ -87,7 +87,7 @@ func Enforce(p Policy, family string) (*Enforcement, error) {
 				"linux":   "/etc/claude-code/managed-settings.json",
 				"windows": `C:\Program Files\ClaudeCode\managed-settings.json`,
 			},
-			Limits: "Read and Edit are refused on the protected paths and bypass mode is turned off, for every user, and users cannot override managed settings. A shell command that names the file (cat, cp) is not covered by a path rule: keep shell commands on approval (not bypass), and watch the logs and alerts for them."}, nil
+			Limits: "Read and Edit are refused on the protected paths and bypass mode is turned off, for every user, and users cannot override managed settings. A shell command that names the file (cat, cp) is not covered by a path rule: keep shell commands on approval (not bypass, and no allow rule for every Bash command), and watch the logs and alerts for them. Agentwatch keeps counting the keys in an agent's reach while it can run any shell command without asking."}, nil
 	case "cursor":
 		var deny []string
 		for _, pp := range paths {

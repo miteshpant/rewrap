@@ -30,6 +30,10 @@ type Reach struct {
 	// folder it is given), mcp (a folder its MCP file server is given) or
 	// admin (it runs as an administrator).
 	Via string `json:"via"`
+	// Why, when set, says why a secret it is told not to read still counts:
+	// a deny-read rule binds its file tools, not a shell command it may run
+	// without asking.
+	Why string `json:"why,omitempty"`
 }
 
 // Credential is a credential written in plain text into an agent's or an
@@ -136,6 +140,7 @@ func knownSecrets(home string) []Secret {
 // reach lists the secrets an agent can read.
 func reach(a *Agent, secrets []Secret) []Reach {
 	c := a.Capabilities
+	shellReads := c.Reads != "mcp" && (c.Shell == "any" || c.Bypass())
 	admin := a.User == "root" || strings.EqualFold(a.User, "Administrator") || strings.EqualFold(a.User, "SYSTEM")
 	var out []Reach
 	for _, s := range secrets {
@@ -152,10 +157,19 @@ func reach(a *Agent, secrets []Secret) []Reach {
 		case admin:
 			via = "admin"
 		}
-		if via == "" || denied(s.Path, c.DenyRead, a.Home) {
+		if via == "" {
 			continue
 		}
-		out = append(out, Reach{Secret: s, Via: via})
+		why := ""
+		if denied(s.Path, c.DenyRead, a.Home) {
+			// A deny-read rule stops the agent's file tools; "cat" in a
+			// shell it runs without asking reads the file all the same.
+			if !shellReads {
+				continue
+			}
+			why = "told not to read it, but it runs any shell command without asking"
+		}
+		out = append(out, Reach{Secret: s, Via: via, Why: why})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
