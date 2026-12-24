@@ -22,6 +22,17 @@ All notable changes to Rewrap. Dates are release dates.
   only). Keys exported in a user's shell are reported once instead of on
   every program. Policy: `unknown_agents`, `ignore_unknown`. Shown in the
   text report, the API and the AI agents page.
+- **Protected resources and alerts:** `protected_paths` in the policy;
+  reaching one is high, touching one (from the agent's own log) critical.
+  `rewrap-agent` with `logs` and `alert_interval` sends what agents touched
+  within about a minute, and the control plane alerts through the audit log
+  (SIEM), a webhook and Slack. Alerts are hardened against a compromised
+  agent: the host comes from the agent's identity, duplicates and floods are
+  capped, fields are sanitised and escaped, alert URLs cannot reach cloud
+  metadata (also after DNS resolution) and are never shown again. The lab's
+  check has an eighth step: the alert arrives within 2 minutes.
+- Log matching follows `$HOME`, symlinks and key-named globs, and ignores
+  relative fragments that name no file (they would report a wrong path).
 - A URL with a password or token in it (a database URL in an MCP server's
   environment) now counts as a plain-text credential.
 

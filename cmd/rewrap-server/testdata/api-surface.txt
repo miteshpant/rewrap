@@ -274,6 +274,7 @@ route GET /api/v1/agents
 route GET /api/v1/audit
 route GET /api/v1/audit/verify
 route GET /api/v1/ee/agentwatch
+route GET /api/v1/ee/agentwatch/alerts
 route GET /api/v1/ee/agentwatch/export
 route GET /api/v1/ee/agentwatch/families
 route GET /api/v1/ee/agentwatch/policy
@@ -312,10 +313,12 @@ route PATCH /api/v1/ee/users/{id}
 route PATCH /scim/v2/Groups/{id}
 route PATCH /scim/v2/Users/{id}
 route POST /api/v1/agent/agentwatch
+route POST /api/v1/agent/agentwatch/events
 route POST /api/v1/agent/heartbeat
 route POST /api/v1/agent/jobs/claim
 route POST /api/v1/agent/jobs/{id}/complete
 route POST /api/v1/agents
+route POST /api/v1/ee/agentwatch/alerts/test
 route POST /api/v1/ee/agentwatch/reports
 route POST /api/v1/ee/agentwatch/tickets
 route POST /api/v1/ee/drill/runs
@@ -331,6 +334,7 @@ route POST /api/v1/scans/import
 route POST /auth/logout
 route POST /scim/v2/Groups
 route POST /scim/v2/Users
+route PUT /api/v1/ee/agentwatch/alerts
 route PUT /api/v1/ee/agentwatch/families
 route PUT /api/v1/ee/agentwatch/policy
 route PUT /api/v1/ee/drill/settings

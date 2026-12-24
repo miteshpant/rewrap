@@ -279,6 +279,7 @@ field or value is refused, so a typo cannot silently turn a rule off):
 | `allowed_mcp` | it starts an MCP server not listed by name, command or host (medium) |
 | `no_shell_hosts` | on a matching machine, it runs shell commands without asking (high) |
 | `plaintext_credentials` | `forbid` (default): a credential is written out in its configuration |
+| `protected_paths` | it can reach one (high), or its log shows it touched one (critical); alerts go out for both |
 | `secrets_touched` | `forbid` (default): with `--logs`, its own log shows it touching a key or credential file (high) |
 | `unknown_agents`, `ignore_unknown` | `report` (default): a process looks like an AI agent agentwatch does not recognize (low), unless its executable is in `ignore_unknown`; `off` |
 | `require_owner` | `true` (default): it has no known owner (low) |
@@ -380,6 +381,53 @@ person's email before the @).
 | `GET /api/v1/ee/agentwatch/policy` / `PUT` | viewer / admin |
 | `POST /api/v1/ee/agentwatch/tickets` (`?apply=true` files them) | operator to preview, admin to file |
 | `DELETE /api/v1/ee/agentwatch/reports/{id}` | admin |
+
+## Protected resources and alerts
+
+An administrator lists what must never be touched, in the policy:
+
+```json
+{"protected_paths": ["/srv/keys/**", "~/.ssh/**", "~/.aws/**"]}
+```
+
+- An agent that **can reach** a protected path is a high violation
+  (`protected-reach`); one whose own log shows it **touched** one is
+  critical (`protected-touched`). Matching ignores case, as macOS and
+  Windows disks do.
+- **Alerts within about two minutes:** with `logs` and `alert_interval` in
+  `agent.json`, `rewrap-agent` reads only the new lines of the agents' logs
+  every minute and sends each key or credential file touched to the control
+  plane at once, between full reports:
+
+  ```json
+  "agentwatch": {"enabled": true, "logs": true, "alert_interval": "1m"}
+  ```
+
+- **Where alerts go:** every alert is an audit event (`agentwatch.alert`),
+  so it reaches your SIEM through audit forwarding. On the AI agents page an
+  administrator can also send them to a webhook (JSON) and to Slack, from a
+  chosen severity (high by default), and send a test alert.
+
+**Hardened against abuse**, and tested that way: the host in an alert is
+always the reporting agent's own, never what an event claims; the same
+alert is sent once an hour; a flood is capped (500 events a request, 300
+alerts an hour per agent, then one "suppressed" alert); every field is
+stripped of control characters, cut to 300 characters and escaped for Slack
+(no `<!channel>`); alert URLs must use https (plain http only to this
+machine), may not point at cloud metadata or link-local addresses, also
+after DNS resolution, and redirects are not followed; the URLs are
+credentials and are never shown again, nor written to the audit log.
+Alerts are sent directly, not through an HTTP proxy, so that the address
+checked is the one connected to.
+
+**What a log cannot show:** agentwatch reads the command an agent ran, not
+what it opened. It follows `~` and `$HOME`, `..` and `//`, quotes,
+`KEY=path` and `--key=path`, symlinks to a key, and globs whose names are
+keys (`*.key`, `id_*`); it cannot see a path built at run time or encoded
+(`base64 -d`), a bare glob after `cd` (`cd /srv/keys && cat *`), or what a
+program reads by itself. Agents that keep no log are seen through their
+configuration only. Kernel-level file monitoring is EDR's job and out of
+scope.
 
 ## What it reads, and what it never keeps
 

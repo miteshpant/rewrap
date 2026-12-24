@@ -365,6 +365,11 @@ It also reports **possible AI agents it does not recognize** (an MCP server
 no known agent started, a new agent tool, a program holding an AI provider's
 API key) so they can be classified with a families file
 ([details](docs/agentwatch.md#possible-ai-agents-it-does-not-recognize)).
+**Protected resources and alerts:** list what must never be touched
+(`"protected_paths": ["/srv/keys/**"]` in the policy); an agent that can
+reach one, or whose log shows it touched one, raises an alert within about
+two minutes, to your SIEM, a webhook or Slack
+([details](docs/agentwatch.md#protected-resources-and-alerts)).
 Each agent gets an owner, or is reported as unowned. Finally, every agent
 is checked against a policy: by default no bypass mode, no agent that can
 read an unencrypted key, no plain-text credentials and an owner for each;

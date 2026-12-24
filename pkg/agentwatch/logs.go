@@ -61,12 +61,60 @@ type logMatcher struct {
 // match returns the kind of secret a path is, or "".
 func (m logMatcher) match(p, cwd string) (string, string) {
 	p = strings.Trim(p, `"'`)
-	if p == "" || strings.ContainsAny(p, "*?\n{}$") {
+	// $HOME and ${HOME} are the home, like ~.
+	for _, h := range []string{"${HOME}", "$HOME"} {
+		if rest, ok := strings.CutPrefix(p, h); ok && (rest == "" || rest[0] == '/') {
+			p = "~" + rest
+		}
+	}
+	if p == "" || strings.ContainsAny(p, "\n{}$") {
 		return "", ""
 	}
+	if strings.ContainsAny(p, "*?") {
+		return m.matchGlob(p, cwd)
+	}
 	bare := !strings.ContainsAny(p, `/\`)
+	relative := false
 	switch {
 	case p == "~" || strings.HasPrefix(p, "~/"):
+		p = filepath.Join(m.home, p[1:])
+	case !filepath.IsAbs(p) && cwd != "":
+		p, relative = filepath.Join(cwd, p), true
+	case !filepath.IsAbs(p):
+		return "", ""
+	}
+	p = filepath.Clean(p)
+	// A relative word that names no existing file is likely a fragment of
+	// the command ("/srv/k" + "eys/ca.key"): reporting a made-up path
+	// would send a responder to the wrong file. Strong names still count.
+	if relative {
+		if _, err := os.Stat(p); err != nil && !strongName.MatchString(filepath.Base(p)) {
+			if _, ok := m.secrets[p]; !ok {
+				return "", ""
+			}
+		}
+	}
+	// A link to a key is the key: report the file it points to.
+	if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			p, bare = real, false
+		}
+	}
+	if k, ok := m.secrets[p]; ok {
+		return p, k
+	}
+	if plausibleSecret(p, bare) {
+		return p, sensitiveKind(p)
+	}
+	return "", ""
+}
+
+// matchGlob handles a glob in a command (cat /srv/keys/*.key): it counts
+// when its name part matches key or credential names (*.key, id_*) or a
+// known secret, and is reported as written.
+func (m logMatcher) matchGlob(p, cwd string) (string, string) {
+	switch {
+	case strings.HasPrefix(p, "~/"):
 		p = filepath.Join(m.home, p[1:])
 	case !filepath.IsAbs(p) && cwd != "":
 		p = filepath.Join(cwd, p)
@@ -74,11 +122,20 @@ func (m logMatcher) match(p, cwd string) (string, string) {
 		return "", ""
 	}
 	p = filepath.Clean(p)
-	if k, ok := m.secrets[p]; ok {
-		return p, k
+	if strings.ContainsAny(filepath.Dir(p), "*?") {
+		return "", "" // globs in folder names: too broad to tell
 	}
-	if plausibleSecret(p, bare) {
-		return p, sensitiveKind(p)
+	for s, k := range m.secrets {
+		if ok, _ := filepath.Match(p, s); ok {
+			return p, k
+		}
+	}
+	base := filepath.Base(p)
+	for _, fill := range []string{"x", "rsa", "env"} {
+		name := strings.NewReplacer("*", fill, "?", "x").Replace(base)
+		if sensitiveName.MatchString(name) && plausibleSecret(filepath.Join(filepath.Dir(p), name), false) {
+			return p, sensitiveKind(filepath.Join(filepath.Dir(p), name))
+		}
 	}
 	return "", ""
 }
@@ -121,7 +178,7 @@ func plausibleSecret(p string, bare bool) bool {
 }
 
 // pathWords are the words of a command that could be paths.
-var pathWords = regexp.MustCompile(`[~./A-Za-z0-9_][^\s;|&<>()'"]*`)
+var pathWords = regexp.MustCompile(`[~./A-Za-z0-9_$][^\s;|&<>()'"]*`)
 
 // commandPaths returns the secrets a command names. The command itself is
 // not kept.

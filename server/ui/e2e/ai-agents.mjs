@@ -135,7 +135,10 @@ await page.fill('#awpolicy', JSON.stringify({ ...JSON.parse(pol), name: 'enginee
 await page.getByRole('button', { name: 'Save policy' }).click();
 await page.locator('#toast', { hasText: 'Policy saved' }).waitFor();
 await page.getByText('engineering', { exact: true }).first().waitFor();
-if ((await page.locator('#view').innerText()).includes('acts without asking and without a sandbox')) fail('bypass still a violation after allowing it');
+// The agents table (the second table: the first is by owner) no longer shows
+// it; the Recent alerts list keeps the alerts already sent, as it should.
+if ((await page.locator('table').nth(1).innerText()).includes('acts without asking and without a sandbox')) fail('bypass still a violation after allowing it');
+if (!(await page.getByRole('heading', { name: 'Recent alerts' }).count())) fail('no Recent alerts section');
 
 await browser.close();
 if (errors.length) fail('console errors:\n' + errors.join('\n'));

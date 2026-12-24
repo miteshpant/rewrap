@@ -40,8 +40,9 @@ type Extension struct {
 	Tracker func() (tickets.Tracker, error)
 	Now     func() time.Time
 
-	s  *server.Server
-	db *server.DB
+	s      *server.Server
+	db     *server.DB
+	alerts *alerter
 }
 
 // Name implements server.Extension.
@@ -61,6 +62,7 @@ func (x *Extension) Register(s *server.Server) error {
 	if err := x.db.ExecSchema(schema); err != nil {
 		return err
 	}
+	x.alerts = newAlerter(x.Now)
 	s.Route("POST /api/v1/agent/agentwatch", api.RoleAgent, x.agentUpload)
 	s.Route("POST /api/v1/ee/agentwatch/reports", api.RoleOperator, x.upload)
 	s.Route("DELETE /api/v1/ee/agentwatch/reports/{id}", api.RoleAdmin, x.deleteReport)
@@ -72,6 +74,10 @@ func (x *Extension) Register(s *server.Server) error {
 	s.Route("GET /api/v1/ee/agentwatch/families", api.RoleViewer, x.getFamilies)
 	s.Route("PUT /api/v1/ee/agentwatch/families", api.RoleAdmin, x.putFamilies)
 	s.Route("GET /api/v1/agent/agentwatch/families", api.RoleAgent, x.getFamilies)
+	s.Route("POST /api/v1/agent/agentwatch/events", api.RoleAgent, x.agentEvents)
+	s.Route("GET /api/v1/ee/agentwatch/alerts", api.RoleViewer, x.getAlerts)
+	s.Route("PUT /api/v1/ee/agentwatch/alerts", api.RoleAdmin, x.putAlerts)
+	s.Route("POST /api/v1/ee/agentwatch/alerts/test", api.RoleAdmin, x.testAlerts)
 	return nil
 }
 
@@ -119,6 +125,7 @@ func (x *Extension) store(w http.ResponseWriter, r *http.Request, p *api.Princip
 		return
 	}
 	x.reassess(&rep)
+	var alerts []Alert
 	nv, newOnes := 0, 0
 	for _, a := range rep.Agents {
 		for _, v := range a.Violations {
@@ -129,9 +136,11 @@ func (x *Extension) store(w http.ResponseWriter, r *http.Request, p *api.Princip
 			}
 			newOnes++
 			x.s.Audit(api.Actor(p), "agentwatch.violation", rep.Host+"/"+a.User+"/"+a.Family, v.Severity+" "+v.Rule+": "+v.Message)
+			alerts = append(alerts, Alert{Time: x.Now().UTC(), Severity: v.Severity, Rule: v.Rule, Message: v.Message, Host: rep.Host, User: a.User, Agent: a.Name, Source: "report"})
 		}
 	}
 	x.s.Audit(api.Actor(p), "agentwatch.report", rep.Host, fmt.Sprintf("%d agents, %d violations (%d new)", len(rep.Agents), nv, newOnes))
+	x.raise(r.Context(), id, api.Actor(p), alerts)
 	server.WriteJSON(w, 200, map[string]any{"id": id, "host": rep.Host, "agents": len(rep.Agents), "violations": nv, "new_violations": newOnes})
 }
 
@@ -315,6 +324,8 @@ type View struct {
 	// Unknown are processes that look like AI agents Rewrap does not
 	// recognize.
 	Unknown []MachineUnknown `json:"unknown_agents"`
+	// Alerts are the latest alerts raised (newest first).
+	Alerts []Alert `json:"alerts"`
 }
 
 // MachineUnknown is a possible AI agent on a machine.
@@ -414,6 +425,7 @@ func (x *Extension) build() (*View, error) {
 		}
 	}
 	v.Totals["machines"] = len(ms)
+	v.Alerts = x.recentAlerts()
 	sev := func(s string) int {
 		for i, x := range aw.Severities {
 			if x == s {

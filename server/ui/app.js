@@ -760,7 +760,7 @@ views.trends = async function trends(v) {
 // ---------------------------------------------------------------- AI agents
 
 views['ai-agents'] = async function aiAgents(v) {
-  const [d, pol] = await Promise.all([api('GET', '/api/v1/ee/agentwatch'), api('GET', '/api/v1/ee/agentwatch/policy')]);
+  const [d, pol, ch] = await Promise.all([api('GET', '/api/v1/ee/agentwatch'), api('GET', '/api/v1/ee/agentwatch/policy'), api('GET', '/api/v1/ee/agentwatch/alerts')]);
   const t = d.totals || {};
   const sevPill = s => s ? pill(s, 'c-' + s) : h('span', { class: 'muted' }, 'ok');
   const ticketBtn = (label, apply) => h('button', { class: 'btn' + (apply ? ' primary' : ''), onclick: async () => {
@@ -816,6 +816,11 @@ views['ai-agents'] = async function aiAgents(v) {
     };
     q.oninput = draw; draw();
     v.append(h('h2', {}, 'Agents'), q, box);
+    if ((d.alerts || []).length) v.append(h('h2', {}, 'Recent alerts'), table([
+      { label: 'Severity', render: a => pill(a.severity, 'c-' + a.severity) },
+      { label: 'When', render: a => ago(a.time) },
+      { label: 'Alert', render: a => [a.message, h('div', { class: 'muted' }, [a.host, a.user && 'account ' + a.user, a.source === 'event' ? 'from the agent\'s log' : 'from a report'].filter(Boolean).join(' · '))] },
+    ], d.alerts.slice(0, 20), ''));
     if ((d.unknown_agents || []).length) v.append(h('h2', {}, 'Possible AI agents Rewrap does not recognize'), h('p', { class: 'muted' }, 'Describe them in a families file (PUT /api/v1/ee/agentwatch/families), or ignore them with ignore_unknown in the policy.'), table([
       { label: 'Program', render: u => [h('strong', { class: 'mono' }, u.exe.split('/').pop()), h('div', { class: 'muted' }, u.host + ' · account ' + u.user + ' · pid ' + u.pid)] },
       { label: 'Why', render: u => (u.signals || []).join(', ') },
@@ -826,6 +831,24 @@ views['ai-agents'] = async function aiAgents(v) {
       { label: 'Servers', render: c => (c.servers || []).map(s => s.name).join(', ') },
       { label: 'Violations', render: c => (c.violations || []).length ? h('ul', { class: 'plain' }, c.violations.map(x => h('li', {}, pill(x.severity, 'c-' + x.severity), ' ', x.message))) : h('span', { class: 'muted' }, 'none') },
     ], d.mcp_configs, ''));
+  }
+  v.append(h('h2', {}, 'Alerts'), h('p', { class: 'muted' }, 'Alerts go to the audit log (and so to your SIEM) always; here they can also go to a webhook or Slack. ',
+    ch.webhook || ch.slack ? `Sending to: ${[ch.webhook && 'webhook', ch.slack && 'Slack'].filter(Boolean).join(' and ')}, from ${ch.min_severity} up.` : 'No channel set.'));
+  if (can('admin')) {
+    const wh = h('input', { id: 'aw-webhook', type: 'url', placeholder: 'https://siem.example.com/hook (kept secret: not shown again)', autocomplete: 'off' });
+    const sl = h('input', { id: 'aw-slack', type: 'url', placeholder: 'https://hooks.slack.com/services/… (kept secret)', autocomplete: 'off' });
+    const min = h('select', { id: 'aw-min', 'aria-label': 'Minimum severity' }, ['critical', 'high', 'medium', 'low'].map(s => h('option', { value: s, selected: s === ch.min_severity }, 'from ' + s)));
+    v.append(h('form', { class: 'card', onsubmit: async e => {
+      e.preventDefault();
+      const body = { min_severity: min.value };
+      if (wh.value.trim()) body.webhook_url = wh.value.trim();
+      if (sl.value.trim()) body.slack_webhook_url = sl.value.trim();
+      try { await api('PUT', '/api/v1/ee/agentwatch/alerts', body); toast('Alert channels saved'); route(); } catch (err) { toast(err.message); }
+    } }, h('label', { for: 'aw-webhook' }, 'Webhook URL (JSON)'), wh, h('label', { for: 'aw-slack' }, 'Slack incoming webhook'), sl, h('label', { for: 'aw-min' }, 'Send'), min,
+      h('div', { class: 'actions', style: 'margin-top:10px' },
+        h('button', { class: 'btn primary', type: 'submit' }, 'Save channels'),
+        h('button', { class: 'btn', type: 'button', onclick: async () => { if (!confirm('Stop sending alerts to the webhook and Slack?')) return; try { await api('PUT', '/api/v1/ee/agentwatch/alerts', { webhook_url: '', slack_webhook_url: '' }); toast('Alert channels cleared'); route(); } catch (err) { toast(err.message); } } }, 'Clear channels'),
+        h('button', { class: 'btn', type: 'button', onclick: async () => { try { const r = await api('POST', '/api/v1/ee/agentwatch/alerts/test'); toast(r.ok ? 'Test alert sent' : 'Not delivered: ' + r.error); } catch (err) { toast(err.message); } } }, 'Send test alert'))));
   }
   v.append(h('h2', {}, 'Policy'));
   if (can('admin')) {

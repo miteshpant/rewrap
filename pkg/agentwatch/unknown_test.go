@@ -13,8 +13,8 @@ func TestUnknownAgents(t *testing.T) {
 	write(t, h+"/.claude/settings.json", `{}`)
 	procs := []RawProcess{
 		{PID: 100, PPID: 1, User: "ana", Exe: "claude", Cmdline: "claude"},
-		{PID: 101, PPID: 100, User: "ana", Exe: "npx", Cmdline: "npx -y @modelcontextprotocol/server-github"}, // Claude Code's own MCP server
-		{PID: 102, PPID: 101, User: "ana", Exe: "node", Cmdline: "node /x/server-github/dist/index.js"},       // its grandchild
+		{PID: 101, PPID: 100, User: "ana", Exe: "npx", Cmdline: "npx -y @modelcontextprotocol/server-github"},  // Claude Code's own MCP server
+		{PID: 102, PPID: 101, User: "ana", Exe: "node", Cmdline: "node /x/server-github/dist/index.js"},        // its grandchild
 		{PID: 200, PPID: 1, User: "ana", Exe: "uvx", Cmdline: "uvx mcp-server-fetch --api " + secret},          // nobody known started it
 		{PID: 300, PPID: 1, User: "ana", Exe: "/usr/local/bin/goose", Cmdline: "/usr/local/bin/goose session"}, // a tool not yet modelled
 		{PID: 400, PPID: 1, User: "ana", Exe: "python3", Cmdline: "python3 bot.py", EnvNames: []string{"OPENAI_API_KEY"}},

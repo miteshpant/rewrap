@@ -871,3 +871,22 @@ func (r *Report) Reassess(p Policy, people []Person, systems []System) {
 		r.Unknown[i].Violations = p.CheckUnknown(r.Unknown[i])
 	}
 }
+
+// Events reads the agents' own logs from since on and returns each time
+// one touched a key or credential file: the fast path between full
+// reports (rewrap-agent's alert_interval). It reads configs and logs
+// only, not the process list.
+func Events(o Options, since time.Time) ([]Event, error) {
+	o.NoProcesses, o.NoSweep, o.Logs, o.LogsSince = true, true, true, since
+	r, err := Scan(o)
+	if err != nil {
+		return nil, err
+	}
+	var out []Event
+	for _, a := range r.Agents {
+		for _, e := range a.Evidence {
+			out = append(out, Event{Host: r.Host, User: a.User, Home: a.Home, Family: a.Family, Agent: a.Name, Evidence: e})
+		}
+	}
+	return out, nil
+}
