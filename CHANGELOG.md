@@ -153,6 +153,28 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- SSH scans no longer let a hostile server make Rewrap use unlimited memory: the version line is capped at 1 KiB and the lines before it at 64 lines and 32 KiB.
+- TLS checks that time out or cannot connect (post-quantum support, old TLS versions, weak cipher suites) are now reported as `unknown`, and listed in a new `not_assessed` label, instead of being reported as "no".
+- The Azure Key Vault token is now sent only to Key Vault hosts over https; next-page links, key and certificate IDs and redirects are followed only on the vault's (or Resource Manager's) own host. A `--vault` URL that is not a Key Vault host is reported as an error.
+- Passwords in network targets (for example `tls+postgres://user:password@host`) are replaced with `REDACTED` in reports, error messages and `pqcheck` errors.
+- Kubernetes scans stop with an error when the API server repeats a continue token, and after 10,000 pages, instead of listing forever.
+- SSH host certificates (`…-cert-v01@openssh.com`), security-key host keys and `ssh-ed448` are now rated by their key, and a host key type Rewrap does not know is rated medium for review instead of being ignored. The offered host keys are in a new `host_keys` label.
+- OpenSSL versions with a `+quic` suffix, as embedded in Node.js, are now recognised by `rewrap libs`.
+- `rewrap libs` on a `docker save` image merges layers in the manifest's order, so files deleted or replaced by a later layer are no longer reported.
+- `rewrap libs` reads image layers of any size as a stream instead of skipping layers over 512 MiB; zstd-compressed layers and oversized files inside images are listed as errors (the scan is marked partial) instead of being skipped silently.
+- The capability matrix rates OpenSSL series newer than its support table (3.6, 4.x) as low ("support end date not in the capability matrix") instead of clean, and flags Go releases older than the two newest (1.26 and 1.27) as no longer supported (at least medium).
+- `rewrap traffic` reads key exchange groups written as IANA code points (`0x11EC`, `0x11eb`, `0x6399`, `4588`, `unknown-4588`) or as name and code (`X25519MLKEM768 (0x11EC)`), and no longer counts a group it does not recognise as classical: such groups are listed in a new `unknown_groups` label and rated medium.
+- `rewrap pqcheck` checks that the server still answers a small handshake before blaming the network path, and says when post-quantum support is unknown because a follow-up check did not finish.
+- Endpoints that do not offer TLS 1.3 are labelled `tls13: no` and told to enable TLS 1.3 first, since post-quantum key exchange needs it.
+- Network scans connect to a host name once and send every later check to the address that answered, recorded in a new `address` label. New `--sni` flag for `scan` and `pqcheck` (or `?sni=name` on a target) probes a virtual host by IP address.
+- `rewrap discover --range` no longer crashes with a very large `--rate`.
+- New `--timeout` flag for `scan` and `pqcheck` (per connection, default 8s); an endpoint that refuses or cannot be reached now fails after one attempt instead of three.
+- Cloud metadata token requests never go through an HTTP proxy, do not follow redirects, time out after 15 seconds, and no longer make token requests for other endpoints wait.
+- Text a server sends (SSH banners and algorithm names, MySQL and SMTP greetings) is cleaned of control characters before it goes into reports.
+- SSH scans accept up to 64 lines before the server's version line (was 20), as RFC 4253 allows.
+- `rewrap discover --range` listens briefly after connecting (still sending nothing): a server with an SSH banner is listed as `ssh://`, a server that speaks another protocol first is skipped, and a silent port is listed with `detected: open port only; TLS not confirmed`.
+- `rewrap discover -o` now suggests `rewrap scan --sources` when run from `rewrap` (it still suggests `rewrap-scanner` from `rewrap-finder`).
+- New STARTTLS targets `tls+smtp://`, `tls+imap://`, `tls+pop3://` and `tls+ldap://`; intermediate certificates' keys are inventoried (new `chain_keys` label); targets files accept comments at the end of a line.
 - Serving several organizations: the server now refuses to start when two tenants would share a SCIM token or a single sign-on client secret (for example both leaving them to `REWRAP_SCIM_TOKEN` or `REWRAP_OIDC_CLIENT_SECRET`). A new `sso.client_secret_env` setting lets each tenant name its own variable.
 - A job's error message from an agent is now kept to 4 KB, and audit log entries have size limits, so a faulty or hostile agent can no longer bloat the job list and the audit log. Audit forwarding to a SIEM now sends batches of limited size and shortens very large entries left by earlier versions (the server's own log keeps them whole), so a collector's request size limit no longer stops forwarding for good.
 - Audit log: if the newest entries and the log's sealed head are deleted while the server is stopped, the next start no longer adopts the shortened log as if it came from an older version. It seals the log again with an `audit.resealed` entry, and `GET /api/v1/audit/verify` reports `"resealed": true`.
