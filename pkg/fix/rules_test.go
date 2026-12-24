@@ -75,3 +75,24 @@ func TestRulesLeaveOtherFilesAlone(t *testing.T) {
 		}
 	}
 }
+
+// A list in quotes gets the new group inside the quotes: outside them the
+// server would refuse the setting.
+func TestRulesQuotedLists(t *testing.T) {
+	for _, c := range []struct{ path, before, want string }{
+		{"nginx.conf", "server {\n  ssl_ecdh_curve \"prime256v1:secp384r1\";\n}\n", `ssl_ecdh_curve "X25519MLKEM768:prime256v1:secp384r1";`},
+		{"nginx.conf", "server {\n  ssl_ecdh_curve 'X25519:prime256v1';\n}\n", `ssl_ecdh_curve 'X25519MLKEM768:X25519:prime256v1';`},
+		{"sshd_config", "KexAlgorithms \"curve25519-sha256,ecdh-sha2-nistp256\"\n", `KexAlgorithms "mlkem768x25519-sha256,curve25519-sha256,ecdh-sha2-nistp256"`},
+		{"haproxy.cfg", "global\n  ssl-default-bind-curves 'X25519:P-256'\n", `ssl-default-bind-curves 'X25519MLKEM768:X25519:P-256'`},
+		{"Caddyfile", "x {\n tls {\n  curves \"x25519\" secp256r1\n }\n}\n", `curves x25519mlkem768 "x25519" secp256r1`},
+	} {
+		e, err := Rules(c.path, []byte(c.before))
+		if err != nil {
+			t.Errorf("%s: %v", c.before, err)
+			continue
+		}
+		if !strings.Contains(string(e.After), c.want) {
+			t.Errorf("%s:\n%s\nwant %s", c.path, e.After, c.want)
+		}
+	}
+}
