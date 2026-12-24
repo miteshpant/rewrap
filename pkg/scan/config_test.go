@@ -88,3 +88,11 @@ func TestServerConfigHostile(t *testing.T) {
 		t.Error("an empty list reported")
 	}
 }
+
+func TestNginxInlineDirectives(t *testing.T) {
+	src := "http {\n  ssl_ecdh_curve X25519MLKEM768:X25519;\n  server { listen 443 ssl; ssl_ecdh_curve prime256v1; }\n}\n"
+	f := Detect("nginx.conf", []byte(src), Options{})
+	if f == nil || f.Format != FormatTLSConfig || f.Line != 3 {
+		t.Fatalf("inline directive after { and ;: %+v", f)
+	}
+}

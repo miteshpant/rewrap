@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: FSL-1.1-ALv2
+
+package fix
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/miteshpant/rewrap/pkg/scan"
+)
+
+func TestRules(t *testing.T) {
+	for _, c := range []struct{ path, before, want string }{
+		{"nginx.conf", "server {\n  ssl_ecdh_curve X25519:prime256v1;\n}\n", "ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;"},
+		{"nginx.conf", "http {\n  ssl_ecdh_curve secp384r1;\n  server { ssl_ecdh_curve prime256v1; }\n}\n", "ssl_ecdh_curve X25519MLKEM768:prime256v1;"},
+		{"ssl.conf", "SSLOpenSSLConfCmd Groups X25519,secp384r1\n", "Groups X25519MLKEM768,X25519,secp384r1"},
+		{"haproxy.cfg", "global\n  ssl-default-bind-curves X25519:P-256\n", "ssl-default-bind-curves X25519MLKEM768:X25519:P-256"},
+		{"haproxy.cfg", "frontend f\n  bind :443 ssl crt /s.pem curves P-384 alpn h2\n", "curves X25519MLKEM768:P-384 alpn h2"},
+		{"envoy.yaml", "tls_params:\n  ecdh_curves: [X25519, P-256]\n", "ecdh_curves: [X25519MLKEM768, X25519, P-256]"},
+		{"envoy.yaml", "tls_params:\n  ecdh_curves:\n  - X25519\n  - P-256\n", "ecdh_curves:\n  - X25519MLKEM768\n  - X25519\n"},
+		{"Caddyfile", "a.example {\n  tls {\n    curves x25519 secp256r1\n  }\n}\n", "curves x25519mlkem768 x25519 secp256r1"},
+		{"cm.yaml", "data:\n  ssl-ecdh-curve: \"X25519:prime256v1\"\n", `ssl-ecdh-curve: "X25519MLKEM768:X25519:prime256v1"`},
+		{"sshd_config", "KexAlgorithms curve25519-sha256,ecdh-sha2-nistp256\n", "KexAlgorithms mlkem768x25519-sha256,curve25519-sha256,ecdh-sha2-nistp256"},
+		{"sshd_config", "Port 22\nKexAlgorithms -mlkem768x25519-sha256,diffie-hellman-group1-sha1\n", "KexAlgorithms -diffie-hellman-group1-sha1"},
+		{"sshd_config", "Port 22\nKexAlgorithms -mlkem768x25519-sha256\nX11Forwarding no\n", "Port 22\nX11Forwarding no\n"},
+		{"go.mod", "module x\n\ngo 1.22.3\n\nrequire golang.org/x/net v0.30.0\n", "go 1.24\n"},
+		{"go.mod", "module x\n\ngo 1.21\n\ntoolchain go1.22.1\n", "toolchain go1.24.0"},
+		{"pom.xml", "<properties><bc.version>1.78.1</bc.version></properties>\n<artifactId>bcprov-jdk18on</artifactId><version>${bc.version}</version>\n<artifactId>bcpkix-jdk18on</artifactId><version>${bc.version}</version>", "<bc.version>1.79</bc.version>"},
+		{"pom.xml", "<artifactId>bcprov-jdk15on</artifactId><version>1.70</version>", "<artifactId>bcprov-jdk18on</artifactId><version>1.79</version>"},
+		{"build.gradle", "implementation 'org.bouncycastle:bcprov-jdk15on:1.68'\n", "org.bouncycastle:bcprov-jdk18on:1.79"},
+		{"tls.go", "package x\n\nimport \"crypto/tls\"\n\nvar c = &tls.Config{\n\tCurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256},\n}\n", "[]tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}"},
+	} {
+		e, err := Rules(c.path, []byte(c.before))
+		if err != nil {
+			t.Errorf("%s %q: %v", c.path, c.before, err)
+			continue
+		}
+		if !strings.Contains(string(e.After), c.want) {
+			t.Errorf("%s: want %q in\n%s", c.path, c.want, e.After)
+		}
+		if e.Summary == "" || e.Rule == "" {
+			t.Errorf("%s: no summary or rule: %+v", c.path, e)
+		}
+		// The finding is gone, and running the rules again changes nothing.
+		if f := scan.Detect(c.path, e.After, scan.Options{}); f != nil && f.Format != scan.FormatCode {
+			t.Errorf("%s: still reported after the fix: %s", c.path, f.Detail)
+		}
+		if _, err := Rules(c.path, e.After); !errors.Is(err, ErrNoRule) {
+			t.Errorf("%s: not idempotent: %v", c.path, err)
+		}
+	}
+}
+
+func TestRulesLeaveOtherFilesAlone(t *testing.T) {
+	for _, c := range []struct{ path, src string }{
+		{"nginx.conf", "ssl_ecdh_curve X25519MLKEM768:X25519;\n"},
+		{"nginx.conf", "server { listen 443 ssl; }\n"},
+		{"go.mod", "module x\n\ngo 1.25\n"},
+		{"main.go", "package main\n\nimport \"crypto/rsa\"\n\nvar _ = rsa.GenerateKey\n"}, // code: a model's job
+		{"README.md", "ssl_ecdh_curve X25519;\n"},
+	} {
+		if _, err := Rules(c.path, []byte(c.src)); !errors.Is(err, ErrNoRule) {
+			t.Errorf("%s %q: %v", c.path, c.src, err)
+		}
+	}
+}

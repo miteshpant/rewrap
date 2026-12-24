@@ -66,10 +66,47 @@ type directive struct {
 	text     string   // the setting as written
 	groups   []string // as written
 	removes  bool     // OpenSSH "-" list: these are taken out of the defaults
+	// Where the list is in the file, for a fix: [start, end) of the value,
+	// or for a YAML list the offset of its first item and that item's
+	// indent.
+	start, end int
+	itemAt     int
+	itemIndent string
 }
 
+// KexSetting is a configuration setting that lists key exchange groups,
+// with where its value is, for a fixer (pkg/fix).
+type KexSetting struct {
+	Line        int
+	Platform    string
+	Groups      []string
+	Removes     bool // OpenSSH "-": the groups are taken out of the defaults
+	PostQuantum bool
+	Start, End  int    // the value's byte range; End == Start for a YAML list
+	ItemAt      int    // YAML list: offset of the first item (-1 if inline)
+	ItemIndent  string // YAML list: the items' indent
+}
+
+// KexSettings returns every key exchange setting of a configuration file.
+func KexSettings(name string, data []byte) []KexSetting {
+	var out []KexSetting
+	for _, d := range configDirectives(name, string(data)) {
+		pq := false
+		for _, g := range d.groups {
+			pq = pq || pqGroups[strings.ToLower(g)]
+		}
+		out = append(out, KexSetting{Line: d.line, Platform: d.platform, Groups: d.groups, Removes: d.removes, PostQuantum: pq,
+			Start: d.start, End: d.end, ItemAt: d.itemAt, ItemIndent: d.itemIndent})
+	}
+	return out
+}
+
+// IsPostQuantumGroup reports whether a key exchange name is post-quantum.
+func IsPostQuantumGroup(g string) bool { return pqGroups[strings.ToLower(g)] }
+
 var (
-	reNginx    = regexp.MustCompile(`(?m)^[ \t]*ssl_ecdh_curve[ \t]+([^;#\n]+);`)
+	// nginx allows directives after "{" or ";" on one line.
+	reNginx    = regexp.MustCompile(`(?m)(?:^|[{;])[ \t]*ssl_ecdh_curve[ \t]+([^;#\n]+);`)
 	reIngress  = regexp.MustCompile(`(?m)^[ \t]*ssl-ecdh-curve:[ \t]*["']?([^"'#\n]+?)["']?[ \t]*$`)
 	reApache   = regexp.MustCompile(`(?mi)^[ \t]*SSLOpenSSLConfCmd[ \t]+(?:Groups|Curves)[ \t]+"?([^"\s#]+)`)
 	reHAGlobal = regexp.MustCompile(`(?m)^[ \t]*ssl-default-bind-curves[ \t]+(\S+)`)
@@ -95,11 +132,15 @@ func splitGroups(s string, seps string) []string {
 // configDirectives finds every setting in a configuration file that lists
 // key exchange groups.
 func configDirectives(name, src string) []directive {
+	if docFile[strings.ToLower(filepath.Ext(name))] {
+		return nil // documentation that shows a configuration
+	}
 	var out []directive
 	add := func(re *regexp.Regexp, platform, seps string) {
 		for _, m := range re.FindAllStringSubmatchIndex(src, -1) {
 			out = append(out, directive{line: lineAt(src, m[0]), platform: platform,
-				text: strings.TrimSpace(src[m[0]:m[1]]), groups: splitGroups(src[m[2]:m[3]], seps)})
+				text: strings.TrimSpace(src[m[0]:m[1]]), groups: splitGroups(src[m[2]:m[3]], seps),
+				start: m[2], end: m[3], itemAt: -1})
 		}
 	}
 	add(reNginx, "nginx", ":")
@@ -112,7 +153,7 @@ func configDirectives(name, src string) []directive {
 	}
 	for _, m := range reSSHKex.FindAllStringSubmatchIndex(src, -1) {
 		v := src[m[2]:m[3]]
-		d := directive{line: lineAt(src, m[0]), platform: "openssh", text: strings.TrimSpace(src[m[0]:m[1]])}
+		d := directive{line: lineAt(src, m[0]), platform: "openssh", text: strings.TrimSpace(src[m[0]:m[1]]), start: m[2], end: m[3], itemAt: -1}
 		switch v[0] {
 		case '+', '^':
 			continue // added to the defaults, which keep the post-quantum methods
@@ -125,22 +166,32 @@ func configDirectives(name, src string) []directive {
 	}
 	// Envoy: ecdh_curves: [X25519, P-256] or a YAML list under it.
 	lines := strings.Split(src, "\n")
+	off := 0
 	for i, l := range lines {
-		m := reEnvoy.FindStringSubmatch(l)
+		lineStart := off
+		off += len(l) + 1
+		m := reEnvoy.FindStringSubmatchIndex(l)
 		if m == nil {
 			continue
 		}
-		d := directive{line: i + 1, platform: "envoy", text: strings.TrimSpace(l)}
-		if m[2] != "" {
-			d.groups = splitGroups(strings.Trim(m[2], "[]"), ", ")
+		indent := l[m[2]:m[3]]
+		d := directive{line: i + 1, platform: "envoy", text: strings.TrimSpace(l), itemAt: -1}
+		if m[4] >= 0 {
+			d.groups = splitGroups(strings.Trim(l[m[4]:m[5]], "[]"), ", ")
+			d.start, d.end = lineStart+m[4]+1, lineStart+m[5]-1 // inside the brackets
 		} else {
+			itemOff := off
 			for _, next := range lines[i+1:] {
 				im := reYAMLItem.FindStringSubmatch(next)
 				// YAML lets list items sit at the key's own indent.
-				if im == nil || len(im[1]) < len(m[1]) {
+				if im == nil || len(im[1]) < len(indent) {
 					break
 				}
+				if d.itemAt < 0 {
+					d.itemAt, d.itemIndent = itemOff, im[1]
+				}
 				d.groups = append(d.groups, im[2])
+				itemOff += len(next) + 1
 			}
 		}
 		if len(d.groups) > 0 {
@@ -361,4 +412,71 @@ func bcFinding(line int, hits []string) *Finding {
 	f.label("platform", "java")
 	f.Advice = "Upgrade Bouncy Castle to 1.79 or later (Bouncy Castle 1.79 release notes), then use ML-KEM and ML-DSA through it."
 	return f
+}
+
+// VersionPin is a version in a dependency file that is older than its
+// first post-quantum release, with where it is, for a fixer (pkg/fix).
+type VersionPin struct {
+	Line       int
+	What       string // "go" or a Bouncy Castle artifact
+	Version    string
+	Want       string // the first version with post-quantum support
+	Start, End int    // the version's byte range in the file
+}
+
+// OldVersions returns the versions in a go.mod, pom.xml, build.gradle(.kts)
+// or libs.versions.toml older than their first post-quantum release.
+func OldVersions(name string, data []byte) []VersionPin {
+	base := strings.ToLower(filepath.Base(name))
+	src := string(data)
+	var out []VersionPin
+	switch {
+	case base == "go.mod":
+		m := reGoDirective.FindStringSubmatchIndex(src)
+		if m == nil {
+			return nil
+		}
+		ver := src[m[2]:m[3]]
+		if t := reToolchain.FindStringSubmatch(src); t != nil && atLeastVersion(t[1], ver) {
+			ver = t[1]
+		}
+		if !atLeastVersion(ver, minGo) {
+			// The go directive's full version (1.22 or 1.22.3) is replaced.
+			end := m[3]
+			for end < len(src) && (src[end] == '.' || (src[end] >= '0' && src[end] <= '9')) {
+				end++
+			}
+			out = append(out, VersionPin{Line: lineAt(src, m[0]), What: "go", Version: src[m[2]:end], Want: minGo, Start: m[2], End: end})
+		}
+	case base == "pom.xml" || strings.HasSuffix(base, ".pom"):
+		for _, m := range reMavenBC.FindAllStringSubmatchIndex(src, -1) {
+			art, ver, start, end := src[m[2]:m[3]], src[m[4]:m[5]], m[4], m[5]
+			if p := reMavenProp.FindStringSubmatch(ver); p != nil {
+				pm := regexp.MustCompile(`<` + regexp.QuoteMeta(p[1]) + `>\s*([^<\s]+)\s*</` + regexp.QuoteMeta(p[1]) + `>`).FindStringSubmatchIndex(src)
+				if pm == nil {
+					continue
+				}
+				ver, start, end = src[pm[2]:pm[3]], pm[2], pm[3]
+			}
+			if !atLeastVersion(ver, minBouncyCastle) {
+				out = append(out, VersionPin{Line: lineAt(src, start), What: art, Version: ver, Want: minBouncyCastle, Start: start, End: end})
+			}
+		}
+	case base == "build.gradle" || base == "build.gradle.kts" || base == "libs.versions.toml":
+		for _, m := range reGradleBC.FindAllStringSubmatchIndex(src, -1) {
+			if ver := src[m[4]:m[5]]; !atLeastVersion(ver, minBouncyCastle) {
+				out = append(out, VersionPin{Line: lineAt(src, m[0]), What: src[m[2]:m[3]], Version: ver, Want: minBouncyCastle, Start: m[4], End: m[5]})
+			}
+		}
+	}
+	// A property used by several artifacts is one place to change.
+	seen := map[int]bool{}
+	uniq := out[:0]
+	for _, p := range out {
+		if !seen[p.Start] {
+			seen[p.Start] = true
+			uniq = append(uniq, p)
+		}
+	}
+	return uniq
 }
