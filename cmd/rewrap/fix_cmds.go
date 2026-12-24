@@ -342,8 +342,17 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 		return err
 	}
 	dryRun := forceDry || *dry
+	pq := true
+	if p, ok := cl.Policies.Get(policyName(cl, *pol)); ok && !p.PostQuantum() {
+		pq = false
+	}
 	if !dryRun && !*yes {
-		fmt.Fprintf(e.stderr, "Upgrade cryptography in %s to policy %q? Each file is verified before it is replaced. [y/N] ", st.URL(""), policyName(cl, *pol))
+		if pq {
+			fmt.Fprintf(e.stderr, "Upgrade cryptography in %s to policy %q? Each file is verified before it is replaced. [y/N] ", st.URL(""), policyName(cl, *pol))
+		} else {
+			// Not an upgrade: say so before asking (REM-3).
+			fmt.Fprintf(e.stderr, "Policy %q is NOT post-quantum: a quantum computer could decrypt files migrated to it (files that are already post-quantum are left as they are).\nMigrate cryptography in %s to policy %q anyway? Each file is verified before it is replaced. [y/N] ", policyName(cl, *pol), st.URL(""), policyName(cl, *pol))
+		}
 		line, _ := bufio.NewReader(e.stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
 			return exitError{exitErr, "aborted"}

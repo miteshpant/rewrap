@@ -68,6 +68,32 @@ func RecipientAlgorithm(r rwp.Recipient) string {
 	return r.Type
 }
 
+// RecipientPostQuantum reports whether r's data key is protected against
+// quantum attacks: a post-quantum or hybrid KEM, or a KMS that wraps with a
+// symmetric key.
+func RecipientPostQuantum(r rwp.Recipient) bool {
+	a := RecipientAlgorithm(r)
+	if strings.HasPrefix(a, "kms:") {
+		return QuantumSafeKMS[a]
+	}
+	sc, err := kem.Lookup(a)
+	return err == nil && sc.PostQuantum()
+}
+
+// HeaderPostQuantum reports whether every recipient of h is post-quantum
+// (see RecipientPostQuantum). A header with no recipients is not.
+func HeaderPostQuantum(h *rwp.Header) bool {
+	if h == nil || len(h.Recipients) == 0 {
+		return false
+	}
+	for _, r := range h.Recipients {
+		if !RecipientPostQuantum(r) {
+			return false
+		}
+	}
+	return true
+}
+
 // VaultWrapIsRSA reports whether a Vault Transit ciphertext has the size of
 // an RSA ciphertext rather than an AEAD-wrapped 32-byte key.
 func VaultWrapIsRSA(ct []byte) bool {

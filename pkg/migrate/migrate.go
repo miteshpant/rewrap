@@ -148,6 +148,7 @@ type runner struct {
 	mu        sync.Mutex
 	journal   *os.File
 	targetDef string // see Item.TargetDef
+	targetPQ  bool   // the target policy is post-quantum
 	rep       *Report
 
 	// zipSamePassword is set when an archive upgraded from ZipCrypto keeps
@@ -189,6 +190,34 @@ func (r *runner) retiredKIDs(h *rwp.Header) []string {
 	}
 	return out
 }
+
+// otherRecipients lists the recipients of h that this migration cannot
+// keep: keys whose private part the keyring does not hold (a colleague's or
+// an escrow key) and KMS recipients of a type with no provider configured.
+func (r *runner) otherRecipients(h *rwp.Header) []string {
+	var out []string
+	for _, rc := range h.Recipients {
+		if strings.HasPrefix(rc.Type, "kms:") {
+			if r.c.HasProvider(rc.Type) {
+				continue
+			}
+		} else if r.c.Keys != nil {
+			if k, ok := r.c.Keys.Get(rc.KID); ok && len(k.Private) > 0 {
+				continue
+			}
+		}
+		name := rc.KID
+		if name == "" {
+			name = rc.Type
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+// NotPostQuantumWarning is the report warning for a target policy that is
+// not post-quantum.
+const NotPostQuantumWarning = "the target policy %q is not post-quantum: a quantum computer could decrypt files migrated to it. Files that are already post-quantum are left as they are"
 
 func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Report, error) {
 	if o.Target == "" {
@@ -255,8 +284,11 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 	if o.Workers <= 0 {
 		o.Workers = 4
 	}
-	r := &runner{format: target.EffectiveFormat(), st: st, c: c, o: o, done: map[string]string{},
+	r := &runner{format: target.EffectiveFormat(), st: st, c: c, o: o, done: map[string]string{}, targetPQ: target.PostQuantum(),
 		rep: &Report{Target: o.Target, DryRun: o.DryRun, Started: time.Now().UTC(), Counts: map[string]int{}}}
+	if !r.targetPQ {
+		r.rep.Warnings = append(r.rep.Warnings, fmt.Sprintf(NotPostQuantumWarning, o.Target))
+	}
 	if o.Journal != "" {
 		if err := r.openJournal(); err != nil {
 			return nil, err
@@ -415,6 +447,23 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 		if ok, _ := r.c.Policies.Compliant(h, r.o.Target); ok && len(retired) == 0 {
 			it.Status, it.Reason, it.Action = StatusSkipped, "already compliant", ActionNone
 			return it, true
+		}
+		if !r.targetPQ && policy.HeaderPostQuantum(h) && len(retired) == 0 {
+			// Never a silent downgrade: a quantum computer could open the
+			// result (REM-3).
+			it.Status, it.Action = StatusSkipped, ActionNone
+			it.Reason = fmt.Sprintf("already post-quantum; the target policy %q is not, so migrating would weaken it: left as it is", r.o.Target)
+			return it, true
+		}
+		if others := r.otherRecipients(h); len(others) > 0 && !r.o.AllowFewerRecipients {
+			// The upgrade encrypts to this keyring's active key only: the
+			// other recipients would lose access silently (REM-2).
+			it.Action = ActionRekey
+			if r.o.HeaderOnly {
+				it.Action = ActionRewrap
+			}
+			return fail(it, fmt.Errorf("also encrypted to %d key(s) this keyring cannot open (%s): the upgrade would encrypt it only to this keyring's key, and their holders would lose access. Have them upgrade it, or pass --allow-fewer-recipients to drop them; left as it is",
+				len(others), strings.Join(others, ", "))), true
 		}
 		it.Action = ActionRekey
 		if len(retired) > 0 {

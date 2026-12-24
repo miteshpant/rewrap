@@ -58,6 +58,14 @@ func (c *Client) Register(recipientType string, p Provider) {
 	c.providers[recipientType] = p
 }
 
+// HasProvider reports whether a provider is registered for recipientType.
+func (c *Client) HasProvider(recipientType string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	_, ok := c.providers[recipientType]
+	return ok
+}
+
 func (c *Client) policy(name string) (policy.Policy, error) {
 	if name == "" {
 		name = c.Policies.Default
