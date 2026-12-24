@@ -59,3 +59,28 @@ func TestInPlacePromptWarns(t *testing.T) {
 		t.Fatalf("prompt: %+v", r)
 	}
 }
+
+// REM-7: an attacker re-signs a changed document with a new key. verify
+// --embedded-key must not exit 0 for it, or a script takes it as verified.
+func TestEmbeddedKeyAloneDoesNotExitZero(t *testing.T) {
+	dir := t.TempDir()
+	attacker := filepath.Join(dir, "attacker.json")
+	cli(t, "", "keygen", "--keyring", attacker, "--scheme", "Ed25519MLDSA65")
+	doc := filepath.Join(dir, "doc.txt")
+	os.WriteFile(doc, []byte("pay the attacker"), 0o644)
+	if r := cli(t, "", "sign", "--keyring", attacker, doc); r.code != 0 {
+		t.Fatalf("sign: %+v", r)
+	}
+	empty := filepath.Join(dir, "empty.json")
+	r := cli(t, "", "verify", "--keyring", empty, "--embedded-key", doc+".rws")
+	if r.code == 0 || !strings.Contains(r.stderr, "NOT VERIFIED") {
+		t.Fatalf("unauthenticated signature exited 0: %+v", r)
+	}
+	if r := cli(t, "", "verify", "--keyring", empty, "--embedded-key", "--integrity-only", doc+".rws"); r.code != 0 || !strings.HasPrefix(r.stdout, "unauthenticated") {
+		t.Fatalf("--integrity-only: %+v", r)
+	}
+	os.WriteFile(doc, []byte("pay the attacker more"), 0o644)
+	if r := cli(t, "", "verify", "--keyring", empty, "--embedded-key", "--integrity-only", doc+".rws"); r.code == 0 {
+		t.Fatalf("--integrity-only accepted a changed document: %+v", r)
+	}
+}

@@ -342,6 +342,7 @@ rewrap up -scan
 rewrap up -wait
 rewrap verify
 rewrap verify -embedded-key
+rewrap verify -integrity-only
 rewrap verify -keyring
 rewrap verify -kms-config
 rewrap verify -policies

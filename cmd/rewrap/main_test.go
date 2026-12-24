@@ -348,7 +348,7 @@ func TestSignVerifyAndReanchor(t *testing.T) {
 	if r := cli(t, "", "verify", "--keyring", other, doc+".rws"); r.code == 0 {
 		t.Fatal("verified without a trusted key")
 	}
-	if r := cli(t, "", "verify", "--keyring", other, "--embedded-key", doc+".rws"); r.code != 0 || !strings.Contains(r.stdout, "embedded") {
+	if r := cli(t, "", "verify", "--keyring", other, "--embedded-key", "--integrity-only", doc+".rws"); r.code != 0 || !strings.Contains(r.stdout, "embedded") {
 		t.Fatalf("--embedded-key: %+v", r)
 	}
 }
@@ -379,7 +379,7 @@ func TestEmbeddedKeyDoesNotAuthenticate(t *testing.T) {
 	}
 	empty := filepath.Join(dir, "empty.json")
 
-	r = cli(t, "", "verify", "--keyring", empty, "--embedded-key", evil+".rws", evil)
+	r = cli(t, "", "verify", "--keyring", empty, "--embedded-key", "--integrity-only", evil+".rws", evil)
 	if r.code != 0 || strings.HasPrefix(r.stdout, "valid") || !strings.Contains(r.stdout, "NOT authenticated") {
 		t.Fatalf("embedded key alone reported as valid: %+v", r)
 	}

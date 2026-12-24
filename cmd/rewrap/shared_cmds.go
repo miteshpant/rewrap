@@ -164,6 +164,7 @@ func cmdVerify(e *env, args []string) error {
 	embedded := fs.Bool("embedded-key", false, "verify with the public key inside the signature when the signer is not in the keyring: without --signer this detects accidental corruption only, since anyone can re-sign a changed document with a new key")
 	signer := fs.String("signer", "", "the signer's key ID (rk_…), learned from the signer out of band: the signature must be by this key; with --embedded-key the embedded key is trusted only if it has this ID")
 	requirePQ := fs.Bool("require-pq", false, "fail unless the signature is post-quantum (reject classical-only algorithms such as Ed25519)")
+	integrityOnly := fs.Bool("integrity-only", false, "with --embedded-key and no --signer: exit 0 when the document matches the embedded key's signature, as a check for accidental corruption (the signer is not authenticated)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -251,6 +252,10 @@ func cmdVerify(e *env, args []string) error {
 			docPath, res.KID, res.Alg, kind, res.AnchorsChecked, res.AnchorsUnchecked)
 		if *requirePQ {
 			return exitError{exitErr, "NOT VERIFIED: --require-pq needs a signer you trust; the embedded key is not authenticated (import the signer's public key, or pass --signer <key ID>)"}
+		}
+		if !*integrityOnly {
+			// Exit 0 read as "verified" to scripts (REM-7).
+			return exitError{exitErr, "NOT VERIFIED: the signer is not authenticated (import the signer's public key, or pass --signer <key ID>; pass --integrity-only to accept a corruption check)"}
 		}
 		return nil
 	}
