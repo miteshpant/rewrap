@@ -282,3 +282,20 @@ func rsaPEMBytes(t *testing.T) []byte {
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)})
 }
+
+// SCF-18: a dot import resolves unqualified calls, and CurvePreferences
+// assigned outside the literal counts.
+func TestGoDotImportAndAssignedCurves(t *testing.T) {
+	dot := "package main\nimport (. \"crypto/rsa\"; \"crypto/rand\")\nfunc main() { k, _ := GenerateKey(rand.Reader, 1024); _ = k }\n"
+	if f := Detect("dot.go", []byte(dot), Options{}); f == nil || !hasAlgo(f, "RSA-1024") {
+		t.Errorf("dot import: %+v", f)
+	}
+	assigned := "package main\n\nimport \"crypto/tls\"\n\nfunc cfg() *tls.Config {\n\tc := &tls.Config{}\n\tc.CurvePreferences = []tls.CurveID{tls.X25519, tls.CurveP256}\n\treturn c\n}\n"
+	if f := Detect("a.go", []byte(assigned), Options{}); f == nil || f.Line != 7 || !hasAlgo(f, "X25519") {
+		t.Errorf("assigned CurvePreferences: %+v", f)
+	}
+	ok := strings.Replace(assigned, "tls.X25519, ", "tls.X25519MLKEM768, tls.X25519, ", 1)
+	if f := Detect("b.go", []byte(ok), Options{}); f != nil {
+		t.Errorf("with X25519MLKEM768: %+v", f)
+	}
+}

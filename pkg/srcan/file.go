@@ -33,6 +33,7 @@ type File struct {
 	Ints    map[string]int64  // simple integer constants
 	Strs    map[string]string // simple string constants
 	Vars    map[string]*Call  // variable -> the call that created it (x = Foo(...))
+	dots    []string          // Go packages imported with ".": GenerateKey is rsa.GenerateKey
 }
 
 // Parse analyzes src.
@@ -60,6 +61,15 @@ func (f *File) Resolve(name string) string {
 		prefix, name = "new ", name[4:]
 	}
 	head, rest, _ := strings.Cut(name, ".")
+	if rest == "" && f.Lang == "go" && len(f.dots) > 0 && prefix == "" {
+		// import . "crypto/rsa": an unqualified name may be the
+		// package's (the first standard crypto package imported so).
+		for _, d := range f.dots {
+			if strings.HasPrefix(d, "crypto/") || strings.HasPrefix(d, "golang.org/x/crypto/") {
+				return d + "." + name
+			}
+		}
+	}
 	q, ok := f.Imports[head]
 	if !ok && f.Lang == "go" && rest != "" && goStd[head] {
 		// A fragment without its imports: the standard package of that name.
@@ -356,6 +366,9 @@ func (f *File) imports() {
 				path := f.tok(j).Text
 				if alias == "" {
 					alias = path[strings.LastIndex(path, "/")+1:]
+				}
+				if alias == "." {
+					f.dots = append(f.dots, path) // its names are used unqualified
 				}
 				if alias != "_" && alias != "." {
 					f.Imports[alias] = path

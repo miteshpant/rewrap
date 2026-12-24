@@ -20,7 +20,8 @@ const FormatCode = "Source code"
 var classicalKeyAgreement = map[string]bool{"X25519": true, "X448": true, "ECDH": true, "ECDH-P256": true, "ECDH-P384": true, "ECDH-P521": true}
 
 var (
-	goCurvePrefs = regexp.MustCompile(`CurvePreferences:\s*\[\]tls\.CurveID\{([^}]*)\}`)
+	// In a tls.Config literal or assigned: c.CurvePreferences = [...].
+	goCurvePrefs = regexp.MustCompile(`CurvePreferences\s*(?::|=)\s*\[\]tls\.CurveID\{([^}]*)\}`)
 	goCurveNames = regexp.MustCompile(`tls\.(\w+)`)
 	goCurve      = map[string]string{"X25519": "X25519", "CurveP256": "ECDH-P256", "CurveP384": "ECDH-P384", "CurveP521": "ECDH-P521"}
 )
