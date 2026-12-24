@@ -294,6 +294,29 @@ func Upgrade(dst io.Writer, src io.ReaderAt, size int64, oldPassword, newPasswor
 	return res, zw.Close()
 }
 
+// CheckPassword decrypts every encrypted entry with password and checks its
+// integrity, as Upgrade does, without writing anything: a plan can then say
+// that an archive will fail rather than that it will be upgraded.
+func CheckPassword(zr *zip.Reader, password []byte) error {
+	for _, f := range zr.File {
+		kind := Kind(f)
+		if kind == KindPlain {
+			continue
+		}
+		data, method, err := decryptEntry(f, password)
+		if err != nil {
+			return err
+		}
+		if _, err := contentHash(f.Name, data, method, f.UncompressedSize64, f.CRC32, kind == KindZipCrypto || f.CRC32 != 0); err != nil {
+			if kind == KindZipCrypto && !errors.Is(err, ErrMethod) {
+				return fmt.Errorf("%w, or the entry is corrupt (%v)", ErrPassword, err)
+			}
+			return err
+		}
+	}
+	return nil
+}
+
 func copyRaw(zw *zip.Writer, f *zip.File) error {
 	fh := f.FileHeader
 	fh.Extra = withoutExtra(fh.Extra, 0x0001)

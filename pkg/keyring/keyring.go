@@ -319,7 +319,7 @@ func (kr *Keyring) Active(scheme string) (Key, error) {
 			return k, nil
 		}
 	}
-	return Key{}, fmt.Errorf("keyring: no active %s key (run `rewrap keygen`)", scheme)
+	return Key{}, fmt.Errorf("keyring: no active %s key (run `rewrap keygen --scheme %s`)", scheme, scheme)
 }
 
 // Recipient returns a Wrapper encrypting to the key with kid.

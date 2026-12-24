@@ -63,7 +63,7 @@ targets.
 | `rewrap migrate <location>` | Upgrade to `--policy`; `--pgp-key` to import OpenPGP, `--journal` to resume, `--replace-original` |
 | `rewrap encrypt` / `decrypt` | Files or stdin/stdout |
 | `rewrap inspect <file>` | Show an RWP header (no key needed) |
-| `rewrap keygen` / `keys` / `policies` | Manage the local keyring and list policies |
+| `rewrap keygen` / `keys` / `policies` | Manage the local keyring and list policies. `keys export <key ID>` writes a public key to share; `keys import <file>` adds someone else's (its key ID must match the key) |
 | `rewrap report <scan.json>` | Convert a saved scan |
 | `rewrap libs <dir or image.tar>` | Cryptographic libraries in binaries, jars and container images ([guide](supply-chain.md)) |
 | `rewrap import-cbom --vendor V <cbom.json>` | Import a supplier's CycloneDX CBOM |

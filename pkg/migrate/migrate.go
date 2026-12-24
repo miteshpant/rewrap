@@ -148,6 +148,7 @@ type runner struct {
 	mu        sync.Mutex
 	journal   *os.File
 	targetDef string // see Item.TargetDef
+	targetPQ  bool   // the target policy is post-quantum
 	rep       *Report
 
 	// zipSamePassword is set when an archive upgraded from ZipCrypto keeps
@@ -189,6 +190,42 @@ func (r *runner) retiredKIDs(h *rwp.Header) []string {
 	}
 	return out
 }
+
+// otherRecipients lists the recipients of h that this migration cannot
+// keep: keys whose private part the keyring does not hold (a colleague's or
+// an escrow key) and KMS recipients of a type with no provider configured.
+func (r *runner) otherRecipients(h *rwp.Header) []string {
+	var out []string
+	for _, rc := range h.Recipients {
+		if strings.HasPrefix(rc.Type, "kms:") {
+			if r.c.HasProvider(rc.Type) {
+				continue
+			}
+		} else if r.c.Keys != nil {
+			if k, ok := r.c.Keys.Get(rc.KID); ok && len(k.Private) > 0 {
+				continue
+			}
+		}
+		name := rc.KID
+		if name == "" {
+			name = rc.Type
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+// inPlaceUpgrade lists the actions that replace a file with a post-quantum
+// copy of the same format, which older readers cannot open.
+var inPlaceUpgrade = map[string]bool{ActionUpgradePGP: true, ActionUpgradeAge: true, ActionUpgradeCMS: true}
+
+// InPlaceWarning is the report warning when OpenPGP, age or CMS files are
+// replaced by post-quantum copies (REM-5).
+const InPlaceWarning = "%d %s file(s) replaced in place by post-quantum copies: only software with post-quantum support for this format can open them (older versions cannot, and Rewrap does not decrypt this format itself). Check that every reader can open one before migrating the rest, or pass --keep-original to write the copies next to the originals"
+
+// NotPostQuantumWarning is the report warning for a target policy that is
+// not post-quantum.
+const NotPostQuantumWarning = "the target policy %q is not post-quantum: a quantum computer could decrypt files migrated to it. Files that are already post-quantum are left as they are"
 
 func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Report, error) {
 	if o.Target == "" {
@@ -255,8 +292,11 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 	if o.Workers <= 0 {
 		o.Workers = 4
 	}
-	r := &runner{format: target.EffectiveFormat(), st: st, c: c, o: o, done: map[string]string{},
+	r := &runner{format: target.EffectiveFormat(), st: st, c: c, o: o, done: map[string]string{}, targetPQ: target.PostQuantum(),
 		rep: &Report{Target: o.Target, DryRun: o.DryRun, Started: time.Now().UTC(), Counts: map[string]int{}}}
+	if !r.targetPQ {
+		r.rep.Warnings = append(r.rep.Warnings, fmt.Sprintf(NotPostQuantumWarning, o.Target))
+	}
 	if o.Journal != "" {
 		if err := r.openJournal(); err != nil {
 			return nil, err
@@ -296,6 +336,17 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 	wg.Wait()
 	if r.zipSamePassword {
 		r.rep.Warnings = append(r.rep.Warnings, ZipSamePasswordWarning)
+	}
+	if !o.KeepOriginal {
+		n := 0
+		for _, it := range r.rep.Items {
+			if (it.Status == StatusDone || it.Status == StatusPlanned) && inPlaceUpgrade[it.Action] {
+				n++
+			}
+		}
+		if n > 0 {
+			r.rep.Warnings = append(r.rep.Warnings, fmt.Sprintf(InPlaceWarning, n, formatName(r.format)))
+		}
 	}
 	rank := map[string]int{StatusFailed: 0, StatusDone: 1, StatusPlanned: 2, StatusSkipped: 3}
 	sort.SliceStable(r.rep.Items, func(i, j int) bool {
@@ -416,6 +467,23 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 			it.Status, it.Reason, it.Action = StatusSkipped, "already compliant", ActionNone
 			return it, true
 		}
+		if !r.targetPQ && policy.HeaderPostQuantum(h) && len(retired) == 0 {
+			// Never a silent downgrade: a quantum computer could open the
+			// result (REM-3).
+			it.Status, it.Action = StatusSkipped, ActionNone
+			it.Reason = fmt.Sprintf("already post-quantum; the target policy %q is not, so migrating would weaken it: left as it is", r.o.Target)
+			return it, true
+		}
+		if others := r.otherRecipients(h); len(others) > 0 && !r.o.AllowFewerRecipients {
+			// The upgrade encrypts to this keyring's active key only: the
+			// other recipients would lose access silently (REM-2).
+			it.Action = ActionRekey
+			if r.o.HeaderOnly {
+				it.Action = ActionRewrap
+			}
+			return fail(it, fmt.Errorf("also encrypted to %d key(s) this keyring cannot open (%s): the upgrade would encrypt it only to this keyring's key, and their holders would lose access. Have them upgrade it, or pass --allow-fewer-recipients to drop them; left as it is",
+				len(others), strings.Join(others, ", "))), true
+		}
 		it.Action = ActionRekey
 		if len(retired) > 0 {
 			// A key is retired when it should no longer protect data, often
@@ -455,6 +523,17 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 			return it, true
 		}
 		if r.o.DryRun {
+			// The keys must open the message, as for an upgrade (REM-9):
+			// only the session key is decrypted.
+			src, err := r.st.Open(ctx, obj.Key)
+			if err != nil {
+				return fail(it, err), true
+			}
+			_, err = r.openPGP(src)
+			src.Close()
+			if err != nil {
+				return fail(it, err), true
+			}
 			it.Status, it.Output = StatusPlanned, r.st.URL(obj.Key+ImportSuffix)
 			return it, true
 		}
@@ -895,6 +974,11 @@ func (r *runner) planAgeUpgrade(ctx context.Context, it Item, head []byte) Item 
 		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "already post-quantum age"
 		return it
 	}
+	if agex.IsPassphrase(head) {
+		// It was planned, then failed: identities cannot open it (REM-8).
+		it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, PassphraseAgeNote
+		return it
+	}
 	if r.o.KeepOriginal {
 		if _, _, err := r.st.ReadHead(ctx, pqName(it.Key), 1); err == nil {
 			it.Status, it.Action, it.Reason = StatusSkipped, ActionNone, "post-quantum copy already exists"
@@ -912,11 +996,25 @@ func (r *runner) planAgeUpgrade(ctx context.Context, it Item, head []byte) Item 
 		if err != nil {
 			return fail(it, err)
 		}
+		// The identities must open it: only the header is read (REM-9).
+		src, err := r.st.Open(ctx, it.Key)
+		if err != nil {
+			return fail(it, err)
+		}
+		_, err = agex.Decrypt(src, r.o.AgeIdentities)
+		src.Close()
+		if err != nil {
+			return fail(it, fmt.Errorf("age: cannot decrypt with the identities given: %w", err))
+		}
 		it.Status, it.Output, it.Reason = StatusPlanned, r.st.URL(r.upgradeDest(it.Key)), added
 		return it
 	}
 	return r.written(ctx, r.upgradeAge(ctx, it))
 }
+
+// PassphraseAgeNote explains why passphrase-protected age files are left
+// alone.
+const PassphraseAgeNote = "passphrase-protected age file (scrypt): it has no public-key cryptography for a quantum computer to break, and it is not converted to recipient keys; left as it is"
 
 // ageRecipients refuses an upgrade to fewer recipients than the age file's
 // header names, and otherwise returns the note for one to more.
@@ -1140,6 +1238,10 @@ func (r *runner) planZipUpgrade(ctx context.Context, it Item) Item {
 			return it
 		}
 		if err := zipx.CheckLayout(src, size, zr); err != nil {
+			return fail(it, err)
+		}
+		if err := zipx.CheckPassword(zr, r.o.ZipPassword); err != nil {
+			// A wrong password used to be "planned" (REM-9).
 			return fail(it, err)
 		}
 		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))
