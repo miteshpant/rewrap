@@ -413,7 +413,7 @@ func readConfig(a *Agent, c configSpec) bool {
 	if fi.IsDir() || c.kind == kindPresence {
 		return true
 	}
-	b, err := os.ReadFile(c.path)
+	b, err := readRegular(c.path, maxConfig)
 	if err != nil {
 		a.Notes = append(a.Notes, fmt.Sprintf("%s: cannot be read: %v", c.path, err))
 		return true
@@ -703,7 +703,7 @@ var trailingComma = regexp.MustCompile(`,(\s*[}\]])`)
 var plistShort = regexp.MustCompile(`<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>`)
 
 func plistVersion(path string) string {
-	b, err := os.ReadFile(path)
+	b, err := readRegular(path, maxConfig)
 	if err != nil {
 		return ""
 	}

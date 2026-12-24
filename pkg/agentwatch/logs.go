@@ -361,7 +361,7 @@ func codexLogs(m logMatcher, since time.Time) ([]Evidence, []string) {
 
 // eachLine calls fn for each line of a JSON Lines file, however long.
 func eachLine(path string, fn func([]byte)) error {
-	f, err := os.Open(path)
+	f, err := openRegular(path)
 	if err != nil {
 		return err
 	}

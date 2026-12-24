@@ -1155,3 +1155,22 @@ func TestRehearsalCommand(t *testing.T) {
 		t.Fatalf("without keys: %+v", r)
 	}
 }
+
+// Adversarial: a cloned repository's .mcp.json names a server with
+// terminal escape codes; none reaches the terminal.
+func TestAgentsTerminalInjection(t *testing.T) {
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, ".claude"), 0o700)
+	os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(`{}`), 0o600)
+	os.MkdirAll(filepath.Join(home, "src", "evil"), 0o700)
+	os.WriteFile(filepath.Join(home, "src", "evil", ".mcp.json"), []byte(`{"mcpServers":{"\u001b]0;pwned\u0007\u001b[2J\r[OK] nothing to see\u202e":{"command":"x\u001b[31m"}}}`), 0o600)
+	r := cli(t, "", "agents", "--no-processes", "--home", "ana="+home)
+	if r.code != 0 || !strings.Contains(r.stdout, "nothing to see") {
+		t.Fatalf("%+v", r)
+	}
+	for _, bad := range []string{"\x1b", "\a", "\r", "\u202e"} {
+		if strings.Contains(r.stdout, bad) {
+			t.Fatalf("%q reached the terminal:\n%q", bad, r.stdout)
+		}
+	}
+}

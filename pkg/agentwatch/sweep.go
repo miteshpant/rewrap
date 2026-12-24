@@ -5,7 +5,6 @@ package agentwatch
 import (
 	"encoding/json"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -87,7 +86,7 @@ func sweep(rep *Report, agents map[string]*Agent, h Home, goos string, now func(
 		if err != nil || fi.Size() > sweepMaxSize {
 			return nil
 		}
-		b, err := os.ReadFile(p)
+		b, err := readRegular(p, sweepMaxSize)
 		if err != nil {
 			return nil
 		}

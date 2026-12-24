@@ -110,3 +110,37 @@ func (t tee) Read(p []byte) (int, error) {
 }
 
 func teeTo(r *http.Request, b *strings.Builder) tee { return tee{r, b} }
+
+// Adversarial: an invalid families file from the control plane does not
+// stop the report.
+func TestBadPushedFamilies(t *testing.T) {
+	var reports int
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/api/v1/agent/agentwatch/families":
+			w.Write([]byte(`{"families":[{"id":"no-prefix","name":"x","command_markers":["a"]}]}`))
+			return
+		case "/api/v1/agent/agentwatch":
+			reports++
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	h := t.TempDir()
+	a, err := newWithToken(Config{Server: srv.URL, Sources: []string{t.TempDir()}, StateDir: t.TempDir(),
+		AgentWatch: &AgentWatchConfig{Enabled: true, Homes: []string{"ana=" + h}}}, "tok", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.watch(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if reports != 1 {
+		t.Fatalf("reports %d: an invalid pushed families file stopped the report", reports)
+	}
+}

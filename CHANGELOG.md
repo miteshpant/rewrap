@@ -33,6 +33,12 @@ All notable changes to Rewrap. Dates are release dates.
   check has an eighth step: the alert arrives within 2 minutes.
 - Log matching follows `$HOME`, symlinks and key-named globs, and ignores
   relative fragments that name no file (they would report a wrong path).
+- **Hardening from adversarial tests:** agentwatch reads only regular files
+  from home folders, opened without blocking, so a FIFO named `.mcp.json`
+  in a cloned repository cannot hang a scan; the text report drops control
+  characters and bidirectional overrides, so names from a repository's MCP
+  file cannot inject terminal escape codes; an invalid families file from
+  the control plane does not stop an agent's report.
 - A URL with a password or token in it (a database URL in an MCP server's
   environment) now counts as a plain-text credential.
 

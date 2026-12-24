@@ -127,7 +127,9 @@ func cmdAgents(e *env, args []string) error {
 			return err
 		}
 	case "text":
-		writeAgents(w, rep)
+		// Names come from files anyone can write (a cloned repository's
+		// .mcp.json): no control characters reach the terminal.
+		writeAgents(termSafe{w}, rep)
 	default:
 		return exitError{exitUsage, "unknown format " + *format + " (text or json)"}
 	}
@@ -349,4 +351,25 @@ func writeUnknown(w io.Writer, r *agentwatch.Report) {
 	for _, k := range r.AmbientKeys {
 		fmt.Fprintf(w, "\nNote: %s is in the environment of %d of %s's programs (exported in the shell?): every program and agent they start can read it\n", k.Name, k.Processes, k.User)
 	}
+}
+
+// termSafe drops control characters (escape sequences, carriage returns,
+// bells) and bidirectional overrides from text bound for a terminal,
+// keeping newlines and tabs.
+type termSafe struct{ w io.Writer }
+
+func (t termSafe) Write(p []byte) (int, error) {
+	out := strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f), r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069:
+			return '?'
+		}
+		return r
+	}, string(p))
+	if _, err := io.WriteString(t.w, out); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }

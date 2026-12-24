@@ -4,7 +4,6 @@ package agentwatch
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -316,12 +315,12 @@ func managedBypassOff(goos string) bool {
 }
 
 func readFile(p string) []byte {
-	b, _ := os.ReadFile(p)
+	b, _ := readRegular(p, maxConfig)
 	return b
 }
 
 func readJSON(p string, v any) bool {
-	b, err := os.ReadFile(p)
+	b, err := readRegular(p, maxConfig)
 	if err != nil {
 		return false
 	}
