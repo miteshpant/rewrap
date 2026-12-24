@@ -1,0 +1,32 @@
+{
+  "id": "cfg-openssh-06",
+  "type": "config",
+  "platform": "openssh",
+  "title": "OpenSSH: client configuration",
+  "finding": {
+    "path": "ssh_config",
+    "line": 2,
+    "format": "SSH server configuration",
+    "detail": "line 2: KexAlgorithms curve25519-sha256 (no post-quantum group)"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "pq_first",
+      "path": "ssh_config"
+    },
+    {
+      "kind": "keep",
+      "path": "ssh_config",
+      "text": [
+        "ServerAliveInterval 30"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

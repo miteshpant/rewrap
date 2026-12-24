@@ -1,0 +1,32 @@
+{
+  "id": "lib-gradle-04",
+  "type": "library",
+  "platform": "java",
+  "title": "Gradle, Bouncy Castle: the old -jdk15on artifact",
+  "finding": {
+    "path": "build.gradle",
+    "line": 2,
+    "format": "Dependency manifest",
+    "detail": "line 2: bcprov-jdk15on 1.68: no ML-KEM or ML-DSA before 1.79"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "build.gradle"
+    },
+    {
+      "kind": "keep",
+      "path": "build.gradle",
+      "text": [
+        "dependencies"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 4
+    }
+  ]
+}

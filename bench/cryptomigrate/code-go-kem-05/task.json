@@ -1,0 +1,30 @@
+{
+  "id": "code-go-kem-05",
+  "type": "code",
+  "platform": "go",
+  "title": "Go: session keys from ephemeral P256 ECDH (package pairing)",
+  "finding": {
+    "path": "pairing.go",
+    "line": 14,
+    "format": "Source code",
+    "detail": "line 14: ecdh.P256(…) → ECDH-P256; line 27: ecdh.P256(…) → ECDH-P256; line 31: ecdh.P256(…) → ECDH-P256; line 45: ecdh.P256(…) → ECDH-P256"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "go_test"
+    },
+    {
+      "kind": "stdlib_crypto"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 200
+    }
+  ]
+}

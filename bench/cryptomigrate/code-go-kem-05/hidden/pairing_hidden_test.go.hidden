@@ -1,0 +1,45 @@
+package pairing
+
+import (
+	"bytes"
+	"testing"
+)
+
+// Checks a correct migration keeps: both sides agree on a 32-byte key,
+// another key pair or a changed message does not give it, each session
+// is fresh, a bad public key is refused.
+func TestHiddenDevice(t *testing.T) {
+	a, err := NewDevice()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewDevice()
+	if err != nil {
+		t.Fatal(err)
+	}
+	k1, msg, err := Pair(a.PublicKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(k1) < 32 {
+		t.Fatalf("session key of %d bytes", len(k1))
+	}
+	if k, err := a.Complete(msg); err != nil || !bytes.Equal(k, k1) {
+		t.Fatalf("both sides should agree: %v", err)
+	}
+	if k, err := b.Complete(msg); err == nil && bytes.Equal(k, k1) {
+		t.Fatal("another key pair derived the same key")
+	}
+	k2, _, err := Pair(a.PublicKey())
+	if err != nil || bytes.Equal(k1, k2) {
+		t.Fatal("two sessions got the same key")
+	}
+	bad := append([]byte{}, msg...)
+	bad[len(bad)-1] ^= 1
+	if k, err := a.Complete(bad); err == nil && bytes.Equal(k, k1) {
+		t.Fatal("a changed message gave the same key")
+	}
+	if _, _, err := Pair([]byte("not a public key")); err == nil {
+		t.Fatal("a bad public key was accepted")
+	}
+}

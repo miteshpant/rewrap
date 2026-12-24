@@ -1,0 +1,32 @@
+{
+  "id": "cfg-ingress-04",
+  "type": "config",
+  "platform": "ingress-nginx",
+  "title": "ingress-nginx: with other TLS settings",
+  "finding": {
+    "path": "configmap.yaml",
+    "line": 4,
+    "format": "TLS server configuration",
+    "detail": "line 4: ssl-ecdh-curve: \"X25519:secp384r1\" (no post-quantum group)"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "pq_first",
+      "path": "configmap.yaml"
+    },
+    {
+      "kind": "keep",
+      "path": "configmap.yaml",
+      "text": [
+        "kind: ConfigMap"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

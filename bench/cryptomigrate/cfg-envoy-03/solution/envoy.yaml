@@ -1,0 +1,5 @@
+tls_params:
+  ecdh_curves:
+    - X25519MLKEM768
+    - P-256
+    - P-384

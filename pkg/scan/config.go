@@ -289,10 +289,13 @@ func detectServerConfig(name string, data []byte, _ Options) *Finding {
 
 var (
 	reGoDirective = regexp.MustCompile(`(?m)^go[ \t]+(\d+\.\d+)(?:\.\d+)?[ \t]*$`)
-	reToolchain   = regexp.MustCompile(`(?m)^toolchain[ \t]+go(\d+\.\d+)`)
-	reMavenBC     = regexp.MustCompile(`(?s)<artifactId>\s*(bc(?:prov|pkix|util|tls)-jdk1[58]on)\s*</artifactId>\s*<version>\s*([^<\s]+)\s*</version>`)
-	reMavenProp   = regexp.MustCompile(`^\$\{([^}]+)\}$`)
-	reGradleBC    = regexp.MustCompile(`org\.bouncycastle:(bc(?:prov|pkix|util|tls)-jdk1[58]on):([0-9][^'"\s)]*)`)
+	// A godebug directive (block or line) that sets tlsmlkem.
+	reMLKEMOff  = regexp.MustCompile(`(?m)^[ \t]*(?:godebug[ \t(]+)?[^/\n]*\btlsmlkem=0\b`)
+	reMLKEMOn   = regexp.MustCompile(`(?m)^[ \t]*(?:godebug[ \t(]+)?[^/\n]*\btlsmlkem=1\b`)
+	reToolchain = regexp.MustCompile(`(?m)^toolchain[ \t]+go(\d+\.\d+)`)
+	reMavenBC   = regexp.MustCompile(`(?s)<artifactId>\s*(bc(?:prov|pkix|util|tls)-jdk1[58]on)\s*</artifactId>\s*<version>\s*([^<\s]+)\s*</version>`)
+	reMavenProp = regexp.MustCompile(`^\$\{([^}]+)\}$`)
+	reGradleBC  = regexp.MustCompile(`org\.bouncycastle:(bc(?:prov|pkix|util|tls)-jdk1[58]on):([0-9][^'"\s)]*)`)
 )
 
 // atLeastVersion reports whether version a is at least b (numeric parts).
@@ -344,18 +347,30 @@ func detectManifest(name string, data []byte, _ Options) *Finding {
 		if m == nil {
 			return nil
 		}
+		// crypto/tls's defaults follow the go directive (GODEBUG
+		// tlsmlkem defaults to 0 below go 1.24), not the toolchain that
+		// builds the module: go 1.21 with toolchain go1.25 is classical.
 		ver := src[m[2]:m[3]]
+		build := ver
 		if t := reToolchain.FindStringSubmatch(src); t != nil && atLeastVersion(t[1], ver) {
-			ver = t[1] // the toolchain the module builds with
+			build = t[1]
 		}
-		if atLeastVersion(ver, minGo) {
+		switch {
+		case reMLKEMOff.MatchString(src):
+			// godebug tlsmlkem=0: classical whatever the go line says
+		case reMLKEMOn.MatchString(src), atLeastVersion(ver, minGo):
 			return nil
 		}
 		f := &Finding{Format: FormatManifest, Migrate: MigrateManual, Line: lineAt(src, m[0])}
 		kex := "X25519"
 		note := "classical key exchange by default"
-		if atLeastVersion(ver, "1.23") {
+		switch {
+		case reMLKEMOff.MatchString(src):
+			note = "classical key exchange: godebug tlsmlkem=0 turns X25519MLKEM768 off"
+		case atLeastVersion(ver, "1.23") && !atLeastVersion(build, minGo):
 			kex, note = "X25519Kyber768Draft00", "the pre-standard Kyber draft by default"
+		case atLeastVersion(build, minGo):
+			note = fmt.Sprintf("classical key exchange by default (built with go%s, but crypto/tls defaults follow the go line)", build)
 		}
 		// A build setting, not data under a weak key: medium at most.
 		info := algo.Classify(kex)
@@ -439,11 +454,7 @@ func OldVersions(name string, data []byte) []VersionPin {
 		if m == nil {
 			return nil
 		}
-		ver := src[m[2]:m[3]]
-		if t := reToolchain.FindStringSubmatch(src); t != nil && atLeastVersion(t[1], ver) {
-			ver = t[1]
-		}
-		if !atLeastVersion(ver, minGo) {
+		if ver := src[m[2]:m[3]]; !atLeastVersion(ver, minGo) && !reMLKEMOn.MatchString(src) {
 			// The go directive's full version (1.22 or 1.22.3) is replaced.
 			end := m[3]
 			for end < len(src) && (src[end] == '.' || (src[end] >= '0' && src[end] <= '9')) {

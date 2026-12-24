@@ -1,0 +1,32 @@
+{
+  "id": "cfg-haproxy-05",
+  "type": "config",
+  "platform": "haproxy",
+  "title": "HAProxy: single curve, global",
+  "finding": {
+    "path": "haproxy.cfg",
+    "line": 3,
+    "format": "TLS server configuration",
+    "detail": "line 3: ssl-default-bind-curves P-256 (no post-quantum group)"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "pq_first",
+      "path": "haproxy.cfg"
+    },
+    {
+      "kind": "keep",
+      "path": "haproxy.cfg",
+      "text": [
+        "log stdout"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

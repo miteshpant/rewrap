@@ -14,9 +14,20 @@ All notable changes to Rewrap. Dates are release dates.
   Only explicit settings are reported; examples in documentation are not.
 - Go source with an explicit `tls.Config` `CurvePreferences` that leaves
   out `tls.X25519MLKEM768` is reported (Go 1.24's default prefers it).
+- **Rules fixer** (`pkg/fix`): the smallest correct change for those
+  configuration and dependency findings. It puts the hybrid group first
+  and keeps the classical fallback, raises `go.mod` to 1.24 and Bouncy
+  Castle to 1.79, then re-scans its own result.
+- **CryptoMigrateBench v0** ([docs](docs/cryptomigratebench.md)): 100
+  migration tasks (50 configuration, 25 library, 25 Go code) with checks
+  that prove a fix, a scoring harness for any solver, and the rules as the
+  baseline, enforced in CI.
 
 ### Fixed
 
+- `go.mod` is judged by its `go` line, which sets crypto/tls's defaults,
+  and by `godebug tlsmlkem`, not by its `toolchain` line: `go 1.21` built
+  with Go 1.25 still uses classical key exchange.
 - Hybrid key exchange in source code (X25519 or ECDH beside ML-KEM in the
   same file) is no longer reported as a critical quantum exposure: the
   classical half is shown as part of the hybrid. RSA and signatures in the

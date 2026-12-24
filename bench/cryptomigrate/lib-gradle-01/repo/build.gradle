@@ -1,0 +1,6 @@
+plugins { id 'java' }
+
+dependencies {
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.78'
+    testImplementation 'junit:junit:4.13.2'
+}

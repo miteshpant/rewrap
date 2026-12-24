@@ -1,0 +1,32 @@
+{
+  "id": "lib-maven-03",
+  "type": "library",
+  "platform": "java",
+  "title": "Maven, Bouncy Castle: one property, two artifacts",
+  "finding": {
+    "path": "pom.xml",
+    "line": 11,
+    "format": "Dependency manifest",
+    "detail": "line 11: bcprov-jdk18on 1.76; line 12: bcpkix-jdk18on 1.76: no ML-KEM or ML-DSA before 1.79"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "pom.xml"
+    },
+    {
+      "kind": "keep",
+      "path": "pom.xml",
+      "text": [
+        "\u003cgroupId\u003ecom.example\u003c/groupId\u003e"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 6
+    }
+  ]
+}

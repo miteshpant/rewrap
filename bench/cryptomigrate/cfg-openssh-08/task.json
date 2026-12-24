@@ -1,0 +1,29 @@
+{
+  "id": "cfg-openssh-08",
+  "type": "config",
+  "platform": "openssh",
+  "title": "OpenSSH: long classical list",
+  "finding": {
+    "path": "sshd_config",
+    "line": 1,
+    "format": "SSH server configuration",
+    "detail": "line 1: KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group16-sha512 (no post-quantum group)"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "pq_first",
+      "path": "sshd_config"
+    },
+    {
+      "kind": "keep",
+      "path": "sshd_config"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

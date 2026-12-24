@@ -1,0 +1,29 @@
+{
+  "id": "cfg-openssh-03",
+  "type": "config",
+  "platform": "openssh",
+  "title": "OpenSSH: drop-in file with an older list",
+  "finding": {
+    "path": "sshd_config.d/50-kex.conf",
+    "line": 1,
+    "format": "SSH server configuration",
+    "detail": "line 1: KexAlgorithms curve25519-sha256@libssh.org,diffie-hellman-group16-sha512 (no post-quantum group)"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "pq_first",
+      "path": "sshd_config.d/50-kex.conf"
+    },
+    {
+      "kind": "keep",
+      "path": "sshd_config.d/50-kex.conf"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

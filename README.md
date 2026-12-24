@@ -441,7 +441,11 @@ A smaller version runs in CI on every change, with a restore drill and a
 failover test of two servers ([High availability and backups](docs/high-availability.md)).
 
 There is also a [detection benchmark](docs/benchmark.md) across nine file and
-protocol categories, checked on every change. These numbers are updated at
+protocol categories, checked on every change, and
+[CryptoMigrateBench](docs/cryptomigratebench.md), 100 tasks that measure
+whether a tool can *fix* a finding: Rewrap's rules solve all 50
+configuration and 25 library tasks; the 25 code tasks are for the
+migration agent. These numbers are updated at
 each [roadmap](docs/roadmap.md) milestone.
 
 > **Status: early, unaudited.** Scanning is read-only and safe to run

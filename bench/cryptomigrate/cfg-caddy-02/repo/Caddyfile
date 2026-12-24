@@ -1,0 +1,6 @@
+b.example.com {
+    tls {
+        protocols tls1.3
+        curves secp384r1
+    }
+}

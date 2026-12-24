@@ -1,0 +1,30 @@
+{
+  "id": "code-go-wrap-06",
+  "type": "code",
+  "platform": "go",
+  "title": "Go: secrets sealed with RSA-2048 PKCS #1 v1.5 (package secrets)",
+  "finding": {
+    "path": "secrets.go",
+    "line": 14,
+    "format": "Source code",
+    "detail": "line 14: rsa.GenerateKey(…) → RSA-2048; line 23: x509.MarshalPKCS1PublicKey(…) → RSA; line 28: x509.ParsePKCS1PublicKey(…) → RSA; line 32: rsa.EncryptPKCS1v15(…) → RSA; line 37: rsa.DecryptPKCS1v15(…) → RSA"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "go_test"
+    },
+    {
+      "kind": "stdlib_crypto"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 200
+    }
+  ]
+}

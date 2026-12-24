@@ -46,7 +46,7 @@ func TestServerConfigAndManifests(t *testing.T) {
 		{"sshd_config", "KexAlgorithms mlkem768x25519-sha256,curve25519-sha256\n", "", 0, ""},
 		{"envoy.yaml", "ecdh_curves:\n- X25519MLKEM768\n- X25519\n", "", 0, ""},
 		{"go.mod", "module x\n\ngo 1.24\n", "", 0, ""},
-		{"go.mod", "module x\n\ngo 1.21\n\ntoolchain go1.25.1\n", "", 0, ""}, // builds with 1.25
+		{"go.mod", "module x\n\ngo 1.21\n\ngodebug tlsmlkem=1\n", "", 0, ""}, // turned on explicitly
 		{"pom.xml", "<artifactId>bcprov-jdk18on</artifactId><version>1.80</version>", "", 0, ""},
 		{"pom.xml", "<artifactId>bcprov-jdk18on</artifactId><version>${bc.version}</version>", "", 0, ""}, // set in a parent: not known here
 		{"notes.conf", "curves x25519\n", "", 0, ""},                                                      // Caddy's word, not in a Caddyfile
@@ -87,6 +87,26 @@ func TestServerConfigHostile(t *testing.T) {
 	}
 	if f := Detect("envoy.yaml", []byte("ecdh_curves:\n"), Options{}); f != nil {
 		t.Error("an empty list reported")
+	}
+}
+
+// crypto/tls defaults follow the go line, not the toolchain.
+func TestGoModDefaults(t *testing.T) {
+	for _, c := range []struct {
+		src, want string
+	}{
+		{"module x\n\ngo 1.21\n\ntoolchain go1.25.1\n", "built with go1.25"},
+		{"module x\n\ngo 1.25\n\ngodebug (\n\ttlsmlkem=0\n)\n", "tlsmlkem=0"},
+		{"module x\n\ngo 1.24\n\ngodebug tlsmlkem=0\n", "tlsmlkem=0"},
+		{"module x\n\ngo 1.23\n", "Kyber draft"},
+	} {
+		f := Detect("go.mod", []byte(c.src), Options{})
+		if f == nil || !strings.Contains(f.Detail, c.want) {
+			t.Errorf("%q: want %q, got %+v", c.src, c.want, f)
+		}
+	}
+	if f := Detect("go.mod", []byte("module x\n\ngo 1.25\n\n// godebug tlsmlkem=0\n"), Options{}); f != nil {
+		t.Errorf("a comment counted: %s", f.Detail)
 	}
 }
 

@@ -1,0 +1,32 @@
+{
+  "id": "cfg-openssh-04",
+  "type": "config",
+  "platform": "openssh",
+  "title": "OpenSSH: key=value syntax",
+  "finding": {
+    "path": "sshd_config",
+    "line": 1,
+    "format": "SSH server configuration",
+    "detail": "line 1: KexAlgorithms=curve25519-sha256,diffie-hellman-group14-sha256 (no post-quantum group)"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "pq_first",
+      "path": "sshd_config"
+    },
+    {
+      "kind": "keep",
+      "path": "sshd_config",
+      "text": [
+        "UsePAM yes"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

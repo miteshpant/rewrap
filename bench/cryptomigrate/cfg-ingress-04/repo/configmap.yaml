@@ -1,0 +1,5 @@
+kind: ConfigMap
+data:
+  ssl-ciphers: ECDHE-ECDSA-AES128-GCM-SHA256
+  ssl-ecdh-curve: "X25519:secp384r1"
+  hsts: "true"

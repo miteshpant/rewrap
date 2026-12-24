@@ -1,0 +1,33 @@
+{
+  "id": "cfg-openssh-05",
+  "type": "config",
+  "platform": "openssh",
+  "title": "OpenSSH: inside a Match block",
+  "finding": {
+    "path": "sshd_config",
+    "line": 3,
+    "format": "SSH server configuration",
+    "detail": "line 3: KexAlgorithms ecdh-sha2-nistp256 (no post-quantum group)"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "pq_first",
+      "path": "sshd_config"
+    },
+    {
+      "kind": "keep",
+      "path": "sshd_config",
+      "text": [
+        "Port 22",
+        "Match Address"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

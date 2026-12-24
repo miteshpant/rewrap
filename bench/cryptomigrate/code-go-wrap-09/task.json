@@ -1,0 +1,30 @@
+{
+  "id": "code-go-wrap-09",
+  "type": "code",
+  "platform": "go",
+  "title": "Go: secrets sealed with RSA-3072 OAEP-SHA256 (package archive)",
+  "finding": {
+    "path": "archive.go",
+    "line": 15,
+    "format": "Source code",
+    "detail": "line 15: rsa.GenerateKey(…) → RSA-3072; line 24: x509.MarshalPKCS1PublicKey(…) → RSA; line 29: x509.ParsePKCS1PublicKey(…) → RSA; line 33: rsa.EncryptOAEP(…) → RSA-OAEP; line 38: rsa.DecryptOAEP(…) → RSA-OAEP"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "go_test"
+    },
+    {
+      "kind": "stdlib_crypto"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 200
+    }
+  ]
+}

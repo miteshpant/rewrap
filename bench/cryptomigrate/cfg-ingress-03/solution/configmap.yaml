@@ -1,0 +1,4 @@
+kind: ConfigMap
+data:
+  ssl-ecdh-curve: 'X25519MLKEM768:prime256v1'
+  use-http2: "true"

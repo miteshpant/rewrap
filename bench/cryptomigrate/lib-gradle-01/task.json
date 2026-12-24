@@ -1,0 +1,32 @@
+{
+  "id": "lib-gradle-01",
+  "type": "library",
+  "platform": "java",
+  "title": "Gradle, Bouncy Castle: Groovy DSL",
+  "finding": {
+    "path": "build.gradle",
+    "line": 4,
+    "format": "Dependency manifest",
+    "detail": "line 4: bcprov-jdk18on 1.78: no ML-KEM or ML-DSA before 1.79"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "build.gradle"
+    },
+    {
+      "kind": "keep",
+      "path": "build.gradle",
+      "text": [
+        "junit:junit:4.13.2"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 4
+    }
+  ]
+}

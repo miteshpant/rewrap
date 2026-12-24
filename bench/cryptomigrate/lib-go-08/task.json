@@ -1,0 +1,35 @@
+{
+  "id": "lib-go-08",
+  "type": "library",
+  "platform": "go",
+  "title": "Go toolchain: go 1.23.4",
+  "finding": {
+    "path": "go.mod",
+    "line": 3,
+    "format": "Dependency manifest",
+    "detail": "line 3: go 1.23: crypto/tls uses the pre-standard Kyber draft by default"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "go.mod"
+    },
+    {
+      "kind": "go_build"
+    },
+    {
+      "kind": "keep",
+      "path": "go.mod",
+      "text": [
+        "module example.com/"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 8
+    }
+  ]
+}
