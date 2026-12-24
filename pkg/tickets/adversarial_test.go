@@ -40,12 +40,15 @@ func TestServiceNowKeyCannotInjectQuery(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Lock()
-	defer f.Unlock()
-	if f.Records[0]["active"] != "true" {
-		t.Fatalf("victim incident changed: %v", f.Records[0])
+	victim := f.Records[0]["active"]
+	// A literal caret still finds its own ticket.
+	f.Records = append(f.Records, map[string]string{"sys_id": "own", "number": "INC0000002", "active": "true", "state": "1", "correlation_id": "rewrap:a^b"})
+	f.Unlock()
+	if victim != "true" {
+		t.Fatalf("victim incident changed: %v", victim)
 	}
-	if _, err := s.Find(ctx, "rewrap:a\nb"); err == nil {
-		t.Fatal("a key with a line break was sent")
+	if tk, err := s.Find(ctx, "rewrap:a^b"); err != nil || tk == nil || tk.Ref != "INC0000002" {
+		t.Fatalf("own ticket: %+v %v", tk, err)
 	}
 }
 

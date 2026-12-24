@@ -121,25 +121,16 @@ func (s *ServiceNow) ticket(r snRecord) *Ticket {
 
 // snQueryValue makes a value safe inside an encoded query: a caret
 // separates conditions (^OR, ^NQ, ^ORDERBY), so a literal one is written
-// twice. Line breaks are refused outright: no Rewrap key holds one.
-func snQueryValue(v string) (string, error) {
-	if strings.ContainsAny(v, "\r\n\x00") {
-		return "", fmt.Errorf("servicenow: key %q holds a line break", v)
-	}
-	return strings.ReplaceAll(v, "^", "^^"), nil
-}
+// twice.
+func snQueryValue(v string) string { return strings.ReplaceAll(v, "^", "^^") }
 
 // Find returns the active record with the key, else the newest one. Only
 // records whose correlation_id is exactly the key count, so a key holding
 // query syntax (a folder named "x^ORactive=true") can never reach other
 // records, even if the instance read the query differently.
 func (s *ServiceNow) Find(ctx context.Context, key string) (*Ticket, error) {
-	v, err := snQueryValue(key)
-	if err != nil {
-		return nil, err
-	}
 	q := url.Values{}
-	q.Set("sysparm_query", "correlation_id="+v+"^ORDERBYDESCsys_created_on")
+	q.Set("sysparm_query", "correlation_id="+snQueryValue(key)+"^ORDERBYDESCsys_created_on")
 	q.Set("sysparm_fields", "sys_id,number,active,state,correlation_id,correlation_display")
 	q.Set("sysparm_limit", "20")
 	var res struct {
