@@ -45,7 +45,10 @@ jobs:
       - name: rewrap-agentwatch commands in the README and docs
         run: scripts/test-agentwatch-docs.sh
       - name: Every command in docs/testing-every-command.md, on its corpus
-        run: scripts/test-every-command.sh
+        # Under zsh, macOS's shell: it does not split "$VAR" into words.
+        run: |
+          sudo apt-get install -y zsh
+          scripts/test-every-command.sh
 
   agentwatch:
     # rewrap-agentwatch reads each operating system's own layout and process
