@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"text/tabwriter"
 	"time"
@@ -15,6 +17,25 @@ import (
 	"github.com/miteshpant/rewrap/pkg/plan"
 	"github.com/miteshpant/rewrap/pkg/tickets"
 )
+
+// checkTrackerURL refuses to send tracker credentials in the clear: the
+// address must be https, except on this machine (a local test tracker).
+func checkTrackerURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("tracker address %q: give the full address, e.g. https://acme.atlassian.net", raw)
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		h := u.Hostname()
+		if ip := net.ParseIP(h); h == "localhost" || (ip != nil && ip.IsLoopback()) {
+			return nil
+		}
+	}
+	return fmt.Errorf("tracker address %q: use https, so the credentials are not sent in the clear (http is accepted only for localhost)", raw)
+}
 
 // cmdTickets opens, updates and closes Jira or ServiceNow tickets from a
 // migration plan. Without --apply it only shows what it would do.
@@ -41,6 +62,14 @@ func cmdTickets(e *env, args []string) error {
 	}
 	if len(pos) == 0 {
 		return exitError{exitUsage, "tickets sync needs one or more saved scans"}
+	}
+	for _, u := range []string{*jira, *snow} {
+		if u == "" {
+			continue
+		}
+		if err := checkTrackerURL(u); err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
 	}
 	var tr tickets.Tracker
 	switch {
@@ -89,9 +118,12 @@ func cmdTickets(e *env, args []string) error {
 	}
 	p := plan.Build(results, cfg.Systems, cfg.Exceptions, time.Now(), cfg.Vendors...)
 	actions, err := tickets.Sync(e.ctx, tr, p, st, tickets.Options{DryRun: !*apply, MaxNew: *maxNew, Unassigned: *unassigned, ReportURL: *reportURL})
+	var stateErr error
 	if *apply {
-		if b, merr := json.MarshalIndent(st, "", "  "); merr == nil {
-			os.WriteFile(*statePath, append(b, '\n'), 0o644)
+		if b, merr := json.MarshalIndent(st, "", "  "); merr != nil {
+			stateErr = merr
+		} else if werr := os.WriteFile(*statePath, append(b, '\n'), 0o644); werr != nil {
+			stateErr = fmt.Errorf("the tickets were changed, but %s could not be written (the next run finds them again by their key): %w", *statePath, werr)
 		}
 	}
 	tw := tabwriter.NewWriter(e.stdout, 0, 2, 2, ' ', 0)
@@ -113,6 +145,9 @@ func cmdTickets(e *env, args []string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if stateErr != nil {
+		return stateErr
 	}
 	if !*apply && len(actions) > 0 {
 		fmt.Fprintf(e.stdout, "\nNothing was changed in %s. Run again with --apply to make these changes.\n", tr.Name())

@@ -188,7 +188,11 @@ For ServiceNow use `--servicenow https://acme.service-now.com` with
 `REWRAP_SERVICENOW_PASSWORD`. Tickets go to the `incident` table by default
 (`--table` to change it), with `assignment_group` set to the application's
 team and `assigned_to` to its owner, both by name, so ServiceNow resolves
-them. `--default-group` catches tickets whose application names no team.
+them. `--default-group` catches tickets whose application names no team. The
+tracker address must start with `https://` (plain `http://` is accepted only
+for `localhost`), so credentials are never sent in the clear. If the state
+file (`--state`) cannot be written, the command fails after making its
+changes; the next run finds the tickets again by their key.
 
 In the control plane, an administrator connects the tracker on the Plan
 page: **Connect Jira or ServiceNow** asks for the address, the project or
