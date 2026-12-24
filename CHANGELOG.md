@@ -9,6 +9,14 @@ All notable changes to Rewrap. Dates are release dates.
   path; the control plane pushes the same file to every `rewrap-agent`
   (`/api/v1/ee/agentwatch/families`), and policies can name them
   (`custom-…` ids).
+- **MCP sweep:** agentwatch looks through each home for MCP configurations
+  outside the agents' own folders (a repository's `.mcp.json`,
+  `.cursor/mcp.json`, a tool's `*-mcp.json`), adds project files to the
+  agent they belong to, and lists the rest with their servers, plain-text
+  credentials and violations, also on the AI agents page. `--no-sweep`
+  turns it off.
+- A URL with a password or token in it (a database URL in an MCP server's
+  environment) now counts as a plain-text credential.
 
 ## v0.8.6
 

@@ -246,8 +246,8 @@ func isPlaintext(name, value string) bool {
 	if v == "" || reference.MatchString(v) || strings.EqualFold(v, "true") || strings.EqualFold(v, "false") {
 		return false
 	}
-	if secretValue.MatchString(v) {
-		return true
+	if secretValue.MatchString(v) || urlSecret.MatchString(v) {
+		return true // a known token shape, or a URL with a password or token in it
 	}
 	return secretName.MatchString(name) && len(v) >= 8 && !strings.ContainsAny(v, " /\\")
 }

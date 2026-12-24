@@ -37,6 +37,7 @@ func cmdAgents(e *env, args []string) error {
 	format := fs.String("format", "text", "text or json")
 	out := fs.String("o", "", "output file (default stdout)")
 	noProcs := fs.Bool("no-processes", false, "do not read the process list (installed agents only)")
+	noSweep := fs.Bool("no-sweep", false, "do not look through the home folders for MCP configurations outside the known agents' folders")
 	list := fs.Bool("families", false, "list the agent families it recognizes and exit")
 	familiesFile := fs.String("families-file", "", "a JSON file of custom agent families to recognize too (docs/agentwatch.md)")
 	if _, err := parse(fs, args); err != nil {
@@ -58,7 +59,7 @@ func cmdAgents(e *env, args []string) error {
 		}
 		return tw.Flush()
 	}
-	o := agentwatch.Options{NoProcesses: *noProcs, Families: custom}
+	o := agentwatch.Options{NoProcesses: *noProcs, NoSweep: *noSweep, Families: custom}
 	for _, h := range homes {
 		usr, path, ok := strings.Cut(h, "=")
 		if !ok {
@@ -172,6 +173,7 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 	for _, n := range r.Notes {
 		fmt.Fprintf(w, "Note: %s\n", n)
 	}
+	defer writeMCPConfigs(w, r)
 	if len(r.Agents) == 0 {
 		return
 	}
@@ -310,4 +312,26 @@ func parseAge(s string) (time.Duration, error) {
 		return 0, fmt.Errorf("%q is not 30d or a duration like 12h", s)
 	}
 	return d, nil
+}
+
+// writeMCPConfigs lists MCP configurations found outside the known agents'
+// folders.
+func writeMCPConfigs(w io.Writer, r *agentwatch.Report) {
+	if len(r.MCPConfigs) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\nMCP configurations outside the known agents' folders (%d):\n", len(r.MCPConfigs))
+	for _, c := range r.MCPConfigs {
+		fmt.Fprintf(w, "  %s (%s)\n", c.Path, c.User)
+		for _, v := range c.Violations {
+			fmt.Fprintf(w, "    [%s] %s (%s)\n", strings.ToUpper(v.Severity), v.Message, v.Rule)
+		}
+		for _, s := range c.Servers {
+			target := s.Command
+			if s.Transport != "stdio" {
+				target = s.Host
+			}
+			fmt.Fprintf(w, "    MCP %s: %s %s\n", s.Name, s.Transport, orDash(target))
+		}
+	}
 }

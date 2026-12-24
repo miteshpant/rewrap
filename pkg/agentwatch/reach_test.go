@@ -175,6 +175,9 @@ func TestIsPlaintext(t *testing.T) {
 		{"REGION", "eu-west-1-long", false},
 		{"DB_PASSWORD", "hunter2hunter2", true},
 		{"AWS_ACCESS_KEY_ID", "AKIAABCDEFGHIJKLMNOP", true},
+		{"DATABASE_URL", "postgres://app:hunter2@db.internal/prod", true},
+		{"DATABASE_URL", "postgres://db.internal/prod", false},
+		{"WEBHOOK", "https://hooks.example.com/x?token=abcdef123456", true},
 	} {
 		if got := isPlaintext(c.name, c.value); got != c.want {
 			t.Errorf("isPlaintext(%s, %s) = %v", c.name, c.value, got)

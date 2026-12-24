@@ -349,6 +349,7 @@ rewrap-agentwatch agents --families-file families.json
 | `--format json`, `-o FILE` | save the report |
 | `--no-processes` | installed agents only, without the process list |
 | `--families` | list the agents it recognizes |
+| `--no-sweep` | skip looking through home folders for project MCP files (`.mcp.json`, a repository's `.cursor/mcp.json`) outside the agents' own folders ([details](docs/agentwatch.md#mcp-configurations-anywhere-in-the-home)) |
 | `--families-file FILE` | add your own agents (in-house or new tools) by executable, command-line marker and config path ([details](docs/agentwatch.md#agents-it-does-not-know-yet-custom-families)) |
 
 It lists each agent with its user, whether it runs, its version and the MCP

@@ -11,6 +11,7 @@ rewrap agents -home
 rewrap agents -logs
 rewrap agents -logs-since
 rewrap agents -no-processes
+rewrap agents -no-sweep
 rewrap agents -o
 rewrap agents -people
 rewrap agents -policy

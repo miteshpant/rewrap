@@ -816,6 +816,12 @@ views['ai-agents'] = async function aiAgents(v) {
     };
     q.oninput = draw; draw();
     v.append(h('h2', {}, 'Agents'), q, box);
+    if ((d.mcp_configs || []).length) v.append(h('h2', {}, 'MCP configurations outside known agents'), table([
+      { label: 'Worst', render: c => sevPill(((c.violations || [])[0] || {}).severity) },
+      { label: 'File', render: c => [h('span', { class: 'mono' }, c.path), h('div', { class: 'muted' }, c.host + ' · account ' + c.user)] },
+      { label: 'Servers', render: c => (c.servers || []).map(s => s.name).join(', ') },
+      { label: 'Violations', render: c => (c.violations || []).length ? h('ul', { class: 'plain' }, c.violations.map(x => h('li', {}, pill(x.severity, 'c-' + x.severity), ' ', x.message))) : h('span', { class: 'muted' }, 'none') },
+    ], d.mcp_configs, ''));
   }
   v.append(h('h2', {}, 'Policy'));
   if (can('admin')) {

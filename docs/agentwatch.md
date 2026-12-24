@@ -54,6 +54,25 @@ given.
 `rewrap-agentwatch agents --families` prints this list. Paths follow each
 operating system's layout (macOS, Linux and Windows).
 
+## MCP configurations anywhere in the home
+
+Many MCP servers are configured per project, not in the agent's own folder:
+a repository's `.mcp.json` (Claude Code), `.cursor/mcp.json` or
+`.vscode/mcp.json`, or a tool's own `*-mcp.json`. Agentwatch looks through
+each home folder for them (up to 7 folders deep, skipping dependencies,
+caches and version-control folders, at most 300,000 files or 20 seconds per
+home) and:
+
+- adds a project file to the agent it belongs to (a repository's
+  `.mcp.json` to Claude Code), so that agent's policy applies to its
+  servers;
+- lists every other one under **MCP configurations outside the known
+  agents' folders**, with its servers, credentials written in plain text
+  (by name only: an API token, a database URL with a password) and
+  violations of `allowed_mcp` and `plaintext_credentials`.
+
+`--no-sweep` (or `"no_sweep": true` in `agent.json`) turns it off.
+
 ## Agents it does not know yet: custom families
 
 Agentwatch recognizes the agents above by their processes and config files.

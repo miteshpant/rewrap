@@ -31,6 +31,9 @@ type AgentWatchConfig struct {
 	// FamiliesFile is a JSON file of custom agent families. The control
 	// plane's families (set by an administrator) are added to them.
 	FamiliesFile string `json:"families_file,omitempty"`
+	// NoSweep skips looking through home folders for MCP configurations
+	// outside the known agents' folders.
+	NoSweep bool `json:"no_sweep,omitempty"`
 }
 
 type watchState struct {
@@ -73,7 +76,7 @@ func (a *Agent) watch(ctx context.Context, now time.Time) error {
 		return nil
 	}
 	w.last = now
-	o := agentwatch.Options{Logs: a.cfg.AgentWatch.Logs, LogsSince: now.Add(-w.logsSince)}
+	o := agentwatch.Options{Logs: a.cfg.AgentWatch.Logs, LogsSince: now.Add(-w.logsSince), NoSweep: a.cfg.AgentWatch.NoSweep}
 	for _, h := range a.cfg.AgentWatch.Homes {
 		u, p, _ := strings.Cut(h, "=")
 		o.Homes = append(o.Homes, agentwatch.Home{User: u, Path: p})

@@ -230,3 +230,31 @@ func countOf(n int, what string) string {
 	}
 	return fmt.Sprintf("%d %ss", n, what)
 }
+
+// CheckMCP returns the violations of an MCP configuration found outside
+// the known agents' folders: plain-text credentials and servers not on the
+// allowed list.
+func (p Policy) CheckMCP(c MCPConfig) []Violation {
+	var v []Violation
+	if m := p.AllowedMCP; m != nil {
+		for _, s := range c.Servers {
+			if contains(m.Names, s.Name) || (s.Command != "" && contains(m.Commands, s.Command)) || (s.Host != "" && contains(m.Hosts, s.Host)) {
+				continue
+			}
+			target := s.Command
+			if target == "" {
+				target = s.Host
+			}
+			v = append(v, Violation{Rule: "allowed-mcp", Severity: "medium", Message: fmt.Sprintf("MCP server %s (%s) in %s is not on the allowed list", s.Name, target, c.Path)})
+		}
+	}
+	if p.PlaintextCredentials != "allow" && len(c.Credentials) > 0 {
+		var keys []string
+		for _, x := range c.Credentials {
+			keys = append(keys, x.Key)
+		}
+		v = append(v, Violation{Rule: "plaintext-credentials", Severity: "high", Message: fmt.Sprintf("%s has %s in plain text: %s", c.Path, countOf(len(keys), "credential"), strings.Join(uniq(keys), ", "))})
+	}
+	sort.SliceStable(v, func(i, j int) bool { return sevRank(v[i].Severity) > sevRank(v[j].Severity) })
+	return v
+}

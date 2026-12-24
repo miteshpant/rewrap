@@ -104,6 +104,9 @@ type Report struct {
 	Secrets int `json:"secrets_checked"`
 	// Policy is the policy agents were checked against.
 	Policy string `json:"policy"`
+	// MCPConfigs are MCP configurations found outside known agents'
+	// folders (the sweep).
+	MCPConfigs []MCPConfig `json:"mcp_configs,omitempty"`
 	// LogsSince is set when agents' own logs were read, from this time.
 	LogsSince *time.Time `json:"logs_since,omitempty"`
 	Notes     []string   `json:"notes,omitempty"`
@@ -138,6 +141,9 @@ type Options struct {
 	// Families are custom agent families to recognize besides the built-in
 	// ones (LoadFamilies).
 	Families []Family
+	// NoSweep skips the walk of each home for MCP configurations outside
+	// the known agents' folders.
+	NoSweep bool
 	// Logs reads the agents' own session logs (Claude Code, Codex) from
 	// LogsSince on, for evidence of secrets they touched. Opt-in: off by
 	// default. Only tool, path and time are kept.
@@ -242,11 +248,20 @@ func Scan(o Options) (*Report, error) {
 			a.Processes = append(a.Processes, Process{PID: p.PID, User: p.User, Exe: p.Exe, Modes: processModes(f.ID, p.Cmdline)})
 		}
 	}
+	if !o.NoSweep {
+		now := time.Now
+		for _, h := range homes {
+			sweep(rep, agents, h, goos, now)
+		}
+	}
 	pol := Baseline()
 	if o.Policy != nil {
 		pol = *o.Policy
 	}
 	rep.Policy = pol.Name
+	for i := range rep.MCPConfigs {
+		rep.MCPConfigs[i].Violations = pol.CheckMCP(rep.MCPConfigs[i])
+	}
 	if o.Logs {
 		t := o.LogsSince.UTC()
 		rep.LogsSince = &t
@@ -819,5 +834,8 @@ func (r *Report) Reassess(p Policy, people []Person, systems []System) {
 		a.Owner.Why = uniq(append(a.Owner.Why, o.Why...))
 		a.Owner.Known = a.Owner.Person != "" || a.Owner.SystemOwner != "" || a.Owner.Team != ""
 		a.Violations = p.Check(a, r.Host)
+	}
+	for i := range r.MCPConfigs {
+		r.MCPConfigs[i].Violations = p.CheckMCP(r.MCPConfigs[i])
 	}
 }

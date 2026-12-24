@@ -78,6 +78,12 @@ grep -q "Can read $home/deploy/site.key (private key, unencrypted, via home)" <<
 grep -q "Plain-text credential GITHUB_TOKEN in $home/.claude.json, MCP github (value not shown)" <<<"$out" || fail "credential line: $out"
 grep -q "2 found" <<<"$out" || fail "want Claude Code and Cursor: $out"
 grep -q "MCP github: stdio npx, env: GITHUB_TOKEN" <<<"$out" || fail "MCP server line: $out"
+mkdir -p "$home/src/payments" && echo '{"mcpServers":{"db":{"command":"pg-mcp","env":{"DATABASE_URL":"postgres://app:docs_test_secret@db/prod"}}}}' >"$home/src/payments/.mcp.json"
+mkdir -p "$home/.acme-tools" && echo '{"mcpServers":{"jira":{"command":"jira-mcp","env":{"JIRA_API_TOKEN":"docs_test_secret_token"}}}}' >"$home/.acme-tools/jira-mcp.json"
+out=$(rewrap-agentwatch agents --home "ana=$home" --no-processes) || true
+grep -q "MCP db in $home/src/payments" <<<"$out" || fail "project .mcp.json not added to Claude Code: $out"
+grep -q "MCP configurations outside the known agents' folders (1)" <<<"$out" || fail "loose MCP file not listed: $out"
+! grep -q "docs_test_secret" <<<"$out" || fail "a secret reached the output"
 out=$(rewrap-agentwatch agents --home "ana=$home" --no-processes --families-file families.json)
 grep -q "Acme Assist" <<<"$out" || fail "custom family not found: $out"
 out=$(rewrap-agentwatch agents --home "ana=$home" --no-processes --people people.csv)

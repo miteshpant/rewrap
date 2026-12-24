@@ -309,6 +309,15 @@ type View struct {
 	Agents   []Row          `json:"agents"`
 	Totals   map[string]int `json:"totals"`
 	ByOwner  []OwnerCount   `json:"by_owner"`
+	// MCPConfigs are MCP configurations found outside known agents'
+	// folders, with the machine they are on.
+	MCPConfigs []MachineMCP `json:"mcp_configs"`
+}
+
+// MachineMCP is an MCP configuration found on a machine.
+type MachineMCP struct {
+	Host string `json:"host"`
+	aw.MCPConfig
 }
 
 // OwnerCount sums one owner's agents and violations.
@@ -336,13 +345,21 @@ func (x *Extension) build() (*View, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &View{Policy: aw.Baseline().Name, Machines: ms, Agents: []Row{}, Totals: map[string]int{}, ByOwner: []OwnerCount{}}
+	v := &View{Policy: aw.Baseline().Name, Machines: ms, Agents: []Row{}, Totals: map[string]int{}, ByOwner: []OwnerCount{}, MCPConfigs: []MachineMCP{}}
 	if v.Machines == nil {
 		v.Machines = []stored{}
 	}
 	owners := map[string]*OwnerCount{}
 	for _, m := range ms {
 		v.Policy = m.Report.Policy
+		for _, c := range m.Report.MCPConfigs {
+			v.MCPConfigs = append(v.MCPConfigs, MachineMCP{Host: m.Report.Host, MCPConfig: c})
+			v.Totals["mcp_configs"]++
+			v.Totals["plaintext_credentials"] += len(c.Credentials)
+			for _, vi := range c.Violations {
+				v.Totals["violations_"+vi.Severity]++
+			}
+		}
 		for _, a := range m.Report.Agents {
 			row := Row{Host: m.Report.Host, ReportID: m.ID, Received: m.Received, Agent: a, OwnerLabel: ownerLabel(a.Owner), Counts: map[string]int{}}
 			for _, vi := range a.Violations {
