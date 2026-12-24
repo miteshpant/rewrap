@@ -52,6 +52,12 @@ All notable changes to Rewrap. Dates are release dates.
   as skipped when they cannot run here. The model gets each language's
   hybrid APIs, checked against the library documentation or an installed
   copy. A new test can be added in each language's naming convention.
+- **Drill with `rewrap fix`**: the drill counts the affected findings
+  `rewrap fix` takes on (rules, model, runbook), and `rewrap drill
+  --with-fix` estimates work its rules fully cover as review, merge and
+  deployment (0.5 to 2 days). TLS and SSH server configurations and
+  dependency files are now placed on their switch paths (configuration,
+  library); the drill called them unknown.
 - **`rewrap fix --runbook FILE`**: a Markdown plan for what no file edit
   fixes. Stored data, by format: back up, `plan`, `migrate` with a
   journal, scan again, retire. Certificates and keys, soonest expiry

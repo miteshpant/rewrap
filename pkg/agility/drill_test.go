@@ -307,3 +307,46 @@ func TestReportWording(t *testing.T) {
 		t.Error("HTML says \"1 findings\"")
 	}
 }
+
+// The drill says what rewrap fix takes on, and --with-fix shows the time
+// with its rules doing the configuration and dependency changes.
+func TestDrillWithFix(t *testing.T) {
+	results, cfg := sample()
+	extra := []scan.Finding{
+		at("/srv/edge/nginx.conf", finding(scan.FormatTLSConfig, "ECDH-P256")),
+		at("/srv/edge/haproxy.cfg", finding(scan.FormatTLSConfig, "X25519")),
+		at("/srv/finance/app/go.mod", finding(scan.FormatManifest, "X25519")),
+	}
+	code := at("/srv/finance/app/wrap.go", finding(scan.FormatCode, "RSA-2048"))
+	code.Labels = map[string]string{"language": "go"}
+	extra = append(extra, code)
+	for i := range extra {
+		extra[i].Finalize(scan.Options{SecrecyYears: 10})
+	}
+	results[0].Findings = append(results[0].Findings, extra...)
+	sc, _ := Builtin("quantum")
+	plain, err := Run(slices.Values(results), cfg, sc, Options{Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.Fix.Rules < 2 || plain.Fix.Model != 1 || plain.Fix.Runbook == 0 {
+		t.Fatalf("fix cover: %+v", plain.Fix)
+	}
+	if !strings.Contains(strings.Join(plain.Notes, " "), "--with-fix") {
+		t.Errorf("notes: %v", plain.Notes)
+	}
+	with, _ := Run(slices.Values(results), cfg, sc, Options{Now: now, WithFix: true})
+	edge := func(r *Report) *Item { return item(r, "edge", Config, false) }
+	if p, w := edge(plain), edge(with); p == nil || w == nil || w.Effort != fixEffort || p.Effort == fixEffort || !strings.Contains(w.Why, "rewrap fix") {
+		t.Fatalf("edge config: plain %+v with %+v", p, w)
+	}
+	if with.Slowest > plain.Slowest || !with.WithFix {
+		t.Errorf("with fix the slowest path got longer: %v > %v", with.Slowest, plain.Slowest)
+	}
+	// Code is never assumed done: a model's change is reviewed like any other.
+	for _, r := range []*Report{plain, with} {
+		if c := item(r, "finance", Code, false); c != nil && c.Effort == fixEffort {
+			t.Error("code work was assumed done by rewrap fix")
+		}
+	}
+}

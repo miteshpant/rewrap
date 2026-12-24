@@ -202,6 +202,28 @@ falls. Both improving means the organization is getting more agile; the
 affected count falling while the score dips means the easy work is done and
 the hard work (suppliers, code, hardware) is next.
 
+## With rewrap fix
+
+The drill counts what [`rewrap fix`](migration-agent.md) takes on:
+
+- configuration and dependency findings its rules fix;
+- code findings its model can propose a change for;
+- stored data and certificates it writes a runbook for.
+
+The count appears in the notes, and per item as `fix` in the JSON.
+
+```bash
+rewrap drill --with-fix quantum scan.json
+```
+
+`--with-fix` shows the time with the rules doing their part. An item
+whose every finding the rules fix (server settings, `go.mod`, Bouncy
+Castle, Python `cryptography`, Node.js versions) is estimated at 0.5 to
+2 days: the change is already made and checked, so what is left is
+review, merge and deployment. Code is never assumed done: a model's
+change is reviewed like any other. Comparing the two runs shows what the
+rules save.
+
 ## Tickets and exports
 
 **Tickets.** With Jira or ServiceNow connected on the Plan page, the drill

@@ -111,6 +111,7 @@ rewrap drill -o
 rewrap drill -param
 rewrap drill -scenario
 rewrap drill -settings
+rewrap drill -with-fix
 rewrap encrypt
 rewrap encrypt -keyring
 rewrap encrypt -kms-config

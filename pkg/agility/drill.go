@@ -125,6 +125,9 @@ type Options struct {
 	// It holds the affected findings in memory: for the command line, not
 	// for a server reading millions.
 	Annotate bool
+	// WithFix estimates configuration and library work that `rewrap fix`
+	// rules fully cover as review, merge and deployment only.
+	WithFix bool
 }
 
 // Item is one piece of work: one system's findings that share a switch
@@ -149,6 +152,8 @@ type Item struct {
 	Effort     [2]float64 `json:"effort_days"`
 	Start      [2]float64 `json:"start_days"`
 	End        [2]float64 `json:"end_days"`
+	// Fix is how many of the findings `rewrap fix` takes on, and how.
+	Fix *FixCover `json:"fix,omitempty"`
 }
 
 // SystemResult is one system's part of the drill.
@@ -193,6 +198,10 @@ type Report struct {
 	Systems        []SystemResult `json:"systems"`
 	Items          []Item         `json:"items"`
 	Notes          []string       `json:"notes"`
+	// Fix counts the affected findings `rewrap fix` takes on; WithFix says
+	// whether the estimates assume its rules.
+	Fix     FixCover `json:"fix"`
+	WithFix bool     `json:"with_fix,omitempty"`
 	// Annotated holds the affected findings when Options.Annotate is set,
 	// each labelled drill:scenario, drill:switch_path, drill:stage,
 	// drill:system and drill:done_by_days.
@@ -342,6 +351,13 @@ func Run(results iter.Seq[*scan.Result], cfg *plan.Config, sc Scenario, o Option
 					break
 				}
 			}
+			if kind := FixKind(f); kind != "" {
+				if a.item.Fix == nil {
+					a.item.Fix = &FixCover{}
+				}
+				a.item.Fix.add(kind)
+				rep.Fix.add(kind)
+			}
 			rep.Affected++
 			rep.ByPath[path]++
 			if sys == nil {
@@ -411,12 +427,15 @@ func Run(results iter.Seq[*scan.Result], cfg *plan.Config, sc Scenario, o Option
 		it.Stage = stage(it.Path, it.CA)
 		it.Algorithms = sortedKeys(a.algos)
 		it.Formats = sortedKeys(a.formats)
-		estimate(it, vendors, o.Settings, now)
+		if !(o.WithFix && withFix(it)) {
+			estimate(it, vendors, o.Settings, now)
+		}
 		rep.Items = append(rep.Items, *it)
 	}
 	schedule(rep, cfg, now)
 	score(rep)
 	annotate(rep, marks, issuers)
+	rep.WithFix = o.WithFix
 	rep.Notes = notes(rep, sc, cfg, scopeAll)
 	return rep, nil
 }
@@ -663,6 +682,14 @@ func notes(rep *Report, sc Scenario, cfg *plan.Config, scopeAll bool) []string {
 	}
 	if sc.HighValueOnly && scopeAll {
 		n = append(n, "This scenario covers high-value systems, but none is marked (hva \"yes\" or fips199 \"high\" in the planning file), so every system is included.")
+	}
+	if f := rep.Fix; f.Total() > 0 {
+		n = append(n, fmt.Sprintf("rewrap fix takes on %d of the %d affected findings: its rules fix %d (configuration and dependency files), its model can propose %d code changes for review, and %d stored-data and certificate findings get a runbook.", f.Total(), rep.Affected, f.Rules, f.Model, f.Runbook))
+		if rep.WithFix {
+			n = append(n, fmt.Sprintf("Estimates assume rewrap fix: work its rules fully cover takes %g to %g days, for review, merge and deployment.", fixEffort[0], fixEffort[1]))
+		} else if f.Rules > 0 {
+			n = append(n, "Run the drill again with --with-fix to see the time with rewrap fix doing the rule-based changes.")
+		}
 	}
 	if rep.Unknown > 0 {
 		n = append(n, fmt.Sprintf("%d affected findings have no estimate: each needs someone to look, or a supplier to commit to a date.", rep.Unknown))
