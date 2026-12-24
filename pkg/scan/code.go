@@ -2,6 +2,7 @@ package scan
 
 import (
 	"fmt"
+	"math"
 	"sort"
 
 	"github.com/miteshpant/rewrap/pkg/srcan"
@@ -135,6 +136,47 @@ func keyBodyFollows(after string) bool {
 		after = after[:i] // the next header: this one had no body
 	}
 	return base64Run.MatchString(after)
+}
+
+// placeholderBody reports whether the text after a PEM header is a
+// made-up body ("MIIEow...test0000000", "AAAA..."), not a key: a key's
+// body is random base64, with about six bits of entropy per character.
+func placeholderBody(after string) bool {
+	if i := strings.Index(after, "-----END"); i >= 0 {
+		after = after[:i]
+	}
+	after = strings.NewReplacer(`\n`, "", `\r`, "").Replace(after)
+	var counts [256]int
+	n, run, longest := 0, 0, 0
+	var last byte
+	for i := 0; i < len(after); i++ {
+		c := after[i]
+		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '+' || c == '/') {
+			continue
+		}
+		counts[c]++
+		n++
+		if c == last {
+			run++
+		} else {
+			run, last = 1, c
+		}
+		longest = max(longest, run)
+	}
+	if n < 40 {
+		return false
+	}
+	if longest >= 16 {
+		return true // AAAAAAAAAAAAAAAA, 0000000000000000: a filler
+	}
+	entropy := 0.0
+	for _, c := range counts {
+		if c > 0 {
+			p := float64(c) / float64(n)
+			entropy -= p * math.Log2(p)
+		}
+	}
+	return entropy < 4
 }
 
 var codeLang = map[string]string{
@@ -308,7 +350,7 @@ func detectCode(name string, data []byte, o Options) *Finding {
 		// Code that names the header to recognise PEM ("starts with
 		// -----BEGIN PRIVATE KEY-----") holds no key: a key's body,
 		// base64 in lines of 64, follows its header (QA SCAN-7).
-		if !keyBodyFollows(src[idx[1]:min(len(src), idx[1]+400)]) {
+		if !keyBodyFollows(src[idx[1]:min(len(src), idx[1]+400)]) || placeholderBody(src[idx[1]:min(len(src), idx[1]+8192)]) {
 			continue
 		}
 		kind := ""

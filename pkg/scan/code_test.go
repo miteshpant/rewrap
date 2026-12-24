@@ -1,6 +1,10 @@
 package scan
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"strings"
 	"testing"
 
@@ -246,4 +250,35 @@ func TestPatternLanguagesSkipCommentsAndStrings(t *testing.T) {
 			t.Errorf("%s: comments and strings reported: %+v", name, f)
 		}
 	}
+}
+
+// SCF-17: a made-up key body in code (a placeholder, a test string) is not
+// a hardcoded key; a real one is.
+func TestHardcodedKeyPlaceholder(t *testing.T) {
+	for name, src := range map[string]string{
+		"gen.pb.go": "package pb\nconst x = \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEowIBAAKCAQEAtest0000000000000000000000000000000000000000\\n-----END RSA PRIVATE KEY-----\"\n",
+		"a.py":      "KEY = '''-----BEGIN PRIVATE KEY-----\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PRIVATE KEY-----'''\n",
+		"b.js":      "const k = `-----BEGIN PRIVATE KEY-----\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n-----END PRIVATE KEY-----`;\n",
+	} {
+		if f := detectCode(name, []byte(src), Options{}); f != nil {
+			t.Errorf("%s: placeholder reported: %+v", name, f)
+		}
+	}
+	real := "package p\nconst k = `" + string(rsaPEMBytes(t)) + "`\n"
+	if f := detectCode("k.go", []byte(real), Options{}); f == nil || f.Labels["key_unencrypted"] != "yes" {
+		t.Errorf("a real key: %+v", f)
+	}
+	escaped := "package p\nconst k = \"" + strings.ReplaceAll(string(rsaPEMBytes(t)), "\n", `\n`) + "\"\n"
+	if f := detectCode("e.go", []byte(escaped), Options{}); f == nil || f.Labels["key_unencrypted"] != "yes" {
+		t.Errorf("a real key with escaped newlines: %+v", f)
+	}
+}
+
+func rsaPEMBytes(t *testing.T) []byte {
+	t.Helper()
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)})
 }
