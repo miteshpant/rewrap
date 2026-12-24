@@ -722,3 +722,14 @@ func TestLogMtimeSetBackIsStillRead(t *testing.T) {
 		t.Errorf("a log with its time set back was skipped: %+v", cc.Evidence)
 	}
 }
+
+// A project's MCP file the sweep cannot parse is said, not skipped in
+// silence.
+func TestSweepSaysWhatItCannotParse(t *testing.T) {
+	h := t.TempDir()
+	write(t, filepath.Join(h, "src", "vs", ".vscode", "settings.json"), `{"mcp":{"servers":{"vs-proj":{"command":"node"}}}`)
+	r := scanHome(t, h, Options{})
+	if !strings.Contains(strings.Join(r.Notes, " "), "not valid JSON") {
+		t.Errorf("notes %v", r.Notes)
+	}
+}

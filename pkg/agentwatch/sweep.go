@@ -138,6 +138,10 @@ func sweep(rep *Report, agents map[string]*Agent, h Home, goos string, now func(
 			servers, _ = codexTOML(b, p)
 			scope = filepath.Dir(filepath.Dir(p))
 		} else {
+			if !json.Valid(jsonc(b)) {
+				rep.Notes = append(rep.Notes, p+": not valid JSON; MCP servers in it are not listed")
+				return nil
+			}
 			servers, scope = parseAnyMCP(b, p)
 		}
 		if len(servers) == 0 {
