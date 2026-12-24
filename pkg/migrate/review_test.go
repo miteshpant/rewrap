@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"filippo.io/age"
+	"github.com/ProtonMail/go-crypto/openpgp"
 
 	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/agex"
@@ -179,5 +181,73 @@ func TestInPlaceUpgradeWarns(t *testing.T) {
 	rep, _ = Run(context.Background(), g.st, g.client, o)
 	if strings.Contains(strings.Join(rep.Warnings, " "), "replaced in place") {
 		t.Fatalf("warned with --keep-original: %v", rep.Warnings)
+	}
+}
+
+// REM-9: a plan said "planned" for an OpenPGP import with a key that does
+// not open the message, and for a ZIP archive with the wrong password; the
+// migration then failed.
+func TestPlanChecksKeysAndPasswords(t *testing.T) {
+	t.Run("import", func(t *testing.T) {
+		f := setup(t)
+		other, err := openpgp.NewEntity("Other", "", "other@example.com", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep, err := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", DryRun: true, PGPKeys: openpgp.EntityList{other}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range rep.Items {
+			if it.Key == "archive/finance.gpg" && it.Status != StatusFailed {
+				t.Fatalf("wrong key planned: %+v", it)
+			}
+		}
+		rep, _ = Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", DryRun: true, PGPKeys: openpgp.EntityList{f.pgp}})
+		for _, it := range rep.Items {
+			if it.Key == "archive/finance.gpg" && it.Status != StatusPlanned {
+				t.Fatalf("right key not planned: %+v", it)
+			}
+		}
+	})
+	t.Run("zip", func(t *testing.T) {
+		zipBin, err := exec.LookPath("zip")
+		if err != nil {
+			t.Skip("no zip command")
+		}
+		f := setup(t)
+		os.WriteFile(filepath.Join(f.root, "a.txt"), []byte("secret"), 0o644)
+		c := exec.Command(zipBin, "-q", "-P", "pw1", "crypto.zip", "a.txt")
+		c.Dir = f.root
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("zip: %v %s", err, out)
+		}
+		for pw, want := range map[string]string{"wrong": StatusFailed, "pw1": StatusPlanned} {
+			rep, err := Run(context.Background(), f.st, f.client, Options{Target: "zip-aes256", ZipPassword: []byte(pw), DryRun: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, it := range rep.Items {
+				if it.Key == "crypto.zip" && it.Status != want {
+					t.Fatalf("password %q: %+v, want %s", pw, it, want)
+				}
+			}
+		}
+	})
+}
+
+func TestPlanChecksAgeIdentities(t *testing.T) {
+	f := setupAge(t)
+	o := f.opts()
+	o.DryRun = true
+	o.AgeIdentities = []age.Identity{f.pq} // not the one the files are encrypted to
+	rep, err := Run(context.Background(), f.st, f.client, o)
+	if err != nil || rep.Counts[StatusFailed] != 2 {
+		t.Fatalf("%v %+v", err, rep.Items)
+	}
+	o = f.opts()
+	o.DryRun = true
+	if rep, _ := Run(context.Background(), f.st, f.client, o); rep.Counts[StatusPlanned] != 2 {
+		t.Fatalf("%+v", rep.Items)
 	}
 }

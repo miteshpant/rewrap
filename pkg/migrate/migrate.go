@@ -523,6 +523,17 @@ func (r *runner) process(ctx context.Context, obj store.Object) (Item, bool) {
 			return it, true
 		}
 		if r.o.DryRun {
+			// The keys must open the message, as for an upgrade (REM-9):
+			// only the session key is decrypted.
+			src, err := r.st.Open(ctx, obj.Key)
+			if err != nil {
+				return fail(it, err), true
+			}
+			_, err = r.openPGP(src)
+			src.Close()
+			if err != nil {
+				return fail(it, err), true
+			}
 			it.Status, it.Output = StatusPlanned, r.st.URL(obj.Key+ImportSuffix)
 			return it, true
 		}
@@ -985,6 +996,16 @@ func (r *runner) planAgeUpgrade(ctx context.Context, it Item, head []byte) Item 
 		if err != nil {
 			return fail(it, err)
 		}
+		// The identities must open it: only the header is read (REM-9).
+		src, err := r.st.Open(ctx, it.Key)
+		if err != nil {
+			return fail(it, err)
+		}
+		_, err = agex.Decrypt(src, r.o.AgeIdentities)
+		src.Close()
+		if err != nil {
+			return fail(it, fmt.Errorf("age: cannot decrypt with the identities given: %w", err))
+		}
 		it.Status, it.Output, it.Reason = StatusPlanned, r.st.URL(r.upgradeDest(it.Key)), added
 		return it
 	}
@@ -1217,6 +1238,10 @@ func (r *runner) planZipUpgrade(ctx context.Context, it Item) Item {
 			return it
 		}
 		if err := zipx.CheckLayout(src, size, zr); err != nil {
+			return fail(it, err)
+		}
+		if err := zipx.CheckPassword(zr, r.o.ZipPassword); err != nil {
+			// A wrong password used to be "planned" (REM-9).
 			return fail(it, err)
 		}
 		it.Status, it.Output = StatusPlanned, r.st.URL(r.upgradeDest(it.Key))

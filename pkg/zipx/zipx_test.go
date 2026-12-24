@@ -305,3 +305,20 @@ func TestUnsupportedMethodIsNotAWrongPassword(t *testing.T) {
 		t.Fatalf("got %v, want an unsupported method error", err)
 	}
 }
+
+// REM-9: a plan checks the password as the upgrade does.
+func TestCheckPassword(t *testing.T) {
+	data := zipCryptoArchive(t, "right", map[string][]byte{"a.txt": []byte(strings.Repeat("secret ", 100)), "b.bin": []byte("raw")}, map[string][]byte{"plain.txt": []byte("x")})
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckPassword(zr, []byte("right")); err != nil {
+		t.Fatal(err)
+	}
+	for _, pw := range []string{"wrong", "", "Right"} {
+		if err := CheckPassword(zr, []byte(pw)); err == nil {
+			t.Fatalf("password %q accepted", pw)
+		}
+	}
+}
