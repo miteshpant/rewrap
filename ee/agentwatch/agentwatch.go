@@ -63,6 +63,7 @@ func (x *Extension) Register(s *server.Server) error {
 		return err
 	}
 	x.alerts = newAlerter(x.Now)
+	x.alerts.publicOnly = s.PublicOutboundOnly()
 	if err := x.sealStoredURLs(); err != nil {
 		return fmt.Errorf("agentwatch: sealing the stored alert URLs: %w", err)
 	}

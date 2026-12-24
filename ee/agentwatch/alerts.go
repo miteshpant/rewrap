@@ -62,6 +62,9 @@ type alerter struct {
 	now    func() time.Time
 	// resolve looks a host up; tests replace it.
 	resolve func(ctx context.Context, host string) ([]net.IP, error)
+	// publicOnly sends alerts only to public internet addresses (a
+	// multi-tenant server: server.PublicOutboundOnly).
+	publicOnly bool
 }
 
 func newAlerter(now func() time.Time) *alerter {
@@ -87,7 +90,7 @@ func newAlerter(now func() time.Time) *alerter {
 					return nil, err
 				}
 				for _, ip := range ips {
-					if blockedIP(ip) {
+					if blockedIP(ip) || (a.publicOnly && !server.PublicIP(ip)) {
 						return nil, fmt.Errorf("alerts: %s resolves to %s, which alerts are never sent to", host, ip)
 					}
 				}
@@ -263,6 +266,13 @@ func (x *Extension) putAlerts(w http.ResponseWriter, r *http.Request, p *api.Pri
 		if err := checkURL(u); err != nil {
 			server.WriteError(w, 400, "alerts: "+err.Error())
 			return
+		}
+		if pu, err := url.Parse(u); err == nil && u != "" && x.alerts.publicOnly {
+			h := strings.ToLower(pu.Hostname())
+			if ip := net.ParseIP(h); h == "localhost" || (ip != nil && !server.PublicIP(ip)) {
+				server.WriteError(w, 400, "alerts: this server sends alerts only to public internet addresses")
+				return
+			}
 		}
 	}
 	if err := x.saveAlertSettings(in); err != nil {

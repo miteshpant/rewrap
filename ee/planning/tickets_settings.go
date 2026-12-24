@@ -81,6 +81,15 @@ func (t TrackerSettings) creds(sec trackerSecrets) creds {
 	return creds{SNToken: sec.Token}
 }
 
+// browserCreds are the credentials of settings entered in the browser,
+// with the client that reaches only public addresses when the server
+// requires it (review SRV-12).
+func (x *Extension) browserCreds(t TrackerSettings, sec trackerSecrets) creds {
+	c := t.creds(sec)
+	c.client = x.s.OutboundClient(30 * time.Second)
+	return c
+}
+
 // validate checks settings before they are saved or tested.
 func (t *TrackerSettings) validate() error {
 	t.Tracker = strings.ToLower(strings.TrimSpace(t.Tracker))
@@ -117,6 +126,16 @@ func (t *TrackerSettings) validate() error {
 		}
 	}
 	return nil
+}
+
+// publicHostName reports whether h, as written, may be a public address:
+// not localhost nor a non-public IP (names are checked again when dialled).
+func publicHostName(h string) bool {
+	if strings.EqualFold(h, "localhost") || strings.HasSuffix(strings.ToLower(h), ".localhost") {
+		return false
+	}
+	ip := net.ParseIP(h)
+	return ip == nil || server.PublicIP(ip)
 }
 
 func privateHost(h string) bool {
@@ -176,7 +195,7 @@ func (x *Extension) effectiveTickets() (*TicketsConfig, creds, string, error) {
 	if x.Tickets != nil && x.Tickets.MaxNew > 0 {
 		c.MaxNew = x.Tickets.MaxNew
 	}
-	return c, st.creds(sec), "browser", nil
+	return c, x.browserCreds(st.TrackerSettings, sec), "browser", nil
 }
 
 // ticketsSettings returns the settings without their secrets (administrators).
@@ -220,6 +239,11 @@ func (x *Extension) readSettings(r *http.Request) (TrackerSettings, trackerSecre
 	}
 	if err := in.validate(); err != nil {
 		return in, trackerSecrets{}, err
+	}
+	if x.s.PublicOutboundOnly() {
+		if u, err := url.Parse(in.URL); err == nil && !publicHostName(u.Hostname()) {
+			return in, trackerSecrets{}, errors.New("url must be a public internet address: this server does not reach private networks for settings entered in the browser")
+		}
 	}
 	sec := trackerSecrets{Token: in.Token, Password: in.Password}
 	in.Token, in.Password = "", ""
@@ -301,7 +325,7 @@ func (x *Extension) testTickets(w http.ResponseWriter, r *http.Request, _ *api.P
 			server.WriteError(w, 400, e.Error())
 			return
 		}
-		tr, err = in.config().tracker(in.creds(sec))
+		tr, err = in.config().tracker(x.browserCreds(in, sec))
 	} else {
 		tc, cr, _, e := x.effectiveTickets()
 		if e != nil {

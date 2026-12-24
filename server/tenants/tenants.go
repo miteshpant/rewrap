@@ -46,6 +46,11 @@ type Tenant struct {
 	// SCIM, tickets), as REWRAP_EE_CONFIG is for a single server.
 	EEConfig  string `json:"ee_config,omitempty"`
 	KeepScans int    `json:"keep_scans,omitempty"`
+	// PrivateOutbound lets the tenant's administrators point a ticket
+	// tracker or alert webhook set in the browser at private addresses (the
+	// provider's own network). Off by default: they reach only public
+	// internet addresses.
+	PrivateOutbound bool `json:"private_outbound,omitempty"`
 }
 
 // MSP is the provider's own view.

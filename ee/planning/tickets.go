@@ -76,6 +76,9 @@ type creds struct {
 	JiraEmail, JiraToken        string
 	SNToken, SNUser, SNPassword string
 	envNames                    bool // say which environment variables are missing
+	// client, when set, makes the tracker's requests: settings entered in
+	// the browser on a multi-tenant server reach only public addresses.
+	client *http.Client
 }
 
 func envCreds() creds {
@@ -95,7 +98,7 @@ func (c *TicketsConfig) tracker(cr creds) (tickets.Tracker, error) {
 		return nil, errors.New("tickets: configure jira or servicenow, not both")
 	case c.Jira != nil:
 		j := &tickets.Jira{BaseURL: c.Jira.URL, Project: c.Jira.Project, IssueType: c.Jira.IssueType, Labels: c.Jira.Labels, Assignees: c.Jira.Assignees,
-			Email: cr.JiraEmail, Token: cr.JiraToken}
+			Email: cr.JiraEmail, Token: cr.JiraToken, HTTP: cr.client}
 		if j.BaseURL == "" || j.Project == "" {
 			return nil, errors.New("tickets.jira: url and project are required")
 		}
@@ -108,7 +111,7 @@ func (c *TicketsConfig) tracker(cr creds) (tickets.Tracker, error) {
 		return j, nil
 	default:
 		s := &tickets.ServiceNow{BaseURL: c.ServiceNow.URL, Table: c.ServiceNow.Table, ResolveFields: c.ServiceNow.ResolveFields,
-			Token: cr.SNToken, User: cr.SNUser, Password: cr.SNPassword}
+			Token: cr.SNToken, User: cr.SNUser, Password: cr.SNPassword, HTTP: cr.client}
 		s.Fields = map[string]string{}
 		for k, v := range c.ServiceNow.Fields {
 			s.Fields[k] = v

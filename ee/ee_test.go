@@ -887,3 +887,48 @@ func TestDrillTicketsRoute(t *testing.T) {
 		t.Fatal("drill tickets not audited")
 	}
 }
+
+// Review SRV-12: a tenant administrator on a multi-tenant server cannot
+// point the ticket tracker or alert webhooks at the provider's network.
+func TestBrowserSettingsReachOnlyPublicAddressesForTenants(t *testing.T) {
+	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(500)
+		w.Write([]byte(`{"errorMessages":["INTERNAL-ONLY-DATA"]}`))
+	}))
+	defer internal.Close()
+	db, key := servertest.DB(t)
+	s, err := server.New(server.Config{DBPath: db, AuditKeyFile: key, AdminToken: admin, PublicOutbound: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exts, _ := Extensions(Config{})
+	if err := s.Use(exts...); err != nil {
+		t.Fatal(err)
+	}
+	hs := httptest.NewServer(s.Handler())
+	defer func() { hs.Close(); s.Close() }()
+	req := func(method, path, body string) (int, string) {
+		r, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+admin)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	port := internal.URL[strings.LastIndex(internal.URL, ":"):]
+	for _, u := range []string{internal.URL, "http://localhost" + port, "https://10.0.0.5"} {
+		body := fmt.Sprintf(`{"tracker":"jira","url":%q,"project":"sec","email":"bot@example.com","token":"x"}`, u)
+		if code, out := req("POST", "/api/v1/ee/tickets/test", body); code != 400 || strings.Contains(out, "INTERNAL-ONLY-DATA") {
+			t.Errorf("tracker test at %s: %d %s", u, code, out)
+		}
+		if code, _ := req("PUT", "/api/v1/ee/tickets/settings", body); code != 400 {
+			t.Errorf("tracker saved at %s: %d", u, code)
+		}
+		if code, _ := req("PUT", "/api/v1/ee/agentwatch/alerts", fmt.Sprintf(`{"webhook_url":%q}`, u)); code != 400 {
+			t.Errorf("alert webhook saved at %s: %d", u, code)
+		}
+	}
+}

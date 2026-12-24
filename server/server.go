@@ -64,8 +64,12 @@ type Config struct {
 	// once (default 256 MiB of request bodies; storing takes several times
 	// that in memory). A larger upload is stored alone.
 	UploadBytes int64
-	Logger      *slog.Logger  // default: discard
-	OnlineFor   time.Duration // agents seen within this window are online (default 2m)
+	// PublicOutbound limits requests to addresses entered in the browser
+	// (ticket tracker, alert webhooks) to public internet addresses. Set
+	// for each organization a multi-tenant server serves.
+	PublicOutbound bool
+	Logger         *slog.Logger  // default: discard
+	OnlineFor      time.Duration // agents seen within this window are online (default 2m)
 }
 
 // Server is the control plane.

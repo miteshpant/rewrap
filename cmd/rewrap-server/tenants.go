@@ -23,7 +23,7 @@ func openTenants(path string, log *slog.Logger) (*tenants.Router, error) {
 			tok = os.Getenv(t.AdminTokenEnv)
 		}
 		s, err := server.New(server.Config{DBPath: t.DB, AuditKeyFile: t.AuditKey, AdminToken: tok, KeepScans: t.KeepScans,
-			Logger: log.With("tenant", t.ID)})
+			PublicOutbound: !t.PrivateOutbound, Logger: log.With("tenant", t.ID)})
 		if err != nil {
 			return nil, err
 		}
