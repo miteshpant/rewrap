@@ -4,6 +4,7 @@ package agentwatch
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -143,5 +144,33 @@ func TestDenyReadDoesNotStopTheShell(t *testing.T) {
 	// An agent that asks before commands is bound by its deny rule.
 	if cu := agentOf(t, r, "cursor"); len(cu.Reach) != 0 {
 		t.Errorf("Cursor asking first: reach %+v", cu.Reach)
+	}
+}
+
+// Adversarial: an account name longer than ps shows (8 characters) must
+// still match its home, or its running agents are not seen.
+func TestLongUserNamesFromPS(t *testing.T) {
+	ps := parsePS([]byte("  4242     1  1001 node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js\n  4243     1     0 /usr/bin/codex\n  4244     1  1002 /usr/bin/gemini\n"))
+	resolveUsers(ps, func(uid string) (string, error) {
+		switch uid {
+		case "1001":
+			return "averylongusername", nil
+		case "0":
+			return "root", nil
+		}
+		return "", errors.New("no such user")
+	})
+	if ps[0].User != "averylongusername" || ps[1].User != "root" || ps[2].User != "1002" {
+		t.Fatalf("users: %+v", ps)
+	}
+	h := t.TempDir()
+	write(t, filepath.Join(h, ".claude", "settings.json"), `{}`)
+	r, err := Scan(Options{GOOS: "linux", Homes: []Home{{User: "averylongusername", Path: h}}, NoSweep: true,
+		Processes: func() ([]RawProcess, error) { return ps, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := agentOf(t, r, "claude-code"); !a.Running {
+		t.Errorf("running agent of a long account name not seen: %+v", a)
 	}
 }

@@ -802,11 +802,20 @@ func listProcesses(goos string) ([]RawProcess, error) {
 		}
 		return parseTasklist(out), nil
 	}
-	out, err := exec.Command("ps", "-axww", "-o", "pid=,ppid=,user=,args=").Output()
+	// The user id, not the name: ps cuts names longer than 8 characters
+	// ("averylon+"), which then match no home and hide the agent.
+	out, err := exec.Command("ps", "-axww", "-o", "pid=,ppid=,uid=,args=").Output()
 	if err != nil {
 		return nil, err
 	}
 	ps := parsePS(out)
+	resolveUsers(ps, func(uid string) (string, error) {
+		u, err := user.LookupId(uid)
+		if err != nil {
+			return "", err
+		}
+		return u.Username, nil
+	})
 	for i := range ps {
 		ps[i].EnvNames = envNames(ps[i].PID)
 	}
@@ -832,6 +841,28 @@ func parsePS(out []byte) []RawProcess {
 		ps = append(ps, RawProcess{PID: pid, PPID: ppid, User: f[2], Exe: exeOf(cmdline), Cmdline: cmdline})
 	}
 	return ps
+}
+
+// resolveUsers turns the numeric user ids ps listed into account names.
+// An id with no name stays a number.
+func resolveUsers(ps []RawProcess, lookup func(uid string) (string, error)) {
+	names := map[string]string{}
+	for i := range ps {
+		uid := ps[i].User
+		if _, err := strconv.Atoi(uid); err != nil {
+			continue // already a name
+		}
+		name, ok := names[uid]
+		if !ok {
+			if n, err := lookup(uid); err == nil && n != "" {
+				name = n
+			} else {
+				name = uid
+			}
+			names[uid] = name
+		}
+		ps[i].User = name
+	}
 }
 
 // exeOf returns the executable of a command line: the first word, or a
