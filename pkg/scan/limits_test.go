@@ -188,14 +188,22 @@ func TestKeyAfterManyPEMBlocks(t *testing.T) {
 		}
 	}
 
-	// Adversarial: millions of headers without footers cost linear time.
-	junk := bytes.Repeat([]byte("-----BEGIN PRIVATE KEY-----\n"), 400_000)
-	start := time.Now()
-	if got := embeddedKeys(append(junk, rsaPEM(t)...)); len(got) != 1 {
-		t.Errorf("key after headers without footers: %d keys", len(got))
+	// Adversarial: headers without footers cost linear time. Four times
+	// the input must take well under sixteen times as long (quadratic);
+	// a ratio holds whatever the machine or the race detector costs.
+	key := rsaPEM(t)
+	timed := func(n int) time.Duration {
+		junk := bytes.Repeat([]byte("-----BEGIN PRIVATE KEY-----\n"), n)
+		start := time.Now()
+		if got := embeddedKeys(append(junk, key...)); len(got) != 1 {
+			t.Errorf("key after %d headers without footers: %d keys", n, len(got))
+		}
+		return time.Since(start)
 	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("embeddedKeys took %v", d)
+	timed(10_000) // warm up
+	small, big := timed(100_000), timed(400_000)
+	if big > 10*small+time.Second {
+		t.Errorf("4x the headers took %v against %v: not linear", big, small)
 	}
 }
 

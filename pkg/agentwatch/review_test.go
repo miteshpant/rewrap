@@ -400,7 +400,7 @@ func TestProjectSettingsHooksAndHelpers(t *testing.T) {
 	}
 	var creds []string
 	for _, x := range cc.Credentials {
-		creds = append(creds, strings.TrimPrefix(x.Config, h)+":"+x.Key)
+		creds = append(creds, filepath.ToSlash(strings.TrimPrefix(x.Config, h))+":"+x.Key)
 	}
 	got := strings.Join(creds, " ")
 	for _, want := range []string{"/.claude/settings.json:AWS_SECRET_ACCESS_KEY", "/.claude/settings.json:apiKeyHelper", "/src/repo/.claude/settings.json:DB_PASSWORD"} {
