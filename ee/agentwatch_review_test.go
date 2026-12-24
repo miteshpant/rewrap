@@ -91,3 +91,14 @@ func TestSweptConfigViolationsAlert(t *testing.T) {
 		t.Errorf("the same report again: %s", body)
 	}
 }
+
+// Adversarial: by default the alert webhook cannot point into the
+// server's own network.
+func TestAlertWebhookRefusesPrivateByDefault(t *testing.T) {
+	_, hs := setup(t, Config{})
+	for _, u := range []string{"https://10.0.0.5/hook", "https://[fd00::1]/hook", "http://127.0.0.1:9000/hook", "https://0x7f000001/hook", "https://100.64.0.1/hook"} {
+		if code, _ := awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/alerts", admin, `{"webhook_url":"`+u+`"}`); code != 400 {
+			t.Errorf("%s accepted: %d", u, code)
+		}
+	}
+}

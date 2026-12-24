@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -39,6 +40,10 @@ type Extension struct {
 	// Tracker returns the ticket system (the plan's); nil disables tickets.
 	Tracker func() (tickets.Tracker, error)
 	Now     func() time.Time
+	// AllowPrivateAlerts lets alert webhooks point at this machine or a
+	// private network (an internal SIEM). Also on with
+	// REWRAP_ALERTS_ALLOW_PRIVATE=1.
+	AllowPrivateAlerts bool
 
 	s      *server.Server
 	db     *server.DB
@@ -63,6 +68,11 @@ func (x *Extension) Register(s *server.Server) error {
 		return err
 	}
 	x.alerts = newAlerter(x.Now)
+	switch strings.ToLower(os.Getenv("REWRAP_ALERTS_ALLOW_PRIVATE")) {
+	case "1", "true", "yes":
+		x.AllowPrivateAlerts = true
+	}
+	x.alerts.allowPrivate = x.AllowPrivateAlerts
 	s.Route("POST /api/v1/agent/agentwatch", api.RoleAgent, x.agentUpload)
 	s.Route("POST /api/v1/ee/agentwatch/reports", api.RoleOperator, x.upload)
 	s.Route("DELETE /api/v1/ee/agentwatch/reports/{id}", api.RoleAdmin, x.deleteReport)

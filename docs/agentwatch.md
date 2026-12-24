@@ -430,9 +430,14 @@ always the reporting agent's own, never what an event claims; the same
 alert is sent once an hour; a flood is capped (500 events a request, 300
 alerts an hour per agent, then one "suppressed" alert); every field is
 stripped of control characters, cut to 300 characters and escaped for Slack
-(no `<!channel>`); alert URLs must use https (plain http only to this
-machine), may not point at cloud metadata or link-local addresses, also
-after DNS resolution, and redirects are not followed; the URLs are
+(no `<!channel>`); alert URLs must use https and may not point at cloud
+metadata, link-local, reserved, private (10/8, 172.16/12, 192.168/16),
+carrier-grade NAT, unique local IPv6 or NAT64 addresses, this machine, or
+an IP address written in another form (`0x7f000001`, `2130706433`), also
+after DNS resolution, and redirects are not followed. For a webhook
+receiver inside your network (an internal SIEM), or plain http to this
+machine for testing, start the server with `REWRAP_ALERTS_ALLOW_PRIVATE=1`;
+metadata and link-local addresses stay refused; the URLs are
 credentials and are never shown again, nor written to the audit log.
 Alerts are sent directly, not through an HTTP proxy, so that the address
 checked is the one connected to.

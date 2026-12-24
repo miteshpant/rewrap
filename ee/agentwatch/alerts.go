@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -55,7 +56,11 @@ type Alert struct {
 }
 
 type alerter struct {
-	mu     sync.Mutex
+	// allowPrivate lets alerts go to this machine and to private networks
+	// (an internal SIEM): REWRAP_ALERTS_ALLOW_PRIVATE=1. Link-local (cloud
+	// metadata), multicast and reserved addresses stay refused.
+	allowPrivate bool
+	mu           sync.Mutex
 	seen   map[string]time.Time // dedup key: last alert
 	hourly map[string][]time.Time
 	client *http.Client
@@ -87,7 +92,7 @@ func newAlerter(now func() time.Time) *alerter {
 					return nil, err
 				}
 				for _, ip := range ips {
-					if blockedIP(ip) {
+					if blockedIP(ip, a.allowPrivate) {
 						return nil, fmt.Errorf("alerts: %s resolves to %s, which alerts are never sent to", host, ip)
 					}
 				}
@@ -102,17 +107,89 @@ func newAlerter(now func() time.Time) *alerter {
 	return a
 }
 
-// blockedIP: link-local (cloud metadata at 169.254.169.254), unspecified
-// and multicast addresses are never alert destinations.
-func blockedIP(ip net.IP) bool {
-	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+// Addresses alerts are never sent to: link-local (cloud metadata at
+// 169.254.169.254), unspecified, multicast, broadcast, documentation and
+// reserved ranges.
+var alwaysBlocked = cidrs("0.0.0.0/8", "169.254.0.0/16", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24",
+	"203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "::/128", "fe80::/10", "ff00::/8", "2001:db8::/32", "100::/64")
+
+// Addresses inside an organization: this machine, private networks
+// (RFC 1918), carrier-grade NAT, unique local IPv6, and NAT64 prefixes
+// (which carry an IPv4 address of any kind). Refused unless private
+// alert destinations are allowed.
+var privateNets = cidrs("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
+	"::1/128", "fc00::/7", "64:ff9b::/96", "64:ff9b:1::/48")
+
+func cidrs(list ...string) []*net.IPNet {
+	var out []*net.IPNet
+	for _, c := range list {
+		_, n, err := net.ParseCIDR(c)
+		if err != nil {
+			panic(err)
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+func inNets(ip net.IP, nets []*net.IPNet) bool {
+	for _, n := range nets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// blockedIP reports an address alerts are never sent to; private ones
+// too unless allowPrivate. An IPv4 address carried in IPv6 (::ffff:a.b.c.d,
+// ::a.b.c.d, 6to4 2002::/16, NAT64) is checked as the IPv4 address.
+func blockedIP(ip net.IP, allowPrivate bool) bool {
+	if ip == nil {
+		return true
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	} else if len(ip) == net.IPv6len {
+		switch {
+		case ip[0] == 0x20 && ip[1] == 0x02: // 6to4
+			if blockedIP(net.IP(ip[2:6]), allowPrivate) {
+				return true
+			}
+		case isZero(ip[:12]): // IPv4-compatible ::a.b.c.d
+			return blockedIP(net.IP(ip[12:16]), allowPrivate)
+		case inNets(ip, cidrs("64:ff9b::/96")):
+			if blockedIP(net.IP(ip[12:16]), allowPrivate) {
+				return true
+			}
+		}
+	}
+	if inNets(ip, alwaysBlocked) || ip.Equal(net.IPv4bcast) {
+		return true
+	}
+	return !allowPrivate && inNets(ip, privateNets)
+}
+
+func isZero(b []byte) bool {
+	for _, x := range b {
+		if x != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 var metadataHosts = map[string]bool{"metadata.google.internal": true, "metadata": true, "instance-data": true}
 
+// oddIP is a host that some resolvers read as an IPv4 address written in
+// another form: decimal (2130706433), hex (0x7f000001), octal (0177.0.0.1)
+// or with parts left out (127.1).
+var oddIP = regexp.MustCompile(`(?i)^(0x[0-9a-f]*|[0-9]+)(\.(0x[0-9a-f]*|[0-9]+)){0,3}\.?$`)
+
 // checkURL refuses alert URLs that could reach the server's own cloud
-// metadata or speak plain HTTP to the internet.
-func checkURL(raw string) error {
+// metadata, this machine or the private network (unless allowPrivate), or
+// that speak plain HTTP beyond this machine.
+func checkURL(raw string, allowPrivate bool) error {
 	if raw == "" {
 		return nil
 	}
@@ -123,15 +200,27 @@ func checkURL(raw string) error {
 	if u.User != nil {
 		return errors.New("a URL with a user name or password in it is refused")
 	}
-	host := strings.ToLower(u.Hostname())
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if metadataHosts[host] {
 		return fmt.Errorf("%s is a cloud metadata address", host)
 	}
+	if strings.Contains(host, "%") {
+		return fmt.Errorf("%s: an address with a zone is refused", host)
+	}
 	ip := net.ParseIP(host)
-	if ip != nil && blockedIP(ip) {
+	if ip == nil && oddIP.MatchString(host) {
+		return fmt.Errorf("%s is an IP address written in an unusual form; write it as a.b.c.d", host)
+	}
+	if ip != nil && blockedIP(ip, allowPrivate) {
+		if !blockedIP(ip, true) {
+			return fmt.Errorf("%s is on this machine or a private network; set REWRAP_ALERTS_ALLOW_PRIVATE=1 on the server to send alerts there", host)
+		}
 		return fmt.Errorf("%s is a link-local or reserved address", host)
 	}
-	loopback := host == "localhost" || (ip != nil && ip.IsLoopback())
+	loopback := host == "localhost" || strings.HasSuffix(host, ".localhost") || (ip != nil && ip.IsLoopback())
+	if loopback && !allowPrivate {
+		return fmt.Errorf("%s is this machine; set REWRAP_ALERTS_ALLOW_PRIVATE=1 on the server to send alerts there", host)
+	}
 	switch {
 	case u.Scheme == "https":
 	case u.Scheme == "http" && loopback:
@@ -216,7 +305,7 @@ func (x *Extension) putAlerts(w http.ResponseWriter, r *http.Request, p *api.Pri
 		return
 	}
 	for _, u := range []string{in.WebhookURL, in.SlackURL} {
-		if err := checkURL(u); err != nil {
+		if err := checkURL(u, x.alerts.allowPrivate); err != nil {
 			server.WriteError(w, 400, "alerts: "+err.Error())
 			return
 		}
@@ -373,7 +462,7 @@ func (x *Extension) deliver(ctx context.Context, s AlertSettings, a Alert) []str
 		if u == "" {
 			return
 		}
-		if err := checkURL(u); err != nil {
+		if err := checkURL(u, x.alerts.allowPrivate); err != nil {
 			errs = append(errs, name+": "+err.Error())
 			return
 		}

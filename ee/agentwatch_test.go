@@ -282,6 +282,7 @@ func TestAgentwatchCustomFamiliesPushed(t *testing.T) {
 // Adversarial: alerts from agents' log events, attacked from a compromised
 // agent token.
 func TestAgentwatchAlertsAdversarial(t *testing.T) {
+	t.Setenv("REWRAP_ALERTS_ALLOW_PRIVATE", "1") // the test receivers are on this machine
 	s, hs := setup(t, Config{})
 	var hooks, slacks []map[string]any
 	var mu sync.Mutex
