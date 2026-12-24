@@ -109,7 +109,7 @@ func cmdPQCheck(e *env, args []string) error {
 	for _, p := range pos {
 		t, err := netscan.ParseTarget(netscan.WithSNI(p, *sni))
 		if err != nil {
-			return err
+			return fmt.Errorf("%s", netscan.RedactError(p, err))
 		}
 		if t.Scheme != "tls" {
 			return exitError{exitUsage, p + ": pqcheck tests TLS endpoints (tls://host[:port])"}

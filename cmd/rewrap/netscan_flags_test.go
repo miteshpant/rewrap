@@ -76,3 +76,11 @@ func TestScanTargetsCommentsSNIAndTimeout(t *testing.T) {
 		t.Fatalf("pqcheck --sni: %+v (server saw %q)", r, sni.Load())
 	}
 }
+
+// A target that does not parse is not echoed with its password.
+func TestPQCheckBadTargetHidesPassword(t *testing.T) {
+	r := cli(t, "", "pqcheck", "tls://user:Bad%zzSecret@127.0.0.1:1")
+	if r.code == 0 || strings.Contains(r.stdout+r.stderr, "zzSecret") {
+		t.Fatalf("%+v", r)
+	}
+}

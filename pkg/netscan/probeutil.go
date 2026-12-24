@@ -314,3 +314,9 @@ func TargetLine(line string) (target string, ok bool) {
 	}
 	return line, line != ""
 }
+
+// RedactTarget removes credentials from a target for display.
+func RedactTarget(s string) string { return redactTarget(s) }
+
+// RedactError is err's message with the target's credentials removed.
+func RedactError(target string, err error) string { return redactErr(target, err) }
