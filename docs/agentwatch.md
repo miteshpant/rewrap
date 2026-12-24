@@ -87,7 +87,8 @@ anyone describes them:
 | --- | --- |
 | `mcp-server` | an MCP server that no known agent started (a server a known agent starts belongs to it and is not reported) |
 | `agent-tool:<name>` | an AI coding agent whose settings agentwatch does not read yet: Goose, OpenCode, OpenHands, gpt-engineer, Plandex, Qwen Code, Cline CLI, Amp, Crush, Kiro, Augment CLI |
-| `ai-api-key:<NAME>` | a program holding an AI provider's API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and others) in its environment; read on Linux, names only, never values |
+| `ai-api-key:<NAME>` | a program holding an AI provider's API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK`, `<PROVIDER>_API_KEY` for the main providers, and others) in its environment; read on Linux, names only, never values |
+| `started-by-known-agent` | added when a known agent started it: an agent tool it launched, or a key the known agent does not hold itself (its MCP servers, and the keys it hands down, are expected and not reported) |
 
 Shells, terminals, editors and system programs are never reported. A key
 held by most of a user's programs was exported in their shell: it marks no
@@ -169,10 +170,13 @@ Each agent's `why` list says how every value was decided. What is read:
 | Windsurf, Continue | approval settings live in the app: `unknown` |
 
 A **running** agent started in a bypass mode (`claude
---dangerously-skip-permissions`, `codex --yolo`, `gemini --yolo`,
-`cursor-agent --force`, `aider --yes-always`) shows as `bypass` even when
-its settings say otherwise. The flag is recognized and the command line is
-then dropped.
+--dangerously-skip-permissions` or `--permission-mode bypassPermissions`,
+`codex --yolo` or `-a never -s danger-full-access`, `gemini --yolo` or
+`-y`, `cursor-agent --force` or `-f`, `aider --yes-always`) shows as
+`bypass` even when its settings say otherwise. The flag is recognized and
+the command line is then dropped. On Linux, an agent started with its
+settings folder moved (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) is judged by the
+settings in that folder, with a note.
 
 ## Which secrets they can reach
 

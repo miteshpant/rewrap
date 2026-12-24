@@ -206,6 +206,9 @@ type RawProcess struct {
 	// EnvNames are the names of AI provider keys in its environment
 	// (Linux), never their values.
 	EnvNames []string
+	// ConfigDirs are where it was told to keep its settings
+	// (CLAUDE_CONFIG_DIR, CODEX_HOME), from its environment (Linux).
+	ConfigDirs map[string]string
 }
 
 // Scan finds the agents.
@@ -286,6 +289,7 @@ func Scan(o Options) (*Report, error) {
 				continue
 			}
 			a := get(f, p.User, home)
+			movedConfig(a, p.ConfigDirs)
 			a.Running = true
 			a.Processes = append(a.Processes, Process{PID: p.PID, User: p.User, Exe: p.Exe, Modes: processModes(f.ID, p.Cmdline)})
 		}
@@ -360,6 +364,35 @@ func Scan(o Options) (*Report, error) {
 		return rep.Agents[i].Family < rep.Agents[j].Family
 	})
 	return rep, nil
+}
+
+// movedConfig reads the settings of an agent started with its settings
+// folder moved out of the home (CLAUDE_CONFIG_DIR, CODEX_HOME): otherwise
+// what it may do would be read from files it does not use.
+func movedConfig(a *Agent, dirs map[string]string) {
+	var specs []configSpec
+	switch d := ""; a.Family {
+	case "claude-code":
+		if d = filepath.Clean(dirs["CLAUDE_CONFIG_DIR"]); a.claudeDir != "" || !filepath.IsAbs(d) || d == filepath.Join(a.Home, ".claude") {
+			return
+		}
+		a.claudeDir = d
+		a.Notes = append(a.Notes, "runs with CLAUDE_CONFIG_DIR="+d+": its settings there are read")
+		specs = []configSpec{{path: filepath.Join(d, "settings.json"), kind: kindPresence}, {path: filepath.Join(d, "settings.local.json"), kind: kindPresence},
+			{path: filepath.Join(d, ".claude.json"), kind: kindClaudeJSON}}
+	case "codex":
+		if d = filepath.Clean(dirs["CODEX_HOME"]); a.codexHome != "" || !filepath.IsAbs(d) || d == filepath.Join(a.Home, ".codex") {
+			return
+		}
+		a.codexHome = d
+		a.Notes = append(a.Notes, "runs with CODEX_HOME="+d+": its settings there are read")
+		specs = []configSpec{{path: filepath.Join(d, "config.toml"), kind: kindCodexTOML}}
+	}
+	for _, c := range specs {
+		if readConfig(a, c) {
+			a.Installed = true
+		}
+	}
 }
 
 // DefaultHomes returns the current user's home; for an administrator, the
@@ -1020,7 +1053,7 @@ func listProcesses(goos string) ([]RawProcess, error) {
 		return u.Username, nil
 	})
 	for i := range ps {
-		ps[i].EnvNames = envNames(ps[i].PID)
+		ps[i].EnvNames, ps[i].ConfigDirs = envNames(ps[i].PID)
 	}
 	return ps, nil
 }

@@ -411,10 +411,10 @@ func toolName(name string) string {
 
 // claudeLogs reads Claude Code's session logs under
 // ~/.claude/projects/*/*.jsonl.
-func claudeLogs(m logMatcher, since time.Time) ([]Evidence, []string) {
+func claudeLogs(m logMatcher, dir string, since time.Time) ([]Evidence, []string) {
 	var out []Evidence
 	var notes []string
-	files, _ := filepath.Glob(filepath.Join(m.home, ".claude", "projects", "*", "*.jsonl"))
+	files, _ := filepath.Glob(filepath.Join(dir, "projects", "*", "*.jsonl"))
 	for _, f := range files {
 		if fi, err := os.Stat(f); err != nil || fi.ModTime().Before(since) {
 			continue
@@ -490,10 +490,10 @@ func claudeLogs(m logMatcher, since time.Time) ([]Evidence, []string) {
 }
 
 // codexLogs reads Codex's session logs under ~/.codex/sessions/.
-func codexLogs(m logMatcher, since time.Time) ([]Evidence, []string) {
+func codexLogs(m logMatcher, dir string, since time.Time) ([]Evidence, []string) {
 	var out []Evidence
 	var notes []string
-	root := filepath.Join(m.home, ".codex", "sessions")
+	root := filepath.Join(dir, "sessions")
 	filepath.WalkDir(root, func(f string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(f, ".jsonl") {
 			return nil
@@ -620,9 +620,9 @@ func evidence(a *Agent, secrets []Secret, protected []string, since time.Time) (
 	var notes []string
 	switch a.Family {
 	case "claude-code":
-		ev, notes = claudeLogs(m, since)
+		ev, notes = claudeLogs(m, claudeDir(a), since)
 	case "codex":
-		ev, notes = codexLogs(m, since)
+		ev, notes = codexLogs(m, codexHome(a), since)
 	default:
 		return nil, nil
 	}

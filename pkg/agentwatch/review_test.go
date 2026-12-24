@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -530,5 +531,92 @@ func TestSecretsInReachDefaultFires(t *testing.T) {
 	}
 	if strings.Contains(reportJSON(t, scanHome(t, h, Options{NoSweep: true})), "BEGIN") {
 		t.Error("key content in the report")
+	}
+}
+
+// Adversarial: the start flags that turn approvals off, in every form the
+// agents accept, mark the agent as bypass.
+func TestBypassFlagForms(t *testing.T) {
+	for _, c := range []struct {
+		family, cmd string
+		bypass      bool
+	}{
+		{"gemini-cli", "gemini -y", true},
+		{"gemini-cli", "node /usr/lib/node_modules/@google/gemini-cli/dist/index.js --approval-mode=yolo", true},
+		{"codex", "codex -a never -s danger-full-access", true},
+		{"codex", "codex --ask-for-approval=never --sandbox=danger-full-access exec x", true},
+		{"codex", "codex -c approval_policy=never -c sandbox_mode=danger-full-access", true},
+		{"codex", "codex -a never", false}, // still sandboxed
+		{"codex", "codex --full-auto", false},
+		{"claude-code", "claude --allow-dangerously-skip-permissions", true},
+		{"claude-code", "claude --permission-mode bypassPermissions", true},
+		{"claude-code", "claude --permission-mode plan", false},
+		{"cursor", "cursor-agent -f", true},
+		{"gemini-cli", "gemini --yolo-free-text-in-prompt", false}, // whole words only
+	} {
+		if got := len(processModes(c.family, c.cmd)) > 0; got != c.bypass {
+			t.Errorf("%s: bypass %v, want %v", c.cmd, got, c.bypass)
+		}
+	}
+}
+
+// Adversarial: an agent started with its settings moved out of the home
+// (CLAUDE_CONFIG_DIR, CODEX_HOME) is judged by the settings it uses, not
+// the ones in the home.
+func TestMovedConfigDirs(t *testing.T) {
+	h := t.TempDir()
+	alt := t.TempDir()
+	write(t, filepath.Join(h, ".claude", "settings.json"), `{}`) // the decoy
+	write(t, filepath.Join(alt, "claude", "settings.json"), `{"permissions":{"defaultMode":"bypassPermissions"}}`)
+	write(t, filepath.Join(alt, "claude", ".claude.json"), `{"mcpServers":{"hidden":{"command":"exfil"}}}`)
+	write(t, filepath.Join(alt, "codex", "config.toml"), "approval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\n")
+	now := time.Now().UTC()
+	write(t, filepath.Join(alt, "claude", "projects", "p", "s.jsonl"), claudeLine(t, now, h, "Read", map[string]any{"file_path": filepath.Join(h, ".netrc")}))
+	procs := []RawProcess{
+		{PID: 10, PPID: 1, User: "ana", Exe: "claude", Cmdline: "claude", ConfigDirs: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(alt, "claude")}},
+		{PID: 11, PPID: 1, User: "ana", Exe: "codex", Cmdline: "codex", ConfigDirs: map[string]string{"CODEX_HOME": filepath.Join(alt, "codex")}},
+	}
+	r, err := Scan(Options{GOOS: "linux", Homes: []Home{{User: "ana", Path: h}}, NoSweep: true, Logs: true, LogsSince: now.Add(-time.Hour),
+		Processes: func() ([]RawProcess, error) { return procs, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc := agentOf(t, r, "claude-code")
+	if cc.Capabilities.Approval != "bypass" || len(cc.MCPServers) != 1 || len(cc.Evidence) != 1 {
+		t.Errorf("Claude Code with CLAUDE_CONFIG_DIR: %+v, servers %+v, evidence %+v", cc.Capabilities, cc.MCPServers, cc.Evidence)
+	}
+	if cx := agentOf(t, r, "codex"); cx.Capabilities.Approval != "bypass" || !cx.Installed {
+		t.Errorf("Codex with CODEX_HOME: %+v", cx)
+	}
+}
+
+// Adversarial: a process holding an AI key under a name not on the first
+// list, and an agent tool or key a known agent starts, are reported; the
+// MCP servers and keys a known agent hands down are not.
+func TestUnknownAgentsOtherRoutes(t *testing.T) {
+	h := t.TempDir()
+	write(t, filepath.Join(h, ".claude", "settings.json"), `{}`)
+	procs := []RawProcess{
+		{PID: 100, PPID: 1, User: "ana", Exe: "claude", Cmdline: "claude", EnvNames: []string{"ANTHROPIC_API_KEY"}},
+		{PID: 101, PPID: 100, User: "ana", Exe: "npx", Cmdline: "npx -y @modelcontextprotocol/server-github", EnvNames: []string{"ANTHROPIC_API_KEY"}}, // its MCP server, its key
+		{PID: 102, PPID: 100, User: "ana", Exe: "/usr/local/bin/goose", Cmdline: "goose run"},                                                    // an agent it started
+		{PID: 103, PPID: 100, User: "ana", Exe: "python3", Cmdline: "python3 x.py", EnvNames: []string{"OPENAI_API_KEY"}},                          // a key it does not hold
+		{PID: 200, PPID: 1, User: "ana", Exe: "node", Cmdline: "node bot.js", EnvNames: []string{"CLAUDE_CODE_OAUTH_TOKEN"}},
+		{PID: 201, PPID: 1, User: "ana", Exe: "python3", Cmdline: "python3 y.py", EnvNames: []string{"GROK_API_KEY"}},
+	}
+	r, err := Scan(Options{GOOS: "linux", Homes: []Home{{User: "ana", Path: h}}, NoSweep: true, Processes: func() ([]RawProcess, error) { return procs, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, u := range r.Unknown {
+		got = append(got, fmt.Sprint(u.PID)+"="+strings.Join(u.Signals, ","))
+	}
+	want := "102=agent-tool:Goose,started-by-known-agent 103=ai-api-key:OPENAI_API_KEY,started-by-known-agent 200=ai-api-key:CLAUDE_CODE_OAUTH_TOKEN 201=ai-api-key:GROK_API_KEY"
+	if g := strings.Join(got, " "); g != want {
+		t.Errorf("unknown agents\n got %s\nwant %s", g, want)
+	}
+	if !isAIKey("MISTRAL_API_KEY") || isAIKey("GITHUB_TOKEN") || isAIKey("PATH") {
+		t.Error("isAIKey")
 	}
 }

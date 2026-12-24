@@ -53,19 +53,73 @@ func (c Capabilities) Bypass() bool { return c.Approval == "bypass" }
 // kept).
 const modeBypass = "bypass"
 
-var bypassFlags = map[string][]string{
-	"claude-code": {"--dangerously-skip-permissions", "--permission-mode bypassPermissions", "--permission-mode=bypassPermissions"},
-	"codex":       {"--dangerously-bypass-approvals-and-sandbox", "--yolo"},
-	"gemini-cli":  {"--yolo", "--approval-mode yolo", "--approval-mode=yolo"},
-	"cursor":      {"--force"},
-	"aider":       {"--yes-always"},
-}
-
+// processModes reads, from a running agent's command line, whether it was
+// started to act without asking and without a sandbox. Flags are compared
+// as whole words: --yolo, -y, --permission-mode bypassPermissions or
+// --permission-mode=bypassPermissions.
 func processModes(family, cmdline string) []string {
-	for _, f := range bypassFlags[family] {
-		if strings.Contains(cmdline+" ", f+" ") {
-			return []string{modeBypass}
+	f := strings.Fields(cmdline)
+	has := func(flags ...string) bool {
+		for _, w := range f {
+			for _, x := range flags {
+				if w == x {
+					return true
+				}
+			}
 		}
+		return false
+	}
+	value := func(flags ...string) string {
+		for i, w := range f {
+			for _, x := range flags {
+				if w == x && i+1 < len(f) {
+					return f[i+1]
+				}
+				if v, ok := strings.CutPrefix(w, x+"="); ok {
+					return v
+				}
+			}
+		}
+		return ""
+	}
+	bypass := false
+	switch family {
+	case "claude-code":
+		bypass = has("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions") || value("--permission-mode") == "bypassPermissions"
+	case "codex":
+		// -c key=value overrides settings for this run.
+		over := map[string]string{}
+		for i, w := range f {
+			kv := ""
+			switch {
+			case (w == "-c" || w == "--config") && i+1 < len(f):
+				kv = f[i+1]
+			case strings.HasPrefix(w, "--config="):
+				kv = strings.TrimPrefix(w, "--config=")
+			}
+			if k, v, ok := strings.Cut(kv, "="); ok {
+				over[strings.TrimSpace(k)] = strings.Trim(strings.TrimSpace(v), `"'`)
+			}
+		}
+		approval := value("-a", "--ask-for-approval")
+		if approval == "" {
+			approval = over["approval_policy"]
+		}
+		sandbox := value("-s", "--sandbox")
+		if sandbox == "" {
+			sandbox = over["sandbox_mode"]
+		}
+		bypass = has("--dangerously-bypass-approvals-and-sandbox", "--yolo") ||
+			((approval == "never" || approval == "on-failure") && sandbox == "danger-full-access")
+	case "gemini-cli":
+		bypass = has("--yolo", "-y") || value("--approval-mode") == "yolo"
+	case "cursor":
+		bypass = has("--force", "-f")
+	case "aider":
+		bypass = has("--yes-always")
+	}
+	if bypass {
+		return []string{modeBypass}
 	}
 	return nil
 }
