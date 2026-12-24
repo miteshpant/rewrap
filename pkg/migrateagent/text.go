@@ -68,3 +68,47 @@ func TerminalSafe(s string) string {
 	}
 	return b.String()
 }
+
+// OneLine is plain text on one line: control characters and hidden
+// Unicode marks removed, runs of white space (new lines too) made one
+// space.
+func OneLine(s string) string {
+	return strings.Join(strings.Fields(PlainText(s)), " ")
+}
+
+var mdEscaper = strings.NewReplacer(
+	`\`, `\\`, "`", "\\`", `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`, `|`, `\|`, `~`, `\~`, `!`, `\!`,
+	`<`, `&lt;`, `>`, `&gt;`, `&`, `&amp;`,
+)
+
+// MarkdownText makes text from a model or a repository safe in Markdown:
+// on one line, shown as written, never as Markdown or HTML (no links,
+// images, tables, headings or hidden comments), and @-mentions do not
+// notify anyone.
+func MarkdownText(s string) string {
+	return strings.ReplaceAll(MarkdownMention(s), "@", "@\u2060")
+}
+
+// MarkdownMention is MarkdownText that keeps @-mentions, for owners that
+// are meant to be notified.
+func MarkdownMention(s string) string { return mdEscaper.Replace(OneLine(s)) }
+
+// MarkdownCode shows text, such as a file name, as inline code whatever
+// backticks it holds, on one line. In a table cell, escape | as well.
+func MarkdownCode(s string) string {
+	s = OneLine(s)
+	longest, run := 0, 0
+	for _, c := range s {
+		if c == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", longest+1)
+	if longest > 0 {
+		return fence + " " + s + " " + fence
+	}
+	return fence + s + fence
+}

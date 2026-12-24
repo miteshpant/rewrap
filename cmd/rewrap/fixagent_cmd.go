@@ -144,7 +144,7 @@ func cmdFix(e *env, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(*runbook, []byte(migrateagent.Runbook(root, fs, time.Now())), 0o644); err != nil {
+		if err := os.WriteFile(*runbook, []byte(migrateagent.RunbookWith(root, fs, time.Now(), runbookOptions())), 0o644); err != nil {
 			return err
 		}
 		if !*jsonOut {
@@ -282,6 +282,15 @@ func writeVerified(root string, r migrateagent.Result) error {
 		return err
 	}
 	return nil
+}
+
+// runbookOptions: the all-in-one binary runs every command in the
+// runbook; rewrap-remediator's runbook names rewrap-scanner for scans.
+func runbookOptions() migrateagent.RunbookOptions {
+	if progName == "rewrap" {
+		return migrateagent.RunbookOptions{Program: progName}
+	}
+	return migrateagent.RunbookOptions{}
 }
 
 // termWriter shows control characters and hidden Unicode marks as

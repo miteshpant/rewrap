@@ -95,7 +95,13 @@ rewrap fix --runbook pq-runbook.md ./data
   with shorter lifetimes.
 - **It changes nothing and holds no key material.** Key paths are
   placeholders; the commands run as written once you fill them in, which
-  a test proves on the demo data.
+  a test proves on the demo data. Every command and flag is checked
+  against the real program in a test.
+- **It names the program you have.** A runbook from the all-in-one
+  `rewrap` uses `rewrap` in every command. One from `rewrap-remediator`
+  uses `rewrap-remediator`, and `rewrap-scanner` to scan.
+- **File names are shown as written.** A name with backticks, new lines
+  or Markdown cannot add text or commands to the runbook.
 
 ## Pull requests
 
