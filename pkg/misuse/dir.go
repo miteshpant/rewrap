@@ -216,7 +216,11 @@ func readLimited(p string, max int64) ([]byte, error) {
 func ToFinding(f Finding) scan.Finding {
 	r, _ := RuleByID(f.Rule)
 	format := map[string]string{"Go": FormatMisuse, "Python": FormatMisusePython, "Java": FormatMisuseJava}[ruleLang(f.Rule)]
-	return scan.Finding{Location: f.File, Line: f.Line, Format: format, Risk: r.Risk, Detail: f.Message, Advice: r.Why + " " + r.Fix,
-		Migrate: scan.MigrateManual, Algorithms: []algo.Info{{Name: r.Title, Kind: algo.Unknown, Risk: r.Risk}},
+	risk := r.Risk
+	if f.Risk > risk {
+		risk = f.Risk
+	}
+	return scan.Finding{Location: f.File, Line: f.Line, Format: format, Risk: risk, Detail: f.Message, Advice: r.Why + " " + r.Fix,
+		Migrate: scan.MigrateManual, Algorithms: []algo.Info{{Name: r.Title, Kind: algo.Unknown, Risk: risk}},
 		Labels: map[string]string{"rule": f.Rule}}
 }

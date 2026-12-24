@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/srcan"
 )
 
@@ -52,6 +53,16 @@ func (p *poly) add(rule string, line int, format string, args ...any) {
 	}
 	p.seen[k] = true
 	p.out = append(p.out, Finding{Rule: rule, File: p.name, Line: line, Message: fmt.Sprintf(format, args...)})
+}
+
+// addCritical adds a finding at critical risk whatever its rule's (a fixed
+// AEAD nonce: as severe as Go's go-static-nonce).
+func (p *poly) addCritical(rule string, line int, format string, args ...any) {
+	n := len(p.out)
+	p.add(rule, line, format, args...)
+	if len(p.out) > n {
+		p.out[n].Risk = algo.RiskCritical
+	}
 }
 
 // assignments records name = <expression> up to the end of the statement.
@@ -184,17 +195,28 @@ func CheckPython(name string, src []byte) []Finding {
 			if p.staticBytes(c.Arg(0, "key"), 0) {
 				p.add("py-hardcoded-key", c.Line, "%s() with a key written in the source", c.Name)
 			}
+			// An AEAD mode's nonce, reused, leaks plaintexts and the
+			// authentication key: critical, as in Go.
+			aead := srcan.Has(mode, "MODE_GCM") || srcan.Has(mode, "MODE_CCM") || srcan.Has(mode, "MODE_EAX") || srcan.Has(mode, "MODE_OCB") || srcan.Has(mode, "MODE_SIV")
+			add := p.add
+			if aead {
+				add = p.addCritical
+			}
 			for _, k := range []string{"iv", "nonce"} {
 				if p.staticBytes(c.Arg(-1, k), 0) {
-					p.add("py-static-iv", c.Line, "%s(…, %s=fixed bytes)", c.Name, k)
+					add("py-static-iv", c.Line, "%s(…, %s=fixed bytes)", c.Name, k)
 				}
 			}
 			if len(c.Args) >= 3 && c.Args[2].Key == "" && p.staticBytes(c.Args[2].Toks, 0) {
-				p.add("py-static-iv", c.Line, "%s(…) with a fixed IV", c.Name)
+				add("py-static-iv", c.Line, "%s(…) with a fixed IV", c.Name)
 			}
 		case strings.Contains(n, "modes.") && (fn == "CBC" || fn == "CTR" || fn == "CFB" || fn == "OFB" || fn == "GCM" || fn == "CFB8"):
 			if p.staticBytes(c.Arg(0, "initialization_vector"), 0) || p.staticBytes(c.Arg(0, "nonce"), 0) {
-				p.add("py-static-iv", c.Line, "%s() with a fixed IV or nonce", c.Name)
+				if fn == "GCM" {
+					p.addCritical("py-static-iv", c.Line, "%s() with a fixed nonce", c.Name)
+				} else {
+					p.add("py-static-iv", c.Line, "%s() with a fixed IV or nonce", c.Name)
+				}
 			}
 		case strings.HasSuffix(n, "algorithms.AES") || strings.HasSuffix(n, "algorithms.ChaCha20") || fn == "Fernet" || fn == "AESGCM" || fn == "ChaCha20Poly1305" || fn == "AESCCM":
 			if p.staticBytes(c.Arg(0, "key"), 0) {
@@ -337,7 +359,7 @@ func CheckJava(name string, src []byte) []Finding {
 			}
 		case n == "new GCMParameterSpec":
 			if p.staticBytes(c.Arg(1, ""), 0) {
-				p.add("java-static-iv", c.Line, "GCMParameterSpec with a fixed nonce")
+				p.addCritical("java-static-iv", c.Line, "GCMParameterSpec with a fixed nonce")
 			}
 		case n == "new SecretKeySpec" || n == "new javax.crypto.spec.SecretKeySpec":
 			if p.staticBytes(c.Arg(0, ""), 0) {
