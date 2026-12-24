@@ -42,7 +42,7 @@ type Capabilities struct {
 	// Hooks are commands it runs by itself on events, without asking
 	// (Claude Code's hooks), as "Event: program".
 	Hooks []string `json:"hooks,omitempty"`
-	Why      []string `json:"why,omitempty"`
+	Why   []string `json:"why,omitempty"`
 }
 
 // Bypass reports whether the agent acts without asking and without a
