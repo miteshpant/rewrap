@@ -57,6 +57,15 @@ binaries are unchanged; nothing is removed from any command or API.
 - A URL with a password or token in it (a database URL in an MCP server's
   environment) now counts as a plain-text credential.
 
+- **Testing every command:** `go run ./internal/corpus -o ~/rewrap-corpus`
+  writes a corpus for every command (files in every format, migration
+  inputs with their keys, code, libraries, logs, CMDB, plan, AI agent homes
+  with hostile files), and `go run ./internal/corpus serve` runs local TLS
+  and SSH endpoints and a Kubernetes API for it.
+  `docs/testing-every-command.md` takes each command in turn, then the web
+  UI page by page; `scripts/test-every-command.sh` runs it all and checks
+  the output.
+
 ### Fixed
 
 - On Windows, agentwatch looked for Claude Code's managed
@@ -74,6 +83,8 @@ binaries are unchanged; nothing is removed from any command or API.
   characters and bidirectional overrides, so names from a repository's MCP
   file cannot inject terminal escape codes; an invalid families file from
   the control plane does not stop an agent's report.
+- The drill no longer tells you to pass `--config` when you did: findings no
+  application claims are described as such.
 
 ## v0.8.6
 

@@ -209,7 +209,7 @@ release, build it from source
 
 The same sample data through all three, recorded with the v0.8.0 release
 binaries on Linux after checking the release's Sigstore signature and
-checksums. To run it yourself, follow the [demo guide](docs/demo-guide.md); to test everything on your own Mac (web UI, a test Jira, SCIM and a load test), see [local testing](docs/local-testing.md).
+checksums. To run it yourself, follow the [demo guide](docs/demo-guide.md); to test everything on your own Mac (web UI, a test Jira, SCIM and a load test), see [local testing](docs/local-testing.md); to try every command, one by one, on a corpus written for it (files, TLS and SSH endpoints, a Kubernetes API, AI agent folders) and then in the web UI, see [testing every command](docs/testing-every-command.md).
 
 **Step 1 · Find what to scan** (`rewrap-finder`). It writes a source list,
 and compares what it found with the CMDB: here two of three CMDB hosts
