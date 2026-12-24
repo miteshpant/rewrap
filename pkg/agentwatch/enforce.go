@@ -41,7 +41,7 @@ func checkPattern(p string) error {
 		// A backslash is an escape in agents' gitignore-style rules: paths use
 		// forward slashes, on Windows too.
 		return fmt.Errorf("protected path %q has characters that cannot go in an agent's rule (write paths with forward slashes)", p)
-	case p == "/**" || p == "**" || p == "~/**" || p == "/" || p == "~":
+	case p == "/**" || p == "**" || p == "~/**" || p == "/" || p == "~" || coversEverything(p):
 		return fmt.Errorf("protected path %q would deny everything", p)
 	case hasDrive(p) && strings.Trim(p[3:], "*") == "":
 		return fmt.Errorf("protected path %q would deny a whole drive", p)
@@ -49,6 +49,19 @@ func checkPattern(p string) error {
 		return fmt.Errorf("protected path %q must start with /, ~/, **/ or a drive (C:/)", p)
 	}
 	return nil
+}
+
+// coversEverything reports a pattern made only of wildcards, slashes and
+// dots below a root (**/*, /*, ~/*, **/*.*, C:/**/*): it matches every
+// file, or every file of the home or a drive.
+func coversEverything(p string) bool {
+	core := p
+	if hasDrive(core) {
+		core = core[3:]
+	}
+	core = strings.TrimPrefix(core, "~/")
+	rest := strings.Trim(core, "*/")
+	return rest == "" || rest == "." || rest == ".*"
 }
 
 // claudePath writes a protected path the way Claude Code's rules read
@@ -103,7 +116,7 @@ func Enforce(p Policy, family string) (*Enforcement, error) {
 			Where:  map[string]string{"all": "user or workspace settings, or an organization policy for GitHub Copilot"},
 			Limits: "VS Code has no per-path deny: these settings make every tool ask first, so a person sees each read of a protected file before it happens."}, nil
 	case "codex":
-		toml := "# Codex: approval before acting and a sandbox that cannot write outside the project.\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\n\n[sandbox_workspace_write]\nnetwork_access = false\n"
+		toml := "# Codex: a sandbox that cannot write outside the project or reach the network; it asks before leaving it.\n# Commands inside the sandbox run without asking and can still read any file its user can.\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\n\n[sandbox_workspace_write]\nnetwork_access = false\n"
 		var note []string
 		for _, pp := range paths {
 			note = append(note, strconv.Quote(pp))
@@ -111,7 +124,7 @@ func Enforce(p Policy, family string) (*Enforcement, error) {
 		toml += "\n# Protected paths (Codex cannot deny reading them; watch alerts): " + strings.Join(note, ", ") + "\n"
 		return &Enforcement{Family: family, Name: "OpenAI Codex CLI", File: "config.toml", Content: toml, Strength: "limits",
 			Where:  map[string]string{"all": "~/.codex/config.toml (each user)"},
-			Limits: "Codex's sandbox limits writes and network, not reads: it cannot be told to never read a path. Approval on request means a person approves each command."}, nil
+			Limits: "Codex's sandbox limits writes and network, not reads: it cannot be told to never read a path, and commands inside the sandbox run without asking, so it can still read the protected paths (watch the logs and alerts). Approval on request means Codex asks before leaving the sandbox, not before each command. A user's own profile or a start flag (codex --profile, -a never, --yolo) can override this file: re-check with rewrap-agentwatch."}, nil
 	case "gemini-cli":
 		b, _ := json.MarshalIndent(map[string]any{"tools": map[string]any{"sandbox": true}}, "", "  ")
 		return &Enforcement{Family: family, Name: "Gemini CLI", File: "settings.json", Content: string(b) + "\n", Strength: "limits",

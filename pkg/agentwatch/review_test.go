@@ -653,3 +653,29 @@ func TestAllowedMCPCannotBeSpoofed(t *testing.T) {
 		t.Errorf("names-only policy: %+v", v)
 	}
 }
+
+// Adversarial: protected paths that are "everything" in another spelling
+// would make agents refuse every file; they are refused like /**. Ordinary
+// paths stay accepted.
+func TestProtectedPathsRefuseEverything(t *testing.T) {
+	for _, bad := range []string{"**/*", "/*", "~/*", "/**/*", "~/**/*", "**/**", "**/*.*", "**/.*", "C:/**/*", "c:/*", "//**"} {
+		b, _ := json.Marshal(map[string]any{"protected_paths": []string{bad}})
+		if _, err := ParsePolicy(b, "x"); err == nil {
+			t.Errorf("accepted protected path %q", bad)
+		}
+	}
+	for _, good := range []string{"/srv/keys/**", "~/.ssh/**", "**/*.pem", "**/.env", "C:/keys/**", "~/.aws/*"} {
+		b, _ := json.Marshal(map[string]any{"protected_paths": []string{good}})
+		if _, err := ParsePolicy(b, "x"); err != nil {
+			t.Errorf("refused %q: %v", good, err)
+		}
+	}
+	// Codex's settings do not claim what Codex cannot do.
+	en, err := Enforce(Policy{ProtectedPaths: []string{"/srv/keys/**"}}, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(en.Limits, "a person approves each command") || !strings.Contains(en.Limits, "run without asking") {
+		t.Errorf("Codex limits overclaim: %s", en.Limits)
+	}
+}

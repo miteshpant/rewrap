@@ -491,7 +491,7 @@ rewrap-agentwatch enforce --policy policy.json -o agent-settings
 | Claude Code | `managed-settings.json` | `/Library/Application Support/ClaudeCode/` (macOS), `/etc/claude-code/` (Linux), `C:\Program Files\ClaudeCode\` (Windows; Claude Code no longer reads the older `C:\ProgramData\ClaudeCode\`) | **blocks**: `Read` and `Edit` denied on every protected path, bypass mode turned off, for every user; users cannot override managed settings |
 | Cursor | `cli-config.json` | `~/.cursor/` for each user | **blocks** reads and writes by the command-line agent; set the editor's agent to ask before running tools |
 | VS Code with Copilot | `settings.json` | user, workspace or organization settings | **asks**: no per-path deny exists, so every tool asks first |
-| Codex | `config.toml` | `~/.codex/` for each user | **limits**: Codex cannot deny reading a path; approval on request and a sandbox without network |
+| Codex | `config.toml` | `~/.codex/` for each user | **limits**: Codex cannot deny reading a path; a sandbox without network that asks before leaving it, but commands inside it run without asking and can still read protected paths; a user's profile or start flag can override it |
 | Gemini CLI | `settings.json` | `~/.gemini/` for each user | **limits**: no per-path deny; a sandbox, and never `--yolo` |
 
 The control plane serves the same files from the central policy for a
@@ -505,7 +505,8 @@ Protected paths are written with forward slashes and start with `/`, `~/`,
 `**/` or, on Windows, a drive (`C:/keys/**`, which Claude Code's rules
 write as `//c/keys/**`). A path with characters that could break or widen an agent's rule
 (parentheses, quotes, backslashes, line breaks), or one that would deny
-everything (`/**`), is refused when the policy is saved.
+everything (`/**`, `**/*`, `/*`, `~/*`, `C:/**/*`), is refused when the
+policy is saved.
 
 **Limit:** path rules cover an agent's file tools; a shell command that
 names the file (`cat`, `cp`) is a command, not a file read. Keep shell
