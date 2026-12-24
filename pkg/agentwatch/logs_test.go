@@ -200,3 +200,54 @@ func TestLogEvasion(t *testing.T) {
 		t.Error("case-insensitive protected paths")
 	}
 }
+
+// Any file an agent touches inside a protected path is recorded and is
+// critical; outside protected paths, what agents read is not recorded
+// unless it is a key or credential file.
+func TestProtectedAnyFile(t *testing.T) {
+	h, _ := filepath.EvalSymlinks(t.TempDir())
+	pay := filepath.Join(h, "srv", "payments")
+	write(t, filepath.Join(pay, "customers.csv"), "name\n")
+	write(t, filepath.Join(h, "notes", "todo.txt"), "x\n")
+	write(t, filepath.Join(h, ".claude", "settings.json"), `{}`)
+	now := time.Now().UTC()
+	line := func(tool string, in map[string]string, cwd string) string {
+		b, _ := json.Marshal(map[string]any{"type": "assistant", "timestamp": now.Format(time.RFC3339Nano), "cwd": cwd,
+			"message": map[string]any{"content": []map[string]any{{"type": "tool_use", "name": tool, "input": in}}}})
+		return string(b) + "\n"
+	}
+	write(t, filepath.Join(h, ".claude", "projects", "p", "s.jsonl"),
+		line("Read", map[string]string{"file_path": filepath.Join(pay, "customers.csv")}, h)+
+			line("Bash", map[string]string{"command": "head customers.csv"}, pay)+ // bare name, run inside the folder
+			line("Read", map[string]string{"file_path": filepath.Join(h, "notes", "todo.txt")}, h)+
+			line("Bash", map[string]string{"command": "cat missing.csv"}, pay)) // no such file: not recorded
+	pol := Policy{Name: "p", ProtectedPaths: []string{filepath.ToSlash(pay) + "/**"}}
+	scanWith := func(p *Policy) Agent {
+		r, err := Scan(Options{GOOS: "linux", Homes: []Home{{User: "ana", Path: h}}, NoProcesses: true, NoSweep: true, Logs: true, LogsSince: now.Add(-time.Hour), Policy: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return byFamily(r, "ana")["claude-code"]
+	}
+	a := scanWith(&pol)
+	var kinds []string
+	for _, e := range a.Evidence {
+		kinds = append(kinds, filepath.Base(e.Path)+"="+e.Kind)
+	}
+	if len(a.Evidence) != 2 || a.Evidence[0].Kind != ProtectedFileKind || a.Evidence[1].Kind != ProtectedFileKind {
+		t.Fatalf("evidence %v: want customers.csv twice, as files in a protected path, and nothing else", kinds)
+	}
+	if v := rules(a.Violations); !strings.Contains(v, "protected-touched:critical") || strings.Contains(v, "secrets-touched") {
+		t.Errorf("violations %s: protected-touched, and no secrets-touched (no key was read)", v)
+	}
+	// Without protected paths nothing ordinary is recorded.
+	if a := scanWith(nil); len(a.Evidence) != 0 {
+		t.Errorf("unprotected files recorded: %+v", a.Evidence)
+	}
+	// An event for an ordinary file whose path is no longer protected (the
+	// agent had an older list) raises nothing.
+	ev := Event{Agent: "Claude Code", Home: h, Evidence: Evidence{Path: filepath.Join(h, "other", "x.csv"), Kind: ProtectedFileKind}}
+	if v := pol.CheckEvent(ev); v != nil {
+		t.Errorf("stale protected-file event: %+v", v)
+	}
+}

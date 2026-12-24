@@ -79,6 +79,16 @@ All notable changes to Rewrap. Dates are release dates.
   that prove a fix, a scoring harness for any solver, and the rules as the
   baseline, enforced in CI.
 
+### Changed
+
+- **Any file in a protected path counts.** An agent touching any file
+  under a policy's `protected_paths` (`/srv/payments/customers.csv`, not
+  only keys) is recorded from its log and is a critical
+  `protected-touched` violation and alert. Outside protected paths, only
+  key and credential files are recorded, as before. `rewrap-agent` reads
+  the protected paths from the control plane
+  (`GET /api/v1/agent/agentwatch/protected`).
+
 ### Fixed
 
 - Dependency findings (`go.mod`, Bouncy Castle, Python, Node.js) are
@@ -108,6 +118,18 @@ All notable changes to Rewrap. Dates are release dates.
 - OpenSSL's name for P-256, `prime256v1`, is classified as the
   quantum-vulnerable elliptic curve it is (it was medium and not
   quantum-vulnerable).
+- On the Plan page, tickets stay listed after a sync that changes nothing
+  (they disappeared, though still in the tracker). The sync's API answer
+  gains a `tickets` list with every ticket it looked at; `actions` still
+  holds only the changes.
+- On the AI agents page, saving an alert channel says what happened and
+  keeps saying it: "Saved: sending to webhook", or "Not saved" with the
+  reason. A browser could block the form silently before, and nothing was
+  saved. "Send test alert" with no channel says so.
+- Summaries read right: `rewrap traffic` counts log files and findings
+  ("4 log files, 11 findings"), not more findings than objects;
+  `rewrap windows --no-stores` names only what it read; "1 source file",
+  "1 entry".
 
 ## v0.8.7
 

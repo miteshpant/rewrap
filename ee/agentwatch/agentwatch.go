@@ -74,6 +74,7 @@ func (x *Extension) Register(s *server.Server) error {
 	s.Route("GET /api/v1/ee/agentwatch/families", api.RoleViewer, x.getFamilies)
 	s.Route("PUT /api/v1/ee/agentwatch/families", api.RoleAdmin, x.putFamilies)
 	s.Route("GET /api/v1/agent/agentwatch/families", api.RoleAgent, x.getFamilies)
+	s.Route("GET /api/v1/agent/agentwatch/protected", api.RoleAgent, x.getProtected)
 	s.Route("POST /api/v1/agent/agentwatch/events", api.RoleAgent, x.agentEvents)
 	s.Route("GET /api/v1/ee/agentwatch/enforce", api.RoleViewer, x.enforce)
 	s.Route("GET /api/v1/ee/agentwatch/alerts", api.RoleViewer, x.getAlerts)
@@ -728,6 +729,22 @@ func hash(s string) uint64 {
 
 // getFamilies returns the custom agent families every rewrap-agent adds to
 // the built-in ones (a families file, docs/agentwatch.md).
+// getProtected gives agents the central policy's protected paths, so their
+// logs record any file an agent touches there, not only keys. The rest of
+// the policy stays on the server.
+func (x *Extension) getProtected(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+	pol, err := x.policy()
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	paths := pol.ProtectedPaths
+	if paths == nil {
+		paths = []string{}
+	}
+	server.WriteJSON(w, 200, map[string]any{"protected_paths": paths})
+}
+
 func (x *Extension) getFamilies(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
 	v, err := x.s.Setting(familiesKey)
 	if err != nil {

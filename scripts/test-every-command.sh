@@ -8,6 +8,10 @@
 #
 #   scripts/test-every-command.sh            build the binaries from this checkout
 #   REWRAP_BIN=dir scripts/test-every-command.sh   test released binaries in dir
+#
+# The steps run under zsh when it is installed (macOS's own shell, and the
+# stricter one: it does not split "$VAR" into words), else bash; TEST_SHELL
+# chooses.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 repo=$(pwd)
@@ -69,7 +73,11 @@ print("".join(out))
 PY
 
 out="$work/out"; mkdir -p "$out"
-fails=0
+shell=${TEST_SHELL:-$(command -v zsh || command -v bash)}
+total=$(grep -c '^check ' "$work/steps.sh")
+{
+  printf 'out=%q\nfails=0\n' "$out"
+  cat <<'SH'
 check() { # step exit-code wanted-code regex label
   local why=""
   [ "$2" = "$3" ] || why="exit $2, wanted $3"
@@ -80,11 +88,15 @@ check() { # step exit-code wanted-code regex label
     sed 's/^/    /' "$out/$1.txt" | tail -25 >&2
   fi
 }
-# shellcheck disable=SC1091
-source "$work/steps.sh"
-total=$(grep -c '^check ' "$work/steps.sh")
+SH
+  cat "$work/steps.sh"
+  echo 'exit $fails'
+} >"$work/run.sh"
+echo "running the steps with $shell"
+"$shell" "$work/run.sh"
+fails=$?
 if [ "$fails" -gt 0 ]; then
-  echo "every-command test: $fails of $total steps failed" >&2
+  echo "every-command test: $fails of $total steps failed ($(basename "$shell"))" >&2
   exit 1
 fi
-echo "every-command test: all $total steps passed"
+echo "every-command test: all $total steps passed ($(basename "$shell"))"

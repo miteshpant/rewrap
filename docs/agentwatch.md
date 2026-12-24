@@ -395,6 +395,12 @@ An administrator lists what must never be touched, in the policy:
   (`protected-reach`); one whose own log shows it **touched** one is
   critical (`protected-touched`). Matching ignores case, as macOS and
   Windows disks do.
+- **Any file in a protected path counts.** Elsewhere, agentwatch records
+  from an agent's log only the key and credential files it touched; inside
+  a protected path it records every file (`/srv/payments/customers.csv`
+  as well as `/srv/payments/tls.key`), because an administrator chose
+  that path. `rewrap-agent` gets the protected paths from the control
+  plane's policy, so the alerts below cover them too.
 - **Alerts within about two minutes:** with `logs` and `alert_interval` in
   `agent.json`, `rewrap-agent` reads only the new lines of the agents' logs
   every minute and sends each key or credential file touched to the control

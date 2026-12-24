@@ -140,8 +140,34 @@ await page.getByText('engineering', { exact: true }).first().waitFor();
 if ((await page.locator('table').nth(1).innerText()).includes('acts without asking and without a sandbox')) fail('bypass still a violation after allowing it');
 if (!(await page.getByRole('heading', { name: 'Recent alerts' }).count())) fail('no Recent alerts section');
 
+step('Alert channels');
+// A save that is refused, or never sent, must say so where it stays on
+// screen (a user once saw nothing and believed the webhook was saved).
+const result = page.locator('#aw-alerts-result');
+const errorsBefore = errors.length; // this step causes a 409 and a 400 on purpose
+await page.getByRole('button', { name: 'Send test alert' }).click();
+await result.filter({ hasText: 'No channel saved yet' }).waitFor({ timeout: 5000 }).catch(() => fail('test alert with no channel did not say so'));
+await page.fill('#aw-webhook', `127.0.0.1:${jiraPort}/hooks/e2e`); // no scheme
+await page.getByRole('button', { name: 'Save channels' }).click();
+await result.filter({ hasText: 'Not saved' }).waitFor({ timeout: 5000 }).catch(() => fail('an address without a scheme was not refused on the page'));
+if ((await api('GET', '/api/v1/ee/agentwatch/alerts')).webhook) fail('an address without a scheme was saved');
+await page.fill('#aw-webhook', 'http://203.0.113.9/hook'); // plain http to the internet: the server refuses it
+await page.getByRole('button', { name: 'Save channels' }).click();
+await result.filter({ hasText: 'Not saved' }).waitFor({ timeout: 5000 }).catch(() => fail('the server refusing an address was not shown'));
+await page.fill('#aw-webhook', `http://127.0.0.1:${jiraPort}/hooks/e2e`);
+await page.getByRole('button', { name: 'Save channels' }).click();
+await result.filter({ hasText: 'Saved: sending to webhook' }).waitFor({ timeout: 5000 }).catch(() => fail('a good address was not reported saved'));
+if (!(await api('GET', '/api/v1/ee/agentwatch/alerts')).webhook) fail('the page said saved but the server has no webhook');
+await page.locator('#aw-channels', { hasText: 'Sending to: webhook' }).waitFor({ timeout: 5000 }).catch(() => fail('the channel line was not updated'));
+await page.getByRole('button', { name: 'Send test alert' }).click();
+await result.filter({ hasText: 'Test alert sent' }).waitFor({ timeout: 10000 }).catch(() => fail('test alert not reported sent'));
+const hooks = await (await fetch(`${jira}/hooks/e2e`)).json();
+if (!hooks.some(x => x.alert && x.alert.rule === 'test')) fail('the test alert did not reach the webhook');
+if ((await page.locator('body').innerText()).includes(`/hooks/e2e`)) fail('the webhook address is shown on the page after saving');
+errors.splice(errorsBefore, errors.length - errorsBefore, ...errors.slice(errorsBefore).filter(e => !/status of (400|409)/.test(e)));
+
 await browser.close();
 if (errors.length) fail('console errors:\n' + errors.join('\n'));
-console.log(`ok: 6 agents on 3 machines, owners from the plan, ${issues.length} tickets, policy applied, no secret shown`);
+console.log(`ok: 6 agents on 3 machines, owners from the plan, ${issues.length} tickets, policy applied, alert channels saved and tested, no secret shown`);
 cleanup();
 process.exit(0);

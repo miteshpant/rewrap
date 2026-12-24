@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -960,7 +961,7 @@ func TestMigrateZip(t *testing.T) {
 	pw := filepath.Join(dir, "pw.txt")
 	os.WriteFile(pw, []byte("hunter2\n"), 0o600)
 	r = cli(t, "", "migrate", data, "--policy", "zip-aes256", "--zip-password-file", pw, "--yes")
-	if r.code != 0 || !strings.Contains(r.stdout, "1 done") || !strings.Contains(r.stdout, "were 1 ZipCrypto") {
+	if r.code != 0 || !strings.Contains(r.stdout, "1 done") || !strings.Contains(r.stdout, "1 entry re-encrypted with AES-256 (were 1 ZipCrypto)") {
 		t.Fatalf("migrate zip: %+v", r)
 	}
 	// QA CRYPTO-8: a broken ZipCrypto copy can reveal the password, which
@@ -1198,5 +1199,25 @@ func TestEnforceCommand(t *testing.T) {
 	}
 	if r := cli(t, "", "enforce"); r.code != 2 {
 		t.Fatalf("no --policy: %+v", r)
+	}
+}
+
+// Summaries say what was read: log files for traffic, findings where one
+// object holds many, only the Windows sources actually read, and singular
+// nouns for one.
+func TestSummaryWording(t *testing.T) {
+	td := "../../pkg/netscan/testdata/traffic/"
+	r := cli(t, "", "traffic", td+"ssl.log", td+"ssh.log", td+"x509.log", td+"decryption.csv")
+	if r.code != 0 || !regexp.MustCompile(`: 4 log files, \d+ findings, \d+ quantum-vulnerable`).MatchString(r.stdout) {
+		t.Errorf("traffic summary:\n%s", r.stdout)
+	}
+	r = cli(t, "", "windows", "--no-stores", "--templates", "../../pkg/winstore/testdata/templates.ldf")
+	if r.code != 0 || !strings.Contains(r.stdout, "Scanned AD CS templates:") || strings.Contains(r.stdout, "certificate stores") {
+		t.Errorf("windows summary:\n%s", r.stdout)
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ok.go"), []byte("package ok\n\nfunc F() int { return 1 }\n"), 0o644)
+	if r := cli(t, "", "misuse", dir); !strings.Contains(r.stdout, "1 source file (Go, Python, Java), 0 findings") {
+		t.Errorf("misuse summary:\n%s", r.stdout)
 	}
 }

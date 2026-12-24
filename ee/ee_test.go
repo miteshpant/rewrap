@@ -384,6 +384,11 @@ func TestTicketSync(t *testing.T) {
 	if _, run = req("POST", "/api/v1/ee/tickets/sync?apply=true", ""); len(run["actions"].([]any)) != 0 {
 		t.Fatalf("second run: %v", run)
 	}
+	// Nothing changed, yet the Plan page still lists the ticket: it is in
+	// "tickets", marked unchanged, with its link.
+	if tk, _ := run["tickets"].([]any); len(tk) != 1 || tk[0].(map[string]any)["kind"] != "unchanged" || tk[0].(map[string]any)["ticket"] != "INC0000001" || tk[0].(map[string]any)["url"] == "" {
+		t.Fatalf("second run lists no ticket: %v", run)
+	}
 	if _, st = req("GET", "/api/v1/ee/tickets", ""); st["last"].(map[string]any)["by"] == "" {
 		t.Fatalf("last run not kept: %v", st)
 	}

@@ -144,3 +144,52 @@ func TestBadPushedFamilies(t *testing.T) {
 		t.Fatalf("reports %d: an invalid pushed families file stopped the report", reports)
 	}
 }
+
+// The agent asks the control plane for its protected paths, and sends an
+// event when an agent touches any file there, not only keys.
+func TestAgentwatchProtectedFromServer(t *testing.T) {
+	h := t.TempDir()
+	pay := filepath.Join(h, "srv", "payments")
+	os.MkdirAll(pay, 0o700)
+	os.WriteFile(filepath.Join(pay, "customers.csv"), []byte("x"), 0o600)
+	os.MkdirAll(filepath.Join(h, ".claude", "projects", "p"), 0o700)
+	os.WriteFile(filepath.Join(h, ".claude", "settings.json"), []byte(`{}`), 0o600)
+	var mu sync.Mutex
+	var events []agentwatch.Event
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/api/v1/agent/agentwatch/protected":
+			json.NewEncoder(w).Encode(map[string]any{"protected_paths": []string{filepath.ToSlash(pay) + "/**"}})
+			return
+		case "/api/v1/agent/agentwatch/events":
+			var evs []agentwatch.Event
+			json.NewDecoder(r.Body).Decode(&evs)
+			events = append(events, evs...)
+		case "/api/v1/agent/agentwatch/families":
+			w.WriteHeader(404)
+			return
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	a, err := newWithToken(Config{Server: srv.URL, Sources: []string{t.TempDir()}, StateDir: t.TempDir(),
+		AgentWatch: &AgentWatchConfig{Enabled: true, Logs: true, AlertInterval: "1m", Homes: []string{"ana=" + h}}}, "tok", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now()
+	if err := a.watch(context.Background(), t0); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]any{"type": "assistant", "timestamp": t0.Add(10 * time.Second).UTC().Format(time.RFC3339Nano), "cwd": h,
+		"message": map[string]any{"content": []map[string]any{{"type": "tool_use", "name": "Read", "input": map[string]string{"file_path": filepath.Join(pay, "customers.csv")}}}}})
+	os.WriteFile(filepath.Join(h, ".claude", "projects", "p", "s.jsonl"), append(b, '\n'), 0o600)
+	a.watch(context.Background(), t0.Add(61*time.Second))
+	mu.Lock()
+	defer mu.Unlock()
+	if len(events) != 1 || events[0].Kind != agentwatch.ProtectedFileKind || filepath.Base(events[0].Path) != "customers.csv" {
+		t.Fatalf("events: %+v", events)
+	}
+}
