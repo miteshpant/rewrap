@@ -125,16 +125,8 @@ func cmdScan(e *env, args []string) error {
 	if err := emit(e, res, *format, *out); err != nil {
 		return err
 	}
-	if *failOn != "" {
-		gate, err := algo.ParseRisk(*failOn)
-		if err != nil {
-			return err
-		}
-		for _, f := range res.Findings {
-			if f.Risk >= gate {
-				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
-			}
-		}
+	if err := applyGate(e, res, *failOn); err != nil {
+		return err
 	}
 	return nil
 }
@@ -447,16 +439,8 @@ func cmdMisuse(e *env, args []string) error {
 	if err := emit(e, res, *format, *out); err != nil {
 		return err
 	}
-	if *failOn != "" {
-		gate, err := algo.ParseRisk(*failOn)
-		if err != nil {
-			return err
-		}
-		for _, f := range res.Findings {
-			if f.Risk >= gate {
-				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
-			}
-		}
+	if err := applyGate(e, res, *failOn); err != nil {
+		return err
 	}
 	return nil
 }
@@ -492,16 +476,8 @@ func cmdLibs(e *env, args []string) error {
 	if err := emit(e, res, *format, *out); err != nil {
 		return err
 	}
-	if *failOn != "" {
-		gate, err := algo.ParseRisk(*failOn)
-		if err != nil {
-			return err
-		}
-		for _, f := range res.Findings {
-			if f.Risk >= gate {
-				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
-			}
-		}
+	if err := applyGate(e, res, *failOn); err != nil {
+		return err
 	}
 	return nil
 }

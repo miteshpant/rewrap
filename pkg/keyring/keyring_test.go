@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 
 	"github.com/miteshpant/rewrap/pkg/kem"
@@ -150,5 +151,55 @@ func TestSigningKeys(t *testing.T) {
 	}
 	if _, err := kr2.ActiveSigner("X25519MLKEM768"); err == nil {
 		t.Fatal("KEM key returned as signer")
+	}
+}
+
+// Keys added by commands running at the same time are all kept.
+func TestConcurrentSaves(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "k.json")
+	var wg sync.WaitGroup
+	kids := make(chan string, 10)
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			kr, err := Open(path)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			k, err := kr.Generate("X25519MLKEM768", "")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if err := kr.Save(); err != nil {
+				t.Error(err)
+				return
+			}
+			kids <- k.KID
+		}()
+	}
+	wg.Wait()
+	close(kids)
+	kr, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, k := range kr.Keys() {
+		have[k.KID] = true
+	}
+	for kid := range kids {
+		if !have[kid] {
+			t.Errorf("key %s reported saved is missing", kid)
+		}
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 || kr.Loose {
+		t.Errorf("mode %v", fi.Mode())
+	}
+	os.Chmod(path, 0o644)
+	if kr, _ := Open(path); !kr.Loose {
+		t.Error("a world-readable keyring is not flagged")
 	}
 }

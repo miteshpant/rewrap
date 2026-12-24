@@ -183,7 +183,7 @@ func cmdVerify(e *env, args []string) error {
 	if len(pos) == 2 {
 		docPath = pos[1]
 	}
-	kr, err := keyring.Open(*c.keyring)
+	kr, err := openKeyring(*c.keyring)
 	if err != nil {
 		return err
 	}
@@ -257,4 +257,14 @@ func cmdVerify(e *env, args []string) error {
 	fmt.Fprintf(e.stdout, "valid: %s signed %s by %s (%s, %s); %d anchor(s) checked, %d not found; trusted via %s\n",
 		docPath, res.Signed, res.KID, res.Alg, kind, res.AnchorsChecked, res.AnchorsUnchecked, trust)
 	return nil
+}
+
+// openKeyring opens a keyring and warns when other users can read it:
+// its private keys are stored in the clear.
+func openKeyring(path string) (*keyring.Keyring, error) {
+	kr, err := keyring.Open(path)
+	if err == nil && kr.Loose {
+		fmt.Fprintf(os.Stderr, "warning: %s can be read by other users; its private keys are not protected (chmod 600 %s)\n", path, path)
+	}
+	return kr, err
 }

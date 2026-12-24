@@ -81,6 +81,17 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Changed
 
+- **`--fail-on` never passes a scan without evidence.** A scan that could
+  read nothing (a wrong path, an unreachable host, missing credentials)
+  now exits 3 with `--fail-on`; it exited 0. The gate also counts every
+  finding, including those `--min-risk` leaves out of the listing
+  (`--min-risk critical --fail-on high` passed with high findings). The
+  text summary shows the first error reasons, not only their number.
+- **Key generation never replaces a key.** `pgp keygen`, `age keygen` and
+  `cms keygen` refuse an existing file (an existing key and everything
+  only it can open would be lost) unless `--force` is given. They never
+  follow a symbolic link, always write mode 0600, and refuse `-o` equal to
+  `--public`.
 - **Any file in a protected path counts.** An agent touching any file
   under a policy's `protected_paths` (`/srv/payments/customers.csv`, not
   only keys) is recorded from its log and is a critical
@@ -91,6 +102,10 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- Keys added to one keyring by commands running at the same time are all
+  kept: saves take a lock, add keys saved meanwhile, and sync the file
+  and folder. Concurrent `keygen` runs lost keys they reported as saved.
+  A keyring other users can read draws a warning.
 - Dependency findings (`go.mod`, Bouncy Castle, Python, Node.js) are
   medium at most. The long-secrecy rule raised them to critical as if
   they were data under a weak key.

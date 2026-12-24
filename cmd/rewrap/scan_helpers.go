@@ -83,6 +83,18 @@ func summary(w io.Writer, res *scan.Result) {
 		fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\n\n",
 			res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"])
 	}
+	if res.Assessment != scan.AssessmentComplete && len(res.ErrorList) > 0 {
+		// The reasons, not only their number: a wrong path, missing
+		// credentials or an unreachable host is then plain to see.
+		for i, msg := range res.ErrorList {
+			if i == 3 {
+				fmt.Fprintf(w, "  … and %d more (all of them in the JSON report)\n", len(res.ErrorList)-3)
+				break
+			}
+			fmt.Fprintf(w, "  error: %s\n", msg)
+		}
+		fmt.Fprintln(w)
+	}
 	if res.Assessment != scan.AssessmentNone {
 		if why := scan.ScoreReason(s); why != "" {
 			fmt.Fprintf(w, "%s\n\n", why)
@@ -118,16 +130,8 @@ func emitCloud(e *env, res *scan.Result, format, out, failOn string) error {
 	if err := emit(e, res, format, out); err != nil {
 		return err
 	}
-	if failOn != "" {
-		gate, err := algo.ParseRisk(failOn)
-		if err != nil {
-			return err
-		}
-		for _, f := range res.Findings {
-			if f.Risk >= gate {
-				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
-			}
-		}
+	if err := applyGate(e, res, failOn); err != nil {
+		return err
 	}
 	return nil
 }
@@ -161,4 +165,34 @@ func counted(res *scan.Result) string {
 		return plural(s.Objects, noun) + ", " + plural(s.Findings, "finding")
 	}
 	return fmt.Sprintf("%s, %d with cryptography", plural(s.Objects, noun), s.Findings)
+}
+
+// applyGate is --fail-on. It counts every finding, including those
+// --min-risk leaves out of the listing, and a scan that could read
+// nothing fails it: no evidence is not a pass.
+func applyGate(e *env, res *scan.Result, failOn string) error {
+	if failOn == "" || res == nil {
+		return nil
+	}
+	gate, err := algo.ParseRisk(failOn)
+	if err != nil {
+		return err
+	}
+	switch res.Assessment {
+	case scan.AssessmentNone:
+		return exitError{exitGate, fmt.Sprintf("nothing could be assessed (%d errors): --fail-on does not pass a scan without evidence (exit %d)", res.Summary.Errors, exitGate)}
+	case scan.AssessmentPartial:
+		fmt.Fprintf(e.stderr, "warning: incomplete evidence (%d errors); --fail-on judged only what was read\n", res.Summary.Errors)
+	}
+	for _, r := range []algo.Risk{algo.RiskCritical, algo.RiskHigh, algo.RiskMedium, algo.RiskLow} {
+		if r >= gate && res.Summary.ByRisk[r.String()] > 0 {
+			return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
+		}
+	}
+	for _, f := range res.Findings { // risk none can still be gated on with --fail-on none
+		if f.Risk >= gate {
+			return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
+		}
+	}
+	return nil
 }

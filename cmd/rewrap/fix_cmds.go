@@ -55,7 +55,7 @@ func init() {
 }
 
 func (c common) client() (*rewrap.Client, error) {
-	kr, err := keyring.Open(*c.keyring)
+	kr, err := openKeyring(*c.keyring)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +85,7 @@ func cmdKeygen(e *env, args []string) error {
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
-	kr, err := keyring.Open(*c.keyring)
+	kr, err := openKeyring(*c.keyring)
 	if err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func cmdKeys(e *env, args []string) error {
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
-	kr, err := keyring.Open(*c.keyring)
+	kr, err := openKeyring(*c.keyring)
 	if err != nil {
 		return err
 	}
@@ -409,7 +409,7 @@ func cmdSign(e *env, args []string) error {
 	if len(pos) != 1 {
 		return exitError{exitUsage, "sign needs one file"}
 	}
-	kr, err := keyring.Open(*c.keyring)
+	kr, err := openKeyring(*c.keyring)
 	if err != nil {
 		return err
 	}
@@ -465,20 +465,24 @@ func cmdPGP(e *env, args []string) error {
 	email := fs.String("email", "", "user ID email")
 	out := fs.String("o", "", "private key file (written with mode 0600)")
 	pubOut := fs.String("public", "", "public key file to share with senders and migrations")
+	force := fs.Bool("force", false, "replace existing key files (the old private key is lost, and so is everything only it can open)")
 	if _, err := parse(fs, args[1:]); err != nil {
 		return err
 	}
 	if *email == "" || *out == "" || *pubOut == "" {
 		return exitError{exitUsage, "pgp keygen needs --email, -o and --public"}
 	}
+	if err := distinctKeyFiles(*out, *pubOut); err != nil {
+		return err
+	}
 	k, err := pgp.GenerateKey(*name, *email)
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(*out, k.PrivateArmored, 0o600); err != nil {
+	if err := writeKeyFile(*out, k.PrivateArmored, 0o600, *force); err != nil {
 		return err
 	}
-	if err := os.WriteFile(*pubOut, k.PublicArmored, 0o644); err != nil {
+	if err := writeKeyFile(*pubOut, k.PublicArmored, 0o644, *force); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Created post-quantum OpenPGP key %s\n  signing:    ML-DSA-65 + Ed25519 (v6 key)\n  encryption: ML-KEM-768 + X25519\nPrivate key: %s (keep it safe; it is not passphrase-protected)\nPublic key:  %s\n\nReaders need OpenPGP software with post-quantum support to open messages encrypted to this key.\n",
@@ -681,6 +685,7 @@ func cmdCMS(e *env, args []string) error {
 	fs := newFlags(e, "cms keygen")
 	out := fs.String("o", "", "writes name.key (private, mode 0600) and name.pub")
 	kemName := fs.String("kem", "ML-KEM-768", "ML-KEM-768 or ML-KEM-1024")
+	force := fs.Bool("force", false, "replace existing key files (the old private key is lost, and so is everything only it can open)")
 	if _, err := parse(fs, args[1:]); err != nil {
 		return err
 	}
@@ -691,10 +696,10 @@ func cmdCMS(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(*out+".key", priv, 0o600); err != nil {
+	if err := writeKeyFile(*out+".key", priv, 0o600, *force); err != nil {
 		return err
 	}
-	if err := os.WriteFile(*out+".pub", pub, 0o644); err != nil {
+	if err := writeKeyFile(*out+".pub", pub, 0o644, *force); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Created %s key pair: %s.key (private) and %s.pub (recipient).\nOpenSSL 3.6+ reads both; to issue a certificate for it, use your CA with the public key.\n", *kemName, *out, *out)
@@ -708,6 +713,7 @@ func cmdAge(e *env, args []string) error {
 	fs := newFlags(e, "age keygen")
 	out := fs.String("o", "", "identity file (written with mode 0600)")
 	classical := fs.Bool("classical", false, "create a classical X25519 identity (for tests and legacy interop only)")
+	force := fs.Bool("force", false, "replace an existing identity file (the old identity is lost, and so is everything only it can open)")
 	if _, err := parse(fs, args[1:]); err != nil {
 		return err
 	}
@@ -729,9 +735,51 @@ func cmdAge(e *env, args []string) error {
 		secret, recipient, kind = id.String(), id.Recipient().String(), "post-quantum ML-KEM-768 + X25519"
 	}
 	content := fmt.Sprintf("# created by rewrap %s\n# public key: %s\n%s\n", time.Now().UTC().Format(time.RFC3339), recipient, secret)
-	if err := os.WriteFile(*out, []byte(content), 0o600); err != nil {
+	if err := writeKeyFile(*out, []byte(content), 0o600, *force); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Created %s age identity in %s\nRecipient: %s\n", kind, *out, recipient)
+	return nil
+}
+
+// writeKeyFile creates a key file that must not exist: an existing key is
+// never replaced by accident (archives upgraded to it would be lost), a
+// symbolic link is never followed, and the mode is the one given, never
+// an existing file's. --force removes the old file first.
+func writeKeyFile(path string, data []byte, mode os.FileMode, force bool) error {
+	if fi, err := os.Lstat(path); err == nil {
+		if !force {
+			return exitError{exitUsage, fmt.Sprintf("%s exists: refusing to replace a key (pass --force to replace it, and lose what only it can open)", path)}
+		}
+		if fi.IsDir() {
+			return fmt.Errorf("%s is a folder", path)
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		os.Remove(path)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// distinctKeyFiles refuses one path for the private and the public key.
+func distinctKeyFiles(priv, pub string) error {
+	a, _ := filepath.Abs(priv)
+	b, _ := filepath.Abs(pub)
+	if a == b {
+		return exitError{exitUsage, "-o and --public name the same file: the public key would replace the private one"}
+	}
 	return nil
 }

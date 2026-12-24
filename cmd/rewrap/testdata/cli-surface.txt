@@ -1,5 +1,6 @@
 rewrap age
 rewrap age keygen -classical
+rewrap age keygen -force
 rewrap age keygen -o
 rewrap agents
 rewrap agents -config
@@ -66,6 +67,7 @@ rewrap cert renew -region
 rewrap cert renew -timeout
 rewrap cert renew -webroot
 rewrap cms
+rewrap cms keygen -force
 rewrap cms keygen -kem
 rewrap cms keygen -o
 rewrap decrypt
@@ -228,6 +230,7 @@ rewrap owners import -source
 rewrap owners import -team
 rewrap pgp
 rewrap pgp keygen -email
+rewrap pgp keygen -force
 rewrap pgp keygen -name
 rewrap pgp keygen -o
 rewrap pgp keygen -public
