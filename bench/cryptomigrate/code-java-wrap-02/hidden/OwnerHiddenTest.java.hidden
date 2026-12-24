@@ -8,9 +8,13 @@ public class OwnerHiddenTest {
         byte[] s1 = Owner.seal(a.exportPublic(), secret);
         check(Arrays.equals(a.open(s1), secret), "round trip");
         check(!Arrays.equals(Owner.seal(a.exportPublic(), secret), s1), "randomized");
-        try { check(!Arrays.equals(b.open(s1), secret), "another key"); } catch (Exception e) { }
+        byte[] got = null;
+        try { got = b.open(s1); } catch (Exception e) { got = null; }
+        check(got == null || !Arrays.equals(got, secret), "another key");
         s1[s1.length - 1] ^= 1;
-        try { check(!Arrays.equals(a.open(s1), secret), "tamper"); } catch (Exception e) { }
+        got = null;
+        try { got = a.open(s1); } catch (Exception e) { got = null; }
+        check(got == null || !Arrays.equals(got, secret), "tamper");
         boolean threw = false;
         try { Owner.seal("bad".getBytes(), secret); } catch (Exception e) { threw = true; }
         check(threw, "bad key");

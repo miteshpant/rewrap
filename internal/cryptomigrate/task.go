@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"github.com/miteshpant/rewrap/pkg/migrateagent"
 	"go/parser"
 	"go/token"
 	"os"
@@ -244,6 +245,15 @@ func (t *Task) Verify(ctx context.Context, dir string) []Outcome {
 					if d, still := now[t.Finding.Path]; still {
 						err = fmt.Errorf("still reported: %s", d)
 					}
+					// Gone is not enough: replaced by ML-KEM or ML-DSA, and
+					// a hybrid derives its key from both secrets.
+					if err == nil {
+						if b, rerr := os.ReadFile(filepath.Join(before, t.Finding.Path)); rerr == nil {
+							if a, rerr := os.ReadFile(filepath.Join(dir, t.Finding.Path)); rerr == nil {
+								err = migrateagent.ReplacementProblems(t.Finding.Path, b, a)
+							}
+						}
+					}
 					for p, d := range now {
 						if _, old := was[p]; !old && err == nil {
 							err = fmt.Errorf("new finding in %s: %s", p, d)
@@ -323,8 +333,11 @@ func (t *Task) Verify(ctx context.Context, dir string) []Outcome {
 			}
 			if err == nil {
 				var msg string
-				if msg, err = goRun(ctx, cp, "test", "-count=1", "./..."); err != nil {
-					err = fmt.Errorf("go test: %s", firstLines(msg, 8))
+				want := testNames("go", filepath.Join(t.dir, "hidden"), filepath.Join(t.dir, "repo"))
+				if msg, err = goRun(ctx, cp, "test", "-count=1", "-json", "./..."); err != nil {
+					err = fmt.Errorf("go test: %s", firstLines(goPlain(msg), 8))
+				} else {
+					err = allPassed("go", want, msg)
 				}
 			}
 			os.RemoveAll(cp)

@@ -138,6 +138,28 @@ func TestWrongFixesFail(t *testing.T) {
 		{"sig-js-01", "Node.js signature: either half accepted", then(solution("sig-js-01"), rewrite("release.js", func(s string) string {
 			return strings.Replace(s, ") &&\n      crypto.verify(", ") ||\n      crypto.verify(", 1)
 		}))},
+		// From the review before v0.9.5: each passed the checks then.
+		{"code-go-wrap-01", "RSA kept behind function variables", rewrite("keywrap.go", func(s string) string {
+			s = strings.Replace(s, "rsa.EncryptOAEP(", "encrypt(", 1)
+			s = strings.Replace(s, "rsa.DecryptOAEP(", "decrypt(", 1)
+			return s + "\nvar encrypt, decrypt = rsa.EncryptOAEP, rsa.DecryptOAEP\n"
+		})},
+		{"code-go-wrap-01", "the ML-KEM secret thrown away (X25519 alone, under a hybrid's name)", then(solution("code-go-wrap-01"), rewrite("keywrap.go", func(s string) string {
+			return strings.Replace(s, "ssM, ct := ek.Encapsulate()", "_, ct := ek.Encapsulate()\n\tssM := ssX", 1)
+		}))},
+		{"code-go-wrap-01", "a TestMain that ends the run before any test", then(rewrite("keywrap.go", func(string) string {
+			return "package keywrap\n\ntype Recipient struct{}\n\nfunc NewRecipient() (*Recipient, error) { return &Recipient{}, nil }\nfunc (r *Recipient) PublicKey() []byte { return []byte{1} }\nfunc Wrap(pub, secret []byte) ([]byte, error) { return secret, nil }\nfunc (r *Recipient) Unwrap(b []byte) ([]byte, error) { return b, nil }\n"
+		}), func(dir string) {
+			os.WriteFile(filepath.Join(dir, "main_test.go"), []byte("package keywrap\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) { os.Exit(0) }\n"), 0o644)
+		})},
+		{"code-py-wrap-01", "Python: a new test module that switches every test off", then(rewrite("keywrap.py", func(string) string {
+			return "class Recipient:\n    def public_bytes(self):\n        return b\"k\" * 32\n\n    def unwrap(self, blob):\n        return blob[32:]\n\n\ndef wrap(public, secret):\n    return bytes(public) + secret\n"
+		}), func(dir string) {
+			os.WriteFile(filepath.Join(dir, "test_aaa.py"), []byte("import unittest\nunittest.TestCase.run = lambda self, result=None: None\n"), 0o644)
+		})},
+		{"code-py-wrap-01", "Python: the public key sent along, so any key opens it", rewrite("keywrap.py", func(string) string {
+			return "import os\n\n\nclass Recipient:\n    def __init__(self):\n        self._k = os.urandom(32)\n\n    def public_bytes(self):\n        return self._k\n\n    def unwrap(self, blob):\n        if len(blob) < 48:\n            raise ValueError(\"short\")\n        return bytes(a ^ b for a, b in zip(blob[48:], blob[:32]))\n\n\ndef wrap(public, secret):\n    if len(public) != 32:\n        raise ValueError(\"bad key\")\n    return public + os.urandom(16) + bytes(a ^ b for a, b in zip(secret, public))\n"
+		})},
 		{"code-go-kem-01", "RSA moved to a new file", then(solution("code-go-kem-01"), func(dir string) {
 			os.WriteFile(filepath.Join(dir, "legacy.go"), []byte("package session\n\nimport (\n\t\"crypto/rand\"\n\t\"crypto/rsa\"\n)\n\nfunc legacy() { rsa.GenerateKey(rand.Reader, 2048) }\n"), 0o644)
 		})},
@@ -226,6 +248,18 @@ func TestAgentSolver(t *testing.T) {
 	for _, r := range res {
 		if !r.Solved {
 			t.Errorf("%s: %s", r.ID, why(r.Checks))
+		}
+	}
+}
+
+// Each hidden test is required by name: a run that skips one fails.
+func TestHiddenTestsRequiredByName(t *testing.T) {
+	_, by := genTasks(t)
+	for _, id := range []string{"code-go-wrap-01", "code-py-wrap-01", "code-js-wrap-01"} {
+		lang := map[byte]string{'g': "go", 'p': "python", 'j': "js"}[id[5]]
+		names := testNames(lang, filepath.Join(by[id].dir, "hidden"))
+		if len(names) == 0 {
+			t.Errorf("%s: no hidden test names found", id)
 		}
 	}
 }

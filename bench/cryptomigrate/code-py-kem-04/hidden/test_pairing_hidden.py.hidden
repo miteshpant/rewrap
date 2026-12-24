@@ -12,15 +12,17 @@ class Hidden(unittest.TestCase):
         k2, _ = pair(a.public_bytes())
         self.assertNotEqual(k1, k2, "two sessions got the same key")
         try:
-            self.assertNotEqual(b.complete(msg), k1, "another party derived the key")
+            got = b.complete(msg)
         except Exception:
-            pass
+            got = None
+        self.assertNotEqual(got, k1, "another party derived the key")
         bad = bytearray(msg)
         bad[-1] ^= 1
         try:
-            self.assertNotEqual(a.complete(bytes(bad)), k1, "a changed message gave the same key")
+            got = a.complete(bytes(bad))
         except Exception:
-            pass
+            got = None
+        self.assertNotEqual(got, k1, "a changed message gave the same key")
         with self.assertRaises(Exception):
             pair(b"not a public key")
 

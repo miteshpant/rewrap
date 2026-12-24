@@ -168,9 +168,13 @@ public class {{.Class}}HiddenTest {
         byte[] s1 = {{.Class}}.{{.Wrap}}(a.{{.Pub}}(), secret);
         check(Arrays.equals(a.{{.Unwrap}}(s1), secret), "round trip");
         check(!Arrays.equals({{.Class}}.{{.Wrap}}(a.{{.Pub}}(), secret), s1), "randomized");
-        try { check(!Arrays.equals(b.{{.Unwrap}}(s1), secret), "another key"); } catch (Exception e) { }
+        byte[] got = null;
+        try { got = b.{{.Unwrap}}(s1); } catch (Exception e) { got = null; }
+        check(got == null || !Arrays.equals(got, secret), "another key");
         s1[s1.length - 1] ^= 1;
-        try { check(!Arrays.equals(a.{{.Unwrap}}(s1), secret), "tamper"); } catch (Exception e) { }
+        got = null;
+        try { got = a.{{.Unwrap}}(s1); } catch (Exception e) { got = null; }
+        check(got == null || !Arrays.equals(got, secret), "tamper");
         boolean threw = false;
         try { {{.Class}}.{{.Wrap}}("bad".getBytes(), secret); } catch (Exception e) { threw = true; }
         check(threw, "bad key");

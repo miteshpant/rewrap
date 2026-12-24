@@ -263,9 +263,9 @@ func projectTests(lang, dir string) (string, []string) {
 			return "", nil
 		}
 		if exec.Command("python3", "-I", "-c", "import pytest").Run() == nil {
-			return "python3 -m pytest", []string{"python3", "-m", "pytest", "-q", "-p", "no:cacheprovider"}
+			return "python3 -m pytest", []string{"python3", "-m", "pytest", "-v", "-rA", "-p", "no:cacheprovider"}
 		}
-		return "python3 -m unittest", []string{"python3", "-m", "unittest", "discover", "-q"}
+		return "python3 -m unittest", []string{"python3", "-m", "unittest", "discover", "-v"}
 	case "js", "ts":
 		if !which("node") {
 			return "", nil
@@ -273,10 +273,10 @@ func projectTests(lang, dir string) (string, []string) {
 		if has("package.json") && has("node_modules") && which("npm") {
 			return "npm test", []string{"npm", "test", "--silent", "--offline"}
 		}
-		return "node --test", []string{"node", "--test"}
+		return "node --test", []string{"node", "--test", "--test-reporter=tap"}
 	case "java":
 		if has("pom.xml") && which("mvn") {
-			return "mvn -o test", []string{"mvn", "-o", "-q", "-B", "test"}
+			return "mvn -o test", []string{"mvn", "-o", "-B", "test"}
 		}
 		if (has("build.gradle") || has("build.gradle.kts")) && which("gradle") {
 			return "gradle --offline test", []string{"gradle", "--offline", "-q", "test"}
@@ -369,12 +369,20 @@ func langChecks(ctx context.Context, root, lang string, c Change, add func(strin
 		skip("tests", "no way to run this project's tests here (the build tool is not installed)")
 		return
 	}
+	sb := theSandbox()
+	if c.FromModel && !sb.ok && !c.AllowUnsandboxed {
+		skip("tests", "a model's code runs only in a sandbox (Linux user namespaces), which this system does not offer; run with --allow-unsandboxed to run it anyway")
+		return
+	}
 	home := filepath.Join(tmp, "home")
 	os.MkdirAll(home, 0o755)
 	run := func(dir string) (string, error) {
 		cc, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
 		cmd := exec.CommandContext(cc, argv[0], argv[1:]...)
+		if c.FromModel && sb.ok {
+			cmd = sb.command(cc, tmp, argv)
+		}
 		cmd.Dir = dir
 		cmd.Env = append(goEnv(home), "PYTHONDONTWRITEBYTECODE=1", "npm_config_offline=true", "CI=1")
 		out, err := cmd.CombinedOutput()
@@ -386,9 +394,130 @@ func langChecks(ctx context.Context, root, lang string, c Change, add func(strin
 		skip("tests", fmt.Sprintf("%s fails on the original here too, so it cannot judge the change: %s", name, firstLines(out, 2)))
 		return
 	}
-	if out, err := run(after); err != nil {
-		add("tests", fmt.Errorf("%s passes on the original and fails with the change: %s", name, firstLines(out, 8)), "")
+	out, err := run(after)
+	if err != nil {
+		detail := firstLines(out, 8)
+		if c.FromModel {
+			// A model's tests print what they like: only names go back.
+			detail = "failing: " + strings.Join(failingTests(lang, out), ", ")
+		}
+		add("tests", fmt.Errorf("%s passes on the original and fails with the change (%s)", name, detail), "")
 		return
 	}
-	add("tests", nil, name+" passes, as it does on the original")
+	want := langTestNames(lang, before)
+	if missing := missingNames(lang, want, out); len(missing) > 0 {
+		add("tests", fmt.Errorf("the repository's tests did not all run and pass (%s): a change may not switch tests off", strings.Join(missing, ", ")), "")
+		return
+	}
+	if len(want) == 0 && !anyTestRan(lang, out) {
+		skip("tests", "no test ran")
+		return
+	}
+	add("tests", nil, fmt.Sprintf("%s passes, as on the original; all %d of the repository's tests ran and passed", name, len(want)))
+}
+
+var (
+	rePyTestDef = regexp.MustCompile(`(?m)^\s*(?:async\s+)?def (test\w*)\s*\(`)
+	reJSTestDef = regexp.MustCompile(`\b(?:test|it)\s*\(\s*(['"])([^'"\n]+)['"]`)
+)
+
+// langTestNames lists the tests the repository's own test files define.
+func langTestNames(lang, dir string) []string {
+	var names []string
+	seen := map[string]bool{}
+	filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git") {
+			return filepath.SkipDir
+		}
+		rel, _ := filepath.Rel(dir, p)
+		if d.IsDir() || !isTestFile(filepath.ToSlash(rel)) || language(p) != lang && !(lang == "ts" && language(p) == "js") {
+			return nil
+		}
+		b, _ := os.ReadFile(p)
+		var found [][]string
+		switch lang {
+		case "python":
+			for _, m := range rePyTestDef.FindAllStringSubmatch(string(b), -1) {
+				found = append(found, []string{m[1]})
+			}
+		case "js", "ts":
+			for _, m := range reJSTestDef.FindAllStringSubmatch(string(b), -1) {
+				found = append(found, []string{m[2]})
+			}
+		}
+		for _, f := range found {
+			if !seen[f[0]] {
+				seen[f[0]] = true
+				names = append(names, f[0])
+			}
+		}
+		return nil
+	})
+	sort.Strings(names)
+	return names
+}
+
+// passedIn reports whether the runner's output shows a test passing.
+func passedIn(lang, name, out string) bool {
+	switch lang {
+	case "python":
+		return regexp.MustCompile(`::` + regexp.QuoteMeta(name) + ` PASSED|(?m)^` + regexp.QuoteMeta(name) + ` \(.*\) \.\.\. ok\s*$`).MatchString(out)
+	case "js", "ts":
+		return regexp.MustCompile(`(?m)^\s*ok \d+ - ` + regexp.QuoteMeta(name) + `\s*$`).MatchString(out)
+	}
+	return true
+}
+
+func missingNames(lang string, want []string, out string) []string {
+	var m []string
+	for _, n := range want {
+		if !passedIn(lang, n, out) {
+			m = append(m, n)
+		}
+	}
+	if len(m) > 5 {
+		m = append(m[:5], fmt.Sprintf("and %d more", len(m)-5))
+	}
+	return m
+}
+
+func anyTestRan(lang, out string) bool {
+	switch lang {
+	case "python":
+		return regexp.MustCompile(` PASSED| \.\.\. ok\s*$|(?m)^Ran [1-9]`).MatchString(out)
+	case "js", "ts":
+		return regexp.MustCompile(`(?m)^# pass [1-9]`).MatchString(out)
+	case "java":
+		return regexp.MustCompile(`Tests run: [1-9]`).MatchString(out)
+	}
+	return false
+}
+
+func failingTests(lang, out string) []string {
+	var re *regexp.Regexp
+	switch lang {
+	case "python":
+		re = regexp.MustCompile(`(?m)(?:::(\w+) FAILED|^(?:FAIL|ERROR): (\w+))`)
+	case "js", "ts":
+		re = regexp.MustCompile(`(?m)^\s*not ok \d+ - ([^\n#]+)`)
+	case "java":
+		re = regexp.MustCompile(`(?m)^\[ERROR\]\s+(\w+\.\w+)`)
+	}
+	var names []string
+	if re != nil {
+		for _, m := range re.FindAllStringSubmatch(out, 20) {
+			for _, g := range m[1:] {
+				if g != "" {
+					names = append(names, strings.TrimSpace(g))
+				}
+			}
+		}
+	}
+	if len(names) == 0 {
+		return []string{"(names not found; a model's test output is not sent back)"}
+	}
+	return names
 }

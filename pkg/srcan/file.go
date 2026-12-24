@@ -12,11 +12,14 @@ type Arg struct {
 
 // Call is a function, method or constructor call.
 type Call struct {
-	Name  string // dotted name as written: rsa.GenerateKey, new SecretKeySpec
-	Full  string // with the first part resolved through imports
-	Recv  string // for x.y(...): x, the receiver variable or module
-	Line  int
-	Args  []Arg
+	Name string // dotted name as written: rsa.GenerateKey, new SecretKeySpec
+	Full string // with the first part resolved through imports
+	Recv string // for x.y(...): x, the receiver variable or module
+	Line int
+	Args []Arg
+	// Ref: the function is named, not called (Go: e := rsa.EncryptOAEP,
+	// or passed as an argument); it runs wherever the value is called.
+	Ref   bool
 	start int // token index of the name
 	end   int // token index after the closing parenthesis
 }
@@ -166,6 +169,11 @@ func (f *File) calls() {
 			}
 		}
 		if !f.is(j, "(") {
+			// A Go package function taken as a value: the call happens
+			// through the variable, so the use is reported here.
+			if f.Lang == "go" && !chained && strings.Contains(name, ".") && !f.is(j, "{") && !f.is(j, ".") && !(i > 0 && (f.is(i-1, "*") || f.is(i-1, "]") || f.is(i-1, "&"))) {
+				f.Calls = append(f.Calls, Call{Name: name, Line: f.Toks[i].Line, start: i, end: j, Ref: true})
+			}
 			continue
 		}
 		if f.Lang == "java" && i > 0 && f.Toks[i-1].Kind == Ident && !callAfter[f.Toks[i-1].Text] {

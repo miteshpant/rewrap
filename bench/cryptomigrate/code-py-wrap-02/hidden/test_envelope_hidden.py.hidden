@@ -11,15 +11,17 @@ class Hidden(unittest.TestCase):
         self.assertEqual(a.open(s1), secret)
         self.assertNotEqual(s1, seal(a.public_key_bytes(), secret), "sealing must be randomized")
         try:
-            self.assertNotEqual(b.open(s1), secret, "another key opened it")
+            got = b.open(s1)
         except Exception:
-            pass
+            got = None
+        self.assertNotEqual(got, secret, "another key opened it")
         bad = bytearray(s1)
         bad[-1] ^= 1
         try:
-            self.assertNotEqual(a.open(bytes(bad)), secret, "a changed byte went unnoticed")
+            got = a.open(bytes(bad))
         except Exception:
-            pass
+            got = None
+        self.assertNotEqual(got, secret, "a changed byte went unnoticed")
         with self.assertRaises(Exception):
             seal(b"not a public key", secret)
 

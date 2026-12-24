@@ -125,6 +125,8 @@ rewrap enforce -agent
 rewrap enforce -o
 rewrap enforce -policy
 rewrap fix
+rewrap fix -allow-unsandboxed
+rewrap fix -allow-unverified
 rewrap fix -attempts
 rewrap fix -base
 rewrap fix -draft

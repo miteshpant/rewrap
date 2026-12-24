@@ -36,7 +36,10 @@ rewrap fix --patch fix.diff ./my-service   # save them as one diff
 
    | Check | Applies to | Fails when |
    |---|---|---|
-   | re-scan | all | Rewrap still reports the finding, or the changed file or a new test has a finding |
+   | re-scan | all | Rewrap still reports the finding (a crypto function kept behind a variable counts), or the changed file or a new test has a finding |
+   | post-quantum replacement | source code | a classical key exchange or signature was removed and no ML-KEM or ML-DSA replaces it (a hash of the public key, an HMAC, plain text) |
+   | hybrid secrets | Go | a secret from `ECDH`, `Encapsulate` or `Decapsulate` is discarded or never used, or a hybrid never combines the two secrets into one key |
+   | new tests | when the change adds tests | a new test could switch others off: `TestMain`, `init`, build tags, `os.Exit`, skips; `conftest.py`, pytest hooks, patching `unittest`; `.only`, `.skip`, `process.exit`; `@Disabled`, `System.exit` |
    | size | all | more than 300 lines change, new tests included |
    | tests untouched | all | an existing test would change |
    | new files | all | a new file is not a `_test.go` next to the changed file, or the name exists |
@@ -48,14 +51,22 @@ rewrap fix --patch fix.diff ./my-service   # save them as one diff
    | imports | Python, JavaScript, TypeScript, Java | an import is new and is neither the standard library, the project's own code, nor a dependency the project already declares (`requirements`, `pyproject.toml`, `package.json`, Bouncy Castle in `pom.xml` or Gradle); Python's `random` is refused |
    | public API | Go | an exported name is removed or its signature changes |
    | public API | Python, JavaScript, TypeScript, Java | a public function, class or export is removed; in Java, a public method's parameter types change |
-   | build, vet, tests | Go | `go build`, `go vet` or `go test` fails in a temporary copy of the module, offline |
+   | build, vet, tests | Go | `go build`, `go vet` or `go test` fails in a temporary copy of the module, offline, or one of the repository's own tests is not seen passing by name |
    | syntax | Python, JavaScript | Python's parser or `node --check` rejects the file |
-   | tests | Python, JavaScript, TypeScript, Java | the project's tests (`pytest` or `unittest`, `npm test` or `node --test`, `mvn -o test` or `gradle --offline test`) pass on the original but fail with the change, in temporary copies; skipped when they cannot run here or fail on the original too |
+   | tests | Python, JavaScript, TypeScript, Java | the project's tests (`pytest` or `unittest`, `npm test` or `node --test`, `mvn -o test` or `gradle --offline test`) pass on the original but fail with the change, in temporary copies, or a test the repository defines is not seen passing by name; skipped when they cannot run here or fail on the original too |
    | coverage | Go | a changed or new function never runs in a test, or tests run less than half of the changed statements; reported as not measured for other languages |
 
    A model may add a new test file to cover its change. It may never edit
    an existing test, and a failing new test fails the gate. A change that
    fails is reported as *needs person*, with every problem.
+
+   A model's tests run in a sandbox on Linux: no network, and the home
+   folders hidden. Only the names of failing tests go back to the model.
+   A model's change whose tests could not run (no sandbox, no test runner,
+   no test at all) is reported as *unverified*: it is shown with its diff
+   but not written or opened. `--allow-unverified` writes or opens it
+   anyway, marked as such; `--allow-unsandboxed` runs a model's tests
+   where no sandbox exists. See [the safety page](agent-safety.md).
 5. **Write, if asked.** `--write` replaces only files that still match what
    the agent read, and keeps their permissions. It creates new tests only
    where no file exists.

@@ -29,6 +29,8 @@ func cmdFix(e *env, args []string) error {
 	modelURL := fs.String("model-url", os.Getenv("REWRAP_MODEL_URL"), "the model API's base URL, e.g. http://localhost:11434/v1 for Ollama ($REWRAP_MODEL_URL)")
 	modelAPI := fs.String("model-api", envOr("REWRAP_MODEL_API", "openai"), "openai (vLLM, Ollama, LM Studio, most services) or anthropic ($REWRAP_MODEL_API)")
 	attempts := fs.Int("attempts", 3, "model attempts per finding; each refused attempt is told why")
+	allowUnverified := fs.Bool("allow-unverified", false, "also write or open a model's changes whose tests could not run (shown as UNVERIFIED)")
+	allowUnsandboxed := fs.Bool("allow-unsandboxed", false, "run a model's tests even where no sandbox (Linux user namespaces) can cut the network and hide home folders")
 	runbook := fs.String("runbook", "", "also write a Markdown runbook for what no file edit can fix: stored data to re-encrypt and certificates and keys to reissue")
 	pr := fs.Bool("pr", false, "open the verified changes as pull/merge requests, one per CODEOWNERS owner (token in $REWRAP_GITHUB_TOKEN or $REWRAP_GITLAB_TOKEN); never merges")
 	draft := fs.Bool("draft", false, "with --pr: open drafts")
@@ -50,7 +52,7 @@ func cmdFix(e *env, args []string) error {
 		return exitError{exitUsage, root + ": not a folder (fix works on a local checkout)"}
 	}
 
-	o := migrateagent.Options{Attempts: *attempts, Log: func(f string, a ...any) {
+	o := migrateagent.Options{Attempts: *attempts, AllowUnsandboxed: *allowUnsandboxed, Log: func(f string, a ...any) {
 		if !*jsonOut {
 			fmt.Fprintf(e.stderr, "  "+f+"\n", a...)
 		}
@@ -103,6 +105,16 @@ func cmdFix(e *env, args []string) error {
 		fmt.Fprintf(e.stderr, "%d findings to fix in %s: %s\n", len(tasks), root, how)
 	}
 	results := migrateagent.Run(e.ctx, root, tasks, o)
+	if *allowUnverified {
+		// Chosen by the person running it: unverified changes go out too,
+		// and say so in the pull request.
+		for i := range results {
+			if results[i].Status == migrateagent.Unverified {
+				results[i].Status = migrateagent.Fixed
+				results[i].Problems = append(results[i].Problems, "unverified: its tests did not run; written because of --allow-unverified")
+			}
+		}
+	}
 
 	var diffs bytes.Buffer
 	written := 0
@@ -200,6 +212,9 @@ func cmdFix(e *env, args []string) error {
 		}
 	}
 	fmt.Fprintf(e.stdout, "\n%d fixed, %d need a person, %d failed", count[migrateagent.Fixed], count[migrateagent.NeedPerson], count[migrateagent.Failed])
+	if n := count[migrateagent.Unverified]; n > 0 {
+		fmt.Fprintf(e.stdout, ", %d unverified (their tests did not run: not written; --allow-unverified writes them)", n)
+	}
 	switch {
 	case forge != nil:
 		fmt.Fprintln(e.stdout, "; your checkout was not changed. Rewrap never merges: review each request.")

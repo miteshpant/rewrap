@@ -81,6 +81,19 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Changed
 
+- **The migration agent's gate is stricter.** From an adversarial review:
+  a model's tests run in a sandbox on Linux (no network, home folders
+  hidden), and only the names of failing tests go back to the model. A
+  model's change whose tests did not run is *unverified*, not fixed, and
+  is not written or opened without `--allow-unverified`. New tests may
+  not switch others off (`TestMain`, `conftest.py`, `.only` and similar),
+  and every one of the repository's tests must be seen passing by name.
+  A removed classical algorithm must be replaced by ML-KEM or ML-DSA, and
+  in Go a hybrid must use both secrets. CryptoMigrateBench applies the
+  same checks, requires every hidden test by name, and its hidden Python
+  tests no longer catch their own failed assertions.
+- **The code scanner reports Go crypto functions taken as values**
+  (`var enc = rsa.EncryptOAEP`), which ran unreported.
 - **`--fail-on` never passes a scan without evidence.** A scan that could
   read nothing (a wrong path, an unreachable host, missing credentials)
   now exits 3 with `--fail-on`; it exited 0. The gate also counts every

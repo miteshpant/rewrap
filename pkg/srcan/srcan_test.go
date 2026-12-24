@@ -26,6 +26,9 @@ func TestInventory(t *testing.T) {
 		{"go", "unrelated package named rsa", "package p\nimport \"example.com/acme/rsa\"\nfunc k() { rsa.GenerateKey(nil, 1) }\n", nil},
 		{"go", "references", "package p\nimport (\"crypto/tls\"; \"crypto/x509\")\nvar c = tls.Config{MinVersion: tls.VersionTLS10}\nvar a = x509.SHA1WithRSA\n", []string{"TLS 1.0", "SHA-1"}},
 		{"go", "ML-KEM", "package p\nimport \"crypto/mlkem\"\nfunc k() { mlkem.GenerateKey1024() }\n", []string{"ML-KEM-1024"}},
+		{"go", "function taken as a value", "package p\nimport (\"crypto/rsa\"; \"crypto/sha256\"; \"crypto/rand\")\nvar enc = rsa.EncryptOAEP\nfunc w(p *rsa.PublicKey, m []byte) ([]byte, error) { return enc(sha256.New(), rand.Reader, p, m, nil) }\n", []string{"RSA-OAEP"}},
+		{"go", "function passed as an argument", "package p\nimport \"crypto/rsa\"\nfunc use(f any) {}\nfunc k() { use(rsa.SignPKCS1v15) }\n", []string{"RSA"}},
+		{"go", "types are not uses", "package p\nimport \"crypto/rsa\"\nvar k *rsa.PrivateKey\nvar o = rsa.PSSOptions{}\nfunc f(p []rsa.PublicKey) {}\n", nil},
 		// Python
 		{"python", "keyword size", "from cryptography.hazmat.primitives.asymmetric import rsa\nk = rsa.generate_private_key(public_exponent=65537, key_size=1024)\n", []string{"RSA-1024"}},
 		{"python", "PyCryptodome alias and constant", "from Crypto.PublicKey import RSA as R\nBITS = 3072\nkey = R.generate(BITS)\n", []string{"RSA-3072"}},

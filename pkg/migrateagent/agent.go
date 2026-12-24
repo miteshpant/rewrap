@@ -29,6 +29,10 @@ const (
 	Fixed      = "fixed"        // a verified change
 	NeedPerson = "needs person" // no rule, no model, or the model could not make a verified change
 	Failed     = "failed"       // an error stopped the task
+	// Unverified: a model's change passed every check that could run, but
+	// its tests did not run (no sandbox, no runner, no test). It is shown,
+	// never written or opened without AllowUnverified.
+	Unverified = "unverified"
 )
 
 // Task is one finding to fix.
@@ -69,6 +73,8 @@ type Options struct {
 	// Verify runs builds and tests; false skips them (tests of the agent).
 	NoBuild bool
 	Log     func(format string, args ...any)
+	// AllowUnsandboxed runs a model's tests where no sandbox exists.
+	AllowUnsandboxed bool
 }
 
 // Limits on what is read and sent.
@@ -238,9 +244,12 @@ func modelLoop(ctx context.Context, root string, t Task, before []byte, o Option
 			}
 			if len(problems) == 0 {
 				after := []byte(restored)
-				checks := Gate(ctx, root, Change{Task: t, Before: before, After: after, NewFiles: newFiles}, o.NoBuild)
+				checks := Gate(ctx, root, Change{Task: t, Before: before, After: after, NewFiles: newFiles, FromModel: true, AllowUnsandboxed: o.AllowUnsandboxed}, o.NoBuild)
 				if problems = failures(checks); len(problems) == 0 {
 					r.Status, r.Explanation, r.Checks, r.After = Fixed, explanation, checks, after
+					if !behaviourProved(checks) {
+						r.Status = Unverified
+					}
 					r.Diff = UnifiedDiff(t.Path, before, after)
 					if len(newFiles) > 0 {
 						r.NewFiles = newFiles
@@ -375,4 +384,20 @@ func findModule(root, file string) string {
 		}
 		d = filepath.Dir(d)
 	}
+}
+
+// behaviourProved: the change's tests ran and passed (and, for Go, its
+// coverage was measured). Without that a model's change is unverified.
+func behaviourProved(checks []Check) bool {
+	ok := map[string]string{}
+	for _, c := range checks {
+		ok[c.Name] = c.Status
+	}
+	if ok["tests"] != Passed {
+		return false
+	}
+	if _, isGo := ok["build"]; isGo && ok["coverage"] != Passed {
+		return false
+	}
+	return true
 }

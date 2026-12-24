@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -43,6 +44,11 @@ type Change struct {
 	Before   []byte
 	After    []byte
 	NewFiles map[string][]byte // new _test.go files, relative paths
+	// FromModel: a model wrote it, so its code and tests run only in the
+	// sandbox (sandbox.go), and only names of failing tests go back.
+	FromModel bool
+	// AllowUnsandboxed runs a model's tests where no sandbox exists.
+	AllowUnsandboxed bool
 }
 
 // Gate thresholds for Go changes.
@@ -76,6 +82,9 @@ func Gate(ctx context.Context, root string, c Change, noBuild bool) []Check {
 	add("size", errIf(n > maxChangedLines, "%d lines changed, more than %d: too large to review as one fix", n, maxChangedLines), fmt.Sprintf("%d lines", n))
 	add("tests untouched", errIf(isTestFile(t.Path), "%s is a test: the agent never changes tests", t.Path), "no existing test was changed")
 	add("new files", newFilesOK(root, t.Path, c.NewFiles), newFilesDetail(c.NewFiles))
+	if len(c.NewFiles) > 0 {
+		add("new tests", newTestsHarmless(c.NewFiles), "add tests only: none switches others off, exits or changes how tests run")
+	}
 
 	// Re-scan: the finding is gone, and neither the file nor a new file
 	// has a finding.
@@ -89,6 +98,12 @@ func Gate(ctx context.Context, root string, c Change, noBuild bool) []Check {
 		}
 	}
 	add("re-scan", rescan, "the finding is gone and nothing new is reported")
+	if language(t.Path) != "" {
+		add("post-quantum replacement", pqReplacement(t.Path, c.Before, c.After), "what was removed is replaced by ML-KEM or ML-DSA")
+		if strings.HasSuffix(t.Path, ".go") {
+			add("hybrid secrets", goHybridSecrets(c.After), "every key-exchange secret is used, and a hybrid derives its key from both")
+		}
+	}
 
 	switch {
 	case t.Format == scan.FormatTLSConfig || t.Format == scan.FormatSSHConfig:
@@ -343,10 +358,14 @@ func goChecks(ctx context.Context, root string, c Change, add func(string, error
 	home := filepath.Join(tmp, "home")
 	os.MkdirAll(home, 0o755)
 	env := goEnv(home)
+	sb := theSandbox()
 	run := func(args ...string) (string, error) {
 		cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
 		cmd := exec.CommandContext(cctx, "go", args...)
+		if c.FromModel && sb.ok && args[0] == "test" {
+			cmd = sb.command(cctx, tmp, append([]string{"go"}, args...))
+		}
 		cmd.Dir, cmd.Env = work, env
 		out, err := cmd.CombinedOutput()
 		return string(out), err
@@ -363,11 +382,34 @@ func goChecks(ctx context.Context, root string, c Change, add func(string, error
 	add("vet", nil, "go vet ./...")
 	pkgDir := "./" + filepath.ToSlash(filepath.Dir(inMod(t.Path)))
 	prof := filepath.Join(tmp, "cover.out")
-	if out, err := run("test", "-count=1", "./..."); err != nil {
-		add("tests", fmt.Errorf("go test: %s", firstLines(out, 10)), "")
+	if c.FromModel && !sb.ok && !c.AllowUnsandboxed {
+		skip("tests", "a model's code runs only in a sandbox (Linux user namespaces), which this system does not offer; run with --allow-unsandboxed to run it anyway")
+		skip("coverage", "the tests did not run")
 		return
 	}
-	add("tests", nil, "go test ./...: the module's tests pass")
+	out, err := run("test", "-count=1", "-json", "./...")
+	passed, failed := goTestResults(out)
+	switch {
+	case err != nil && len(failed) == 0:
+		// A build failure inside the tests: the compiler's own messages.
+		add("tests", fmt.Errorf("go test: %s", firstLines(goTestOutput(out), 8)), "")
+		return
+	case len(failed) > 0:
+		// Only the names: a test's output is the model's own to print, and
+		// could carry what it read.
+		add("tests", fmt.Errorf("go test: failing tests: %s", strings.Join(failed, ", ")), "")
+		return
+	}
+	if missing := missingTests(goTestNames(mod), passed); len(missing) > 0 {
+		add("tests", fmt.Errorf("the repository's tests did not all run and pass (%s): a change may not switch tests off", strings.Join(missing, ", ")), "")
+		return
+	}
+	if len(passed) == 0 {
+		skip("tests", "no test ran")
+		skip("coverage", "no test ran")
+		return
+	}
+	add("tests", nil, fmt.Sprintf("go test ./...: %d tests pass, every one of the repository's among them", len(passed)))
 	if out, err := run("test", "-count=1", "-coverprofile="+prof, pkgDir); err != nil {
 		add("coverage", fmt.Errorf("go test -cover: %s", firstLines(out, 6)), "")
 		return
@@ -489,6 +531,111 @@ func requirementKept(p string, before, after []byte) error {
 	}
 	if re.Match(before) && !re.Match(after) {
 		return fmt.Errorf("the requirement in %s is gone: raise it, do not delete it", p)
+	}
+	return nil
+}
+
+var reGoTestFunc = regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]*)\(\s*\w+\s+\*testing\.T\s*\)`)
+
+// goTestNames lists the top-level tests in a module's own test files.
+func goTestNames(mod string) map[string]bool {
+	names := map[string]bool{}
+	filepath.WalkDir(mod, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() && p != mod && (d.Name() == ".git" || d.Name() == "testdata" || d.Name() == "vendor") {
+			return filepath.SkipDir
+		}
+		if strings.HasSuffix(p, "_test.go") && d.Type().IsRegular() {
+			b, _ := os.ReadFile(p)
+			for _, m := range reGoTestFunc.FindAllStringSubmatch(string(b), -1) {
+				names[m[1]] = true
+			}
+		}
+		return nil
+	})
+	return names
+}
+
+// goTestResults reads go test -json: the top-level tests that passed and
+// those that failed.
+func goTestResults(out string) (passed map[string]bool, failed []string) {
+	passed = map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		var ev struct{ Action, Test string }
+		if json.Unmarshal([]byte(line), &ev) != nil || ev.Test == "" || strings.Contains(ev.Test, "/") {
+			continue
+		}
+		switch ev.Action {
+		case "pass":
+			passed[ev.Test] = true
+		case "fail":
+			failed = append(failed, ev.Test)
+		}
+	}
+	sort.Strings(failed)
+	return
+}
+
+// goTestOutput returns the plain lines of go test -json output (build
+// errors are printed outside the test events).
+func goTestOutput(out string) string {
+	var b strings.Builder
+	for _, line := range strings.Split(out, "\n") {
+		var ev struct{ Action, Output, Test string }
+		if json.Unmarshal([]byte(line), &ev) == nil {
+			if ev.Test == "" && ev.Action == "output" {
+				b.WriteString(ev.Output)
+			}
+			continue
+		}
+		b.WriteString(line + "\n")
+	}
+	return b.String()
+}
+
+func missingTests(want, passed map[string]bool) []string {
+	var m []string
+	for n := range want {
+		if !passed[n] {
+			m = append(m, n)
+		}
+	}
+	sort.Strings(m)
+	if len(m) > 5 {
+		m = append(m[:5], fmt.Sprintf("and %d more", len(m)-5))
+	}
+	return m
+}
+
+// What a new test may not do: switch other tests off, end the run early,
+// change how the runner works, or load code another way.
+var testTricks = map[string]*regexp.Regexp{
+	"go":     regexp.MustCompile(`\bfunc\s+TestMain\b|\bfunc\s+init\s*\(|\btesting\.M\b|\bflag\.|\bos\.Exit\b|//go:build|// \+build|\.Skip(Now|f)?\(|testing\.Short|\bgo:linkname\b|\bunsafe\b`),
+	"python": regexp.MustCompile(`\bpytest_\w+|\bunittest\.(TestCase|TestLoader|TextTestRunner|main)\s*\.\s*\w+\s*=|\bskip|\bsys\.(modules|exit|meta_path|path)\b|\bimportlib\b|__import__|\bos\._exit\b|\bbuiltins\b|\bsetattr\s*\(\s*unittest|\bexec\s*\(|\beval\s*\(`),
+	"js":     regexp.MustCompile(`\.(skip|only|todo)\b|\bprocess\.(exit|exitCode|on)\b|\bmock\.module\b|\brequire\.cache\b|--test-only|\beval\s*\(|\bnew\s+Function\b`),
+	"java":   regexp.MustCompile(`\bSystem\.exit\b|@Disabled\b|@Ignore\b|\bRuntime\.getRuntime\b|\bassumeTrue\b`),
+}
+
+var reservedTestNames = map[string]bool{"conftest.py": true, "__init__.py": true, "sitecustomize.py": true, "usercustomize.py": true, "setup.py": true, "pytest.ini": true, "tox.ini": true}
+
+func newTestsHarmless(files map[string][]byte) error {
+	for _, p := range sortedKeys(files) {
+		if reservedTestNames[path.Base(p)] {
+			return fmt.Errorf("%s changes how tests are collected or run: not a new test", p)
+		}
+		lang := language(p)
+		if lang == "ts" {
+			lang = "js"
+		}
+		re := testTricks[lang]
+		if re == nil {
+			continue
+		}
+		if m := re.Find(files[p]); m != nil {
+			return fmt.Errorf("%s uses %q: a new test may not switch other tests off, end the run, or change how it works", p, m)
+		}
 	}
 	return nil
 }

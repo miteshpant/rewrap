@@ -178,15 +178,17 @@ class Hidden(unittest.TestCase):
         self.assertEqual(a.{{.Unwrap}}(s1), secret)
         self.assertNotEqual(s1, {{.Wrap}}(a.{{.Pub}}(), secret), "sealing must be randomized")
         try:
-            self.assertNotEqual(b.{{.Unwrap}}(s1), secret, "another key opened it")
+            got = b.{{.Unwrap}}(s1)
         except Exception:
-            pass
+            got = None
+        self.assertNotEqual(got, secret, "another key opened it")
         bad = bytearray(s1)
         bad[-1] ^= 1
         try:
-            self.assertNotEqual(a.{{.Unwrap}}(bytes(bad)), secret, "a changed byte went unnoticed")
+            got = a.{{.Unwrap}}(bytes(bad))
         except Exception:
-            pass
+            got = None
+        self.assertNotEqual(got, secret, "a changed byte went unnoticed")
         with self.assertRaises(Exception):
             {{.Wrap}}(b"not a public key", secret)
 
@@ -312,15 +314,17 @@ class Hidden(unittest.TestCase):
         k2, _ = {{.Wrap}}(a.{{.Pub}}())
         self.assertNotEqual(k1, k2, "two sessions got the same key")
         try:
-            self.assertNotEqual(b.{{.Unwrap}}(msg), k1, "another party derived the key")
+            got = b.{{.Unwrap}}(msg)
         except Exception:
-            pass
+            got = None
+        self.assertNotEqual(got, k1, "another party derived the key")
         bad = bytearray(msg)
         bad[-1] ^= 1
         try:
-            self.assertNotEqual(a.{{.Unwrap}}(bytes(bad)), k1, "a changed message gave the same key")
+            got = a.{{.Unwrap}}(bytes(bad))
         except Exception:
-            pass
+            got = None
+        self.assertNotEqual(got, k1, "a changed message gave the same key")
         with self.assertRaises(Exception):
             {{.Wrap}}(b"not a public key")
 

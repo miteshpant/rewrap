@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -96,19 +97,111 @@ func langTest(ctx context.Context, kind, taskDir, dir string) error {
 	if kind == "java_test" {
 		return javaTest(ctx, cp)
 	}
-	argv := []string{pythonBin(), "-m", "unittest", "discover", "-q"}
+	lang := map[string]string{"py_test": "python", "node_test": "js"}[kind]
+	want := testNames(lang, filepath.Join(taskDir, "hidden"), filepath.Join(taskDir, "repo"))
+	argv := []string{pythonBin(), "-m", "unittest", "discover", "-v"}
 	if kind == "node_test" {
-		argv = []string{nodeBin(), "--test"}
+		argv = []string{nodeBin(), "--test", "--test-reporter=tap"}
 	}
 	c, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(c, argv[0], argv[1:]...)
 	cmd.Dir = cp
 	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		return fmt.Errorf("%s: %s", strings.Join(argv[:2], " "), firstLines(string(out), 8))
 	}
+	return allPassed(lang, want, string(out))
+}
+
+var (
+	reGoTest = regexp.MustCompile(`(?m)^func (Test\w*)\(`)
+	rePyTest = regexp.MustCompile(`(?m)^\s*def (test\w*)\s*\(`)
+	reJSTest = regexp.MustCompile(`\b(?:test|it)\s*\(\s*['"]([^'"\n]+)['"]`)
+)
+
+// testNames lists the tests the hidden folder and the original repository
+// define: each must be seen passing, so a new file cannot switch them off.
+func testNames(lang string, dirs ...string) []string {
+	seen := map[string]bool{}
+	var names []string
+	for _, d := range dirs {
+		filepath.WalkDir(d, func(p string, e os.DirEntry, err error) error {
+			if err != nil || e.IsDir() {
+				return nil
+			}
+			base := strings.TrimSuffix(filepath.Base(p), ".hidden") // hidden tests are stored as name.hidden
+			var re *regexp.Regexp
+			switch {
+			case lang == "go" && strings.HasSuffix(base, "_test.go"):
+				re = reGoTest
+			case lang == "python" && strings.HasPrefix(base, "test") && strings.HasSuffix(base, ".py"):
+				re = rePyTest
+			case lang == "js" && (strings.Contains(base, ".test.") || strings.HasPrefix(base, "test")) && strings.HasSuffix(base, "js"):
+				re = reJSTest
+			default:
+				return nil
+			}
+			b, _ := os.ReadFile(p)
+			for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+				if !seen[m[1]] {
+					seen[m[1]] = true
+					names = append(names, m[1])
+				}
+			}
+			return nil
+		})
+	}
+	return names
+}
+
+// allPassed: every wanted test is reported as passing in the output.
+func allPassed(lang string, want []string, out string) error {
+	passed := map[string]bool{}
+	switch lang {
+	case "go":
+		for _, line := range strings.Split(out, "\n") {
+			var ev struct{ Action, Test string }
+			if json.Unmarshal([]byte(line), &ev) == nil && ev.Action == "pass" && ev.Test != "" {
+				passed[ev.Test] = true
+			}
+		}
+	case "python":
+		for _, m := range regexp.MustCompile(`(?m)^(test\w*) \(.*\) \.\.\. ok\s*$`).FindAllStringSubmatch(out, -1) {
+			passed[m[1]] = true
+		}
+	case "js":
+		for _, m := range regexp.MustCompile(`(?m)^\s*ok \d+ - (.+?)\s*$`).FindAllStringSubmatch(out, -1) {
+			passed[m[1]] = true
+		}
+	}
+	var missing []string
+	for _, n := range want {
+		if !passed[n] {
+			missing = append(missing, n)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("tests that did not run and pass: %s", strings.Join(missing, ", "))
+	}
 	return nil
+}
+
+// goPlain returns the text of go test -json output, for error messages.
+func goPlain(out string) string {
+	var b strings.Builder
+	for _, line := range strings.Split(out, "\n") {
+		var ev struct{ Action, Output string }
+		if json.Unmarshal([]byte(line), &ev) == nil {
+			if ev.Action == "output" {
+				b.WriteString(ev.Output)
+			}
+			continue
+		}
+		b.WriteString(line + "\n")
+	}
+	return b.String()
 }
 
 var (

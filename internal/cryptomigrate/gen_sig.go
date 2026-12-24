@@ -129,9 +129,10 @@ class Hidden(unittest.TestCase):
         self.assertFalse({{.Verify}}(a.{{.Pub}}(), msg, sig[:-1]), "a truncated signature was accepted")
         self.assertGreater(len(sig), 1000, "no post-quantum signature in it")
         try:
-            self.assertFalse({{.Verify}}(b"not a key", msg, sig))
+            ok = {{.Verify}}(b"not a key", msg, sig)
         except Exception:
-            pass
+            ok = False
+        self.assertFalse(ok, "a bad key verified it")
 
 
 if __name__ == "__main__":
