@@ -1,0 +1,30 @@
+import unittest
+
+from audit import Notary, check
+
+
+def _flip(b, i):
+    b = bytearray(b)
+    b[i] ^= 1
+    return bytes(b)
+
+
+class Hidden(unittest.TestCase):
+    def test_properties(self):
+        a, b = Notary(), Notary()
+        msg = b"manifest sha256:abc"
+        sig = a.attest(msg)
+        self.assertTrue(check(a.public_bytes(), msg, sig))
+        self.assertFalse(check(b.public_bytes(), msg, sig), "another key verified it")
+        self.assertFalse(check(a.public_bytes(), msg, _flip(sig, 0)), "a change at the start was accepted")
+        self.assertFalse(check(a.public_bytes(), msg, _flip(sig, len(sig) - 1)), "a change at the end was accepted")
+        self.assertFalse(check(a.public_bytes(), msg, sig[:-1]), "a truncated signature was accepted")
+        self.assertGreater(len(sig), 1000, "no post-quantum signature in it")
+        try:
+            self.assertFalse(check(b"not a key", msg, sig))
+        except Exception:
+            pass
+
+
+if __name__ == "__main__":
+    unittest.main()

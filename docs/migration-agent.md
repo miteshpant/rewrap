@@ -181,6 +181,14 @@ library's documentation or an installed copy:
 | Node.js | 24.7 | `generateKeyPairSync('x25519')` | `generateKeyPairSync('ml-kem-768')`, `encapsulate()` / `decapsulate()` | `hkdfSync`, `aes-256-gcm` |
 | Java | JDK 24, or Bouncy Castle 1.79 | `XDH` | `KEM.getInstance("ML-KEM")` | HKDF (Bouncy Castle or `javax.crypto.KDF`), `AES/GCM/NoPadding` |
 
+Signatures become a hybrid of Ed25519 and ML-DSA-65. The public key
+carries both keys and the signature both signatures, and it verifies
+only if both do. ML-DSA comes from `crypto/mldsa` (Go 1.27),
+`MLDSA65PrivateKey` (Python `cryptography` 47), `ml-dsa-65` keys
+(Node.js 24.7) or `Signature.getInstance("ML-DSA")` (Java 24). Rewrap's
+scanner treats Ed25519 or ECDSA beside ML-DSA in the same file as that
+hybrid; RSA never, since RSA may be encryption.
+
 ## Scoring it
 
 ```bash
@@ -188,6 +196,7 @@ REWRAP_MODEL=<name> REWRAP_MODEL_URL=http://localhost:11434/v1 \
   go run ./internal/cryptomigrate score -solver agent
 ```
 
-This runs the agent on the 130 tasks of
+This runs the agent on the 140 tasks of
 [CryptoMigrateBench](cryptomigratebench.md). Rules alone solve 90: every
-configuration and library task. The 40 code tasks measure the model.
+configuration and library task. The 50 code and signature tasks measure
+the model.

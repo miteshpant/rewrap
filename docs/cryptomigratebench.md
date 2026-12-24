@@ -6,21 +6,22 @@ in a small repository and comes with checks that prove a fix. The checks
 test the result, not how close it is to a reference answer, so a
 different correct fix also passes.
 
-Version 0 has 130 tasks in `bench/cryptomigrate/`:
+Version 0 has 140 tasks in `bench/cryptomigrate/`:
 
 | Type | Tasks | What has to change |
 |---|---|---|
 | config | 50 | TLS key exchange settings in nginx, Apache, HAProxy, Envoy, Caddy, ingress-nginx, OpenSSH (server and client), and Go `tls.Config` `CurvePreferences` |
 | library | 40 | `go.mod` below Go 1.24; Bouncy Castle below 1.79 in Maven (versions and properties) and Gradle (Groovy, Kotlin, version catalogs); Python `cryptography` below 47 in requirements, constraints, `pyproject.toml` (PEP 621 and Poetry) and `Pipfile`; Node.js versions without OpenSSL 3.5 in `package.json`, `.nvmrc` and `.node-version` |
 | code | 40 | Go (25), Python (10) and Node.js (5) code that seals secrets with RSA or derives session keys with ECDH, moved to a hybrid of X25519 and ML-KEM-768 |
+| signature | 10 | Python (4), Node.js (3) and Go (3) code that signs with Ed25519 or ECDSA, moved to a hybrid of Ed25519 and ML-DSA-65; the hidden tests change each half of a signature and require both to be refused |
 
 ## Scores
 
-| Solver | config | library | code | all |
-|---|---|---|---|---|
-| none (no change) | 0% | 0% | 0% | 0% |
-| Rewrap rules (`pkg/fix`) | 100% | 100% | 0% | 69% |
-| Reference solutions | 100% | 100% | 100% | 100% |
+| Solver | config | library | code | signature | all |
+|---|---|---|---|---|---|
+| none (no change) | 0% | 0% | 0% | 0% | 0% |
+| Rewrap rules (`pkg/fix`) | 100% | 100% | 0% | 0% | 64% |
+| Reference solutions | 100% | 100% | 100% | 100% | 100% |
 
 The rules make the same small change a person would. For example, they
 put `X25519MLKEM768` first and keep the existing curves as the fallback
@@ -45,7 +46,9 @@ A fix passes when all of its task's checks pass:
   set on a `-jdk15on` artifact, which stops at 1.70.
 - **py_test** and **node_test:** the repository's tests and the hidden
   ones pass. These need Python with `cryptography` 47 or later and
-  Node.js 24.7 or later (`REWRAP_PYTHON`, `REWRAP_NODE`); without them a
+  Node.js 24.7 or later (`REWRAP_PYTHON`, `REWRAP_NODE`), and the Go
+  signature tasks need Go 1.27 or later (`crypto/mldsa`) as the `go`
+  command; without them a
   task cannot be solved here, and the benchmark's own test reports the
   task as skipped.
 - **no_new_deps:** Python imports only the standard library and
@@ -107,9 +110,8 @@ and the generator differ.
 
 ## Limits
 
-- Code tasks cover Go, Python and Node.js. Java code tasks (JDK 24 or
-  Bouncy Castle at run time), signatures, data migration runbooks and PKI
-  plans come next.
+- Code and signature tasks cover Go, Python and Node.js. Java code tasks
+  need JDK 24 or Bouncy Castle at run time and are not in version 0.
 - The tasks are small repositories made for the benchmark, not real
   projects. Scores on real code will be lower.
 - Go tasks need Go 1.24 or later. The checks build and test offline

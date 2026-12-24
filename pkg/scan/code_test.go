@@ -165,3 +165,40 @@ func TestHybridOtherLanguages(t *testing.T) {
 		}
 	}
 }
+
+// Ed25519 or ECDSA beside ML-DSA is a hybrid signature; RSA never is.
+func TestHybridSignatures(t *testing.T) {
+	goSrc := "package x\n\nimport (\n\t\"crypto/ed25519\"\n\t\"crypto/mldsa\"\n\t\"crypto/rand\"\n)\n\nfunc k() {\n\ted25519.GenerateKey(rand.Reader)\n\tmldsa.GenerateKey(mldsa.MLDSA65())\n}\n"
+	pySrc := "from cryptography.hazmat.primitives.asymmetric import ec\nfrom cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey\n\ndef keys():\n    return ec.generate_private_key(ec.SECP256R1()), MLDSA65PrivateKey.generate()\n"
+	jsSrc := "const c = require('node:crypto');\nconst a = c.generateKeyPairSync('ed25519');\nconst b = c.generateKeyPairSync('ml-dsa-65');\n"
+	for name, src := range map[string]string{"s.go": goSrc, "s.py": pySrc, "s.js": jsSrc} {
+		if f := Detect(name, []byte(src), Options{}); f == nil || f.QuantumVulnerable {
+			t.Errorf("%s hybrid: %+v", name, f)
+		}
+	}
+	alone := strings.Replace(goSrc, "\tmldsa.GenerateKey(mldsa.MLDSA65())\n", "", 1)
+	if f := Detect("s.go", []byte(alone), Options{}); f == nil || !f.QuantumVulnerable {
+		t.Errorf("Ed25519 alone: %+v", f)
+	}
+	rsa := "package x\n\nimport (\n\t\"crypto/mldsa\"\n\t\"crypto/rand\"\n\t\"crypto/rsa\"\n)\n\nfunc k() {\n\trsa.GenerateKey(rand.Reader, 2048)\n\tmldsa.GenerateKey(mldsa.MLDSA65())\n}\n"
+	if f := Detect("s.go", []byte(rsa), Options{}); f == nil || !f.QuantumVulnerable {
+		t.Errorf("RSA beside ML-DSA: %+v", f)
+	}
+}
+
+// crypto.sign(null, …) takes its algorithm from the key: the file's own
+// keys decide; an imported key may be classical.
+func TestNodeSignNull(t *testing.T) {
+	own := "const c = require('node:crypto');\nconst e = c.generateKeyPairSync('ed25519');\nconst m = c.generateKeyPairSync('ml-dsa-65');\nconst s = Buffer.concat([c.sign(null, d, e.privateKey), c.sign(null, d, m.privateKey)]);\n"
+	if f := Detect("s.js", []byte(own), Options{}); f == nil || f.QuantumVulnerable {
+		t.Errorf("own hybrid keys: %+v", f)
+	}
+	imported := "const c = require('node:crypto');\nconst k = c.createPrivateKey(pem);\nconst s = c.sign(null, d, k);\n"
+	if f := Detect("s.js", []byte(imported), Options{}); f == nil || !f.QuantumVulnerable {
+		t.Errorf("an imported key: %+v", f)
+	}
+	digest := "const c = require('node:crypto');\nconst m = c.generateKeyPairSync('ml-dsa-65');\nconst s = c.sign('sha256', d, k);\n"
+	if f := Detect("s.js", []byte(digest), Options{}); f == nil || !f.QuantumVulnerable {
+		t.Errorf("a digest name means RSA, ECDSA or DSA: %+v", f)
+	}
+}

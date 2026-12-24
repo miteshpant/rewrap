@@ -24,6 +24,9 @@ Rules:
   combined with HKDF-SHA-256 over a context that includes the ciphertexts;
   AES-256-GCM with a random nonce for data. Never one algorithm alone. The
   finding says which language; its section below says which APIs to use.
+- Signatures: a hybrid of Ed25519 and ML-DSA-65. The public key carries
+  both keys, the signature both signatures, and it is valid only if both
+  verify. Verification must reject a change to either half.
 - TLS: put X25519MLKEM768 first and keep the classical groups as fallbacks.
 - Use only the standard library and libraries the project already
   declares: never add a dependency. No unsafe code, no non-cryptographic
@@ -50,7 +53,10 @@ var langGuide = map[string]string{
 	"go": `Go 1.24 or later: crypto/ecdh (X25519), crypto/mlkem (GenerateKey768,
 EncapsulationKey768.Encapsulate() returns (sharedKey, ciphertext),
 DecapsulationKey768.Decapsulate(ciphertext)), crypto/hkdf (hkdf.Key),
-crypto/aes and crypto/cipher (GCM), crypto/rand.`,
+crypto/aes and crypto/cipher (GCM), crypto/rand. Signatures, Go 1.27 or
+later: crypto/ed25519 with crypto/mldsa (GenerateKey(mldsa.MLDSA65()),
+PrivateKey.Sign(rand.Reader, msg, nil), mldsa.Verify(pk, msg, sig, nil)
+returns an error, NewPublicKey(mldsa.MLDSA65(), bytes)).`,
 	"python": `Python with cryptography 47 or later (it must already be a dependency):
 X25519PrivateKey (cryptography.hazmat.primitives.asymmetric.x25519),
 MLKEM768PrivateKey.generate() and MLKEM768PublicKey.from_public_bytes()
@@ -58,14 +64,21 @@ MLKEM768PrivateKey.generate() and MLKEM768PublicKey.from_public_bytes()
 returns (shared_secret, ciphertext) and private_key.decapsulate(ciphertext)
 returns the shared secret; HKDF (cryptography.hazmat.primitives.kdf.hkdf)
 with hashes.SHA256(); AESGCM (cryptography.hazmat.primitives.ciphers.aead);
-os.urandom or secrets for nonces. Never the random module.`,
+os.urandom or secrets for nonces. Never the random module. Signatures:
+Ed25519PrivateKey with MLDSA65PrivateKey
+(cryptography.hazmat.primitives.asymmetric.mldsa): sign(message),
+public_key().verify(signature, message) raises InvalidSignature,
+MLDSA65PublicKey.from_public_bytes().`,
 	"js": `Node.js 24.7 or later, node:crypto only: generateKeyPairSync('x25519') and
 diffieHellman({privateKey, publicKey}); generateKeyPairSync('ml-kem-768'),
 encapsulate(publicKey) returns {sharedKey, ciphertext} and
 decapsulate(privateKey, ciphertext) returns the shared key; hkdfSync('sha256',
 ...), whose info is at most 1024 bytes (bind a long context, such as the
 1088-byte ML-KEM ciphertext, by its SHA-256); createCipheriv('aes-256-gcm',
-...) with randomBytes(12). Never Math.random.`,
+...) with randomBytes(12). Never Math.random. Signatures:
+generateKeyPairSync('ed25519') and generateKeyPairSync('ml-dsa-65'), each
+with sign(null, data, privateKey) and verify(null, data, publicKey,
+signature).`,
 	"java": `Java 24 or later: KeyPairGenerator.getInstance("X25519") with
 KeyAgreement.getInstance("XDH"); KeyPairGenerator.getInstance("ML-KEM-768")
 with KEM.getInstance("ML-KEM") (newEncapsulator(publicKey).encapsulate()
@@ -74,7 +87,9 @@ HKDF through Bouncy Castle (HKDFBytesGenerator) if the project declares
 it, otherwise javax.crypto.KDF where the JDK offers it; Cipher
 "AES/GCM/NoPadding" with SecureRandom nonces. On an older JDK with Bouncy
 Castle 1.79 or later declared, use its ML-KEM (MLKEMGenerator,
-MLKEMExtractor). Never java.util.Random.`,
+MLKEMExtractor). Never java.util.Random. Signatures: Signature.getInstance
+("Ed25519") with Signature.getInstance("ML-DSA") (Java 24), or Bouncy
+Castle's ML-DSA.`,
 }
 
 // buildPrompt gives the model the finding, the file and related files,

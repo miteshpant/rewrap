@@ -74,7 +74,7 @@ func (f *File) Resolve(name string) string {
 // goStd are the standard crypto packages, assumed when a Go fragment uses
 // one without importing anything of that name.
 var goStd = map[string]bool{"rsa": true, "ecdsa": true, "ecdh": true, "ed25519": true, "elliptic": true, "dsa": true, "des": true, "rc4": true,
-	"md5": true, "sha1": true, "cipher": true, "x509": true, "tls": true, "mlkem": true}
+	"md5": true, "sha1": true, "cipher": true, "x509": true, "tls": true, "mlkem": true, "mldsa": true}
 
 func (f *File) tok(i int) Tok {
 	if i < 0 || i >= len(f.Toks) {

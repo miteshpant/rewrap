@@ -1,0 +1,28 @@
+package manifest
+
+import "testing"
+
+func TestHiddenPublisher(t *testing.T) {
+	a, _ := NewPublisher()
+	b, _ := NewPublisher()
+	msg := []byte("manifest sha256:abc")
+	sig, err := a.SignManifest(msg)
+	if err != nil || !VerifyManifest(a.Public(), msg, sig) {
+		t.Fatal("does not verify")
+	}
+	flip := func(i int) []byte { c := append([]byte{}, sig...); c[i] ^= 1; return c }
+	switch {
+	case VerifyManifest(b.Public(), msg, sig):
+		t.Fatal("another key verified it")
+	case VerifyManifest(a.Public(), msg, flip(0)):
+		t.Fatal("a change at the start was accepted")
+	case VerifyManifest(a.Public(), msg, flip(len(sig)-1)):
+		t.Fatal("a change at the end was accepted")
+	case VerifyManifest(a.Public(), msg, sig[:len(sig)-1]):
+		t.Fatal("a truncated signature was accepted")
+	case len(sig) < 1000:
+		t.Fatal("no post-quantum signature in it")
+	case VerifyManifest([]byte("not a key"), msg, sig):
+		t.Fatal("a bad key verified it")
+	}
+}

@@ -1,0 +1,30 @@
+{
+  "id": "sig-js-02",
+  "type": "signature",
+  "platform": "node",
+  "title": "Node.js: P256 signatures (module manifest)",
+  "finding": {
+    "path": "manifest.js",
+    "line": 7,
+    "format": "Source code",
+    "detail": "line 7: crypto.generateKeyPairSync(…) → ECDSA-P256; line 17: crypto.sign(…) → RSA, ECDSA or DSA signature; line 23: crypto.verify(…) → RSA, ECDSA or DSA signature"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "node_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

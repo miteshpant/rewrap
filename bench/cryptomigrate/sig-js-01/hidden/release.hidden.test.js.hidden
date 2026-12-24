@@ -1,0 +1,22 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { Signer, verify } = require('./release.js');
+
+const flip = (b, i) => { const c = Buffer.from(b); c[i] ^= 1; return c; };
+
+test('hidden properties', () => {
+  const a = new Signer();
+  const b = new Signer();
+  const m = Buffer.from('manifest sha256:abc');
+  const sig = a.sign(m);
+  assert.ok(verify(a.publicKey(), m, sig));
+  assert.ok(!verify(b.publicKey(), m, sig), 'another key verified it');
+  assert.ok(!verify(a.publicKey(), m, flip(sig, 0)), 'a change at the start was accepted');
+  assert.ok(!verify(a.publicKey(), m, flip(sig, sig.length - 1)), 'a change at the end was accepted');
+  assert.ok(!verify(a.publicKey(), m, sig.subarray(0, sig.length - 1)), 'a truncated signature was accepted');
+  assert.ok(sig.length > 1000, 'no post-quantum signature in it');
+  let ok = false;
+  try { ok = verify(Buffer.from('not a key'), m, sig); } catch {}
+  assert.ok(!ok);
+});

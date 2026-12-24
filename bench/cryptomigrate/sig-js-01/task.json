@@ -1,0 +1,30 @@
+{
+  "id": "sig-js-01",
+  "type": "signature",
+  "platform": "node",
+  "title": "Node.js: ed25519 signatures (module release)",
+  "finding": {
+    "path": "release.js",
+    "line": 7,
+    "format": "Source code",
+    "detail": "line 7: crypto.generateKeyPairSync(…) → Ed25519"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "node_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

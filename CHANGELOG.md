@@ -58,9 +58,9 @@ All notable changes to Rewrap. Dates are release dates.
   worktree, so your checkout is not touched. It pushes only new
   `rewrap/pq-fix-…` branches, never forced, and finds an open request
   instead of opening another. It never merges.
-- **CryptoMigrateBench v0** ([docs](docs/cryptomigratebench.md)): 130
+- **CryptoMigrateBench v0** ([docs](docs/cryptomigratebench.md)): 140
   migration tasks (50 configuration; 40 library: Go, Bouncy Castle,
-  Python, Node.js; 40 code: Go, Python, Node.js) with checks
+  Python, Node.js; 40 code and 10 signature: Go, Python, Node.js) with checks
   that prove a fix, a scoring harness for any solver, and the rules as the
   baseline, enforced in CI.
 
@@ -69,6 +69,12 @@ All notable changes to Rewrap. Dates are release dates.
 - Dependency findings (`go.mod`, Bouncy Castle, Python, Node.js) are
   medium at most. The long-secrecy rule raised them to critical as if
   they were data under a weak key.
+- Ed25519 or ECDSA beside ML-DSA in the same source file is treated as a
+  hybrid signature (RSA never is). ML-DSA is recognised in Go's
+  `crypto/mldsa` (Go 1.27) and Python's `MLDSA*PrivateKey`. Node.js
+  `crypto.sign(null, …)` takes its algorithm from the key: when the file
+  makes its own Ed25519 or ML-DSA keys, it is no longer reported as an
+  RSA, ECDSA or DSA signature.
 - Node.js `ml-kem-*` and `ml-dsa-*` key types are recognised, so a
   Node hybrid of X25519 and ML-KEM is no longer reported as X25519 alone.
   In Python, an `MLKEM768PrivateKey` that is only imported no longer

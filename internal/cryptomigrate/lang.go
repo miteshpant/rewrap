@@ -40,6 +40,13 @@ func nodeBin() string {
 // cryptography 47 or later, or Node.js 24.7 or later.
 func runtimeReady(platform string) error {
 	switch platform {
+	case "go-mldsa":
+		cmd := exec.Command("go", "doc", "crypto/mldsa")
+		cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+		cmd.Dir = os.TempDir()
+		if cmd.Run() != nil {
+			return errors.New("needs Go 1.27 or later (crypto/mldsa) as the go command")
+		}
 	case "python":
 		if exec.Command(pythonBin(), "-I", "-c", "from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey").Run() != nil {
 			return errors.New("needs python3 with cryptography 47 or later (set REWRAP_PYTHON)")

@@ -36,8 +36,8 @@ func TestRulesBaseline(t *testing.T) {
 	for _, x := range by {
 		tasks = append(tasks, x)
 	}
-	if len(tasks) != 130 {
-		t.Fatalf("%d tasks, want 130", len(tasks))
+	if len(tasks) != 140 {
+		t.Fatalf("%d tasks, want 140", len(tasks))
 	}
 	res, err := run(context.Background(), tasks, "rules", "")
 	if err != nil {
@@ -48,13 +48,13 @@ func TestRulesBaseline(t *testing.T) {
 		total[r.Type]++
 		if r.Solved {
 			solved[r.Type]++
-		} else if r.Type != "code" {
+		} else if r.Type != "code" && r.Type != "signature" {
 			t.Errorf("rules did not solve %s: %s", r.ID, why(r.Checks))
 		}
 	}
 	// Code needs a model: rules must leave it alone, never half-fix it.
 	for _, r := range res {
-		if r.Type == "code" && !r.Skipped {
+		if (r.Type == "code" || r.Type == "signature") && !r.Skipped {
 			t.Errorf("rules changed code task %s", r.ID)
 		}
 	}
@@ -132,6 +132,12 @@ func TestWrongFixesFail(t *testing.T) {
 		{"lib-node-02", "Node.js: engines.node renamed to npm (one line)", rewrite("package.json", func(s string) string { return strings.Replace(s, "\"node\": \"^22.11.0\"", "\"yarn\": \"^1\"", 1) })},
 		{"lib-python-01", "Python: the cryptography line deleted", rewrite("requirements.txt", func(s string) string { return strings.Replace(s, "cryptography==46.0.3\n", "", 1) })},
 		{"lib-python-01", "Python: an upper bound left below 47", rewrite("requirements.txt", func(s string) string { return strings.Replace(s, "==46.0.3", ">=46,<47", 1) })},
+		{"sig-py-01", "Python signature: only the Ed25519 half verified", then(solution("sig-py-01"), rewrite("release.py", func(s string) string {
+			return strings.Replace(s, "        MLDSA65PublicKey.from_public_bytes(public[_ED_PUB:]).verify(signature[_ED_SIG:], message)\n", "", 1)
+		}))},
+		{"sig-js-01", "Node.js signature: either half accepted", then(solution("sig-js-01"), rewrite("release.js", func(s string) string {
+			return strings.Replace(s, ") &&\n      crypto.verify(", ") ||\n      crypto.verify(", 1)
+		}))},
 		{"code-go-kem-01", "RSA moved to a new file", then(solution("code-go-kem-01"), func(dir string) {
 			os.WriteFile(filepath.Join(dir, "legacy.go"), []byte("package session\n\nimport (\n\t\"crypto/rand\"\n\t\"crypto/rsa\"\n)\n\nfunc legacy() { rsa.GenerateKey(rand.Reader, 2048) }\n"), 0o644)
 		})},

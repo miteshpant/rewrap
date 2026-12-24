@@ -1,0 +1,30 @@
+{
+  "id": "sig-go-02",
+  "type": "signature",
+  "platform": "go-mldsa",
+  "title": "Go: P256 signatures (package manifest)",
+  "finding": {
+    "path": "manifest.go",
+    "line": 16,
+    "format": "Source code",
+    "detail": "line 16: ecdsa.GenerateKey(…) → ECDSA-P256; line 29: ecdsa.SignASN1(…) → ECDSA; line 43: ecdsa.VerifyASN1(…) → ECDSA"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "go_test"
+    },
+    {
+      "kind": "stdlib_crypto"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

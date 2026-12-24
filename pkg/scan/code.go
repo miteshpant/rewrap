@@ -229,10 +229,11 @@ func detectCode(name string, data []byte, o Options) *Finding {
 	// its classical half is not a quantum exposure. Decided per file, so a
 	// file using the two for unrelated things is under-reported (a limit,
 	// docs/scanning.md). RSA and signatures are judged as before.
-	hybrid := false
+	hybrid, hybridSig := false, false
 	for _, h := range hits {
 		for _, n := range h.names {
 			hybrid = hybrid || strings.HasPrefix(n, "ML-KEM")
+			hybridSig = hybridSig || strings.HasPrefix(n, "ML-DSA")
 		}
 	}
 	seen := map[string]bool{}
@@ -245,6 +246,13 @@ func detectCode(name string, data []byte, o Options) *Finding {
 			seen[n] = true
 			if hybrid && classicalKeyAgreement[n] {
 				f.addInfo(algo.Info{Name: n + " (hybrid with ML-KEM)", Kind: algo.Asymmetric, Risk: algo.RiskNone})
+				f.label("hybrid", "yes")
+				continue
+			}
+			// Ed25519 or ECDSA beside ML-DSA: a hybrid signature, which holds
+			// while either does. RSA is never exempt: it may be encryption.
+			if hybridSig && (strings.HasPrefix(n, "Ed25519") || strings.HasPrefix(n, "Ed448") || strings.HasPrefix(n, "ECDSA")) {
+				f.addInfo(algo.Info{Name: n + " (hybrid with ML-DSA)", Kind: algo.Signature, Risk: algo.RiskNone})
 				f.label("hybrid", "yes")
 				continue
 			}

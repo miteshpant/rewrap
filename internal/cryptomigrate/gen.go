@@ -897,6 +897,7 @@ func codeSpec(id, title, pkg string, v codeVars, src, sol, visible, hidden strin
 // generate writes every task under dir (replacing what is there).
 func generate(dir string) (int, error) {
 	all := append(append(append(append(append(configTasks(), libraryTasks()...), pyNodeLibraryTasks()...), codeTasks()...), pyCodeTasks()...), jsCodeTasks()...)
+	all = append(all, sigTasks()...)
 	if err := os.RemoveAll(dir); err != nil {
 		return 0, err
 	}

@@ -84,7 +84,7 @@ func goCryptoPkg(p string) string {
 	for _, pre := range []string{"crypto/internal/fips140/", "crypto/internal/", "golang.org/x/crypto/"} {
 		if rest, ok := strings.CutPrefix(p, pre); ok {
 			switch rest {
-			case "rsa", "ecdsa", "ecdh", "ed25519", "mlkem", "dsa":
+			case "rsa", "ecdsa", "ecdh", "ed25519", "mlkem", "mldsa", "dsa":
 				return "crypto/" + rest
 			}
 		}
@@ -199,6 +199,11 @@ func (f *File) goHits() []Hit {
 			switch fn {
 			case "NewCBCEncrypter", "NewCBCDecrypter":
 				out = append(out, hit(c, "AES-CBC"))
+			}
+		case "crypto/mldsa": // Go 1.27 and later
+			switch fn {
+			case "MLDSA44", "MLDSA65", "MLDSA87":
+				out = append(out, hit(c, "ML-DSA-"+fn[5:]))
 			}
 		case "crypto/mlkem":
 			switch {
@@ -329,8 +334,8 @@ func (f *File) pyHits() []Hit {
 	}
 	for i, t := range f.Toks {
 		// Used (MLKEM768PrivateKey.generate()), not only imported.
-		if t.Kind == Ident && (t.Text == "MLKEM768PrivateKey" || t.Text == "MLKEM1024PrivateKey") && i+1 < len(f.Toks) && f.Toks[i+1].Text == "." {
-			out = append(out, Hit{Line: t.Line, Names: []string{map[string]string{"MLKEM768PrivateKey": "ML-KEM-768", "MLKEM1024PrivateKey": "ML-KEM-1024"}[t.Text]}, Match: t.Text})
+		if n, ok := pyPQ[t.Text]; ok && t.Kind == Ident && i+1 < len(f.Toks) && f.Toks[i+1].Text == "." {
+			out = append(out, Hit{Line: t.Line, Names: []string{n}, Match: t.Text})
 		}
 	}
 	return out
@@ -687,7 +692,13 @@ func (f *File) jsHits() []Hit {
 			}
 			out = append(out, hit(c, name))
 		case (n == "crypto.sign" || n == "crypto.verify") && len(c.Args) >= 3:
-			out = append(out, hit(c, GenericSignature))
+			// With a digest name it can only be RSA, ECDSA or DSA. With
+			// null the key decides (Ed25519, ML-DSA, or a classical one).
+			if a := c.Arg(0, ""); len(a) == 1 && (a[0].Text == "null" || a[0].Text == "undefined") {
+				out = append(out, hit(c, keyDecides))
+			} else {
+				out = append(out, hit(c, GenericSignature))
+			}
 		case (fn == "createDiffieHellman" || fn == "getDiffieHellman") && crypto(n):
 			out = append(out, hit(c, "Diffie-Hellman"))
 		}
@@ -731,5 +742,33 @@ func (f *File) jsHits() []Hit {
 		}
 	}
 	_ = used
-	return out
+	// crypto.sign(null, …): when the file makes its own keys, those keys
+	// name the algorithm and are reported; otherwise the signature is
+	// reported as possibly classical.
+	ownKeys := false
+	for _, h := range out {
+		for _, nm := range h.Names {
+			for _, v := range jsKeyTypes {
+				ownKeys = ownKeys || nm == v
+			}
+		}
+	}
+	kept := out[:0]
+	for _, h := range out {
+		if len(h.Names) == 1 && h.Names[0] == keyDecides {
+			if ownKeys {
+				continue
+			}
+			h.Names = []string{GenericSignature}
+		}
+		kept = append(kept, h)
+	}
+	return kept
 }
+
+// keyDecides marks crypto.sign(null, …) until the file's keys are known.
+const keyDecides = "\x00signature by key type"
+
+// pyPQ are cryptography's post-quantum key classes (47 and later).
+var pyPQ = map[string]string{"MLKEM768PrivateKey": "ML-KEM-768", "MLKEM1024PrivateKey": "ML-KEM-1024",
+	"MLDSA44PrivateKey": "ML-DSA-44", "MLDSA65PrivateKey": "ML-DSA-65", "MLDSA87PrivateKey": "ML-DSA-87"}
