@@ -78,6 +78,8 @@ go run ./internal/cryptomigrate score -solver rules   # the rules baseline
 go run ./internal/cryptomigrate score -solver-cmd 'my-fixer --task {task} {repo}' -o results.json
 ```
 
+`-solver agent` runs Rewrap's [migration agent](migration-agent.md): rules,
+then the model in `REWRAP_MODEL` at `REWRAP_MODEL_URL`.
 `-solver-cmd` runs any program on a copy of each task's `repo/`.
 `{task}` is the task's `task.json`, which holds the finding (file, line,
 detail). The program changes files in place. `-min config=0.8,library=0.5`

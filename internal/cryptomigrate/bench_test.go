@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/miteshpant/rewrap/pkg/migrateagent"
 )
 
 func genTasks(t *testing.T) (string, map[string]*Task) {
@@ -156,6 +158,47 @@ func TestReferenceSolutions(t *testing.T) {
 			if ok := passed(x.Verify(ctx, dir)); ok != (side == "solution") {
 				t.Errorf("%s: %s passed=%v", id, side, ok)
 			}
+		}
+	}
+}
+
+// oracle answers every task with its reference solution: it proves the
+// agent's loop, prompt parsing and verification carry a correct fix
+// through to the benchmark's checks for all three task types.
+type oracle struct{ by map[string]*Task }
+
+func (o oracle) Name() string { return "oracle" }
+func (o oracle) Complete(_ context.Context, _ string, msgs []migrateagent.Message) (string, error) {
+	first := msgs[0].Content
+	for _, t := range o.by {
+		if t.Type != "code" || !strings.Contains(first, "in "+t.Finding.Path) {
+			continue
+		}
+		repo, _ := os.ReadFile(filepath.Join(t.dir, "repo", t.Finding.Path))
+		if !strings.Contains(first, string(repo[:200])) {
+			continue
+		}
+		sol, _ := os.ReadFile(filepath.Join(t.dir, "solution", t.Finding.Path))
+		return "Hybrid X25519 + ML-KEM-768.\n\n```go\n" + string(sol) + "```\n", nil
+	}
+	return "no idea", nil
+}
+
+func TestAgentSolver(t *testing.T) {
+	_, by := genTasks(t)
+	var tasks []*Task
+	for _, id := range []string{"cfg-nginx-01", "lib-maven-07", "code-go-wrap-03", "code-go-kem-02"} {
+		tasks = append(tasks, by[id])
+	}
+	agentModel = oracle{by}
+	defer func() { agentModel = nil }()
+	res, err := run(context.Background(), tasks, "agent", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range res {
+		if !r.Solved {
+			t.Errorf("%s: %s", r.ID, why(r.Checks))
 		}
 	}
 }

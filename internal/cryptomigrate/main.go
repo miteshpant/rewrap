@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/fix"
+	"github.com/miteshpant/rewrap/pkg/migrateagent"
 	"github.com/miteshpant/rewrap/pkg/scan"
 )
 
@@ -112,6 +113,24 @@ type Result struct {
 	Seconds  float64   `json:"seconds"`
 }
 
+// agentModel is the model the agent solver uses (nil: rules only).
+var agentModel migrateagent.Model
+
+func solveAgent(ctx context.Context, work string, m migrateagent.Model) error {
+	tasks, err := migrateagent.Tasks(ctx, work)
+	if err != nil {
+		return err
+	}
+	for _, r := range migrateagent.Run(ctx, work, tasks, migrateagent.Options{Model: m}) {
+		if r.Status == migrateagent.Fixed {
+			if err := os.WriteFile(filepath.Join(work, filepath.FromSlash(r.Path)), r.After, 0o644); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // solve runs a solver on a copy of a task's repo.
 func solve(ctx context.Context, solver, cmdTmpl string, t *Task, work string) error {
 	switch {
@@ -142,13 +161,19 @@ func solve(ctx context.Context, solver, cmdTmpl string, t *Task, work string) er
 			}
 			return os.WriteFile(p, e.After, 0o644)
 		})
+	case solver == "agent":
+		// The migration agent: rules, then the model named by
+		// REWRAP_MODEL, REWRAP_MODEL_URL (and REWRAP_MODEL_API,
+		// REWRAP_MODEL_API_KEY), each change verified by the agent itself
+		// before the benchmark's own checks.
+		return solveAgent(ctx, work, agentModel)
 	case solver == "none":
 		return nil
 	case solver == "reference":
 		os.RemoveAll(work)
 		return copyTree(filepath.Join(t.dir, "solution"), work)
 	}
-	return fmt.Errorf("unknown solver %q (rules, none, reference, or -solver-cmd)", solver)
+	return fmt.Errorf("unknown solver %q (rules, agent, none, reference, or -solver-cmd)", solver)
 }
 
 // run scores a solver on tasks.
@@ -180,12 +205,24 @@ func run(ctx context.Context, tasks []*Task, solver, cmdTmpl string) ([]Result, 
 func score(args []string) error {
 	fs := flag.NewFlagSet("score", flag.ExitOnError)
 	dir := fs.String("tasks", "bench/cryptomigrate", "the tasks")
-	solver := fs.String("solver", "rules", "rules, none or reference")
+	solver := fs.String("solver", "rules", "rules, agent (rules then the model in $REWRAP_MODEL at $REWRAP_MODEL_URL), none or reference")
 	cmdTmpl := fs.String("solver-cmd", "", "a command that fixes {repo} for {task} (task.json); overrides -solver")
 	out := fs.String("o", "", "write per-task results as JSON here")
 	floor := fs.String("min", "", "fail if a type scores below this, e.g. config=0.8,library=0.5")
 	only := fs.String("only", "", "only task IDs with this prefix")
 	fs.Parse(args)
+	if *solver == "agent" {
+		m, err := migrateagent.NewModel(migrateagent.ModelConfig{API: os.Getenv("REWRAP_MODEL_API"), URL: os.Getenv("REWRAP_MODEL_URL"),
+			Model: os.Getenv("REWRAP_MODEL"), Key: os.Getenv("REWRAP_MODEL_API_KEY")})
+		switch {
+		case err == nil:
+			agentModel = m
+		case errors.Is(err, migrateagent.ErrNoModel):
+			fmt.Fprintln(os.Stderr, "no model set (REWRAP_MODEL, REWRAP_MODEL_URL): the agent runs its rules only")
+		default:
+			return err
+		}
+	}
 	tasks, err := loadTasks(*dir)
 	if err != nil {
 		return err

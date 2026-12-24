@@ -45,6 +45,8 @@ Inventory
 Rollout
   pqcheck tls://host[:port]...     Test that the network path tolerates a post-quantum handshake
   remediate [platform]             Configuration to enable X25519MLKEM768 (nginx, apache, haproxy, …)
+  fix <folder> [--write]           Fix server configs, dependency files and code: rules first, a model if you
+                                   set one (--model, --model-url); every change re-scanned, built and tested
   aws --region R [--region R2]     Read-only inventory of KMS keys, ACM certificates, load balancers, API Gateway, CloudFront
   azure --subscription S | --vault URL   Read-only inventory of Key Vault keys and certificates, Application Gateway TLS
   gcp --project P                  Read-only inventory of Cloud KMS keys, load balancer SSL policies and certificates

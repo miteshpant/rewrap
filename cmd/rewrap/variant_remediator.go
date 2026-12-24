@@ -32,6 +32,8 @@ Certificates
 
 Servers
   remediate [platform]             Configuration to enable X25519MLKEM768 (nginx, apache, haproxy, …)
+  fix <folder> [--write]           Fix server configs, dependency files and code: rules first, a model if you
+                                   set one (--model, --model-url); every change re-scanned, built and tested
   pqcheck tls://host[:port]...     Test that the network path tolerates a post-quantum handshake
 
 Signatures

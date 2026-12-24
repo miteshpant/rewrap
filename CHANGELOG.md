@@ -18,6 +18,13 @@ All notable changes to Rewrap. Dates are release dates.
   configuration and dependency findings. It puts the hybrid group first
   and keeps the classical fallback, raises `go.mod` to 1.24 and Bouncy
   Castle to 1.79, then re-scans its own result.
+- **`rewrap fix`** ([docs](docs/migration-agent.md)): the migration agent.
+  Rules first, then a model if you set one, either an OpenAI-compatible
+  API (Ollama, vLLM, LM Studio) or Anthropic. Every change is checked:
+  re-scan, standard-library imports only, build, vet and tests offline,
+  tests unchanged. Secrets are redacted before anything reaches a model,
+  and an answer that touches them is refused. It writes only with
+  `--write`, and never commits. In `rewrap` and `rewrap-remediator`.
 - **CryptoMigrateBench v0** ([docs](docs/cryptomigratebench.md)): 100
   migration tasks (50 configuration, 25 library, 25 Go code) with checks
   that prove a fix, a scoring harness for any solver, and the rules as the

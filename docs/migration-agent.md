@@ -1,0 +1,120 @@
+# Migration agent: `rewrap fix`
+
+`rewrap fix` fixes the findings Rewrap reports in a local checkout:
+
+- TLS and SSH server configurations;
+- dependency files (`go.mod`, Maven, Gradle);
+- Go code that uses RSA or ECDH for key exchange or encryption.
+
+It is in `rewrap` and `rewrap-remediator`. It never commits, pushes or
+merges. Its output is a checked change for a person to review.
+
+```bash
+rewrap fix ./my-service                    # show the changes; nothing is written
+rewrap fix --write ./my-service            # write the changes that passed every check
+rewrap fix --patch fix.diff ./my-service   # save them as one diff
+```
+
+## How it works
+
+1. **Scan.** Rewrap scans the folder. Each finding in a configuration,
+   dependency file or source file becomes a task.
+2. **Rules first.** A deterministic rule (`pkg/fix`) makes the smallest
+   correct change. For example, it puts `X25519MLKEM768` first and keeps
+   the classical curves as the fallback, or it raises Bouncy Castle to
+   1.79. Rules handle every configuration and dependency task in
+   [CryptoMigrateBench](cryptomigratebench.md).
+3. **A model second, only if you set one.** Rules never edit source code.
+   With a model configured, the agent sends it the finding, the file and
+   its package for reference. Secrets are redacted first (see below). The
+   model answers with an explanation and the new file. A refused answer is
+   sent back with the reasons, up to `--attempts` (default 3).
+4. **Checks.** A change is offered only if all of these pass:
+   - Rewrap re-scans the new file, the finding is gone, and nothing new is
+     reported;
+   - Go code imports only the standard library (no third-party packages,
+     `unsafe` or `math/rand`);
+   - the module builds, vets and passes its own tests in a temporary copy,
+     offline;
+   - tests are never changed;
+   - Maven files stay well-formed XML;
+   - the change is at most 300 lines.
+
+   A change that fails is reported as *needs person*, with every problem.
+5. **Write, if asked.** `--write` replaces only files that still match what
+   the agent read, and keeps their permissions.
+
+## Models
+
+No model is used unless you set one. Two kinds of API work:
+
+| `--model-api` | Works with | Example `--model-url` |
+|---|---|---|
+| `openai` (default) | Ollama, vLLM, LM Studio, llama.cpp server, most hosted services | `http://localhost:11434/v1` |
+| `anthropic` | Anthropic's Messages API | `https://api.anthropic.com` |
+
+```bash
+# A model on your own machine: nothing leaves it.
+rewrap fix --model <name> --model-url http://localhost:11434/v1 ./my-service
+
+# A hosted model: the key is read from the environment, never from a flag.
+export REWRAP_MODEL_API_KEY=...
+rewrap fix --model-api anthropic --model <name> --model-url https://api.anthropic.com ./my-service
+```
+
+The same settings can be set as environment variables: `REWRAP_MODEL`,
+`REWRAP_MODEL_URL` and `REWRAP_MODEL_API`.
+
+## What a model is sent, and what it is not
+
+- **Sent:**
+  - the finding (format, risk, detail, Rewrap's advice);
+  - the file to change;
+  - for Go, the package's other files and `go.mod`, marked "for
+    reference only".
+
+  The limit is about 160 KB a task.
+- **Not sent: secrets.** Before anything leaves, these are replaced with
+  placeholders (`REWRAP_REDACTED_1`):
+  - private keys (PEM, OpenSSH, PGP);
+  - API tokens (AWS, GitHub, GitLab, Slack, Google, OpenAI and others);
+  - JWTs;
+  - passwords in URLs;
+  - values of settings named like secrets;
+  - long hex or base64 literals.
+
+  The secrets are put back in the answer. If an answer changes, drops or
+  invents a placeholder, it is refused, and a person makes that change.
+  The output says how many values were withheld.
+- **The key** goes only in the request header, only to `--model-url`. It
+  is never sent over plain HTTP to another machine. Redirects are not
+  followed. Error messages are cleaned of it. Builds and tests of a change
+  run without it, in a minimal environment.
+- **Text in your repository is data.** The model is told to ignore
+  instructions found in files. Whatever it does, the checks above decide.
+
+## Limits
+
+- **It runs your tests.** It runs the repository's own tests, with the
+  model's change in place, on your machine. The run uses a temporary copy,
+  no module downloads and a minimal environment. That is not a sandbox
+  against hostile code, so run it on code you would build anyway.
+- **What it fixes.** Code fixes are for Go. Other languages are reported
+  as *needs person*. Signatures, stored-data migration and PKI plans come
+  later.
+- **Files.** Files over 64 KB, symbolic links and files inside archives
+  are not edited.
+- **A passing change is not a reviewed change.** The checks prove the
+  finding is gone and your tests still pass. They do not prove your tests
+  cover everything. Review every change before you commit it.
+
+## Scoring it
+
+```bash
+REWRAP_MODEL=<name> REWRAP_MODEL_URL=http://localhost:11434/v1 \
+  go run ./internal/cryptomigrate score -solver agent
+```
+
+This runs the agent on the 100 tasks of
+[CryptoMigrateBench](cryptomigratebench.md). Rules alone solve 75: every
+configuration and library task. The 25 code tasks measure the model.

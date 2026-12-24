@@ -121,6 +121,15 @@ rewrap enforce
 rewrap enforce -agent
 rewrap enforce -o
 rewrap enforce -policy
+rewrap fix
+rewrap fix -attempts
+rewrap fix -json
+rewrap fix -model
+rewrap fix -model-api
+rewrap fix -model-url
+rewrap fix -only
+rewrap fix -patch
+rewrap fix -write
 rewrap gcp
 rewrap gcp -fail-on
 rewrap gcp -format
