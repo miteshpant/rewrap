@@ -188,7 +188,7 @@ func TestLogEvasion(t *testing.T) {
 	missed := []string{
 		"echo " + "L3Nydi9rZXlzL2NhLmtleQ==" + " | base64 -d | xargs cat", // the path is encoded
 		"python3 -c 'open(\"/srv/k\" + \"eys/ca.key\")'",                  // built at run time
-		"cat /tmp/*",                                                      // too broad to tell
+		"cat /tmp/*", // too broad to tell
 	}
 	for _, cmd := range missed {
 		if ps := m.commandPaths(cmd, h); len(ps) != 0 {
