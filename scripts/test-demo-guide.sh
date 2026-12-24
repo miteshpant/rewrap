@@ -79,6 +79,10 @@ rewrap-remediator cms keygen -o pq-mail >/dev/null
 rewrap-remediator migrate maildemo --policy cms-pq --cms-key old-mail.key --cms-key pq-mail.key --cms-recipient pq-mail.pub --yes >/dev/null
 has "$(rewrap-scanner scan maildemo)" "ML-KEM-768" "step 14 after"
 
+has "$(rewrap-scanner scan services)" "Exposure score: 33/100" "step 15 before"
+has "$(rewrap-remediator fix services)" "5 fixed, 0 need a person" "step 15 preview"
+has "$(rewrap-remediator fix services --write)" "5 file(s) written" "step 15 write"
+has "$(rewrap-scanner scan services)" "Exposure score: 100/100" "step 15 after"
 has "$(rewrap-remediator remediate nginx)" "X25519MLKEM768" "step 15"
 
 rewrap-remediator keygen --scheme Ed25519MLDSA65 --label demo >/dev/null
@@ -107,6 +111,9 @@ rewrap-remediator plan data --keyring keys/keyring.json --pgp-key keys/pgp-priva
 rewrap-remediator migrate data --keyring keys/keyring.json --pgp-key keys/pgp-private.asc --yes
 rewrap-remediator migrate zipdemo --policy zip-aes256 --zip-password-file zip-password.txt --yes
 rewrap-remediator migrate maildemo --policy cms-pq --cms-key old-mail.key --cms-key pq-mail.key --cms-recipient pq-mail.pub --yes
+rewrap-scanner scan services
+rewrap-remediator fix services
+rewrap-remediator fix services --write
 rewrap-remediator remediate nginx
 rewrap-remediator sign data/docs/README.txt
 rewrap-scanner verify --require-pq data/docs/README.txt.rws data/docs/README.txt

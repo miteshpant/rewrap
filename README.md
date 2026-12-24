@@ -250,7 +250,18 @@ rewrap-remediator migrate data --keyring keys/keyring.json --pgp-key keys/pgp-pr
 
 ![Step 4: rewrap-remediator previews, then upgrades](docs/assets/step-4-remediator.png)
 
-**Code and configuration** (`rewrap-remediator fix`). `rewrap fix ./my-service`
+**Code and configuration** (`rewrap-remediator fix`). The demo also made
+`services`: an nginx and an SSH server configuration and three dependency
+files. Its score goes from 33 to 100:
+
+```bash
+rewrap-scanner scan services             # 33/100: five findings
+rewrap-remediator fix services           # each change, and the checks it passed
+rewrap-remediator fix services --write   # writes them
+rewrap-scanner scan services             # 100/100
+```
+
+`rewrap fix ./my-service`
 fixes what the scan found in server configurations, dependency files and Go
 code. Deterministic rules go first; a model you choose goes second, and it
 can be one on your own machine. Secrets are withheld from the model. Every

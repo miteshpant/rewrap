@@ -94,6 +94,13 @@ All notable changes to Rewrap. Dates are release dates.
   tests no longer catch their own failed assertions.
 - **The code scanner reports Go crypto functions taken as values**
   (`var enc = rsa.EncryptOAEP`), which ran unreported.
+- **The demo shows `rewrap fix`.** `rewrap demo` also makes a `services`
+  folder (nginx and SSH configurations, Go, Node.js and Python
+  dependency files); `rewrap fix services --write` takes its score from
+  33 to 100. The `data` folder and its numbers are unchanged.
+- **A server configuration fix says what it needs underneath** (OpenSSL
+  3.5 or later, OpenSSH 9.9 or later) when the server's own check could
+  not run here.
 - **The agility score cannot be raised by splitting systems.** The drill
   ran every system in parallel, so splitting one owner's system into
   many raised the score (32 to 100 in the review). A team (the plan's

@@ -194,6 +194,9 @@ func runTask(ctx context.Context, root string, t Task, o Options) Result {
 		r.By, r.Explanation = "rules", e.Summary
 		if len(problems) == 0 {
 			r.Status, r.Checks, r.After, r.Diff = Fixed, checks, e.After, UnifiedDiff(t.Path, before, e.After)
+			if note := prerequisite(t, checks); note != "" {
+				r.Explanation += " " + note
+			}
 			return r
 		}
 		r.Problems = append(r.Problems, "rules: "+strings.Join(problems, "; "))
@@ -400,4 +403,21 @@ func behaviourProved(checks []Check) bool {
 		return false
 	}
 	return true
+}
+
+// prerequisite says what a server configuration change needs underneath,
+// when the platform's own check could not run here to prove it.
+func prerequisite(t Task, checks []Check) string {
+	if t.Format != scan.FormatTLSConfig && t.Format != scan.FormatSSHConfig {
+		return ""
+	}
+	for _, c := range checks {
+		if c.Name == "validator" && c.Status == Passed {
+			return ""
+		}
+	}
+	if t.Format == scan.FormatSSHConfig {
+		return "Before deploying: the server needs OpenSSH 9.9 or later for mlkem768x25519-sha256; this was not checked here."
+	}
+	return "Before deploying: the server must be built with OpenSSL 3.5 or later (or BoringSSL or AWS-LC with ML-KEM), or it will refuse the setting; this was not checked here."
 }
