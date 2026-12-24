@@ -16,7 +16,7 @@ what it prints, so the page and the binaries are tested together.
 
 You need:
 
-- Rewrap 0.8.7 or later (`brew install miteshpant/tap/rewrap`, or the
+- Rewrap 0.9.5 or later (`brew install miteshpant/tap/rewrap`, or the
   release archives): `rewrap`, `rewrap-agentwatch`, `rewrap-server`,
   `rewrap-agent`.
 - A clone of the repository and Go, to write the corpus and run the lab.
@@ -32,7 +32,7 @@ rewrap version
 ```
 <!-- expect: rewrap v?0\.8\.([7-9]|[1-9][0-9]) -->
 
-You should see `rewrap v0.8.7` (or later) and the FIPS mode line.
+You should see `rewrap v0.9.5` (or later) and the FIPS mode line.
 
 ### 0.2 Write the corpus
 

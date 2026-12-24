@@ -2,7 +2,20 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.9.5
+
+The release before 1.0: Rewrap now fixes code and configuration as well
+as stored data, and an adversarial review of every capability found 161
+problems, 150 of them fixed here. `rewrap fix` changes server settings,
+dependency files and, with a model you choose, source code, and only
+offers a change that a verification gate has rebuilt, re-scanned and
+tested; a model's tests run in a sandbox. `rewrap demo` now shows it: its
+new `services` folder goes from 33 to 100. The review fixes close ways to
+pass CI without evidence, to overwrite keys, to game the agility score,
+to inject into ServiceNow queries and spreadsheets, to leak tokens from
+agent configurations, and to fool the migration agent's checks. A few
+results change on the same data (more findings, tickets closing later);
+see Changed. Files and settings saved by earlier versions keep loading.
 
 ### Added
 
