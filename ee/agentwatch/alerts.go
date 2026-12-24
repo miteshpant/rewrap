@@ -61,10 +61,10 @@ type alerter struct {
 	// metadata), multicast and reserved addresses stay refused.
 	allowPrivate bool
 	mu           sync.Mutex
-	seen   map[string]time.Time // dedup key: last alert
-	hourly map[string][]time.Time
-	client *http.Client
-	now    func() time.Time
+	seen         map[string]time.Time // dedup key: last alert
+	hourly       map[string][]time.Time
+	client       *http.Client
+	now          func() time.Time
 	// resolve looks a host up; tests replace it.
 	resolve func(ctx context.Context, host string) ([]net.IP, error)
 }
