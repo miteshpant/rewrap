@@ -5,11 +5,13 @@ rewrap agents
 rewrap agents -config
 rewrap agents -fail-on
 rewrap agents -families
+rewrap agents -families-file
 rewrap agents -format
 rewrap agents -home
 rewrap agents -logs
 rewrap agents -logs-since
 rewrap agents -no-processes
+rewrap agents -no-sweep
 rewrap agents -o
 rewrap agents -people
 rewrap agents -policy
@@ -115,6 +117,10 @@ rewrap encrypt -kms-config
 rewrap encrypt -o
 rewrap encrypt -p
 rewrap encrypt -policies
+rewrap enforce
+rewrap enforce -agent
+rewrap enforce -o
+rewrap enforce -policy
 rewrap gcp
 rewrap gcp -fail-on
 rewrap gcp -format

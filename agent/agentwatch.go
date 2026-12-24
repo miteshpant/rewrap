@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -27,11 +28,21 @@ type AgentWatchConfig struct {
 	// Homes limits the home folders read, as USER=PATH (default: every
 	// user's when the agent runs as an administrator, else its own).
 	Homes []string `json:"homes,omitempty"`
+	// FamiliesFile is a JSON file of custom agent families. The control
+	// plane's families (set by an administrator) are added to them.
+	FamiliesFile string `json:"families_file,omitempty"`
+	// NoSweep skips looking through home folders for MCP configurations
+	// outside the known agents' folders.
+	NoSweep bool `json:"no_sweep,omitempty"`
+	// AlertInterval, with Logs on, checks the agents' logs this often (at
+	// least 1m) between full reports and sends each key or credential file
+	// an agent touched to the control plane at once, for alerts.
+	AlertInterval string `json:"alert_interval,omitempty"`
 }
 
 type watchState struct {
-	interval, logsSince time.Duration
-	last                time.Time
+	interval, logsSince, alertEvery time.Duration
+	last, lastAlert                 time.Time
 }
 
 func parseWatch(c *AgentWatchConfig) (*watchState, error) {
@@ -54,6 +65,16 @@ func parseWatch(c *AgentWatchConfig) (*watchState, error) {
 		}
 		w.logsSince = time.Duration(n) * 24 * time.Hour
 	}
+	if c.AlertInterval != "" {
+		d, err := time.ParseDuration(c.AlertInterval)
+		if err != nil || d < time.Minute {
+			return nil, fmt.Errorf("agent: agentwatch.alert_interval: %q is not a duration of a minute or more", c.AlertInterval)
+		}
+		if !c.Logs {
+			return nil, fmt.Errorf("agent: agentwatch.alert_interval needs logs: true (alerts come from the agents' own logs)")
+		}
+		w.alertEvery = d
+	}
 	for _, h := range c.Homes {
 		if u, p, ok := strings.Cut(h, "="); !ok || u == "" || p == "" {
 			return nil, fmt.Errorf("agent: agentwatch.homes: %q is not USER=PATH", h)
@@ -65,14 +86,33 @@ func parseWatch(c *AgentWatchConfig) (*watchState, error) {
 // watch reports the AI agents on this machine when the interval has passed.
 func (a *Agent) watch(ctx context.Context, now time.Time) error {
 	w := a.watchState
-	if w == nil || now.Sub(w.last) < w.interval {
+	if w == nil {
 		return nil
 	}
-	w.last = now
-	o := agentwatch.Options{Logs: a.cfg.AgentWatch.Logs, LogsSince: now.Add(-w.logsSince)}
+	if now.Sub(w.last) < w.interval {
+		return a.watchEvents(ctx, now)
+	}
+	w.last, w.lastAlert = now, now
+	o := agentwatch.Options{Logs: a.cfg.AgentWatch.Logs, LogsSince: now.Add(-w.logsSince), NoSweep: a.cfg.AgentWatch.NoSweep}
 	for _, h := range a.cfg.AgentWatch.Homes {
 		u, p, _ := strings.Cut(h, "=")
 		o.Homes = append(o.Homes, agentwatch.Home{User: u, Path: p})
+	}
+	if f := a.cfg.AgentWatch.FamiliesFile; f != "" {
+		fams, err := agentwatch.LoadFamilies(f)
+		if err != nil {
+			return fmt.Errorf("agentwatch: %w", err)
+		}
+		o.Families = fams
+	}
+	// Families the control plane pushes; a server without them answers 404.
+	var pushed json.RawMessage
+	if err := a.call(ctx, "GET", "/api/v1/agent/agentwatch/families", nil, &pushed); err == nil && len(pushed) > 0 {
+		if fams, err := agentwatch.ParseFamilies(pushed); err == nil {
+			o.Families = mergeFamilies(o.Families, fams)
+		} else {
+			a.Log.Warn("agentwatch: the control plane's families are not valid", "err", err)
+		}
 	}
 	rep, err := agentwatch.Scan(o)
 	if err != nil {
@@ -86,5 +126,56 @@ func (a *Agent) watch(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("agentwatch: %w", err)
 	}
 	a.Log.Info("agentwatch report", "agents", len(rep.Agents), "violations", out.Violations)
+	return nil
+}
+
+// mergeFamilies adds the control plane's families to the local file's; a
+// local family with the same id wins (it is the more specific).
+func mergeFamilies(local, pushed []agentwatch.Family) []agentwatch.Family {
+	seen := map[string]bool{}
+	for _, f := range local {
+		seen[f.ID] = true
+	}
+	out := append([]agentwatch.Family(nil), local...)
+	for _, f := range pushed {
+		if !seen[f.ID] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// watchEvents sends what the agents' logs show since the last check: the
+// fast path for alerts between full reports.
+func (a *Agent) watchEvents(ctx context.Context, now time.Time) error {
+	w := a.watchState
+	if w.alertEvery == 0 || now.Sub(w.lastAlert) < w.alertEvery {
+		return nil
+	}
+	since := w.lastAlert
+	w.lastAlert = now
+	o := agentwatch.Options{}
+	for _, h := range a.cfg.AgentWatch.Homes {
+		u, p, _ := strings.Cut(h, "=")
+		o.Homes = append(o.Homes, agentwatch.Home{User: u, Path: p})
+	}
+	evs, err := agentwatch.Events(o, since)
+	if err != nil {
+		return fmt.Errorf("agentwatch events: %w", err)
+	}
+	var fresh []agentwatch.Event
+	for _, e := range evs {
+		if e.Time.After(since) {
+			fresh = append(fresh, e)
+		}
+	}
+	if len(fresh) == 0 {
+		return nil
+	}
+	if err := a.call(ctx, "POST", "/api/v1/agent/agentwatch/events", fresh, nil); err != nil {
+		w.lastAlert = since // try these again next time
+		return fmt.Errorf("agentwatch events: %w", err)
+	}
+	a.Log.Info("agentwatch events sent", "events", len(fresh))
 	return nil
 }

@@ -8,7 +8,7 @@
 #
 #   scripts/local-lab.sh up       start the lab (and print the address and token)
 #   scripts/local-lab.sh status   what is running
-#   scripts/local-lab.sh check    end-to-end test: scan, drill, fix, tickets, SCIM, AI agents
+#   scripts/local-lab.sh check    end-to-end test: scan, drill, fix, tickets, SCIM, AI agents, alerts
 #   scripts/local-lab.sh down     stop the lab, keep its data
 #   scripts/local-lab.sh reset    stop the lab and delete it
 #
@@ -148,8 +148,8 @@ J
   fi
   # The agent also reports the lab's fake AI agents (labs made before this
   # get the setting added).
-  if ! jq -e .agentwatch "$LAB/agent.json" >/dev/null; then
-    jq --arg d "$LAB/ai-agents" '.agentwatch = {enabled: true, interval: "1m", homes: ["dana=\($d)/dana", "lee=\($d)/lee"]}' \
+  if ! jq -e .agentwatch.alert_interval "$LAB/agent.json" >/dev/null; then
+    jq --arg d "$LAB/ai-agents" '.agentwatch = {enabled: true, interval: "1m", logs: true, alert_interval: "1m", homes: ["dana=\($d)/dana", "lee=\($d)/lee"]}' \
       "$LAB/agent.json" >"$LAB/agent.json.new" && mv "$LAB/agent.json.new" "$LAB/agent.json"
   fi
   say "Starting the agent"
@@ -253,14 +253,14 @@ check() {
   [ -f "$LAB/lab.env" ] || die "no lab in $LAB: run scripts/local-lab.sh up first"
   running server && running agent && running jira || die "the lab is not running: scripts/local-lab.sh up"
   local before after s1 s2 c u x
-  say "1/7 The web UI answers"
+  say "1/8 The web UI answers"
   curl -sf "$url/" | grep -qi '<html' || die "no web UI at $url"
-  say "2/7 A fresh scan finds quantum-vulnerable data"
+  say "2/8 A fresh scan finds quantum-vulnerable data"
   job scan ',"secrecy_years":10'
   read -r before s1 <<<"$(at_risk)"
   echo "    quantum-vulnerable: $before, exposure score $s1"
   [ "$before" -gt 0 ] || die "the scan found nothing at risk"
-  say "3/7 Crypto-agility drill: a scenario on the inventory, saved for the trend, then rehearsed in a sandbox"
+  say "3/8 Crypto-agility drill: a scenario on the inventory, saved for the trend, then rehearsed in a sandbox"
   local dr
   dr=$(call -X POST "$api/ee/drill/runs?scenario=quantum")
   echo "    quantum: agility score $(echo "$dr" | jq -r .score)/100, $(echo "$dr" | jq -r .affected) affected findings in $(echo "$dr" | jq -r '[.systems[] | select(.id != "")] | length') applications"
@@ -275,7 +275,7 @@ check() {
   echo "    rehearsal in a sandbox: $(echo "$reh" | jq -r '.counts.pass // 0') passed, $(echo "$reh" | jq -r '.counts.break // 0') broke; originals unchanged: $(echo "$reh" | jq -r .originals_unchanged)"
   [ "$(echo "$reh" | jq -r '.counts.pass // 0')" -gt 0 ] || die "the rehearsal passed nothing"
   [ "$(echo "$reh" | jq -r .originals_unchanged)" = true ] && [ "$(echo "$reh" | jq -r .sandbox_removed)" = true ] || die "the rehearsal touched the originals or left its sandbox"
-  say "4/7 Tickets: one per application in the test Jira, a second sync changes nothing, and drill tickets"
+  say "4/8 Tickets: one per application in the test Jira, a second sync changes nothing, and drill tickets"
   connect_jira
   read -r c u x <<<"$(sync_tickets)"
   echo "    first sync:  $c created, $u updated, $x closed"
@@ -287,7 +287,7 @@ check() {
   dt=$(call -X POST "$api/ee/drill/tickets?scenario=quantum&apply=true" | jq '[.actions[] | select(.kind == "create")] | length')
   echo "    drill tickets: $dt opened (one per application with work), apart from the plan's"
   [ "$dt" -gt 0 ] || die "the drill opened no tickets"
-  say "5/7 Fix: upgrade the sample data to post-quantum, then rescan"
+  say "5/8 Fix: upgrade the sample data to post-quantum, then rescan"
   job migrate ',"policy":"pq-hybrid"'
   job scan ',"secrecy_years":10'
   read -r after s2 <<<"$(at_risk)"
@@ -298,7 +298,7 @@ check() {
   read -r c u x <<<"$(sync_tickets)"
   echo "    sync after the fix: $c created, $u updated, $x closed"
   [ $((u + x)) -gt 0 ] || die "the tickets did not follow the fix"
-  say "6/7 SCIM"
+  say "6/8 SCIM"
   if [ -f "$LAB/server.json" ] && grep -q scim "$LAB/server.json"; then
     local st
     st=$(sed -n 's/^REWRAP_SCIM_TOKEN=//p' "$LAB/lab.env")
@@ -308,7 +308,7 @@ check() {
   else
     echo "    skipped (start the lab with LAB_SCIM=1 to include it)"
   fi
-  say "7/7 AI agents: the agent reports the lab's fake agents, the policy flags them, tickets per owner"
+  say "7/8 AI agents: the agent reports the lab's fake agents, the policy flags them, tickets per owner"
   local aw i secret
   for i in $(seq 60); do
     aw=$(call "$api/ee/agentwatch")
@@ -328,6 +328,20 @@ check() {
   read -r c u <<<"$(call -X POST "$api/ee/agentwatch/tickets?apply=true" -d '{}' | jq -r '[([.actions[] | select(.kind == "create" or .kind == "update")] | length), ([.actions[] | select(.kind == "unchanged")] | length)] | @tsv')"
   echo "    tickets: $c created or updated, $u unchanged"
   [ $((c + u)) -ge 1 ] || die "no AI agent ticket in the test Jira"
+  say "8/8 Alerts: an agent touches a protected key, and the alert reaches the lab's webhook within 2 minutes"
+  local d="$LAB/ai-agents/dana" since n
+  call -X PUT "$api/ee/agentwatch/policy" -d "{\"name\":\"lab\",\"protected_paths\":[\"$d/deploy/**\"]}" >/dev/null
+  call -X PUT "$api/ee/agentwatch/alerts" -d "{\"webhook_url\":\"$jira/hooks/lab\",\"min_severity\":\"high\"}" >/dev/null
+  mkdir -p "$d/.claude/projects/lab"
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  printf '{"type":"assistant","timestamp":"%s","cwd":"%s","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"%s/deploy/site.key"}}]}}\n' \
+    "$since" "$d" "$d" >>"$d/.claude/projects/lab/session.jsonl"
+  for n in $(seq 75); do
+    curl -sf "$jira/hooks/lab" | jq -e '[.[] | select(.alert.rule == "protected-touched")] | length > 0' >/dev/null && break
+    [ "$n" = 75 ] && die "no alert reached $jira/hooks/lab within 150 seconds; see $LAB/agent.log"
+    sleep 2
+  done
+  echo "    alert received after about $((n * 2)) seconds: $(curl -sf "$jira/hooks/lab" | jq -r '[.[] | select(.alert.rule == "protected-touched")][0].alert.message')"
   echo
   echo "All checks passed. The fix changed the sample data: scripts/local-lab.sh reset starts over."
 }

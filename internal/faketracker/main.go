@@ -11,11 +11,14 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/miteshpant/rewrap/pkg/tickets/trackertest"
 )
@@ -27,6 +30,9 @@ func main() {
 	groups := flag.String("groups", "", "comma-separated ServiceNow assignment groups that exist")
 	project := flag.String("project", "SEC", "Jira project key")
 	flag.Parse()
+	// Every kind also takes webhooks (POST /hooks/NAME) and lists what came
+	// in (GET /hooks/NAME), so the lab can show Rewrap's alerts arriving.
+	hooks := &hookStore{got: map[string][]json.RawMessage{}}
 	var h http.Handler
 	switch *kind {
 	case "servicenow":
@@ -46,7 +52,39 @@ func main() {
 	default:
 		log.Fatalf("unknown kind %q", *kind)
 	}
-	log.Fatal(http.ListenAndServe(*addr, h))
+	top := http.NewServeMux()
+	top.Handle("/", h)
+	top.HandleFunc("POST /hooks/{name}", hooks.post)
+	top.HandleFunc("GET /hooks/{name}", hooks.list)
+	log.Fatal(http.ListenAndServe(*addr, top))
+}
+
+type hookStore struct {
+	mu  sync.Mutex
+	got map[string][]json.RawMessage
+}
+
+func (s *hookStore) post(w http.ResponseWriter, r *http.Request) {
+	b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil || !json.Valid(b) {
+		http.Error(w, "not JSON", 400)
+		return
+	}
+	s.mu.Lock()
+	s.got[r.PathValue("name")] = append(s.got[r.PathValue("name")], b)
+	s.mu.Unlock()
+	w.WriteHeader(204)
+}
+
+func (s *hookStore) list(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	list := s.got[r.PathValue("name")]
+	if list == nil {
+		list = []json.RawMessage{}
+	}
+	json.NewEncoder(w).Encode(list)
 }
 
 var boardPage = template.Must(template.New("board").Parse(`<!doctype html>

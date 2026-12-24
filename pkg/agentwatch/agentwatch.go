@@ -104,6 +104,14 @@ type Report struct {
 	Secrets int `json:"secrets_checked"`
 	// Policy is the policy agents were checked against.
 	Policy string `json:"policy"`
+	// MCPConfigs are MCP configurations found outside known agents'
+	// folders (the sweep).
+	MCPConfigs []MCPConfig `json:"mcp_configs,omitempty"`
+	// Unknown are running processes that look like AI agents agentwatch
+	// does not recognize; AmbientKeys are AI provider keys exported in a
+	// user's shell.
+	Unknown     []UnknownAgent `json:"unknown_agents,omitempty"`
+	AmbientKeys []AmbientKey   `json:"ambient_ai_keys,omitempty"`
 	// LogsSince is set when agents' own logs were read, from this time.
 	LogsSince *time.Time `json:"logs_since,omitempty"`
 	Notes     []string   `json:"notes,omitempty"`
@@ -135,6 +143,12 @@ type Options struct {
 	Systems []System
 	// Policy to check agents against (default Baseline).
 	Policy *Policy
+	// Families are custom agent families to recognize besides the built-in
+	// ones (LoadFamilies).
+	Families []Family
+	// NoSweep skips the walk of each home for MCP configurations outside
+	// the known agents' folders.
+	NoSweep bool
 	// Logs reads the agents' own session logs (Claude Code, Codex) from
 	// LogsSince on, for evidence of secrets they touched. Opt-in: off by
 	// default. Only tool, path and time are kept.
@@ -152,9 +166,13 @@ type Home struct {
 // to recognize the agent and then dropped.
 type RawProcess struct {
 	PID     int
+	PPID    int
 	User    string
 	Exe     string
 	Cmdline string
+	// EnvNames are the names of AI provider keys in its environment
+	// (Linux), never their values.
+	EnvNames []string
 }
 
 // Scan finds the agents.
@@ -189,9 +207,10 @@ func Scan(o Options) (*Report, error) {
 		agents[k] = a
 		return a
 	}
+	fams := append(append([]Family(nil), Families...), o.Families...)
 	for _, h := range homes {
 		rep.Homes = append(rep.Homes, h.Path)
-		for _, f := range Families {
+		for _, f := range fams {
 			a := &Agent{Family: f.ID, Name: f.Name, Vendor: f.Vendor, User: h.User, Home: h.Path}
 			need := f.needs == ""
 			for _, c := range f.configs(goos, h.Path) {
@@ -215,11 +234,11 @@ func Scan(o Options) (*Report, error) {
 			rep.Notes = append(rep.Notes, "the process list could not be read, so running agents are not shown: "+err.Error())
 		}
 		for _, p := range procs {
-			id := matchProcess(p.Exe, p.Cmdline)
+			id := matchIn(fams, p.Exe, p.Cmdline)
 			if id == "" {
 				continue
 			}
-			f, _ := FamilyByID(id)
+			f, _ := familyIn(fams, id)
 			if f.needs != "" && agents[f.ID+"|"+p.User] == nil {
 				continue // VS Code without Copilot's agent extension is not an agent
 			}
@@ -237,12 +256,35 @@ func Scan(o Options) (*Report, error) {
 			a.Running = true
 			a.Processes = append(a.Processes, Process{PID: p.PID, User: p.User, Exe: p.Exe, Modes: processModes(f.ID, p.Cmdline)})
 		}
+		known := map[int]bool{}
+		for _, a := range agents {
+			for _, p := range a.Processes {
+				known[p.PID] = true
+			}
+		}
+		users := map[string]bool{}
+		for _, h := range homes {
+			users[h.User] = true
+		}
+		rep.Unknown, rep.AmbientKeys = unknownAgents(procs, known, users)
+	}
+	if !o.NoSweep {
+		now := time.Now
+		for _, h := range homes {
+			sweep(rep, agents, h, goos, now)
+		}
 	}
 	pol := Baseline()
 	if o.Policy != nil {
 		pol = *o.Policy
 	}
 	rep.Policy = pol.Name
+	for i := range rep.MCPConfigs {
+		rep.MCPConfigs[i].Violations = pol.CheckMCP(rep.MCPConfigs[i])
+	}
+	for i := range rep.Unknown {
+		rep.Unknown[i].Violations = pol.CheckUnknown(rep.Unknown[i])
+	}
 	if o.Logs {
 		t := o.LogsSince.UTC()
 		rep.LogsSince = &t
@@ -371,7 +413,7 @@ func readConfig(a *Agent, c configSpec) bool {
 	if fi.IsDir() || c.kind == kindPresence {
 		return true
 	}
-	b, err := os.ReadFile(c.path)
+	b, err := readRegular(c.path, maxConfig)
 	if err != nil {
 		a.Notes = append(a.Notes, fmt.Sprintf("%s: cannot be read: %v", c.path, err))
 		return true
@@ -449,8 +491,36 @@ func server(name, source, scope string, r rawServer) MCPServer {
 	if u != "" && urlSecret.MatchString(u) {
 		s.plaintext = append(s.plaintext, "url")
 	}
+	s.plaintext = append(s.plaintext, plaintextArgs(r.Args)...)
 	sort.Strings(s.EnvKeys)
 	return s
+}
+
+// plaintextArgs finds credentials written into a server's command line: a
+// URL with a password or token (postgres://app:pw@db), --token=VALUE,
+// --token VALUE, or a value in a known token shape. They are named by
+// position (args[2]); the values are not kept.
+func plaintextArgs(raws []json.RawMessage) []string {
+	args := make([]string, len(raws))
+	for i, raw := range raws {
+		json.Unmarshal(raw, &args[i])
+	}
+	var out []string
+	for i, a := range args {
+		hit := false
+		if k, v, ok := strings.Cut(a, "="); ok && strings.HasPrefix(k, "-") {
+			hit = isPlaintext(strings.TrimLeft(k, "-"), v)
+		} else if i > 0 && strings.HasPrefix(args[i-1], "-") && !strings.Contains(args[i-1], "=") && secretName.MatchString(args[i-1]) && !strings.HasPrefix(a, "-") {
+			hit = isPlaintext(strings.TrimLeft(args[i-1], "-"), a)
+		} else {
+			v := strings.TrimSpace(a)
+			hit = !reference.MatchString(v) && (secretValue.MatchString(v) || urlSecret.MatchString(v))
+		}
+		if hit {
+			out = append(out, fmt.Sprintf("args[%d]", i))
+		}
+	}
+	return out
 }
 
 var hostRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)`)
@@ -661,7 +731,7 @@ var trailingComma = regexp.MustCompile(`,(\s*[}\]])`)
 var plistShort = regexp.MustCompile(`<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>`)
 
 func plistVersion(path string) string {
-	b, err := os.ReadFile(path)
+	b, err := readRegular(path, maxConfig)
 	if err != nil {
 		return ""
 	}
@@ -697,11 +767,15 @@ func listProcesses(goos string) ([]RawProcess, error) {
 		}
 		return parseTasklist(out), nil
 	}
-	out, err := exec.Command("ps", "-axww", "-o", "pid=,user=,args=").Output()
+	out, err := exec.Command("ps", "-axww", "-o", "pid=,ppid=,user=,args=").Output()
 	if err != nil {
 		return nil, err
 	}
-	return parsePS(out), nil
+	ps := parsePS(out)
+	for i := range ps {
+		ps[i].EnvNames = envNames(ps[i].PID)
+	}
+	return ps, nil
 }
 
 func parsePS(out []byte) []RawProcess {
@@ -709,16 +783,18 @@ func parsePS(out []byte) []RawProcess {
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
 	for sc.Scan() {
+		// pid ppid user args...
 		f := strings.Fields(sc.Text())
-		if len(f) < 3 {
+		if len(f) < 4 {
 			continue
 		}
 		pid, err := strconv.Atoi(f[0])
 		if err != nil {
 			continue
 		}
-		cmdline := strings.Join(f[2:], " ")
-		ps = append(ps, RawProcess{PID: pid, User: f[1], Exe: exeOf(cmdline), Cmdline: cmdline})
+		ppid, _ := strconv.Atoi(f[1])
+		cmdline := strings.Join(f[3:], " ")
+		ps = append(ps, RawProcess{PID: pid, PPID: ppid, User: f[2], Exe: exeOf(cmdline), Cmdline: cmdline})
 	}
 	return ps
 }
@@ -816,4 +892,29 @@ func (r *Report) Reassess(p Policy, people []Person, systems []System) {
 		a.Owner.Known = a.Owner.Person != "" || a.Owner.SystemOwner != "" || a.Owner.Team != ""
 		a.Violations = p.Check(a, r.Host)
 	}
+	for i := range r.MCPConfigs {
+		r.MCPConfigs[i].Violations = p.CheckMCP(r.MCPConfigs[i])
+	}
+	for i := range r.Unknown {
+		r.Unknown[i].Violations = p.CheckUnknown(r.Unknown[i])
+	}
+}
+
+// Events reads the agents' own logs from since on and returns each time
+// one touched a key or credential file: the fast path between full
+// reports (rewrap-agent's alert_interval). It reads configs and logs
+// only, not the process list.
+func Events(o Options, since time.Time) ([]Event, error) {
+	o.NoProcesses, o.NoSweep, o.Logs, o.LogsSince = true, true, true, since
+	r, err := Scan(o)
+	if err != nil {
+		return nil, err
+	}
+	var out []Event
+	for _, a := range r.Agents {
+		for _, e := range a.Evidence {
+			out = append(out, Event{Host: r.Host, User: a.User, Home: a.Home, Family: a.Family, Agent: a.Name, Evidence: e})
+		}
+	}
+	return out, nil
 }

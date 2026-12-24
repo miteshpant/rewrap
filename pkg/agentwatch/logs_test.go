@@ -4,6 +4,7 @@ package agentwatch
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -145,5 +146,57 @@ func TestLongLogLine(t *testing.T) {
 	r, _ := Scan(Options{GOOS: "linux", Homes: []Home{{User: "ana", Path: h}}, NoProcesses: true, Logs: true})
 	if ev := byFamily(r, "ana")["claude-code"].Evidence; len(ev) != 1 || ev[0].Path != filepath.Join(w, ".env") {
 		t.Fatalf("a 5 MB line: %+v", ev)
+	}
+}
+
+// Adversarial: ways a command could name a key without looking like it.
+// What is caught is checked; what cannot be caught from a log is pinned
+// here, and docs/agentwatch.md says so.
+func TestLogEvasion(t *testing.T) {
+	h, _ := filepath.EvalSymlinks(t.TempDir()) // the real path (macOS /private/var, Windows short names)
+	keys := filepath.Join(h, "srv", "keys")
+	write(t, filepath.Join(keys, "ca.key"), "x")
+	write(t, filepath.Join(h, ".ssh", "id_rsa"), "x")
+	link := filepath.Join(h, "tmp", "innocent.txt")
+	os.MkdirAll(filepath.Dir(link), 0o700)
+	if err := os.Symlink(filepath.Join(keys, "ca.key"), link); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	m := logMatcher{home: h, secrets: map[string]string{filepath.Join(keys, "ca.key"): "private key"}}
+	caught := map[string]string{
+		"cat ~/.ssh/id_rsa":                   filepath.Join(h, ".ssh", "id_rsa"),
+		"cat $HOME/.ssh/id_rsa":               filepath.Join(h, ".ssh", "id_rsa"),
+		"cat ${HOME}/.ssh/id_rsa":             filepath.Join(h, ".ssh", "id_rsa"),
+		"cat '" + keys + "/ca.key'":           filepath.Join(keys, "ca.key"),
+		"cat " + keys + "//ca.key":            filepath.Join(keys, "ca.key"),
+		"cat " + keys + "/../keys/ca.key":     filepath.Join(keys, "ca.key"),
+		"cat " + link:                         filepath.Join(keys, "ca.key"), // the link is followed
+		"tar czf - " + keys + "/*.key":        filepath.Join(keys, "*.key"),
+		"scp ~/.ssh/id_* backup:":             filepath.Join(h, ".ssh", "id_*"),
+		"KEY=" + keys + "/ca.key ./deploy":    filepath.Join(keys, "ca.key"),
+		"openssl rsa -in=" + keys + "/ca.key": filepath.Join(keys, "ca.key"),
+	}
+	for cmd, want := range caught {
+		ps := m.commandPaths(cmd, h)
+		if len(ps) == 0 || ps[0][0] != want {
+			t.Errorf("not caught: %s\n got %v\nwant %s", cmd, ps, want)
+		}
+	}
+	// Known limits: a log shows the command, not what it opened.
+	missed := []string{
+		"echo " + "L3Nydi9rZXlzL2NhLmtleQ==" + " | base64 -d | xargs cat", // the path is encoded
+		"python3 -c 'open(\"/srv/k\" + \"eys/ca.key\")'",                  // built at run time
+		"cd " + keys + " && cat *",                                        // a folder, then a bare glob
+		"cat /tmp/*",                                                      // too broad to tell
+	}
+	for _, cmd := range missed {
+		if ps := m.commandPaths(cmd, h); len(ps) != 0 {
+			t.Errorf("a known limit changed (update docs/agentwatch.md and this test): %s -> %v", cmd, ps)
+		}
+	}
+	// A protected path matches whatever the case (macOS and Windows disks).
+	p := Policy{ProtectedPaths: []string{"/srv/keys/**"}}
+	if p.Protects("/SRV/Keys/CA.KEY", "/home/ana") == "" || p.Protects("/srv/other/ca.key", "/home/ana") != "" {
+		t.Error("case-insensitive protected paths")
 	}
 }

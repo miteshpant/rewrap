@@ -660,12 +660,49 @@ func gapKey(loc, host string) string {
 	if host != "" && !strings.Contains(loc, "://") {
 		return "host:" + strings.ToLower(host)
 	}
-	// A local path from a CLI scan: its first two folders.
-	parts := strings.SplitN(strings.TrimPrefix(loc, "/"), "/", 3)
-	if len(parts) >= 2 {
-		return "/" + parts[0] + "/" + parts[1]
+	return localGap(loc)
+}
+
+// localGap groups a local path from a CLI scan by its first two folders
+// (/srv/payments), which name an application on a server. Under a home or
+// temporary folder those two say only whose machine it is (/Users/ana,
+// /tmp/x), so the grouping goes as deep as the project there:
+// /Users/ana/projects/api, /tmp/build/app. Windows paths are read with
+// either separator (C:\Users\ana\src\api is C:/Users/ana/src/api). The
+// file itself, and what is inside an archive (a.zip!b), are never part of
+// the group.
+func localGap(loc string) string {
+	p, drive := loc, ""
+	if len(p) >= 3 && p[1] == ':' && (p[2] == '\\' || p[2] == '/') {
+		p = strings.ReplaceAll(p, "\\", "/")
+		drive, p = p[:2], p[2:]
 	}
-	return loc
+	if i := strings.IndexByte(p, '!'); i >= 0 {
+		p = p[:i]
+	}
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	if len(parts) < 2 {
+		return loc
+	}
+	at := func(i int, s string) bool { return len(parts) > i && strings.EqualFold(parts[i], s) }
+	n := 2
+	switch {
+	case at(0, "Users") || at(0, "home"): // /Users/ana/projects/api
+		n = 4
+	case at(0, "tmp"): // /tmp/build/app
+		n = 3
+	case at(0, "var") && at(1, "tmp"), at(0, "private") && at(1, "tmp"):
+		n = 4
+	case at(0, "var") && at(1, "folders"): // macOS: /var/folders/xx/yyyy/T/dir
+		n = 6
+	case at(0, "private") && at(1, "var") && at(2, "folders"):
+		n = 7
+	}
+	if n > 2 {
+		// Folders only, never the file; and no shallower than before.
+		n = max(2, min(n, len(parts)-1))
+	}
+	return drive + "/" + strings.Join(parts[:n], "/")
 }
 
 // TopN is the number of top risks listed.

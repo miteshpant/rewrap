@@ -28,6 +28,7 @@ import (
 
 const (
 	policyKey      = "agentwatch_policy"
+	familiesKey    = "agentwatch_families"
 	ticketStateKey = "agentwatch_ticket_state"
 	planKey        = "plan_config" // the planning extension's systems
 	maxReport      = 8 << 20
@@ -39,8 +40,9 @@ type Extension struct {
 	Tracker func() (tickets.Tracker, error)
 	Now     func() time.Time
 
-	s  *server.Server
-	db *server.DB
+	s      *server.Server
+	db     *server.DB
+	alerts *alerter
 }
 
 // Name implements server.Extension.
@@ -60,6 +62,7 @@ func (x *Extension) Register(s *server.Server) error {
 	if err := x.db.ExecSchema(schema); err != nil {
 		return err
 	}
+	x.alerts = newAlerter(x.Now)
 	s.Route("POST /api/v1/agent/agentwatch", api.RoleAgent, x.agentUpload)
 	s.Route("POST /api/v1/ee/agentwatch/reports", api.RoleOperator, x.upload)
 	s.Route("DELETE /api/v1/ee/agentwatch/reports/{id}", api.RoleAdmin, x.deleteReport)
@@ -68,6 +71,14 @@ func (x *Extension) Register(s *server.Server) error {
 	s.Route("GET /api/v1/ee/agentwatch/policy", api.RoleViewer, x.getPolicy)
 	s.Route("PUT /api/v1/ee/agentwatch/policy", api.RoleAdmin, x.putPolicy)
 	s.Route("POST /api/v1/ee/agentwatch/tickets", api.RoleOperator, x.ticketsSync)
+	s.Route("GET /api/v1/ee/agentwatch/families", api.RoleViewer, x.getFamilies)
+	s.Route("PUT /api/v1/ee/agentwatch/families", api.RoleAdmin, x.putFamilies)
+	s.Route("GET /api/v1/agent/agentwatch/families", api.RoleAgent, x.getFamilies)
+	s.Route("POST /api/v1/agent/agentwatch/events", api.RoleAgent, x.agentEvents)
+	s.Route("GET /api/v1/ee/agentwatch/enforce", api.RoleViewer, x.enforce)
+	s.Route("GET /api/v1/ee/agentwatch/alerts", api.RoleViewer, x.getAlerts)
+	s.Route("PUT /api/v1/ee/agentwatch/alerts", api.RoleAdmin, x.putAlerts)
+	s.Route("POST /api/v1/ee/agentwatch/alerts/test", api.RoleAdmin, x.testAlerts)
 	return nil
 }
 
@@ -115,6 +126,7 @@ func (x *Extension) store(w http.ResponseWriter, r *http.Request, p *api.Princip
 		return
 	}
 	x.reassess(&rep)
+	var alerts []Alert
 	nv, newOnes := 0, 0
 	for _, a := range rep.Agents {
 		for _, v := range a.Violations {
@@ -125,9 +137,11 @@ func (x *Extension) store(w http.ResponseWriter, r *http.Request, p *api.Princip
 			}
 			newOnes++
 			x.s.Audit(api.Actor(p), "agentwatch.violation", rep.Host+"/"+a.User+"/"+a.Family, v.Severity+" "+v.Rule+": "+v.Message)
+			alerts = append(alerts, Alert{Time: x.Now().UTC(), Severity: v.Severity, Rule: v.Rule, Message: v.Message, Host: rep.Host, User: a.User, Agent: a.Name, Source: "report"})
 		}
 	}
 	x.s.Audit(api.Actor(p), "agentwatch.report", rep.Host, fmt.Sprintf("%d agents, %d violations (%d new)", len(rep.Agents), nv, newOnes))
+	x.raise(r.Context(), id, api.Actor(p), alerts)
 	server.WriteJSON(w, 200, map[string]any{"id": id, "host": rep.Host, "agents": len(rep.Agents), "violations": nv, "new_violations": newOnes})
 }
 
@@ -305,6 +319,26 @@ type View struct {
 	Agents   []Row          `json:"agents"`
 	Totals   map[string]int `json:"totals"`
 	ByOwner  []OwnerCount   `json:"by_owner"`
+	// MCPConfigs are MCP configurations found outside known agents'
+	// folders, with the machine they are on.
+	MCPConfigs []MachineMCP `json:"mcp_configs"`
+	// Unknown are processes that look like AI agents Rewrap does not
+	// recognize.
+	Unknown []MachineUnknown `json:"unknown_agents"`
+	// Alerts are the latest alerts raised (newest first).
+	Alerts []Alert `json:"alerts"`
+}
+
+// MachineUnknown is a possible AI agent on a machine.
+type MachineUnknown struct {
+	Host string `json:"host"`
+	aw.UnknownAgent
+}
+
+// MachineMCP is an MCP configuration found on a machine.
+type MachineMCP struct {
+	Host string `json:"host"`
+	aw.MCPConfig
 }
 
 // OwnerCount sums one owner's agents and violations.
@@ -332,13 +366,28 @@ func (x *Extension) build() (*View, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &View{Policy: aw.Baseline().Name, Machines: ms, Agents: []Row{}, Totals: map[string]int{}, ByOwner: []OwnerCount{}}
+	v := &View{Policy: aw.Baseline().Name, Machines: ms, Agents: []Row{}, Totals: map[string]int{}, ByOwner: []OwnerCount{}, MCPConfigs: []MachineMCP{}, Unknown: []MachineUnknown{}}
 	if v.Machines == nil {
 		v.Machines = []stored{}
 	}
 	owners := map[string]*OwnerCount{}
 	for _, m := range ms {
 		v.Policy = m.Report.Policy
+		v.Totals["unknown_agents"] += len(m.Report.Unknown)
+		for _, u := range m.Report.Unknown {
+			v.Unknown = append(v.Unknown, MachineUnknown{Host: m.Report.Host, UnknownAgent: u})
+			for _, vi := range u.Violations {
+				v.Totals["violations_"+vi.Severity]++
+			}
+		}
+		for _, c := range m.Report.MCPConfigs {
+			v.MCPConfigs = append(v.MCPConfigs, MachineMCP{Host: m.Report.Host, MCPConfig: c})
+			v.Totals["mcp_configs"]++
+			v.Totals["plaintext_credentials"] += len(c.Credentials)
+			for _, vi := range c.Violations {
+				v.Totals["violations_"+vi.Severity]++
+			}
+		}
 		for _, a := range m.Report.Agents {
 			row := Row{Host: m.Report.Host, ReportID: m.ID, Received: m.Received, Agent: a, OwnerLabel: ownerLabel(a.Owner), Counts: map[string]int{}}
 			for _, vi := range a.Violations {
@@ -377,6 +426,7 @@ func (x *Extension) build() (*View, error) {
 		}
 	}
 	v.Totals["machines"] = len(ms)
+	v.Alerts = x.recentAlerts()
 	sev := func(s string) int {
 		for i, x := range aw.Severities {
 			if x == s {
@@ -672,4 +722,83 @@ func hash(s string) uint64 {
 		h *= 1099511628211
 	}
 	return h
+}
+
+// ---------------------------------------------------------------- custom families
+
+// getFamilies returns the custom agent families every rewrap-agent adds to
+// the built-in ones (a families file, docs/agentwatch.md).
+func (x *Extension) getFamilies(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+	v, err := x.s.Setting(familiesKey)
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	if v == "" {
+		v = `{"families":[]}`
+	}
+	w.Header().Set("Content-Type", "application/json")
+	io.WriteString(w, v)
+}
+
+func (x *Extension) putFamilies(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		server.WriteError(w, 400, err.Error())
+		return
+	}
+	fams, err := aw.ParseFamilies(b)
+	if err != nil {
+		server.WriteError(w, 400, "families: "+err.Error())
+		return
+	}
+	var ff aw.FamilyFile
+	json.Unmarshal(b, &ff)
+	norm, _ := json.Marshal(ff)
+	if err := x.s.SetSetting(familiesKey, string(norm)); err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	ids := make([]string, 0, len(fams))
+	for _, f := range fams {
+		ids = append(ids, f.ID)
+	}
+	x.s.Audit(api.Actor(p), "agentwatch.families.update", "", strings.Join(ids, ", "))
+	server.WriteJSON(w, 200, ff)
+}
+
+// enforce returns, from the central policy's protected paths, the settings
+// an agent family enforces itself (?family=claude-code), for MDM or
+// configuration management to deploy; ?format=file returns the file alone.
+func (x *Extension) enforce(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
+	pol, err := x.policy()
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	fam := r.URL.Query().Get("family")
+	if fam == "" {
+		var all []*aw.Enforcement
+		for _, f := range aw.EnforceFamilies {
+			en, err := aw.Enforce(pol, f)
+			if err != nil {
+				server.WriteError(w, 409, err.Error())
+				return
+			}
+			all = append(all, en)
+		}
+		server.WriteJSON(w, 200, all)
+		return
+	}
+	en, err := aw.Enforce(pol, fam)
+	if err != nil {
+		server.WriteError(w, 409, err.Error())
+		return
+	}
+	if r.URL.Query().Get("format") == "file" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, en.File))
+		io.WriteString(w, en.Content)
+		return
+	}
+	server.WriteJSON(w, 200, en)
 }

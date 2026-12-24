@@ -209,7 +209,7 @@ release, build it from source
 
 The same sample data through all three, recorded with the v0.8.0 release
 binaries on Linux after checking the release's Sigstore signature and
-checksums. To run it yourself, follow the [demo guide](docs/demo-guide.md); to test everything on your own Mac (web UI, a test Jira, SCIM and a load test), see [local testing](docs/local-testing.md).
+checksums. To run it yourself, follow the [demo guide](docs/demo-guide.md); to test everything on your own Mac (web UI, a test Jira, SCIM and a load test), see [local testing](docs/local-testing.md); to try every command, one by one, on a corpus written for it (files, TLS and SSH endpoints, a Kubernetes API, AI agent folders) and then in the web UI, see [testing every command](docs/testing-every-command.md).
 
 **Step 1 · Find what to scan** (`rewrap-finder`). It writes a source list,
 and compares what it found with the CMDB: here two of three CMDB hosts
@@ -335,6 +335,8 @@ rewrap-agentwatch agents --policy policy.json --fail-on high
 rewrap-agentwatch agents --logs --logs-since 30d
 rewrap-agentwatch agents --home ana=/Users/ana --no-processes
 rewrap-agentwatch agents --families
+rewrap-agentwatch agents --families-file families.json
+rewrap-agentwatch enforce --policy policy.json -o agent-settings
 ```
 
 | Option | Does |
@@ -348,6 +350,8 @@ rewrap-agentwatch agents --families
 | `--format json`, `-o FILE` | save the report |
 | `--no-processes` | installed agents only, without the process list |
 | `--families` | list the agents it recognizes |
+| `--no-sweep` | skip looking through home folders for project MCP files (`.mcp.json`, a repository's `.cursor/mcp.json`) outside the agents' own folders ([details](docs/agentwatch.md#mcp-configurations-anywhere-in-the-home)) |
+| `--families-file FILE` | add your own agents (in-house or new tools) by executable, command-line marker and config path ([details](docs/agentwatch.md#agents-it-does-not-know-yet-custom-families)) |
 
 It lists each agent with its user, whether it runs, its version and the MCP
 servers it starts (with the names of the environment variables they get,
@@ -358,6 +362,19 @@ It then shows which keys and credential files each agent can read (from a
 scan given with `--with`, and well-known files such as `~/.ssh/id_*` and
 `~/.aws/credentials`), and credentials written in plain text into agent and
 MCP configs, by name only ([details](docs/agentwatch.md#which-secrets-they-can-reach)).
+It also reports **possible AI agents it does not recognize** (an MCP server
+no known agent started, a new agent tool, a program holding an AI provider's
+API key) so they can be classified with a families file
+([details](docs/agentwatch.md#possible-ai-agents-it-does-not-recognize)).
+**Protected resources and alerts:** list what must never be touched
+(`"protected_paths": ["/srv/keys/**"]` in the policy); an agent that can
+reach one, or whose log shows it touched one, raises an alert within about
+two minutes, to your SIEM, a webhook or Slack
+([details](docs/agentwatch.md#protected-resources-and-alerts)).
+**Prevention:** `rewrap-agentwatch enforce` turns the protected paths into
+each agent's own deny settings (Claude Code managed settings, Cursor,
+VS Code, Codex, Gemini CLI) to deploy with MDM, and says plainly what each
+agent's controls can and cannot block ([details](docs/agentwatch.md#prevention-each-agents-own-deny-rules)).
 Each agent gets an owner, or is reported as unowned. Finally, every agent
 is checked against a policy: by default no bypass mode, no agent that can
 read an unencrypted key, no plain-text credentials and an owner for each;

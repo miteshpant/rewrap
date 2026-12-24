@@ -225,8 +225,8 @@ func TestProcessListFailureIsANote(t *testing.T) {
 }
 
 func TestParsePS(t *testing.T) {
-	out := "  501 ana /Applications/Cursor.app/Contents/MacOS/Cursor --flag " + secret + "\n" +
-		"  502 ana node /x/@anthropic-ai/claude-code/cli.js\n" +
+	out := "  501 1 ana /Applications/Cursor.app/Contents/MacOS/Cursor --flag " + secret + "\n" +
+		"  502 1 ana node /x/@anthropic-ai/claude-code/cli.js\n" +
 		"bad line\n"
 	ps := parsePS([]byte(out))
 	if len(ps) != 2 || ps[0].Exe != "/Applications/Cursor.app/Contents/MacOS/Cursor" || ps[1].Exe != "node" || ps[0].PID != 501 {

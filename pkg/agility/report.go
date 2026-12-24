@@ -39,7 +39,7 @@ func (r *Report) Headline() []string {
 	}
 	where := "in " + plural(named, "system", "systems") + extra(r)
 	if named == 0 {
-		where = "none of them assigned to a system (give the planning file with --config)"
+		where = "none of them assigned to a system (no application in the planning file claims them, or none was given with --config)"
 	}
 	lines := []string{
 		fmt.Sprintf("Affected: %d of %s, %s.", r.Affected, plural(r.Scanned, "finding", "findings"), where),

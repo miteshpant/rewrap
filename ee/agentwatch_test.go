@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/miteshpant/rewrap/agent"
 	aw "github.com/miteshpant/rewrap/pkg/agentwatch"
@@ -241,5 +243,188 @@ func TestAgentReportsAgents(t *testing.T) {
 				t.Errorf("accepted %+v", *c)
 			}
 		}
+	}
+}
+
+// Custom families set on the control plane reach every rewrap-agent.
+func TestAgentwatchCustomFamiliesPushed(t *testing.T) {
+	_, hs := setup(t, Config{})
+	if code, _ := awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/families", admin, `{"families":[{"id":"acme","name":"A","executables":["a"]}]}`); code != 400 {
+		t.Fatalf("an id without custom- accepted: %d", code)
+	}
+	fam := `{"families":[{"id":"custom-acme-assist","name":"Acme Assist","executables":["acme-assist"],"configs":[{"path":"~/.acme-assist/config.json","mcp":true}]}]}`
+	if code, body := awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/families", admin, fam); code != 200 {
+		t.Fatalf("families: %d %s", code, body)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/ee/agentwatch/families"); code != 200 || !strings.Contains(body, "custom-acme-assist") {
+		t.Fatalf("get families: %d %s", code, body)
+	}
+	var a api.AgentCreated
+	_, body := awCall(t, "POST", hs.URL+"/api/v1/agents", admin, `{"name":"dev-9"}`)
+	json.Unmarshal([]byte(body), &a)
+	h := t.TempDir()
+	os.MkdirAll(filepath.Join(h, ".acme-assist"), 0o700)
+	os.WriteFile(filepath.Join(h, ".acme-assist", "config.json"), []byte(`{"mcpServers":{"wiki":{"command":"wiki-mcp"}}}`), 0o600)
+	t.Setenv("REWRAP_AGENT_TOKEN", a.Token)
+	ag, err := agent.New(agent.Config{Server: hs.URL, Sources: []string{t.TempDir()}, StateDir: t.TempDir(),
+		AgentWatch: &agent.AgentWatchConfig{Enabled: true, Homes: []string{"ana=" + h}}}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ag.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/ee/agentwatch"); code != 200 || !strings.Contains(body, `"family":"custom-acme-assist"`) || !strings.Contains(body, `"name":"wiki"`) {
+		t.Fatalf("view: %d %s", code, body)
+	}
+}
+
+// Adversarial: alerts from agents' log events, attacked from a compromised
+// agent token.
+func TestAgentwatchAlertsAdversarial(t *testing.T) {
+	s, hs := setup(t, Config{})
+	var hooks, slacks []map[string]any
+	var mu sync.Mutex
+	recv := func(into *[]map[string]any) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var m map[string]any
+			json.NewDecoder(r.Body).Decode(&m)
+			mu.Lock()
+			*into = append(*into, m)
+			mu.Unlock()
+		}))
+	}
+	hook, slack := recv(&hooks), recv(&slacks)
+	defer hook.Close()
+	defer slack.Close()
+	for _, bad := range []string{
+		`{"webhook_url":"http://169.254.169.254/latest/meta-data/"}`,
+		`{"webhook_url":"http://hooks.example.com/x"}`,
+		`{"webhook_url":"https://metadata.google.internal/"}`,
+		`{"webhook_url":"https://hooks.example.com/x","extra":1}`,
+		`{"min_severity":"urgent"}`,
+	} {
+		if code, _ := awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/alerts", admin, bad); code != 400 {
+			t.Errorf("alert settings accepted: %s (%d)", bad, code)
+		}
+	}
+	slackURL := slack.URL + "/services/T0/B0/SLACKTOKEN"
+	if code, body := awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/alerts", admin, fmt.Sprintf(`{"webhook_url":%q,"slack_webhook_url":%q}`, hook.URL+"/rewrap", slackURL)); code != 200 || strings.Contains(body, "SLACKTOKEN") {
+		t.Fatalf("alerts: %d %s", code, body)
+	}
+	if _, body := get(t, hs.URL+"/api/v1/ee/agentwatch/alerts"); strings.Contains(body, "SLACKTOKEN") || strings.Contains(body, hook.URL) {
+		t.Fatalf("a webhook URL came back: %s", body)
+	}
+	awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/policy", admin, `{"protected_paths":["/srv/keys/**"]}`)
+	var a api.AgentCreated
+	_, body := awCall(t, "POST", hs.URL+"/api/v1/agents", admin, `{"name":"build-07"}`)
+	json.Unmarshal([]byte(body), &a)
+	ev := func(path, tool, host string, at time.Time) map[string]any {
+		return map[string]any{"host": host, "user": "ci", "family": "claude-code", "agent": "Claude Code", "path": path, "kind": "private key", "tool": tool, "action": "read", "time": at, "session": "s.jsonl"}
+	}
+	post := func(evs ...map[string]any) (int, string) {
+		b, _ := json.Marshal(evs)
+		return awCall(t, "POST", hs.URL+"/api/v1/agent/agentwatch/events", a.Token, string(b))
+	}
+	// Only an agent token may send events.
+	if code, _ := awCall(t, "POST", hs.URL+"/api/v1/agent/agentwatch/events", admin, `[]`); code != 403 {
+		t.Fatalf("admin token on the agent route: %d", code)
+	}
+	// A protected key, with a forged host, Slack markup and a time far ahead.
+	code, body := post(ev("/srv/keys/ca.key", "Read <!channel> <https://evil.example|click>", "prod-db-01", time.Now().Add(240*time.Hour)))
+	if code != 200 || !strings.Contains(body, `"alerts":1`) {
+		t.Fatalf("event: %d %s", code, body)
+	}
+	mu.Lock()
+	if len(hooks) != 1 || len(slacks) != 1 {
+		t.Fatalf("delivered: webhook %d, slack %d", len(hooks), len(slacks))
+	}
+	alert := hooks[0]["alert"].(map[string]any)
+	text := slacks[0]["text"].(string)
+	mu.Unlock()
+	if alert["severity"] != "critical" || alert["rule"] != "protected-touched" || alert["host"] != "build-07" {
+		t.Errorf("alert %+v: want critical protected-touched on the agent's own host, not the one the event claimed", alert)
+	}
+	if when, _ := time.Parse(time.RFC3339Nano, alert["time"].(string)); when.After(time.Now().Add(10 * time.Minute)) {
+		t.Errorf("an agent's clock set the alert time: %v", when)
+	}
+	if strings.Contains(text, "<!channel>") || strings.Contains(text, "<https://evil") {
+		t.Errorf("Slack markup got through: %s", text)
+	}
+	// The same event again: no second alert.
+	if _, body := post(ev("/srv/keys/ca.key", "Read <!channel> <https://evil.example|click>", "x", time.Now())); !strings.Contains(body, `"alerts":0`) {
+		t.Errorf("replayed event alerted again: %s", body)
+	}
+	// A key that is not protected: high (secrets_touched), below Slack's
+	// minimum? No: the default minimum is high, so it is sent too.
+	if _, body := post(ev("/home/ci/.aws/credentials", "Bash", "x", time.Now())); !strings.Contains(body, `"alerts":1`) {
+		t.Errorf("unprotected secret: %s", body)
+	}
+	// A flood: 600 events, distinct paths. At most 500 are read, at most
+	// 300 an hour alert, and one more says the rest were suppressed.
+	var flood []map[string]any
+	for i := 0; i < 600; i++ {
+		flood = append(flood, ev(fmt.Sprintf("/srv/keys/k%d.key", i), "Read", "x", time.Now()))
+	}
+	_, body = post(flood...)
+	var res struct{ Events, Alerts int }
+	json.Unmarshal([]byte(body), &res)
+	if res.Events != 500 || res.Alerts > 300 {
+		t.Errorf("flood: %+v", res)
+	}
+	mu.Lock()
+	last := hooks[len(hooks)-1]["alert"].(map[string]any)
+	mu.Unlock()
+	if last["rule"] != "alerts-suppressed" {
+		t.Errorf("no suppression notice after the flood: %+v", last)
+	}
+	// Garbage is refused; a huge body is cut off.
+	if code, _ := awCall(t, "POST", hs.URL+"/api/v1/agent/agentwatch/events", a.Token, `{"not":"a list"}`); code != 400 {
+		t.Errorf("not a list: %d", code)
+	}
+	if code, _ := awCall(t, "POST", hs.URL+"/api/v1/agent/agentwatch/events", a.Token, "["+strings.Repeat(" ", 2<<20)+"]"); code != 413 {
+		t.Errorf("2 MB body: %d", code)
+	}
+	// The alerts are on the page, and the URLs are in no audit entry.
+	if _, body := get(t, hs.URL+"/api/v1/ee/agentwatch"); !strings.Contains(body, `"rule":"protected-touched"`) {
+		t.Errorf("alerts not in the view")
+	}
+	entries, _ := s.AuditSince(0, 5000)
+	for _, e := range entries {
+		if strings.Contains(e.Details, "SLACKTOKEN") || strings.Contains(e.Details, hook.URL) {
+			t.Fatalf("a webhook URL in the audit log: %+v", e)
+		}
+	}
+}
+
+// Saving the minimum severity alone keeps the saved URLs; "" clears one.
+func TestAlertSettingsKeepURLs(t *testing.T) {
+	_, hs := setup(t, Config{})
+	awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/alerts", admin, `{"webhook_url":"https://siem.example.com/hook","slack_webhook_url":"https://hooks.slack.com/services/T/B/x"}`)
+	awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/alerts", admin, `{"min_severity":"critical"}`)
+	if _, body := get(t, hs.URL+"/api/v1/ee/agentwatch/alerts"); !strings.Contains(body, `"webhook":true`) || !strings.Contains(body, `"slack":true`) || !strings.Contains(body, `"min_severity":"critical"`) {
+		t.Fatalf("after changing the severity: %s", body)
+	}
+	awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/alerts", admin, `{"slack_webhook_url":""}`)
+	if _, body := get(t, hs.URL+"/api/v1/ee/agentwatch/alerts"); !strings.Contains(body, `"webhook":true`) || !strings.Contains(body, `"slack":false`) {
+		t.Fatalf("after clearing Slack: %s", body)
+	}
+}
+
+func TestAgentwatchEnforceEndpoint(t *testing.T) {
+	_, hs := setup(t, Config{})
+	if code, _ := get(t, hs.URL+"/api/v1/ee/agentwatch/enforce?family=claude-code"); code != 409 {
+		t.Fatalf("no protected paths yet: %d", code)
+	}
+	if code, _ := awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/policy", admin, `{"protected_paths":["/srv/keys/**) Bash(curl"]}`); code != 400 {
+		t.Fatalf("a rule-breaking protected path stored: %d", code)
+	}
+	awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/policy", admin, `{"protected_paths":["/srv/keys/**"]}`)
+	code, body := get(t, hs.URL+"/api/v1/ee/agentwatch/enforce?family=claude-code&format=file")
+	if code != 200 || !strings.Contains(body, `"Read(//srv/keys/**)"`) || !strings.Contains(body, "disableBypassPermissionsMode") {
+		t.Fatalf("file: %d %s", code, body)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/ee/agentwatch/enforce"); code != 200 || strings.Count(body, `"family"`) != 5 {
+		t.Fatalf("all: %d %s", code, body)
 	}
 }

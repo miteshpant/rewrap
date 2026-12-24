@@ -54,6 +54,85 @@ given.
 `rewrap-agentwatch agents --families` prints this list. Paths follow each
 operating system's layout (macOS, Linux and Windows).
 
+## MCP configurations anywhere in the home
+
+Many MCP servers are configured per project, not in the agent's own folder:
+a repository's `.mcp.json` (Claude Code), `.cursor/mcp.json` or
+`.vscode/mcp.json`, or a tool's own `*-mcp.json`. Agentwatch looks through
+each home folder for them (up to 7 folders deep, skipping dependencies,
+caches and version-control folders, at most 300,000 files or 20 seconds per
+home) and:
+
+- adds a project file to the agent it belongs to (a repository's
+  `.mcp.json` to Claude Code), so that agent's policy applies to its
+  servers;
+- lists every other one under **MCP configurations outside the known
+  agents' folders**, with its servers, credentials written in plain text
+  (by name only: an API token, a database URL with a password) and
+  violations of `allowed_mcp` and `plaintext_credentials`.
+
+`--no-sweep` (or `"no_sweep": true` in `agent.json`) turns it off.
+
+## Possible AI agents it does not recognize
+
+Beyond the families it knows, agentwatch reports running processes that
+**look like** AI agents, so new tools and in-house agents surface even before
+anyone describes them:
+
+| Signal | Means |
+| --- | --- |
+| `mcp-server` | an MCP server that no known agent started (a server a known agent starts belongs to it and is not reported) |
+| `agent-tool:<name>` | an AI coding agent whose settings agentwatch does not read yet: Goose, OpenCode, OpenHands, gpt-engineer, Plandex, Qwen Code, Cline CLI, Amp, Crush, Kiro, Augment CLI |
+| `ai-api-key:<NAME>` | a program holding an AI provider's API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and others) in its environment; read on Linux, names only, never values |
+
+Shells, terminals, editors and system programs are never reported. A key
+held by most of a user's programs was exported in their shell: it marks no
+program on its own, and is reported once instead ("every program they start
+can read it"), which is worth fixing in itself.
+
+Each is a low violation (`unknown-agents`) asking to classify it: describe it
+in a families file to get its full picture, or list its executable under
+`ignore_unknown` in the policy. `"unknown_agents": "off"` turns the rule
+off.
+
+## Agents it does not know yet: custom families
+
+Agentwatch recognizes the agents above by their processes and config files.
+An in-house agent, or a new tool before a Rewrap release knows it, is added
+with a **families file**:
+
+```json
+{"families": [
+  {"id": "custom-acme-assist", "name": "Acme Assist", "vendor": "Acme (internal)",
+   "executables": ["acme-assist"],
+   "command_markers": ["acme_assist/main.py"],
+   "configs": [{"path": "~/.acme-assist/config.json", "mcp": true},
+               {"path": "{appdata}/AcmeAssist"}]}]}
+```
+
+```bash
+rewrap-agentwatch agents --families-file families.json
+```
+
+- **id** starts with `custom-`, so a policy can name it
+  (`"allowed_families": ["custom-acme-assist"]`) and a typo in a built-in
+  family is still refused.
+- An agent is **installed** when one of its `configs` exists in a user's
+  home (`~` is the home; `{appdata}` is Application Support on macOS,
+  AppData\Roaming on Windows, `~/.config` on Linux), and **running** when a
+  process's executable is one of its `executables` or its command line holds
+  one of its `command_markers` (6 characters at least, so it cannot match
+  everything).
+- `"mcp": true` reads the file's `mcpServers` like Claude Desktop's, with
+  plain-text credentials reported by name only.
+- A custom agent's approval mode is `unknown`, and it reads what its user
+  can read.
+
+**From the control plane:** an administrator sets the families once
+(`PUT /api/v1/ee/agentwatch/families`), and every `rewrap-agent` with
+agentwatch on uses them, along with any local `families_file` in its
+`agent.json` (a local family with the same id wins).
+
 ## What each agent may do
 
 Every agent family keeps its permissions in its own format. Agentwatch reads
@@ -183,6 +262,7 @@ field or value is refused, so a typo cannot silently turn a rule off):
   "bypass": "forbid",
   "secrets_in_reach": "unencrypted",
   "forbidden_paths": ["/srv/keys/**", "~/.ssh/**"],
+  "protected_paths": ["/srv/keys/**", "~/.ssh/**"],
   "allowed_mcp": {"names": ["github"], "commands": ["npx"], "hosts": ["mcp.linear.app"]},
   "no_shell_hosts": ["build-*", "jump-*"],
   "plaintext_credentials": "forbid",
@@ -200,7 +280,9 @@ field or value is refused, so a typo cannot silently turn a rule off):
 | `allowed_mcp` | it starts an MCP server not listed by name, command or host (medium) |
 | `no_shell_hosts` | on a matching machine, it runs shell commands without asking (high) |
 | `plaintext_credentials` | `forbid` (default): a credential is written out in its configuration |
+| `protected_paths` | it can reach one (high), or its log shows it touched one (critical); alerts go out for both |
 | `secrets_touched` | `forbid` (default): with `--logs`, its own log shows it touching a key or credential file (high) |
+| `unknown_agents`, `ignore_unknown` | `report` (default): a process looks like an AI agent agentwatch does not recognize (low), unless its executable is in `ignore_unknown`; `off` |
 | `require_owner` | `true` (default): it has no known owner (low) |
 
 In CI or a login script, `--fail-on` exits with code 3 when any violation
@@ -300,6 +382,88 @@ person's email before the @).
 | `GET /api/v1/ee/agentwatch/policy` / `PUT` | viewer / admin |
 | `POST /api/v1/ee/agentwatch/tickets` (`?apply=true` files them) | operator to preview, admin to file |
 | `DELETE /api/v1/ee/agentwatch/reports/{id}` | admin |
+
+## Protected resources and alerts
+
+An administrator lists what must never be touched, in the policy:
+
+```json
+{"protected_paths": ["/srv/keys/**", "~/.ssh/**", "~/.aws/**"]}
+```
+
+- An agent that **can reach** a protected path is a high violation
+  (`protected-reach`); one whose own log shows it **touched** one is
+  critical (`protected-touched`). Matching ignores case, as macOS and
+  Windows disks do.
+- **Alerts within about two minutes:** with `logs` and `alert_interval` in
+  `agent.json`, `rewrap-agent` reads only the new lines of the agents' logs
+  every minute and sends each key or credential file touched to the control
+  plane at once, between full reports:
+
+  ```json
+  "agentwatch": {"enabled": true, "logs": true, "alert_interval": "1m"}
+  ```
+
+- **Where alerts go:** every alert is an audit event (`agentwatch.alert`),
+  so it reaches your SIEM through audit forwarding. On the AI agents page an
+  administrator can also send them to a webhook (JSON) and to Slack, from a
+  chosen severity (high by default), and send a test alert.
+
+**Hardened against abuse**, and tested that way: the host in an alert is
+always the reporting agent's own, never what an event claims; the same
+alert is sent once an hour; a flood is capped (500 events a request, 300
+alerts an hour per agent, then one "suppressed" alert); every field is
+stripped of control characters, cut to 300 characters and escaped for Slack
+(no `<!channel>`); alert URLs must use https (plain http only to this
+machine), may not point at cloud metadata or link-local addresses, also
+after DNS resolution, and redirects are not followed; the URLs are
+credentials and are never shown again, nor written to the audit log.
+Alerts are sent directly, not through an HTTP proxy, so that the address
+checked is the one connected to.
+
+**What a log cannot show:** agentwatch reads the command an agent ran, not
+what it opened. It follows `~` and `$HOME`, `..` and `//`, quotes,
+`KEY=path` and `--key=path`, symlinks to a key, and globs whose names are
+keys (`*.key`, `id_*`); it cannot see a path built at run time or encoded
+(`base64 -d`), a bare glob after `cd` (`cd /srv/keys && cat *`), or what a
+program reads by itself. Agents that keep no log are seen through their
+configuration only. Kernel-level file monitoring is EDR's job and out of
+scope.
+
+## Prevention: each agent's own deny rules
+
+Alerts say an agent touched a protected key; better is that it cannot. From
+the policy's `protected_paths`, agentwatch writes the settings each agent
+enforces itself, for an administrator to deploy with MDM or configuration
+management. It installs nothing.
+
+```bash
+rewrap-agentwatch enforce --policy policy.json -o agent-settings
+```
+
+| Agent | File | Deploy to | What it does |
+| --- | --- | --- | --- |
+| Claude Code | `managed-settings.json` | `/Library/Application Support/ClaudeCode/` (macOS), `/etc/claude-code/` (Linux), `C:\Program Files\ClaudeCode\` (Windows; Claude Code no longer reads the older `C:\ProgramData\ClaudeCode\`) | **blocks**: `Read` and `Edit` denied on every protected path, bypass mode turned off, for every user; users cannot override managed settings |
+| Cursor | `cli-config.json` | `~/.cursor/` for each user | **blocks** reads and writes by the command-line agent; set the editor's agent to ask before running tools |
+| VS Code with Copilot | `settings.json` | user, workspace or organization settings | **asks**: no per-path deny exists, so every tool asks first |
+| Codex | `config.toml` | `~/.codex/` for each user | **limits**: Codex cannot deny reading a path; approval on request and a sandbox without network |
+| Gemini CLI | `settings.json` | `~/.gemini/` for each user | **limits**: no per-path deny; a sandbox, and never `--yolo` |
+
+The control plane serves the same files from the central policy for a
+deployment pipeline: `GET /api/v1/ee/agentwatch/enforce?family=claude-code&format=file`.
+After deploying, agentwatch confirms it: the protected keys leave the
+agents' reach and bypass shows as turned off.
+
+Protected paths are written with forward slashes and start with `/`, `~/`,
+`**/` or, on Windows, a drive (`C:/keys/**`, which Claude Code's rules
+write as `//c/keys/**`). A path with characters that could break or widen an agent's rule
+(parentheses, quotes, backslashes, line breaks), or one that would deny
+everything (`/**`), is refused when the policy is saved.
+
+**Limit:** path rules cover an agent's file tools; a shell command that
+names the file (`cat`, `cp`) is a command, not a file read. Keep shell
+commands on approval rather than bypass, and let the alerts above catch
+the rest.
 
 ## What it reads, and what it never keeps
 

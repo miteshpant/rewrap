@@ -37,19 +37,29 @@ func cmdAgents(e *env, args []string) error {
 	format := fs.String("format", "text", "text or json")
 	out := fs.String("o", "", "output file (default stdout)")
 	noProcs := fs.Bool("no-processes", false, "do not read the process list (installed agents only)")
+	noSweep := fs.Bool("no-sweep", false, "do not look through the home folders for MCP configurations outside the known agents' folders")
 	list := fs.Bool("families", false, "list the agent families it recognizes and exit")
+	familiesFile := fs.String("families-file", "", "a JSON file of custom agent families to recognize too (docs/agentwatch.md)")
 	if _, err := parse(fs, args); err != nil {
 		return err
+	}
+	var custom []agentwatch.Family
+	if *familiesFile != "" {
+		fs, err := agentwatch.LoadFamilies(*familiesFile)
+		if err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+		custom = fs
 	}
 	if *list {
 		tw := tabwriter.NewWriter(e.stdout, 2, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "ID\tAGENT\tVENDOR\t")
-		for _, f := range agentwatch.Families {
+		for _, f := range append(append([]agentwatch.Family(nil), agentwatch.Families...), custom...) {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t\n", f.ID, f.Name, f.Vendor)
 		}
 		return tw.Flush()
 	}
-	o := agentwatch.Options{NoProcesses: *noProcs}
+	o := agentwatch.Options{NoProcesses: *noProcs, NoSweep: *noSweep, Families: custom}
 	for _, h := range homes {
 		usr, path, ok := strings.Cut(h, "=")
 		if !ok {
@@ -117,7 +127,9 @@ func cmdAgents(e *env, args []string) error {
 			return err
 		}
 	case "text":
-		writeAgents(w, rep)
+		// Names come from files anyone can write (a cloned repository's
+		// .mcp.json): no control characters reach the terminal.
+		writeAgents(termSafe{w}, rep)
 	default:
 		return exitError{exitUsage, "unknown format " + *format + " (text or json)"}
 	}
@@ -163,6 +175,8 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 	for _, n := range r.Notes {
 		fmt.Fprintf(w, "Note: %s\n", n)
 	}
+	defer writeUnknown(w, r)
+	defer writeMCPConfigs(w, r)
 	if len(r.Agents) == 0 {
 		return
 	}
@@ -301,4 +315,61 @@ func parseAge(s string) (time.Duration, error) {
 		return 0, fmt.Errorf("%q is not 30d or a duration like 12h", s)
 	}
 	return d, nil
+}
+
+// writeMCPConfigs lists MCP configurations found outside the known agents'
+// folders.
+func writeMCPConfigs(w io.Writer, r *agentwatch.Report) {
+	if len(r.MCPConfigs) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\nMCP configurations outside the known agents' folders (%d):\n", len(r.MCPConfigs))
+	for _, c := range r.MCPConfigs {
+		fmt.Fprintf(w, "  %s (%s)\n", c.Path, c.User)
+		for _, v := range c.Violations {
+			fmt.Fprintf(w, "    [%s] %s (%s)\n", strings.ToUpper(v.Severity), v.Message, v.Rule)
+		}
+		for _, s := range c.Servers {
+			target := s.Command
+			if s.Transport != "stdio" {
+				target = s.Host
+			}
+			fmt.Fprintf(w, "    MCP %s: %s %s\n", s.Name, s.Transport, orDash(target))
+		}
+	}
+}
+
+// writeUnknown lists processes that look like AI agents agentwatch does not
+// recognize, and AI keys exported in a user's shell.
+func writeUnknown(w io.Writer, r *agentwatch.Report) {
+	if len(r.Unknown) > 0 {
+		fmt.Fprintf(w, "\nPossible AI agents it does not recognize (%d): describe them in a families file, or ignore them in the policy\n", len(r.Unknown))
+		for _, u := range r.Unknown {
+			fmt.Fprintf(w, "  %s (pid %d, account %s): %s\n", u.Exe, u.PID, u.User, strings.Join(u.Signals, ", "))
+		}
+	}
+	for _, k := range r.AmbientKeys {
+		fmt.Fprintf(w, "\nNote: %s is in the environment of %d of %s's programs (exported in the shell?): every program and agent they start can read it\n", k.Name, k.Processes, k.User)
+	}
+}
+
+// termSafe drops control characters (escape sequences, carriage returns,
+// bells) and bidirectional overrides from text bound for a terminal,
+// keeping newlines and tabs.
+type termSafe struct{ w io.Writer }
+
+func (t termSafe) Write(p []byte) (int, error) {
+	out := strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f), r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069:
+			return '?'
+		}
+		return r
+	}, string(p))
+	if _, err := io.WriteString(t.w, out); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }

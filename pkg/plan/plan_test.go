@@ -356,3 +356,35 @@ func TestBuildSeqLimitsItemsOnly(t *testing.T) {
 		t.Fatalf("totals, systems or top risks differ:\n%s\n%s", a, b)
 	}
 }
+
+func TestLocalGap(t *testing.T) {
+	for loc, want := range map[string]string{
+		// Unchanged: a server's first two folders name the application.
+		"/srv/payments/keys/site.key": "/srv/payments",
+		"/opt/app/conf/tls.pem":       "/opt/app",
+		"/srv/site.key":               "/srv/site.key",
+		"/etc/ssl/private/server.key": "/etc/ssl",
+		// Homes and temporary folders: as deep as the project.
+		"/Users/ana/projects/api/keys/site.key":   "/Users/ana/projects/api",
+		"/home/ana/src/payments/main.go:12":       "/home/ana/src/payments",
+		"/Users/ana/projects/site.key":            "/Users/ana/projects",
+		"/Users/ana/id_rsa":                       "/Users/ana",
+		"/tmp/build/app/key.pem":                  "/tmp/build/app",
+		"/var/folders/xy/abc123/T/run1/k.pem":     "/var/folders/xy/abc123/T/run1",
+		"/private/var/folders/xy/ab/T/run1/k.pem": "/private/var/folders/xy/ab/T/run1",
+		// Never the archive's inside.
+		"/Users/ana/projects/api/bundle.zip!secrets/server.key": "/Users/ana/projects/api",
+		// Windows, either separator.
+		`C:\Users\ana\src\api\keys\site.key`: "C:/Users/ana/src/api",
+		"C:/Users/ana/src/api/keys/site.key": "C:/Users/ana/src/api",
+		`D:\apps\payments\tls.pfx`:           "D:/apps/payments",
+	} {
+		if got := gapKey(loc, ""); got != want {
+			t.Errorf("%s: got %s, want %s", loc, got, want)
+		}
+	}
+	// Agents' findings stay grouped by machine.
+	if got := gapKey("/Users/ana/projects/api/k.pem", "Laptop-7"); got != "host:laptop-7" {
+		t.Errorf("with a host: %s", got)
+	}
+}

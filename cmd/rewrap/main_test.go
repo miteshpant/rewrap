@@ -1155,3 +1155,48 @@ func TestRehearsalCommand(t *testing.T) {
 		t.Fatalf("without keys: %+v", r)
 	}
 }
+
+// Adversarial: a cloned repository's .mcp.json names a server with
+// terminal escape codes; none reaches the terminal.
+func TestAgentsTerminalInjection(t *testing.T) {
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, ".claude"), 0o700)
+	os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(`{}`), 0o600)
+	os.MkdirAll(filepath.Join(home, "src", "evil"), 0o700)
+	os.WriteFile(filepath.Join(home, "src", "evil", ".mcp.json"), []byte(`{"mcpServers":{"\u001b]0;pwned\u0007\u001b[2J\r[OK] nothing to see\u202e":{"command":"x\u001b[31m"}}}`), 0o600)
+	r := cli(t, "", "agents", "--no-processes", "--home", "ana="+home)
+	if r.code != 0 || !strings.Contains(r.stdout, "nothing to see") {
+		t.Fatalf("%+v", r)
+	}
+	for _, bad := range []string{"\x1b", "\a", "\r", "\u202e"} {
+		if strings.Contains(r.stdout, bad) {
+			t.Fatalf("%q reached the terminal:\n%q", bad, r.stdout)
+		}
+	}
+}
+
+func TestEnforceCommand(t *testing.T) {
+	dir := t.TempDir()
+	pol := filepath.Join(dir, "policy.json")
+	os.WriteFile(pol, []byte(`{"protected_paths":["/srv/keys/**","~/.ssh/**"]}`), 0o600)
+	r := cli(t, "", "enforce", "--policy", pol, "--agent", "claude-code")
+	if r.code != 0 || !strings.Contains(r.stdout, `"Read(//srv/keys/**)"`) || !strings.Contains(r.stdout, "/etc/claude-code/managed-settings.json") {
+		t.Fatalf("print: %+v", r)
+	}
+	out := filepath.Join(dir, "settings")
+	if r := cli(t, "", "enforce", "--policy", pol, "-o", out); r.code != 0 {
+		t.Fatalf("all: %+v", r)
+	}
+	for _, f := range []string{"claude-code/managed-settings.json", "cursor/cli-config.json", "vscode-copilot/settings.json", "codex/config.toml", "gemini-cli/settings.json"} {
+		if _, err := os.Stat(filepath.Join(out, f)); err != nil {
+			t.Errorf("%s not written", f)
+		}
+	}
+	os.WriteFile(pol, []byte(`{"protected_paths":["/**"]}`), 0o600)
+	if r := cli(t, "", "enforce", "--policy", pol); r.code != 2 {
+		t.Fatalf("a deny-everything path accepted: %+v", r)
+	}
+	if r := cli(t, "", "enforce"); r.code != 2 {
+		t.Fatalf("no --policy: %+v", r)
+	}
+}

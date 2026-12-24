@@ -4,6 +4,97 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+## v0.8.7
+
+AI agents, from seeing to stopping: agentwatch recognizes agents you
+define, finds MCP configurations anywhere in a home, flags agents it does
+not recognize, alerts within about two minutes when an agent touches a
+protected key, and writes each agent's own deny settings so it cannot.
+Every part was tested as an attacker would try to beat it. The other
+binaries are unchanged; nothing is removed from any command or API.
+
+### Added
+
+- **Custom agent families:** `rewrap-agentwatch agents --families-file`
+  adds in-house or new agents by executable, command-line marker and config
+  path; the control plane pushes the same file to every `rewrap-agent`
+  (`/api/v1/ee/agentwatch/families`), and policies can name them
+  (`custom-…` ids).
+- **MCP sweep:** agentwatch looks through each home for MCP configurations
+  outside the agents' own folders (a repository's `.mcp.json`,
+  `.cursor/mcp.json`, a tool's `*-mcp.json`), adds project files to the
+  agent they belong to, and lists the rest with their servers, plain-text
+  credentials and violations, also on the AI agents page. `--no-sweep`
+  turns it off.
+- **Possible AI agents it does not recognize:** running processes that
+  look like agents are reported with why: an MCP server no known agent
+  started, an agent tool not yet modelled (Goose, OpenCode, OpenHands and
+  others), or a program holding an AI provider's API key (Linux, names
+  only). Keys exported in a user's shell are reported once instead of on
+  every program. Policy: `unknown_agents`, `ignore_unknown`. Shown in the
+  text report, the API and the AI agents page.
+- **Protected resources and alerts:** `protected_paths` in the policy;
+  reaching one is high, touching one (from the agent's own log) critical.
+  `rewrap-agent` with `logs` and `alert_interval` sends what agents touched
+  within about a minute, and the control plane alerts through the audit log
+  (SIEM), a webhook and Slack. Alerts are hardened against a compromised
+  agent: the host comes from the agent's identity, duplicates and floods are
+  capped, fields are sanitised and escaped, alert URLs cannot reach cloud
+  metadata (also after DNS resolution) and are never shown again. The lab's
+  check has an eighth step: the alert arrives within 2 minutes.
+- Log matching follows `$HOME`, symlinks and key-named globs, and ignores
+  relative fragments that name no file (they would report a wrong path).
+- **Prevention:** `rewrap-agentwatch enforce --policy policy.json` (and
+  `GET /api/v1/ee/agentwatch/enforce`) writes each agent's own deny
+  settings for the protected paths: Claude Code managed settings (Read and
+  Edit denied, bypass off), Cursor's deny rules, VS Code's ask-first
+  settings, and Codex's and Gemini CLI's sandbox settings, with what each
+  cannot block. Protected paths that could break or widen a rule, or deny
+  everything, are refused when a policy is saved.
+- Protected paths accept Windows drives (`C:/keys/**`), written into Claude
+  Code's rules in its documented form (`//c/keys/**`); agentwatch matches
+  a path and a rule in either form.
+- A URL with a password or token in it (a database URL in an MCP server's
+  environment) now counts as a plain-text credential.
+
+- **Testing every command:** `go run ./internal/corpus -o ~/rewrap-corpus`
+  writes a corpus for every command (files in every format, migration
+  inputs with their keys, code, libraries, logs, CMDB, plan, AI agent homes
+  with hostile files), and `go run ./internal/corpus serve` runs local TLS
+  and SSH endpoints and a Kubernetes API for it.
+  `docs/testing-every-command.md` takes each command in turn, then the web
+  UI page by page; `scripts/test-every-command.sh` runs it all and checks
+  the output.
+
+### Fixed
+
+- On Windows, agentwatch looked for Claude Code's managed
+  settings in `C:\ProgramData\ClaudeCode\`, a legacy path Claude Code no
+  longer reads, so a file left there could be reported as turning bypass
+  off when it did not. It now reads `C:\Program Files\ClaudeCode\`.
+- agentwatch now reads an MCP server's command-line arguments for
+  credentials: a database password in `postgres://app:PASSWORD@db`,
+  `--api-key=VALUE`, `--token VALUE`, or a token passed as an argument.
+  They were not reported before. References (`${TOKEN}`, `$API_KEY`) and
+  file paths are left alone.
+- **Hardening from adversarial tests:** agentwatch reads only regular files
+  from home folders, opened without blocking, so a FIFO named `.mcp.json`
+  in a cloned repository cannot hang a scan; the text report drops control
+  characters and bidirectional overrides, so names from a repository's MCP
+  file cannot inject terminal escape codes; an invalid families file from
+  the control plane does not stop an agent's report.
+- The drill no longer tells you to pass `--config` when you did: findings no
+  application claims are described as such.
+- Findings no application claims, from a scan of a local folder, are
+  grouped by project under a home or temporary folder
+  (`/Users/ana/projects/api`, not `/Users/ana`), in `owners check`, the
+  board and `tickets sync --unassigned`; a server's folders keep their
+  grouping (`/srv/payments`). Windows paths are now grouped too, not one
+  group per file. Unowned tickets named after a home folder are closed and
+  replaced by one per project on the next sync.
+- On the AI agents page, long file paths wrap inside their column instead
+  of pushing the table past the edge of the page.
+
 ## v0.8.6
 
 AI agents and your keys: a new read-only binary, `rewrap-agentwatch`, finds
