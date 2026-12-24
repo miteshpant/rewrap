@@ -52,6 +52,11 @@ All notable changes to Rewrap. Dates are release dates.
   as skipped when they cannot run here. The model gets each language's
   hybrid APIs, checked against the library documentation or an installed
   copy. A new test can be added in each language's naming convention.
+- **`rewrap fix --runbook FILE`**: a Markdown plan for what no file edit
+  fixes. Stored data, by format: back up, `plan`, `migrate` with a
+  journal, scan again, retire. Certificates and keys, soonest expiry
+  first: key exchange first, then reissue through `rewrap-remediator
+  cert`. It changes nothing, and key paths are placeholders.
 - **`rewrap fix --pr`**: opens the checked changes as GitHub pull requests
   or GitLab merge requests, one per CODEOWNERS owner, with each change's
   reasons and gate results in the description. It works in a temporary

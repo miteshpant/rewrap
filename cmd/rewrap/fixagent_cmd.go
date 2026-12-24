@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/miteshpant/rewrap/pkg/migrateagent"
 	"github.com/miteshpant/rewrap/pkg/prwriter"
@@ -28,6 +29,7 @@ func cmdFix(e *env, args []string) error {
 	modelURL := fs.String("model-url", os.Getenv("REWRAP_MODEL_URL"), "the model API's base URL, e.g. http://localhost:11434/v1 for Ollama ($REWRAP_MODEL_URL)")
 	modelAPI := fs.String("model-api", envOr("REWRAP_MODEL_API", "openai"), "openai (vLLM, Ollama, LM Studio, most services) or anthropic ($REWRAP_MODEL_API)")
 	attempts := fs.Int("attempts", 3, "model attempts per finding; each refused attempt is told why")
+	runbook := fs.String("runbook", "", "also write a Markdown runbook for what no file edit can fix: stored data to re-encrypt and certificates and keys to reissue")
 	pr := fs.Bool("pr", false, "open the verified changes as pull/merge requests, one per CODEOWNERS owner (token in $REWRAP_GITHUB_TOKEN or $REWRAP_GITLAB_TOKEN); never merges")
 	draft := fs.Bool("draft", false, "with --pr: open drafts")
 	onePR := fs.Bool("one-pr", false, "with --pr: one request for every change, not one per owner")
@@ -122,6 +124,18 @@ func cmdFix(e *env, args []string) error {
 		opened, err = prwriter.Write(e.ctx, prwriter.Options{Root: root, Remote: *remote, Base: *base, Draft: *draft, OnePR: *onePR, Forge: forge}, results)
 		if err != nil {
 			return err
+		}
+	}
+	if *runbook != "" {
+		fs, err := migrateagent.RunbookFindings(e.ctx, root)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(*runbook, []byte(migrateagent.Runbook(root, fs, time.Now())), 0o644); err != nil {
+			return err
+		}
+		if !*jsonOut {
+			fmt.Fprintf(e.stderr, "runbook for %d stored-data, certificate and key findings written to %s\n", len(fs), *runbook)
 		}
 	}
 	if *patch != "" && diffs.Len() > 0 {

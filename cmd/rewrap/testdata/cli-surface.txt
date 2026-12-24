@@ -137,6 +137,7 @@ rewrap fix -only
 rewrap fix -patch
 rewrap fix -pr
 rewrap fix -remote
+rewrap fix -runbook
 rewrap fix -write
 rewrap gcp
 rewrap gcp -fail-on

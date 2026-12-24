@@ -136,3 +136,47 @@ func TestFixPR(t *testing.T) {
 		t.Fatal("--pr changed the checkout")
 	}
 }
+
+// The runbook's commands run as written once the placeholders are real
+// key paths: the demo's data and keys.
+func TestFixRunbookCommandsRun(t *testing.T) {
+	base := t.TempDir()
+	if r := cli(t, "", "demo", base); r.code != 0 {
+		t.Fatalf("demo: %+v", r)
+	}
+	data, keys := filepath.Join(base, "data"), filepath.Join(base, "keys")
+	rb := filepath.Join(t.TempDir(), "runbook.md")
+	if r := cli(t, "", "fix", "--runbook", rb, data); r.code != 0 {
+		t.Fatalf("%+v", r)
+	}
+	b, _ := os.ReadFile(rb)
+	md := string(b)
+	for _, want := range []string{"## 1. Stored data", "| RWP | 3 | yes", "| JWE | 2 | no", "## 2. Certificates and keys", "(expired)", "rewrap-remediator cert renew"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("runbook lacks %q:\n%s", want, md)
+		}
+	}
+	// No key material, only placeholders.
+	if strings.Contains(md, "PRIVATE KEY") || strings.Contains(md, keys) {
+		t.Error("the runbook names or holds keys")
+	}
+	// The plan line, with the demo's keys put in, runs and writes nothing.
+	var plan string
+	for _, l := range strings.Split(md, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "rewrap-remediator plan ") {
+			plan = strings.TrimSpace(l)
+		}
+	}
+	args := strings.Fields(strings.NewReplacer("<keyring.json>", filepath.Join(keys, "keyring.json"), "<private-key.asc>", filepath.Join(keys, "pgp-private.asc")).Replace(plan))[1:]
+	if strings.Contains(strings.Join(args, " "), "<") {
+		t.Fatalf("a placeholder the demo cannot fill: %v", args)
+	}
+	before, _ := os.ReadDir(filepath.Join(data, "archive"))
+	if r := cli(t, "", args...); r.code != 0 {
+		t.Fatalf("the runbook's plan command fails: %v\n%+v", args, r)
+	}
+	after, _ := os.ReadDir(filepath.Join(data, "archive"))
+	if len(before) != len(after) {
+		t.Error("plan wrote files")
+	}
+}

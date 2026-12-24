@@ -60,6 +60,32 @@ rewrap fix --patch fix.diff ./my-service   # save them as one diff
    the agent read, and keeps their permissions. It creates new tests only
    where no file exists.
 
+## Runbooks for data and certificates
+
+Some findings cannot be fixed by editing a file: archives encrypted under
+RSA or elliptic-curve keys, and certificates and keys to reissue.
+`--runbook FILE` writes a Markdown plan for them:
+
+```bash
+rewrap fix --runbook pq-runbook.md ./data
+```
+
+- **Stored data**, by format, with what each needs. RWP, OpenPGP, age,
+  CMS and encrypted ZIP are migrated by `rewrap-remediator migrate`; JWE
+  and `openssl enc` output need their source. The steps:
+  1. back up;
+  2. `plan` (a preview that writes nothing);
+  3. `migrate`, with a journal, keeping the originals;
+  4. scan again;
+  5. retire the old files and keys after the retention period.
+- **Certificates and keys**, soonest expiry first, expired ones at the
+  top. Key exchange comes first, then reissue at renewal (ACME, AWS
+  Certificate Manager or cert-manager through `rewrap-remediator cert`)
+  with shorter lifetimes.
+- **It changes nothing and holds no key material.** Key paths are
+  placeholders; the commands run as written once you fill them in, which
+  a test proves on the demo data.
+
 ## Pull requests
 
 ```bash
@@ -158,7 +184,10 @@ The same settings can be set as environment variables: `REWRAP_MODEL`,
     `go.mod`, Bouncy Castle, Python `cryptography` and Node.js versions.
   - **Code:** a model fixes Go, Python, JavaScript, TypeScript and Java,
     using the hybrid APIs listed below.
-  - **Not yet:** signatures, stored-data migration and PKI plans.
+  - **Signatures:** a model moves Ed25519 and ECDSA to a hybrid with
+    ML-DSA-65.
+  - **Stored data and certificates:** `--runbook` writes a plan; they are
+    never changed in place.
 - **Checks by language.** Go gets every check, including coverage.
   Python and JavaScript also get a syntax check. For the other languages,
   the tests prove only what the project's own tests cover, and only where
