@@ -327,8 +327,9 @@ func (f *File) pyHits() []Hit {
 		}
 		_ = inOuter
 	}
-	for _, t := range f.Toks {
-		if t.Kind == Ident && (t.Text == "MLKEM768PrivateKey" || t.Text == "MLKEM1024PrivateKey") {
+	for i, t := range f.Toks {
+		// Used (MLKEM768PrivateKey.generate()), not only imported.
+		if t.Kind == Ident && (t.Text == "MLKEM768PrivateKey" || t.Text == "MLKEM1024PrivateKey") && i+1 < len(f.Toks) && f.Toks[i+1].Text == "." {
 			out = append(out, Hit{Line: t.Line, Names: []string{map[string]string{"MLKEM768PrivateKey": "ML-KEM-768", "MLKEM1024PrivateKey": "ML-KEM-1024"}[t.Text]}, Match: t.Text})
 		}
 	}
@@ -571,7 +572,9 @@ func NodeCipher(s string) []string {
 	return []string{n}
 }
 
-var jsKeyTypes = map[string]string{"rsa": "RSA", "rsa-pss": "RSA-PSS", "ec": "ECDSA", "ed25519": "Ed25519", "ed448": "Ed448", "x25519": "X25519", "x448": "X448", "dsa": "DSA", "dh": "Diffie-Hellman"}
+var jsKeyTypes = map[string]string{"rsa": "RSA", "rsa-pss": "RSA-PSS", "ec": "ECDSA", "ed25519": "Ed25519", "ed448": "Ed448", "x25519": "X25519", "x448": "X448", "dsa": "DSA", "dh": "Diffie-Hellman",
+	// Node.js 24.7 and later.
+	"ml-kem-512": "ML-KEM-512", "ml-kem-768": "ML-KEM-768", "ml-kem-1024": "ML-KEM-1024", "ml-dsa-44": "ML-DSA-44", "ml-dsa-65": "ML-DSA-65", "ml-dsa-87": "ML-DSA-87"}
 
 var webCrypto = map[string]string{"RSA-OAEP": "RSA", "RSASSA-PKCS1-V1_5": "RSA", "RSA-PSS": "RSA", "ECDSA": "ECDSA", "ECDH": "ECDH", "ED25519": "Ed25519", "X25519": "X25519"}
 

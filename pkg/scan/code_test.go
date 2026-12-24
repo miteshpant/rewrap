@@ -147,3 +147,21 @@ func TestHybridKeyAgreementInCode(t *testing.T) {
 		}
 	}
 }
+
+// The hybrid is recognised in Python, Node.js and Java too.
+func TestHybridOtherLanguages(t *testing.T) {
+	for name, src := range map[string]string{
+		"wrap.py":   "from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey\nfrom cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey\n\ndef keys():\n    return X25519PrivateKey.generate(), MLKEM768PrivateKey.generate()\n",
+		"wrap.js":   "const crypto = require('node:crypto');\nfunction keys() {\n  return [crypto.generateKeyPairSync('x25519'), crypto.generateKeyPairSync('ml-kem-768')];\n}\n",
+		"Wrap.java": "import java.security.KeyPairGenerator;\nclass Wrap {\n  Object k() throws Exception { return new Object[]{KeyPairGenerator.getInstance(\"X25519\").generateKeyPair(), KeyPairGenerator.getInstance(\"ML-KEM-768\").generateKeyPair()}; }\n}\n",
+	} {
+		f := Detect(name, []byte(src), Options{})
+		if f == nil || f.QuantumVulnerable {
+			t.Errorf("%s: %+v", name, f)
+		}
+		alone := strings.NewReplacer("MLKEM768PrivateKey.generate()", "None", "generateKeyPairSync('ml-kem-768')", "null", "KeyPairGenerator.getInstance(\"ML-KEM-768\").generateKeyPair()", "null").Replace(src)
+		if f := Detect(name, []byte(alone), Options{}); f == nil || !f.QuantumVulnerable {
+			t.Errorf("%s without ML-KEM: %+v", name, f)
+		}
+	}
+}

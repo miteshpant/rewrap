@@ -50,6 +50,10 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- Node.js `ml-kem-*` and `ml-dsa-*` key types are recognised, so a
+  Node hybrid of X25519 and ML-KEM is no longer reported as X25519 alone.
+  In Python, an `MLKEM768PrivateKey` that is only imported no longer
+  makes X25519 in the same file count as a hybrid.
 - `go.mod` is judged by its `go` line, which sets crypto/tls's defaults,
   and by `godebug tlsmlkem`, not by its `toolchain` line: `go 1.21` built
   with Go 1.25 still uses classical key exchange.
