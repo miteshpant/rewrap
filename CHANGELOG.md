@@ -153,6 +153,18 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- The migration agent now withholds more kinds of secret from the model: Stripe, SendGrid and Twilio keys, Slack, Discord and Teams webhook URLs, Azure `AccountKey=` values, short passwords in connection strings, values of variables named like keys (`signingKey`, `HMAC_KEY`), byte-array keys, padded base64 keys and PEM key bodies without their header.
+- `rewrap fix --write` no longer follows a linked folder in the path of a changed file or a new test, so it cannot create or change files outside the folder you scanned.
+- `rewrap fix --pr` no longer reuses a `rewrap/pq-fix-…` branch that someone else created first with different content; it pushes the change to a new branch with a random suffix instead.
+- `rewrap fix --pr` now runs git with the repository's hooks switched off and without Rewrap's own `REWRAP_…` variables, so hooks in a repository can no longer read the forge token or the model key.
+- `rewrap fix` now shows control characters in its terminal output as visible escapes, and escapes the model's explanation, file names and finding details in pull request descriptions, so neither can fake output, add links or images, or mention people.
+- `rewrap fix` now puts the post-quantum group inside the quotes of a quoted list (for example `ssl_ecdh_curve "prime256v1:secp384r1";` or a quoted `KexAlgorithms`), instead of writing a setting the server would refuse.
+- Runbooks from `rewrap fix --runbook` now give working certificate commands (`cert acm-request --domain …`, `cert k8s-renew --namespace … --name …`), and a runbook made with the all-in-one `rewrap` names `rewrap` in its commands instead of the split `rewrap-remediator` and `rewrap-scanner`.
+- File names in a runbook are now shown exactly as written: a name with backticks, new lines or Markdown can no longer add text or commands to it, and a folder name with a new line is quoted on one line.
+- `rewrap fix --pr` reads CODEOWNERS more like GitHub and GitLab do: `docs/*` no longer owns files in folders below `docs`, a GitLab rule with no owners takes its section's default owners, and escaped spaces in paths (`my\ dir/`) work.
+- `rewrap fix` now refuses a change that makes code weaker in ways the post-quantum re-scan does not rate: switching TLS verification off, a fixed nonce or IV, ECB mode, a hard-coded key or predictable random numbers, even behind a `rewrap:ignore` comment. The new "no weakening" check appears in the output and in pull requests. CryptoMigrateBench applies the same check.
+- `rewrap misuse` now finds a fixed AEAD nonce that is only read by `append` (for example `g.Seal(append(header, nonce...), nonce, …)`).
+- Rewrap now finds Bouncy Castle's `-jdk15to18` artifacts below 1.79 in Maven and Gradle builds, and `rewrap fix` raises old Bouncy Castle modules to the newest version the file already uses (not always 1.79), so modules no longer end up on mixed versions.
 - SSH scans no longer let a hostile server make Rewrap use unlimited memory: the version line is capped at 1 KiB and the lines before it at 64 lines and 32 KiB.
 - TLS checks that time out or cannot connect (post-quantum support, old TLS versions, weak cipher suites) are now reported as `unknown`, and listed in a new `not_assessed` label, instead of being reported as "no".
 - The Azure Key Vault token is now sent only to Key Vault hosts over https; next-page links, key and certificate IDs and redirects are followed only on the vault's (or Resource Manager's) own host. A `--vault` URL that is not a Key Vault host is reported as an error.
