@@ -163,6 +163,9 @@ func (f *Finding) finalize(o Options) *Finding {
 	}
 	if f.Advice == "" {
 		f.Advice = best.Advice
+		if a := certificateAdvice(f, best); a != "" {
+			f.Advice = a
+		}
 	}
 	if f.Detail == "" {
 		f.Detail = strings.Join(f.details, "; ")

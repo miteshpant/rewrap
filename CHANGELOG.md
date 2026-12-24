@@ -94,6 +94,10 @@ All notable changes to Rewrap. Dates are release dates.
   tests no longer catch their own failed assertions.
 - **The code scanner reports Go crypto functions taken as values**
   (`var enc = rsa.EncryptOAEP`), which ran unreported.
+- **Certificate advice fits certificates.** A certificate or request was
+  told to "re-wrap immediately" or to "add a hybrid signature". It is now
+  told to reissue (at once below RSA-2048), and that browsers do not
+  accept post-quantum certificates yet, while a private CA can issue them.
 - **Docs and wording.** The docs site lists the migration agent, its
   safety page, CryptoMigrateBench and the every-command walkthrough (a
   test now fails when a page is missing from the navigation). The public
