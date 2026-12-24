@@ -180,6 +180,18 @@ func (x *Extension) store(w http.ResponseWriter, r *http.Request, p *api.Princip
 			alerts = append(alerts, Alert{Time: x.Now().UTC(), Severity: v.Severity, Rule: v.Rule, Message: v.Message, Host: rep.Host, User: a.User, Agent: a.Name, Source: "report"})
 		}
 	}
+	// MCP configurations outside the agents' folders, and possible agents
+	// Rewrap does not recognize, alert the same way.
+	for _, o := range otherViolations(&rep) {
+		nv++
+		k := o.key(rep.Host)
+		if before[k] || !aw.SeverityAtLeast(o.v.Severity, "medium") {
+			continue
+		}
+		newOnes++
+		x.s.Audit(api.Actor(p), "agentwatch.violation", rep.Host+"/"+o.user+"/"+o.what, o.v.Severity+" "+o.v.Rule+": "+o.v.Message)
+		alerts = append(alerts, Alert{Time: x.Now().UTC(), Severity: o.v.Severity, Rule: o.v.Rule, Message: o.v.Message, Host: rep.Host, User: o.user, Agent: o.what, Source: "report"})
+	}
 	x.s.Audit(api.Actor(p), "agentwatch.report", rep.Host, fmt.Sprintf("%d agents, %d violations (%d new)", len(rep.Agents), nv, newOnes))
 	x.raise(r.Context(), id, api.Actor(p), alerts)
 	server.WriteJSON(w, 200, map[string]any{"id": id, "host": rep.Host, "agents": len(rep.Agents), "violations": nv, "new_violations": newOnes})
@@ -196,7 +208,43 @@ func violationKeys(r *aw.Report) []string {
 			out = append(out, violationKey(r.Host, a, v))
 		}
 	}
+	for _, o := range otherViolations(r) {
+		out = append(out, o.key(r.Host))
+	}
 	return out
+}
+
+// otherViolation is a violation of an MCP configuration outside the
+// agents' folders, or of a possible agent Rewrap does not recognize.
+type otherViolation struct {
+	user, what string
+	v          aw.Violation
+}
+
+func (o otherViolation) key(host string) string {
+	return strings.Join([]string{host, o.user, o.what, o.v.Rule, o.v.Message}, "|")
+}
+
+func otherViolations(r *aw.Report) []otherViolation {
+	var out []otherViolation
+	for _, c := range r.MCPConfigs {
+		for _, v := range c.Violations {
+			out = append(out, otherViolation{user: c.User, what: "MCP configuration " + c.Path, v: v})
+		}
+	}
+	for _, u := range r.Unknown {
+		for _, v := range u.Violations {
+			// The process id changes with every start: the program names it.
+			out = append(out, otherViolation{user: u.User, what: "unrecognized agent " + u.Exe, v: aw.Violation{Rule: v.Rule, Severity: v.Severity, Message: unknownMessage(u)}})
+		}
+	}
+	return out
+}
+
+// unknownMessage describes a possible agent without its process id, so
+// that the same program started again is not a new alert.
+func unknownMessage(u aw.UnknownAgent) string {
+	return fmt.Sprintf("%s (account %s) looks like an AI agent Rewrap does not recognize (%s)", u.Exe, u.User, strings.Join(u.Signals, ", "))
 }
 
 func (x *Extension) load(id string) (*aw.Report, error) {

@@ -295,7 +295,8 @@ field or value is refused, so a typo cannot silently turn a rule off):
 | `require_owner` | `true` (default): it has no known owner (low) |
 
 In CI or a login script, `--fail-on` exits with code 3 when any violation
-is at or above a severity:
+(of an agent, of an MCP configuration outside the agents' folders, or of a
+possible agent it does not recognize) is at or above a severity:
 
 ```bash
 rewrap-agentwatch agents --policy policy.json --fail-on high

@@ -32,3 +32,16 @@ func TestAgentsReportFileIsPrivate(t *testing.T) {
 		t.Fatal("a token in an MCP command reached the report")
 	}
 }
+
+// Adversarial: a plain-text token in an MCP configuration outside the
+// agents' folders (or a possible unknown agent) must not leave the
+// summary clean and the CI gate open.
+func TestAgentsGateCountsSweptConfigs(t *testing.T) {
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, "tools"), 0o700)
+	os.WriteFile(filepath.Join(home, "tools", "acme-mcp.json"), []byte(`{"mcpServers":{"j":{"command":"jira-mcp","env":{"JIRA_API_TOKEN":"ghp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"}}}}`), 0o600)
+	r := cli(t, "", "agents", "--no-processes", "--home", "ana="+home, "--fail-on", "high")
+	if r.code != 3 || !strings.Contains(r.stdout, "1 violation") || !strings.Contains(r.stdout, "1 credential written in plain text") {
+		t.Fatalf("swept config with a token: %+v", r)
+	}
+}

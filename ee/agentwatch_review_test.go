@@ -63,3 +63,31 @@ func TestOldReportIsRedactedOnUpload(t *testing.T) {
 		}
 	}
 }
+
+// Adversarial: a token in an MCP configuration outside the agents'
+// folders raises an audit event and an alert, like an agent's violation.
+func TestSweptConfigViolationsAlert(t *testing.T) {
+	s, hs := setup(t, Config{})
+	var rep aw.Report
+	json.Unmarshal(awReport(t, "laptop-9", "bo"), &rep)
+	rep.MCPConfigs = []aw.MCPConfig{{Path: "/home/bo/tools/acme-mcp.json", User: "bo", Servers: []aw.MCPServer{{Name: "j", Transport: "stdio", Command: "jira-mcp"}},
+		Credentials: []aw.Credential{{Config: "/home/bo/tools/acme-mcp.json", Server: "j", Key: "JIRA_API_TOKEN"}}}}
+	b, _ := json.Marshal(rep)
+	code, body := awCall(t, "POST", hs.URL+"/api/v1/ee/agentwatch/reports", admin, string(b))
+	if code != 200 || !strings.Contains(body, `"new_violations":5`) {
+		t.Fatalf("upload: %d %s", code, body)
+	}
+	found := false
+	entries, _ := s.AuditSince(0, 1000)
+	for _, e := range entries {
+		if e.Action == "agentwatch.violation" && strings.Contains(e.Target, "acme-mcp.json") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("no audit event for the swept configuration")
+	}
+	if _, body := awCall(t, "POST", hs.URL+"/api/v1/ee/agentwatch/reports", admin, string(b)); !strings.Contains(body, `"new_violations":0`) {
+		t.Errorf("the same report again: %s", body)
+	}
+}

@@ -137,15 +137,30 @@ func cmdAgents(e *env, args []string) error {
 		return exitError{exitUsage, "unknown format " + *format + " (text or json)"}
 	}
 	if *failOn != "" {
-		for _, a := range rep.Agents {
-			for _, v := range a.Violations {
-				if agentwatch.SeverityAtLeast(v.Severity, *failOn) {
-					return exitError{exitGate, fmt.Sprintf("policy violations at or above %q (exit %d)", *failOn, exitGate)}
-				}
+		for _, v := range allViolations(rep) {
+			if agentwatch.SeverityAtLeast(v.Severity, *failOn) {
+				return exitError{exitGate, fmt.Sprintf("policy violations at or above %q (exit %d)", *failOn, exitGate)}
 			}
 		}
 	}
 	return nil
+}
+
+// allViolations are the violations of the agents, of the MCP
+// configurations found outside their folders, and of the possible agents
+// agentwatch does not recognize.
+func allViolations(r *agentwatch.Report) []agentwatch.Violation {
+	var out []agentwatch.Violation
+	for _, a := range r.Agents {
+		out = append(out, a.Violations...)
+	}
+	for _, c := range r.MCPConfigs {
+		out = append(out, c.Violations...)
+	}
+	for _, u := range r.Unknown {
+		out = append(out, u.Violations...)
+	}
+	return out
 }
 
 func writeAgents(w io.Writer, r *agentwatch.Report) {
@@ -157,13 +172,15 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 		}
 		mcp += len(a.MCPServers)
 	}
-	reaching, creds, violations := 0, 0, 0
+	reaching, creds, violations := 0, 0, len(allViolations(r))
 	for _, a := range r.Agents {
-		violations += len(a.Violations)
 		if len(a.Reach) > 0 {
 			reaching++
 		}
 		creds += len(a.Credentials)
+	}
+	for _, c := range r.MCPConfigs {
+		creds += len(c.Credentials)
 	}
 	fmt.Fprintf(w, "AI agents on %s: %d found (%d running), %d MCP servers. Read: %s.\n", r.Host, len(r.Agents), running, mcp, strings.Join(r.Homes, ", "))
 	fmt.Fprintf(w, "Policy %s: %s.\n", r.Policy, plural(violations, "violation"))
