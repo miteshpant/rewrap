@@ -757,6 +757,25 @@ func (p *Plan) PlaceRescanned(place string) bool {
 	return bits == seenComplete
 }
 
+// rootHost is the machine a scan looked at: the host of a network
+// location, or the scanning machine of a local path.
+func rootHost(sc scannedRoot) string {
+	if h := locationHost(sc.source); h != "" {
+		return h
+	}
+	if !strings.Contains(sc.source, "://") {
+		return strings.ToLower(sc.host)
+	}
+	return ""
+}
+
+// firstLabel is a host name up to its first dot: names that hostMatches
+// pairs share it.
+func firstLabel(h string) string {
+	l, _, _ := strings.Cut(h, ".")
+	return l
+}
+
 // rootCovers reports whether a scan's root holds a place.
 func rootCovers(sc scannedRoot, place string) bool {
 	if gapKey(sc.source, sc.host) == place {
@@ -949,6 +968,24 @@ func BuildSeq(results iter.Seq[*scan.Result], systems []System, exceptions []Exc
 		sysIndex[systems[i].ID] = i
 	}
 	p.places = map[string]uint8{}
+	// Patterns by kind, so each scan is checked against the few host
+	// patterns that can name its machine, not against every pattern.
+	type patRef struct {
+		si, pi int
+		name   string
+	}
+	hostPats := map[string][]patRef{} // first label of a plain host: name → patterns
+	var otherPats []patRef
+	for si := range systems {
+		for pi, pat := range systems[si].Patterns {
+			if name, ok := strings.CutPrefix(pat, "host:"); ok && !strings.ContainsAny(name, "*?") {
+				name = strings.ToLower(strings.TrimSpace(name))
+				hostPats[firstLabel(name)] = append(hostPats[firstLabel(name)], patRef{si, pi, name})
+				continue
+			}
+			otherPats = append(otherPats, patRef{si: si, pi: pi})
+		}
+	}
 	// unmarked counts, per system and bit, the patterns not yet marked, so
 	// a system whose every pattern is covered costs nothing more.
 	unmarked := make([][3]int, len(systems))
@@ -981,11 +1018,16 @@ func BuildSeq(results iter.Seq[*scan.Result], systems []System, exceptions []Exc
 		}
 		root := scannedRoot{source: r.Source, host: r.Host, complete: complete}
 		p.scans = append(p.scans, root)
-		for si := range systems {
-			for pi, pat := range systems[si].Patterns {
-				if evidence[si][pi]&bit == 0 && patternCoversRoot(pat, root) {
-					set(si, pi, bit)
+		if h := rootHost(root); h != "" {
+			for _, sp := range hostPats[firstLabel(h)] {
+				if evidence[sp.si][sp.pi]&bit == 0 && hostMatches(sp.name, h) {
+					set(sp.si, sp.pi, bit)
 				}
+			}
+		}
+		for _, sp := range otherPats {
+			if evidence[sp.si][sp.pi]&bit == 0 && patternCoversRoot(systems[sp.si].Patterns[sp.pi], root) {
+				set(sp.si, sp.pi, bit)
 			}
 		}
 		for _, f := range r.Findings {
