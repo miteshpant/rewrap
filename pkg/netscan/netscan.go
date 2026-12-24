@@ -37,8 +37,11 @@ const (
 	FormatSSH = "SSH endpoint"
 )
 
+// DefaultTimeout is the per-connection timeout unless a command sets one.
+const DefaultTimeout = 8 * time.Second
+
 // Timeout bounds each connection.
-var Timeout = 8 * time.Second
+var Timeout = DefaultTimeout
 
 // Target is one endpoint.
 type Target struct {

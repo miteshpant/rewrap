@@ -265,6 +265,8 @@ rewrap policies -kms-config
 rewrap policies -policies
 rewrap pqcheck
 rewrap pqcheck -json
+rewrap pqcheck -sni
+rewrap pqcheck -timeout
 rewrap reconcile
 rewrap reconcile -cmdb
 rewrap reconcile -o
@@ -303,9 +305,11 @@ rewrap scan -o
 rewrap scan -policies
 rewrap scan -secrecy-years
 rewrap scan -shallow
+rewrap scan -sni
 rewrap scan -sources
 rewrap scan -target
 rewrap scan -targets
+rewrap scan -timeout
 rewrap scan -workers
 rewrap sign
 rewrap sign -anchor

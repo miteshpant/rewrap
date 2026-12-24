@@ -277,3 +277,40 @@ func sshHostKeyInfo(hk string) (algo.Info, bool) {
 	return algo.Info{Name: "SSH host key " + hk, Kind: algo.Signature, Risk: algo.RiskMedium,
 		Advice: "Rewrap does not recognise this SSH host key algorithm, so it cannot say whether it is quantum-safe: check it by hand."}, true
 }
+
+// WithSNI returns a TLS target that sends name as its server name, unless
+// the target already names one. SSH targets are returned unchanged.
+func WithSNI(target, name string) string {
+	if name == "" {
+		return target
+	}
+	t, err := ParseTarget(target)
+	if err != nil || t.Scheme != "tls" || t.SNI != "" {
+		return target
+	}
+	s := strings.TrimSpace(target)
+	if !strings.Contains(s, "://") {
+		s = "tls://" + s
+	}
+	sep := "?"
+	if strings.Contains(s, "?") {
+		sep = "&"
+	}
+	return s + sep + "sni=" + url.QueryEscape(name)
+}
+
+// TargetLine reads one line of a targets file: blank lines and lines
+// starting with # are skipped (ok=false), and a trailing " # comment" is
+// removed.
+func TargetLine(line string) (target string, ok bool) {
+	line = strings.TrimSpace(line)
+	if line == "" || strings.HasPrefix(line, "#") {
+		return "", false
+	}
+	if i := strings.Index(line, " #"); i >= 0 {
+		line = strings.TrimSpace(line[:i])
+	} else if i := strings.Index(line, "\t#"); i >= 0 {
+		line = strings.TrimSpace(line[:i])
+	}
+	return line, line != ""
+}
