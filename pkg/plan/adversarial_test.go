@@ -296,7 +296,9 @@ func TestCatchAllSystemsAndPlaceholderOwners(t *testing.T) {
 	}
 	sys := []System{{ID: "a", Name: "A", Owner: "TBD", Patterns: []string{"/srv/a"}}, {ID: "b", Name: "B", Owner: " n/a ", Patterns: []string{"/srv/b"}},
 		{ID: "c", Name: "C", Owner: "Priya", Patterns: []string{"/srv/c"}}}
-	at := func(loc string) scan.Finding { return scan.Finding{Location: loc, Risk: algo.RiskHigh, QuantumVulnerable: true} }
+	at := func(loc string) scan.Finding {
+		return scan.Finding{Location: loc, Risk: algo.RiskHigh, QuantumVulnerable: true}
+	}
 	p := Build([]*scan.Result{{Source: "/srv", Findings: []scan.Finding{at("/srv/a/k"), at("/srv/b/k"), at("/srv/c/k")}}}, sys, nil, now)
 	if p.Totals.Owned != 1 || p.Totals.OwnerCoverage != 33 {
 		t.Fatalf("placeholder owners counted: %+v", p.Totals)

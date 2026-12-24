@@ -80,3 +80,23 @@ func TestPlanningCountsLatestScansOnce(t *testing.T) {
 		t.Fatalf("no note on what was left out: %s", r.stderr)
 	}
 }
+
+// A supplier CBOM is imported for a vendor of the planning file, not for a
+// name that matches none.
+func TestImportCBOMChecksVendor(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "plan.json")
+	os.WriteFile(cfg, []byte(`{"systems": [], "vendors": [{"id": "acme", "name": "Acme", "status": "unknown"}]}`), 0o644)
+	bom := filepath.Join(dir, "cbom.json")
+	os.WriteFile(bom, []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"type":"cryptographic-asset","bom-ref":"a","name":"RSA-2048",
+		"cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"pke","nistQuantumSecurityLevel":0}}}]}`), 0o644)
+	if r := cli(t, "", "import-cbom", "--vendor", "Acme", "--config", cfg, "-o", filepath.Join(dir, "x.json"), bom); r.code == 0 || !strings.Contains(r.stderr, "not in") {
+		t.Fatalf("unknown vendor accepted: %+v", r)
+	}
+	if r := cli(t, "", "import-cbom", "--vendor", "../evil", bom); r.code == 0 {
+		t.Fatalf("vendor with a slash accepted: %+v", r)
+	}
+	if r := cli(t, "", "import-cbom", "--vendor", "acme", "--config", cfg, "-o", filepath.Join(dir, "ok.json"), bom); r.code != 0 {
+		t.Fatalf("known vendor: %+v", r)
+	}
+}

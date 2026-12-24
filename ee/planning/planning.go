@@ -117,6 +117,23 @@ func (x *Extension) importCBOM(w http.ResponseWriter, r *http.Request, p *api.Pr
 		server.WriteError(w, 400, "vendor is required (?vendor=<id from the planning file>)")
 		return
 	}
+	// Only a vendor the planning file knows: an unknown id would attribute
+	// the findings to nobody, silently.
+	c, err := x.config()
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	known := false
+	var ids []string
+	for _, v := range c.Vendors {
+		known = known || v.ID == vendor
+		ids = append(ids, v.ID)
+	}
+	if !known {
+		server.WriteError(w, 400, fmt.Sprintf("vendor %q is not in the planning file (vendors: %s); add it first", vendor, strings.Join(ids, ", ")))
+		return
+	}
 	res, err := cbom.Read(http.MaxBytesReader(w, r.Body, 64<<20), cbom.ReadOptions{Vendor: vendor})
 	if err != nil {
 		server.WriteError(w, 400, err.Error())
@@ -210,7 +227,6 @@ func summaryWithChanges(c *plan.Config, changes []string) string {
 	}{len(c.Systems), len(c.Exceptions), len(c.Vendors), changes})
 	return string(b)
 }
-
 
 // Limits on the plan's item list. Every finding is still counted.
 const (
