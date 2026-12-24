@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
+	"unicode/utf8"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/k8sscan"
@@ -73,7 +74,7 @@ func summary(w io.Writer, res *scan.Result) {
 		summaryTable(w, res)
 		return
 	}
-	fmt.Fprintf(w, "Scanned %s: %s, %d quantum-vulnerable\n", res.Source, counted(res), s.QuantumVulnerable)
+	fmt.Fprintf(w, "Scanned %s: %s, %d quantum-vulnerable\n", printable(res.Source), counted(res), s.QuantumVulnerable)
 	switch res.Assessment {
 	case scan.AssessmentNone:
 		fmt.Fprintf(w, "Not assessed: nothing could be read (%d errors). This is not a clean result.\n\n", s.Errors)
@@ -92,7 +93,7 @@ func summary(w io.Writer, res *scan.Result) {
 				fmt.Fprintf(w, "  … and %d more (all of them in the JSON report)\n", len(res.ErrorList)-3)
 				break
 			}
-			fmt.Fprintf(w, "  error: %s\n", msg)
+			fmt.Fprintf(w, "  error: %s\n", printable(msg))
 		}
 		fmt.Fprintln(w)
 	}
@@ -102,7 +103,7 @@ func summary(w io.Writer, res *scan.Result) {
 				fmt.Fprintf(w, "  … and %d more (all of them in the JSON report)\n", len(res.Skipped)-3)
 				break
 			}
-			fmt.Fprintf(w, "  not read in full: %s\n", msg)
+			fmt.Fprintf(w, "  not read in full: %s\n", printable(msg))
 		}
 		fmt.Fprintln(w)
 	}
@@ -133,7 +134,7 @@ func summaryTable(w io.Writer, res *scan.Result) {
 		if f.Line > 0 {
 			loc = fmt.Sprintf("%s:%d", loc, f.Line)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.Risk, f.Format, strings.Join(names, ", "), loc)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.Risk, printable(f.Format), printable(strings.Join(names, ", ")), printable(loc))
 	}
 	tw.Flush()
 	fmt.Fprintln(w, "\nAdd -o report.html for a shareable report (or -o report.sarif for code scanning).")
@@ -227,4 +228,40 @@ func excludedNames(dirs []string) string {
 		names = append(names[:4], "…")
 	}
 	return strings.Join(names, ", ")
+}
+
+// printable makes text from scanned content (file and archive member
+// names, banners) safe for a terminal: control characters (escape
+// sequences, carriage returns, tabs that would break the table) and
+// Unicode direction overrides are written as \x1b or \u202e, so a file
+// name cannot rewrite or hide what the report shows.
+func printable(s string) string {
+	ok := true
+	for _, r := range s {
+		if unsafeRune(r) || r == utf8.RuneError {
+			ok = false
+			break
+		}
+	}
+	if ok {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == utf8.RuneError:
+			b.WriteString(`\ufffd`)
+		case r < 0x80 && unsafeRune(r):
+			fmt.Fprintf(&b, `\x%02x`, r)
+		case unsafeRune(r):
+			fmt.Fprintf(&b, `\u%04x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func unsafeRune(r rune) bool {
+	return r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0 || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 || r == 0x200e || r == 0x200f || r == 0x061c
 }

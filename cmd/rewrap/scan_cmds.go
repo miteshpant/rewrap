@@ -413,7 +413,7 @@ func cmdMisuse(e *env, args []string) error {
 		// vendored, hidden or generated ones, not test code unless
 		// --include-tests, and never through a symbolic link.
 		n, err := misuse.FixDir(e.ctx, pos[0], misuse.Options{IncludeTests: *tests}, func(f misuse.Finding) {
-			fmt.Fprintf(e.stderr, "fixed %s:%d %s\n", f.File, f.Line, f.Rule)
+			fmt.Fprintf(e.stderr, "fixed %s:%d %s\n", printable(f.File), f.Line, f.Rule)
 		})
 		if err != nil {
 			return err

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -34,4 +36,24 @@ func testRSAKeyPEM(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}))
+}
+
+// SCF-12: names from scanned content cannot drive the terminal: escape
+// sequences, carriage returns and direction overrides in a file or member
+// name are shown escaped.
+func TestScanTableEscapesNames(t *testing.T) {
+	dir := t.TempDir()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	w, _ := zw.Create("\x1b[2K\rnone  Private key  ML-KEM-768  safe.pem\u202e")
+	w.Write([]byte(testRSAKeyPEM(t)))
+	zw.Close()
+	os.WriteFile(filepath.Join(dir, "a.zip"), b.Bytes(), 0o644)
+	r := cli(t, "", "scan", dir)
+	if strings.ContainsAny(r.stdout, "\x1b\r\u202e") || !strings.Contains(r.stdout, `a.zip!\x1b[2K\x0dnone`) || !strings.Contains(r.stdout, `safe.pem\u202e`) {
+		t.Fatalf("raw control characters in the table:\n%q", r.stdout)
+	}
+	if got := printable("ok/\u009bname\xff"); got != `ok/\u009bname\ufffd` {
+		t.Errorf("printable: %q", got)
+	}
 }
