@@ -24,6 +24,9 @@ type Attempt struct {
 	Version          string `json:"version,omitempty"` // negotiated TLS version, e.g. "TLS 1.3"
 	ClientHelloBytes int    `json:"client_hello_bytes"`
 	Millis           int64  `json:"millis"`
+	// inconclusive: the attempt failed without an answer from the server
+	// (it could not connect, or timed out).
+	inconclusive bool
 }
 
 // CompatResult says whether a network path tolerates the larger ClientHello
@@ -89,12 +92,11 @@ func attempt(ctx context.Context, t Target, groups []tls.CurveID, minVersion uin
 
 func attemptSuites(ctx context.Context, t Target, groups []tls.CurveID, minVersion uint16, suites []uint16) Attempt {
 	start := time.Now()
-	d := net.Dialer{Timeout: Timeout}
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	raw, err := d.DialContext(ctx, "tcp", net.JoinHostPort(t.Host, t.Port))
+	raw, err := dial(ctx, t)
 	if err != nil {
-		return Attempt{Error: shortErr(err)}
+		return Attempt{Error: shortErr(err), inconclusive: true}
 	}
 	defer raw.Close()
 	raw.SetDeadline(time.Now().Add(Timeout))
@@ -106,6 +108,7 @@ func attemptSuites(ctx context.Context, t Target, groups []tls.CurveID, minVersi
 	a := Attempt{ClientHelloBytes: cc.sent, Millis: time.Since(start).Milliseconds()}
 	if err != nil {
 		a.Error = shortErr(err)
+		a.inconclusive = inconclusive(err)
 		return a
 	}
 	a.OK = true
@@ -122,6 +125,14 @@ func attemptSuites(ctx context.Context, t Target, groups []tls.CurveID, minVersi
 // server simply picks X25519.
 func Compat(ctx context.Context, t Target) CompatResult {
 	r := CompatResult{Target: t.String()}
+	// Every handshake of the check goes to one address.
+	pt, err := pin(ctx, t)
+	if err != nil {
+		r.Verdict = CompatUnreachable
+		r.Summary = "no connection could be made (" + shortErr(err) + "); the path cannot be judged"
+		return r
+	}
+	t = pt
 	// Only the first group gets a key share; the others let a server that
 	// requires P-256 or P-384 (or FIPS mode, where Go has no X25519) ask
 	// for it.
@@ -147,6 +158,16 @@ func Compat(ctx context.Context, t Target) CompatResult {
 	if !r.Large.OK { // one retry, to rule out a transient failure
 		r.Large = attempt(ctx, t, large, tls.VersionTLS12)
 	}
+	if !r.Large.OK {
+		// Before blaming the path, check that the server still answers a
+		// small handshake now: a server that went away (or answers only
+		// once) is not a path that breaks large ClientHellos.
+		if again := attempt(ctx, t, classicalGroups, tls.VersionTLS12); !again.OK {
+			r.Verdict = CompatUnreachable
+			r.Summary = fmt.Sprintf("the server stopped answering during the check (a classical handshake that worked at first now fails: %s), so the path cannot be judged; run the check again", again.Error)
+			return r
+		}
+	}
 	switch {
 	case !r.Large.OK:
 		r.Verdict = CompatBroken
@@ -164,16 +185,20 @@ func Compat(ctx context.Context, t Target) CompatResult {
 		r.Verdict = CompatOK
 		pq := attempt(ctx, t, pqGroups, tls.VersionTLS13)
 		r.PQOnly = &pq
-		if !pq.OK && r.Large.Version != "" && r.Large.Version != tls.VersionName(tls.VersionTLS13) {
+		switch {
+		case !pq.OK && !pq.inconclusive && r.Large.Version != "" && r.Large.Version != tls.VersionName(tls.VersionTLS13):
 			// Post-quantum key exchange exists only in TLS 1.3: enabling
-			// the group alone changes nothing (REM-13).
+			// the group alone changes nothing.
 			r.Summary = fmt.Sprintf("the path carries a %d-byte post-quantum ClientHello, but the server negotiated %s: post-quantum key exchange needs TLS 1.3. Enable TLS 1.3 on the server first, then X25519MLKEM768, and check again",
 				r.Large.ClientHelloBytes, r.Large.Version)
-		} else if pq.OK {
+		case pq.OK:
 			r.Summary = fmt.Sprintf("the path carries a %d-byte post-quantum ClientHello; the server supports %s but prefers %s, "+
 				"so clients get post-quantum key exchange only if they offer nothing else: put %s first in the server's group order",
 				r.Large.ClientHelloBytes, pq.Group, r.Large.Group, pq.Group)
-		} else {
+		case pq.inconclusive:
+			r.Summary = fmt.Sprintf("the path carries a %d-byte post-quantum ClientHello; the server chose %s, and whether it supports post-quantum key exchange at all is unknown (the follow-up check did not finish: %s)",
+				r.Large.ClientHelloBytes, r.Large.Group, pq.Error)
+		default:
 			r.Summary = fmt.Sprintf("the path carries a %d-byte post-quantum ClientHello, but the server does not offer post-quantum key exchange (it chose %s): enabling it on the server is safe for this path",
 				r.Large.ClientHelloBytes, r.Large.Group)
 		}

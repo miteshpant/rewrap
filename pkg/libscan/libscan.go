@@ -25,6 +25,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -54,8 +55,9 @@ func (o Options) withDefaults() Options {
 
 var (
 	// "OpenSSL 3.0.13 30 Jan 2024", and distribution builds such as
-	// "OpenSSL 3.0.9-fips 30 May 2023" or "OpenSSL 1.1.1k  FIPS 25 Mar 2021".
-	opensslRe = regexp.MustCompile(`OpenSSL (\d+\.\d+\.\d+[a-z]?)(?:-[A-Za-z0-9.]+)?(?:\s+FIPS)?\s+\d{1,2} [A-Z][a-z]{2} \d{4}`)
+	// "OpenSSL 3.0.9-fips 30 May 2023" or "OpenSSL 1.1.1k  FIPS 25 Mar 2021",
+	// and Node.js's "OpenSSL 3.0.13+quic 30 Jan 2024".
+	opensslRe = regexp.MustCompile(`OpenSSL (\d+\.\d+\.\d+[a-z]?)(?:[-+][A-Za-z0-9.]+)*(?:\s+FIPS)?\s+\d{1,2} [A-Z][a-z]{2} \d{4}`)
 	// Other TLS libraries: found and reported, though not (yet) in the
 	// capability matrix.
 	otherTLS = []struct {
@@ -332,21 +334,67 @@ func isGzip(b []byte) bool { return len(b) >= 2 && b[0] == 0x1f && b[1] == 0x8b 
 
 type manifestEntry struct {
 	RepoTags []string `json:"RepoTags"`
+	Layers   []string `json:"Layers"`
 }
 
-// scanArchive walks a tar stream; nested tars (image layers) are walked too.
+// layerResult is what one image layer holds: its findings, every path it
+// writes (a file in a higher layer replaces the same path below), and its
+// whiteouts (.wh.NAME deletes NAME below; .wh..wh..opq empties a directory).
+type layerResult struct {
+	name      string
+	findings  []scan.Finding
+	paths     map[string]bool
+	whiteouts []string
+	opaque    []string
+}
+
+// hides reports whether this (higher) layer deletes or replaces path.
+func (l *layerResult) hides(path string) bool {
+	if l.paths[path] {
+		return true
+	}
+	for _, w := range l.whiteouts {
+		if path == w || strings.HasPrefix(path, w+"/") {
+			return true
+		}
+	}
+	for _, d := range l.opaque {
+		if d == "" || strings.HasPrefix(path, d+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func cleanPath(name string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(path.Clean("/"+strings.TrimPrefix(name, "./")), "/"), "/")
+}
+
+// zstd frame magic: OCI layers may be zstd-compressed.
+func isZstd(b []byte) bool {
+	return len(b) >= 4 && b[0] == 0x28 && b[1] == 0xb5 && b[2] == 0x2f && b[3] == 0xfd
+}
+
+// scanArchive walks a tar stream (a `docker save` image, a layer or a root
+// filesystem). Image layers are streamed, whatever their size, and merged
+// in the manifest's order, so a file a later layer deletes or replaces is
+// not reported.
 func scanArchive(ctx context.Context, r io.Reader, outer, prefix string, o Options, res *scan.Result, depth int) error {
 	br := bufio.NewReaderSize(r, 1<<16)
-	if peek, _ := br.Peek(2); isGzip(peek) {
+	if peek, _ := br.Peek(4); isGzip(peek) {
 		zr, err := gzip.NewReader(br)
 		if err != nil {
 			return err
 		}
 		defer zr.Close()
 		br = bufio.NewReaderSize(zr, 1<<16)
+	} else if isZstd(peek) {
+		return errors.New("zstd-compressed archive: not supported; decompress it first (zstd -d)")
 	}
 	tr := tar.NewReader(br)
 	var image string
+	var order []string
+	var layers []*layerResult
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -356,40 +404,68 @@ func scanArchive(ctx context.Context, r io.Reader, outer, prefix string, o Optio
 			break
 		}
 		if err != nil {
-			if depth > 0 {
-				res.ErrorList = append(res.ErrorList, fmt.Sprintf("%s: %v", prefix, err))
-				return nil
-			}
 			return err
 		}
-		if h.Typeflag != tar.TypeReg || h.Size > o.MaxFileSize {
+		if h.Typeflag != tar.TypeReg {
 			continue
 		}
 		name := strings.TrimPrefix(h.Name, "./")
 		if depth == 0 && name == "manifest.json" {
 			var m []manifestEntry
-			if json.NewDecoder(io.LimitReader(tr, 1<<20)).Decode(&m) == nil && len(m) > 0 && len(m[0].RepoTags) > 0 {
-				image = m[0].RepoTags[0]
+			if json.NewDecoder(io.LimitReader(tr, 1<<20)).Decode(&m) == nil && len(m) > 0 {
+				if len(m[0].RepoTags) > 0 {
+					image = m[0].RepoTags[0]
+				}
+				order = m[0].Layers
 			}
 			continue
 		}
 		layer := depth == 0 && (strings.HasSuffix(name, ".tar") || strings.HasSuffix(name, ".tar.gz") || strings.HasPrefix(name, "blobs/"))
-		if !layer && !Candidate(name, h.Size, fs.FileMode(h.Mode)) {
+		if layer {
+			lb := bufio.NewReaderSize(tr, 1<<16)
+			peek, _ := lb.Peek(512)
+			switch {
+			case isTar(peek) || isGzip(peek):
+				l, err := scanLayer(ctx, lb, outer, name, o, res)
+				if err != nil {
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					res.ErrorList = append(res.ErrorList, fmt.Sprintf("%s: layer %s: %v", outer, name, err))
+				}
+				if l != nil {
+					layers = append(layers, l)
+				}
+				continue
+			case isZstd(peek):
+				res.ErrorList = append(res.ErrorList, fmt.Sprintf("%s: layer %s is zstd-compressed and was not scanned; decompress the image (for example re-export it with gzip layers) and scan again", outer, name))
+				continue
+			}
+			// Not an archive: read it like any other file, as before.
+			if h.Size > o.MaxFileSize {
+				continue
+			}
+			data, err := io.ReadAll(lb)
+			if err != nil {
+				return err
+			}
+			res.Summary.Objects++
+			for _, f := range Inspect(name, data, o) {
+				f.Location = outer + "!" + prefix + name
+				res.Findings = append(res.Findings, f)
+			}
+			continue
+		}
+		if !Candidate(name, h.Size, fs.FileMode(h.Mode)) {
+			continue
+		}
+		if h.Size > o.MaxFileSize {
+			res.ErrorList = append(res.ErrorList, fmt.Sprintf("%s!%s%s: not read: larger than %d bytes", outer, prefix, name, o.MaxFileSize))
 			continue
 		}
 		data, err := io.ReadAll(tr)
 		if err != nil {
 			return err
-		}
-		if layer && (isTar(data) || isGzip(data)) {
-			before := len(res.Findings)
-			if err := scanArchive(ctx, bytes.NewReader(data), outer, "", o, res, depth+1); err != nil {
-				return err
-			}
-			for i := before; i < len(res.Findings); i++ {
-				res.Findings[i].Labels["layer"] = name
-			}
-			continue
 		}
 		res.Summary.Objects++
 		for _, f := range Inspect(name, data, o) {
@@ -397,12 +473,115 @@ func scanArchive(ctx context.Context, r io.Reader, outer, prefix string, o Optio
 			res.Findings = append(res.Findings, f)
 		}
 	}
+	res.Findings = append(res.Findings, mergeLayers(layers, order)...)
 	if image != "" {
 		for i := range res.Findings {
 			res.Findings[i].Labels["image"] = image
 		}
 	}
 	return nil
+}
+
+// mergeLayers returns the findings still visible in the final image. The
+// layer order comes from the image manifest; without one, the order is not
+// known, so every layer's findings are kept (nothing is hidden on a guess).
+func mergeLayers(layers []*layerResult, order []string) []scan.Finding {
+	if len(order) > 0 {
+		pos := map[string]int{}
+		for i, n := range order {
+			pos[cleanPath(n)] = i
+		}
+		known := true
+		for _, l := range layers {
+			if _, ok := pos[cleanPath(l.name)]; !ok {
+				known = false // a layer the manifest does not list: keep it, but do not trust the order
+			}
+		}
+		if known {
+			sort.SliceStable(layers, func(i, j int) bool { return pos[cleanPath(layers[i].name)] < pos[cleanPath(layers[j].name)] })
+		} else {
+			order = nil
+		}
+	}
+	var out []scan.Finding
+	for i, l := range layers {
+		for _, f := range l.findings {
+			p := f.Labels["path"]
+			hidden := false
+			if len(order) > 0 {
+				for _, upper := range layers[i+1:] {
+					if upper.hides(p) {
+						hidden = true
+						break
+					}
+				}
+			}
+			delete(f.Labels, "path")
+			if !hidden {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// scanLayer walks one image layer as a stream.
+func scanLayer(ctx context.Context, r io.Reader, outer, name string, o Options, res *scan.Result) (*layerResult, error) {
+	l := &layerResult{name: name, paths: map[string]bool{}}
+	br := bufio.NewReaderSize(r, 1<<16)
+	if peek, _ := br.Peek(2); isGzip(peek) {
+		zr, err := gzip.NewReader(br)
+		if err != nil {
+			return nil, err
+		}
+		defer zr.Close()
+		br = bufio.NewReaderSize(zr, 1<<16)
+	}
+	tr := tar.NewReader(br)
+	for {
+		if ctx.Err() != nil {
+			return l, ctx.Err()
+		}
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return l, nil
+		}
+		if err != nil {
+			return l, err
+		}
+		p := cleanPath(h.Name)
+		dir, base := path.Split(p)
+		dir = strings.TrimSuffix(dir, "/")
+		if strings.HasPrefix(base, ".wh.") {
+			if base == ".wh..wh..opq" {
+				l.opaque = append(l.opaque, dir)
+			} else {
+				l.whiteouts = append(l.whiteouts, strings.TrimPrefix(path.Join(dir, strings.TrimPrefix(base, ".wh.")), "/"))
+			}
+			continue
+		}
+		if h.Typeflag != tar.TypeDir {
+			l.paths[p] = true
+		}
+		if h.Typeflag != tar.TypeReg || !Candidate(p, h.Size, fs.FileMode(h.Mode)) {
+			continue
+		}
+		if h.Size > o.MaxFileSize {
+			res.ErrorList = append(res.ErrorList, fmt.Sprintf("%s!%s: not read: larger than %d bytes", outer, p, o.MaxFileSize))
+			continue
+		}
+		data, err := io.ReadAll(tr)
+		if err != nil {
+			return l, err
+		}
+		res.Summary.Objects++
+		for _, f := range Inspect(p, data, o) {
+			f.Location = outer + "!" + p
+			f.Labels["layer"] = name
+			f.Labels["path"] = p
+			l.findings = append(l.findings, f)
+		}
+	}
 }
 
 func finish(res *scan.Result) {

@@ -3,11 +3,14 @@
 package finder
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +24,41 @@ type RangeOptions struct {
 	Timeout  time.Duration // per attempt (default 2s)
 	MaxHosts int           // refuse ranges larger than this in total (default 65,536)
 	Workers  int           // concurrent attempts (default 64)
+	// Listen is how long to wait, after connecting, for a server that
+	// speaks first (SSH and SMTP do; TLS servers wait). Default 500ms.
+	Listen time.Duration
+}
+
+// maxRate caps --rate: beyond it the attempt interval would round to zero.
+const maxRate = 1_000_000
+
+// sniff listens on a fresh connection without sending anything and says
+// what the service is, as far as can be told: "ssh" for an SSH banner,
+// "silent" when the server sends nothing (as a TLS server does), or
+// "other" with what it sent.
+func sniff(conn net.Conn, wait time.Duration) (kind, said string) {
+	conn.SetReadDeadline(time.Now().Add(wait))
+	buf := make([]byte, 256)
+	n, _ := io.ReadAtLeast(conn, buf, 4)
+	b := buf[:n]
+	switch {
+	case n == 0:
+		return "silent", ""
+	case bytes.HasPrefix(b, []byte("SSH-")):
+		return "ssh", ""
+	case n < 4 && bytes.HasPrefix([]byte("SSH-"), b):
+		return "silent", "" // a banner that had not finished arriving
+	}
+	clean := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r > 0x7e {
+			return '.'
+		}
+		return r
+	}, string(b))
+	if len(clean) > 40 {
+		clean = clean[:40]
+	}
+	return "other", clean
 }
 
 // Ranges finds TLS and SSH services in IP ranges that no inventory covers.
@@ -31,6 +69,15 @@ type RangeOptions struct {
 func (f *Finder) Ranges(ctx context.Context, cidrs []string, o RangeOptions) error {
 	if o.Rate <= 0 {
 		o.Rate = 100
+	}
+	if o.Rate > maxRate {
+		o.Rate = maxRate
+	}
+	if o.Listen <= 0 {
+		o.Listen = 500 * time.Millisecond
+	}
+	if o.Listen > o.Timeout && o.Timeout > 0 {
+		o.Listen = o.Timeout
 	}
 	if o.Timeout <= 0 {
 		o.Timeout = 2 * time.Second
@@ -84,9 +131,25 @@ func (f *Finder) Ranges(ctx context.Context, cidrs []string, o RangeOptions) err
 				if err != nil {
 					continue
 				}
+				// Nothing is sent: only what the server says on its own.
+				kind, said := sniff(conn, o.Listen)
 				conn.Close()
+				proto, labels := j.hp.Proto, map[string]string{"range": j.cidr}
+				switch {
+				case kind == "ssh":
+					proto, labels["detected"] = "ssh", "SSH banner"
+				case kind == "other":
+					mu.Lock()
+					f.Skip(fmt.Sprintf("%s://%s: port open, but the server spoke first and not %s (%q): not listed", j.hp.Proto, target, strings.ToUpper(j.hp.Proto), said))
+					mu.Unlock()
+					continue
+				default:
+					// TLS servers wait for the client, so an open, silent port
+					// is listed, but it is not confirmed to be TLS (or SSH).
+					labels["detected"] = "open port only; " + strings.ToUpper(j.hp.Proto) + " not confirmed"
+				}
 				mu.Lock()
-				f.Add(sources.Source{Type: j.hp.Proto, Location: j.hp.Proto + "://" + target, FoundBy: "range-probe", Labels: map[string]string{"range": j.cidr}})
+				f.Add(sources.Source{Type: proto, Location: proto + "://" + target, FoundBy: "range-probe", Labels: labels})
 				mu.Unlock()
 			}
 		}()

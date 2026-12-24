@@ -109,6 +109,13 @@ Tokens: `AZURE_MANAGEMENT_TOKEN` (Resource Manager, for `--subscription`) and
 the subscriptions, and list/get on keys and certificates in each vault.
 Azure Front Door is not covered yet.
 
+The Key Vault token is sent only to Key Vault hosts over https
+(`NAME.vault.azure.net`, `NAME.managedhsm.azure.net` and the government and
+China clouds' equivalents). Links a vault or Resource Manager returns (next
+pages, key and certificate IDs) are followed only on the same host, and
+redirects to another host are not followed: a vault URL that is not a Key
+Vault, or a link that leaves it, is reported as an error.
+
 ### Google Cloud: `rewrap gcp`
 
 ```bash

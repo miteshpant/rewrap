@@ -46,6 +46,10 @@ func ScanAzure(ctx context.Context, cfg AzureConfig, o scan.Options) *scan.Resul
 		base := cfg.ARMBase + "/subscriptions/" + url.PathEscape(sub) + "/providers/"
 		next := base + "Microsoft.KeyVault/vaults?api-version=2023-07-01"
 		for next != "" {
+			if !sameOrigin(cfg.ARMBase, next) {
+				fail(sub+" Microsoft.KeyVault/vaults/read", fmt.Errorf("link %q leaves %s; not followed", next, cfg.ARMBase))
+				break
+			}
 			var page struct {
 				Value []struct {
 					Properties struct {
@@ -70,6 +74,30 @@ func ScanAzure(ctx context.Context, cfg AzureConfig, o scan.Options) *scan.Resul
 	}
 	res.Finish()
 	return res
+}
+
+// keyVaultSuffixes are the DNS suffixes of Key Vault and Managed HSM in the
+// Azure clouds. A private endpoint keeps the public name.
+var keyVaultSuffixes = []string{
+	".vault.azure.net", ".vault.azure.cn", ".vault.usgovcloudapi.net", ".vault.microsoftazure.de",
+	".managedhsm.azure.net", ".managedhsm.azure.cn", ".managedhsm.usgovcloudapi.net",
+}
+
+// vaultURLAllowed says whether the Key Vault token may be sent to a vault
+// URL: https, on a Key Vault host. A vault URL comes from --vault or from
+// the subscription's listing; anything else could hand the token to a
+// host that is not Azure. Tests replace it.
+var vaultURLAllowed = func(u *url.URL) bool {
+	if u.Scheme != "https" || u.User != nil {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	for _, s := range keyVaultSuffixes {
+		if strings.HasSuffix(h, s) && len(h) > len(s) {
+			return true
+		}
+	}
+	return false
 }
 
 func vaultName(v string) string {
@@ -114,8 +142,23 @@ func azureKeyAlgorithm(kty, crv, n string, ops []string) string {
 
 func scanVault(ctx context.Context, c *http.Client, cfg AzureConfig, vault string, add func(*scan.Finding), seen func(), fail func(string, error)) {
 	name := vaultName(vault)
+	if u, err := url.Parse(vault); err != nil || !vaultURLAllowed(u) {
+		fail(name, fmt.Errorf("not scanned: %q is not a Key Vault URL (https://NAME.vault.azure.net); the token was not sent", vault))
+		return
+	}
+	// Links the vault returns are followed only on the vault's own host.
+	follow := func(what, link string) bool {
+		if sameOrigin(vault, link) {
+			return true
+		}
+		fail(name+" "+what, fmt.Errorf("link %q leaves the vault; not followed", link))
+		return false
+	}
 	next := vault + "/keys?api-version=7.4"
 	for next != "" {
+		if !follow("keys/list", next) {
+			break
+		}
 		var page struct {
 			Value []struct {
 				KID string `json:"kid"`
@@ -139,6 +182,9 @@ func scanVault(ctx context.Context, c *http.Client, cfg AzureConfig, vault strin
 					Enabled bool `json:"enabled"`
 				} `json:"attributes"`
 			}
+			if !follow("keys/get", k.KID) {
+				continue
+			}
 			if err := getJSON(ctx, c, k.KID+"?api-version=7.4", cfg.VaultToken, &key); err != nil {
 				fail(name+" keys/get "+k.KID, err)
 				continue
@@ -156,6 +202,9 @@ func scanVault(ctx context.Context, c *http.Client, cfg AzureConfig, vault strin
 	}
 	next = vault + "/certificates?api-version=7.4"
 	for next != "" {
+		if !follow("certificates/list", next) {
+			break
+		}
 		var page struct {
 			Value []struct {
 				ID string `json:"id"`
@@ -179,6 +228,9 @@ func scanVault(ctx context.Context, c *http.Client, cfg AzureConfig, vault strin
 				Attributes struct {
 					Exp int64 `json:"exp"`
 				} `json:"attributes"`
+			}
+			if !follow("certificates/get", ce.ID) {
+				continue
 			}
 			if err := getJSON(ctx, c, ce.ID+"?api-version=7.4", cfg.VaultToken, &cert); err != nil {
 				fail(name+" certificates/get "+ce.ID, err)
@@ -217,6 +269,10 @@ var appGwMinTLS = map[string]string{
 func scanAppGateways(ctx context.Context, c *http.Client, cfg AzureConfig, sub, base string, add func(*scan.Finding), seen func(), fail func(string, error)) {
 	next := base + "Microsoft.Network/applicationGateways?api-version=2023-09-01"
 	for next != "" {
+		if !sameOrigin(cfg.ARMBase, next) {
+			fail(sub+" Microsoft.Network/applicationGateways/read", fmt.Errorf("link %q leaves %s; not followed", next, cfg.ARMBase))
+			return
+		}
 		var page struct {
 			Value []struct {
 				Name       string `json:"name"`

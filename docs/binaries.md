@@ -233,7 +233,13 @@ rewrap-finder discover --range 10.20.0.0/16 --range-ports tls:443,tls:8443,ssh:2
 
 `--range` finds TLS and SSH services on networks no inventory covers. It is
 the one discovery that connects: for each address and port it opens a TCP
-connection, sends nothing, and closes it. It runs only when asked, only
+connection, sends nothing, listens for half a second, and closes it. A
+server that sends an SSH banner is listed as `ssh://`, whatever port it is
+on. A server that speaks first in another protocol (an SMTP or FTP greeting)
+is not listed, and the skipped list says why. A port that stays silent, as
+a TLS server does, is listed with the label `detected: open port only; TLS
+not confirmed`: the scan of the source list then shows what it really is.
+It runs only when asked, only
 inside the ranges given, at most `--rate` attempts a second (100 by
 default), and refuses range sets over `--max-hosts` addresses (65,536 by
 default). Ask the network's owner before probing it: an intrusion detection

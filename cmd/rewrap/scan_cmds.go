@@ -62,10 +62,16 @@ func cmdScan(e *env, args []string) error {
 	targets := fs.String("targets", "", "a file listing network endpoints to scan (tls://host:port, ssh://host), one per line")
 	host := fs.String("host", "", "record this machine name in the result, so host: owner patterns match its local paths (rewrap owners)")
 	sourceList := fs.String("sources", "", "scan every source in this source list (JSON, spec/SOURCES-v1.md) instead of one location")
+	netTimeout := fs.Duration("timeout", netscan.DefaultTimeout, "per-connection timeout for network endpoints (tls://, ssh://)")
+	sni := fs.String("sni", "", "server name to send to TLS endpoints (for probing a virtual host by IP address); a target's own ?sni= wins")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
+	if *netTimeout <= 0 {
+		return exitError{exitUsage, "--timeout must be positive"}
+	}
+	netscan.Timeout = *netTimeout
 	if *sourceList != "" && (len(pos) > 0 || *targets != "") {
 		return exitError{exitUsage, "scan --sources takes no location and no --targets"}
 	}
@@ -76,7 +82,7 @@ func cmdScan(e *env, args []string) error {
 			return err
 		}
 		for _, l := range strings.Split(string(b), "\n") {
-			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
+			if l, ok := netscan.TargetLine(l); ok {
 				endpoints = append(endpoints, l)
 			}
 		}
@@ -85,6 +91,9 @@ func cmdScan(e *env, args []string) error {
 		if netscan.IsTarget(p) {
 			endpoints = append(endpoints, p)
 		}
+	}
+	for i := range endpoints {
+		endpoints[i] = netscan.WithSNI(endpoints[i], *sni)
 	}
 	if len(endpoints) == 0 && len(pos) != 1 && *sourceList == "" {
 		return exitError{exitUsage, "scan needs one location (a path, s3://bucket/prefix, tls://host:port or ssh://host), --targets or --sources"}

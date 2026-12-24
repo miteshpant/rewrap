@@ -10,6 +10,7 @@ package netscan
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -37,8 +38,11 @@ const (
 	FormatSSH = "SSH endpoint"
 )
 
+// DefaultTimeout is the per-connection timeout unless a command sets one.
+const DefaultTimeout = 8 * time.Second
+
 // Timeout bounds each connection.
-var Timeout = 8 * time.Second
+var Timeout = DefaultTimeout
 
 // Target is one endpoint.
 type Target struct {
@@ -46,6 +50,13 @@ type Target struct {
 	Proto  string // for TLS inside a database protocol: "postgres" or "mysql"
 	Host   string
 	Port   string
+	// SNI, when set, is the server name sent in the TLS handshake and
+	// checked against the certificate instead of Host: for probing a
+	// virtual host by IP address (tls://192.0.2.7?sni=www.example.com).
+	SNI string
+	// addr is the address Host resolved to; every probe of the endpoint
+	// connects there (see pin).
+	addr string
 }
 
 func (t Target) String() string {
@@ -53,11 +64,16 @@ func (t Target) String() string {
 	if t.Proto != "" {
 		s += "+" + t.Proto
 	}
-	return s + "://" + net.JoinHostPort(t.Host, t.Port)
+	s += "://" + net.JoinHostPort(t.Host, t.Port)
+	if t.SNI != "" {
+		s += "?sni=" + url.QueryEscape(t.SNI)
+	}
+	return s
 }
 
-// ParseTarget accepts tls://host[:port], ssh://host[:port], https://host and
-// host:port (TLS).
+// ParseTarget accepts tls://host[:port], ssh://host[:port], https://host,
+// host:port (TLS), the database forms tls+postgres:// and tls+mysql://, and
+// the STARTTLS forms tls+smtp://, tls+imap://, tls+pop3:// and tls+ldap://.
 func ParseTarget(s string) (Target, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -70,7 +86,7 @@ func ParseTarget(s string) (Target, error) {
 	if err != nil {
 		return Target{}, err
 	}
-	t := Target{Host: u.Hostname(), Port: u.Port()}
+	t := Target{Host: u.Hostname(), Port: u.Port(), SNI: u.Query().Get("sni")}
 	switch u.Scheme {
 	case "tls", "https":
 		t.Scheme = "tls"
@@ -92,8 +108,13 @@ func ParseTarget(s string) (Target, error) {
 		if t.Port == "" {
 			t.Port = "3306"
 		}
+	case "tls+smtp", "tls+imap", "tls+pop3", "tls+ldap":
+		t.Scheme, t.Proto = "tls", strings.TrimPrefix(u.Scheme, "tls+")
+		if t.Port == "" {
+			t.Port = map[string]string{"smtp": "25", "imap": "143", "pop3": "110", "ldap": "389"}[t.Proto]
+		}
 	default:
-		return Target{}, fmt.Errorf("netscan: unsupported scheme %q (tls://, ssh://, tls+postgres://, tls+mysql://)", u.Scheme)
+		return Target{}, fmt.Errorf("netscan: unsupported scheme %q (tls://, ssh://, tls+postgres://, tls+mysql://, tls+smtp://, tls+imap://, tls+pop3://, tls+ldap://)", u.Scheme)
 	}
 	if t.Host == "" {
 		return Target{}, fmt.Errorf("netscan: no host in %q", s)
@@ -103,7 +124,7 @@ func ParseTarget(s string) (Target, error) {
 
 // IsTarget reports whether a scan location is a network endpoint.
 func IsTarget(loc string) bool {
-	for _, p := range []string{"tls://", "ssh://", "https://", "tls+postgres://", "tls+postgresql://", "tls+mysql://"} {
+	for _, p := range []string{"tls://", "ssh://", "https://", "tls+postgres://", "tls+postgresql://", "tls+mysql://", "tls+smtp://", "tls+imap://", "tls+pop3://", "tls+ldap://"} {
 		if strings.HasPrefix(loc, p) {
 			return true
 		}
@@ -111,8 +132,16 @@ func IsTarget(loc string) bool {
 	return false
 }
 
-// Probe inspects one endpoint.
+// Probe inspects one endpoint. A host name is resolved once and every
+// connection of the probe goes to that address, recorded in the "address"
+// label.
 func Probe(ctx context.Context, t Target, o scan.Options) (*scan.Finding, error) {
+	if t.Scheme == "tls" {
+		var err error
+		if t, err = pin(ctx, t); err != nil {
+			return nil, err
+		}
+	}
 	switch t.Scheme {
 	case "tls":
 		return probeTLS(ctx, t, o)
@@ -127,7 +156,11 @@ func Scan(ctx context.Context, targets []string, o scan.Options, workers int) *s
 	if workers <= 0 {
 		workers = 8
 	}
-	res := scan.NewResult(strings.Join(targets, ", "), o)
+	shown := make([]string, len(targets))
+	for i, s := range targets {
+		shown[i] = redactTarget(s)
+	}
+	res := scan.NewResult(strings.Join(shown, ", "), o)
 	if len(targets) > 3 {
 		res.Source = fmt.Sprintf("%d network endpoints", len(targets))
 	}
@@ -149,7 +182,7 @@ func Scan(ctx context.Context, targets []string, o scan.Options, workers int) *s
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
-				res.AddError(fmt.Sprintf("%s: %v", s, err))
+				res.AddError(redactTarget(s) + ": " + redactErr(s, err))
 				return
 			}
 			res.Add(*f, algo.RiskNone)
@@ -220,10 +253,9 @@ func versionName(v uint16) string {
 }
 
 func handshake(ctx context.Context, t Target, cfg *tls.Config) (*tls.ConnectionState, error) {
-	d := net.Dialer{Timeout: Timeout}
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	raw, err := d.DialContext(ctx, "tcp", net.JoinHostPort(t.Host, t.Port))
+	raw, err := dial(ctx, t)
 	if err != nil {
 		return nil, err
 	}
@@ -245,9 +277,7 @@ func handshake(ctx context.Context, t Target, cfg *tls.Config) (*tls.ConnectionS
 func baseConfig(t Target) *tls.Config {
 	// Inventory, not trust: certificate verification is done and reported separately.
 	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} //rewrap:ignore go-tls-insecure see above
-	if net.ParseIP(t.Host) == nil {
-		cfg.ServerName = t.Host
-	}
+	cfg.ServerName = t.serverName()
 	return cfg
 }
 
@@ -279,7 +309,7 @@ func legacyConfig(t Target, minV, maxV uint16) *tls.Config {
 }
 
 // weakSuites lists the insecure suites a server accepts (up to 8 probes).
-func weakSuites(ctx context.Context, t Target) []string {
+func weakSuites(ctx context.Context, t Target) ([]string, error) {
 	var offer []uint16
 	for _, cs := range tls.InsecureCipherSuites() {
 		offer = append(offer, cs.ID)
@@ -292,6 +322,9 @@ func weakSuites(ctx context.Context, t Target) []string {
 		cfg.MinVersion, cfg.MaxVersion, cfg.CipherSuites = tls.VersionTLS10, tls.VersionTLS12, offer //rewrap:ignore go-tls-old-version probe
 		st, err := handshake(ctx, t, cfg)
 		if err != nil {
+			if inconclusive(err) {
+				return found, err
+			}
 			break
 		}
 		found = append(found, tls.CipherSuiteName(st.CipherSuite))
@@ -303,7 +336,7 @@ func weakSuites(ctx context.Context, t Target) []string {
 		}
 		offer = rest
 	}
-	return found
+	return found, nil
 }
 
 func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, error) {
@@ -314,6 +347,14 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 	if errors.Is(err, errNoTLS) {
 		return noTLSFinding(t, dbInfo(ctx, t), o), nil
 	}
+	if err != nil && unreachable(err) {
+		// Nothing listens (or the address is filtered): retrying with other
+		// TLS settings cannot help, and would only multiply the wait.
+		return nil, fmt.Errorf("tls handshake: %w", err)
+	}
+	// capped: the handshake that succeeded offered at most TLS 1.2, so the
+	// version it got says nothing about TLS 1.3 support.
+	capped := false
 	if err != nil && t.Proto != "" {
 		// A database server: no raw SSL 3.0 probe, and no retry with every
 		// legacy suite unless TLS 1.2 failed for lack of a shared one.
@@ -321,20 +362,31 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 		if st, lerr = handshake(ctx, t, legacyConfig(t, tls.VersionTLS10, tls.VersionTLS12)); lerr != nil {
 			return nil, fmt.Errorf("tls handshake: %w", err)
 		}
-		err = nil
+		err, capped = nil, true
 	}
 	if err != nil {
 		// An old server may share no modern suite or version with us: try
 		// everything, so it is reported instead of looking unreachable.
 		var lerr error
 		if st, lerr = handshake(ctx, t, legacyConfig(t, tls.VersionTLS10, tls.VersionTLS12)); lerr != nil {
-			if suite, ok := ssl3Reply(ctx, t); ok {
-				return ssl3OnlyFinding(t, suite, o), nil
+			// Two timeouts in a row: the server accepts connections but does
+			// not speak; an SSL 3.0 probe would only wait a third time.
+			if !inconclusive(lerr) {
+				if suite, ok, _ := ssl3Reply(ctx, t); ok {
+					return ssl3OnlyFinding(t, suite, o), nil
+				}
 			}
 			return nil, fmt.Errorf("tls handshake: %w", err)
 		}
+		capped = true
 	}
 	f := &scan.Finding{Location: t.String(), Format: FormatTLS, Migrate: scan.MigrateManual, Labels: map[string]string{}}
+	if t.addr != "" && t.addr != t.Host {
+		f.Labels["address"] = t.addr
+	}
+	if t.SNI != "" {
+		f.Labels["sni"] = t.SNI
+	}
 	if t.Proto != "" {
 		f.Labels["protocol"] = t.Proto
 		f.Labels["tls"] = "yes"
@@ -344,6 +396,13 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 	}
 	add := func(i algo.Info) { f.Algorithms = append(f.Algorithms, i) }
 	var notes []string
+	// incomplete lists the checks that could not finish (the server stopped
+	// answering or timed out): their result is unknown, not "no".
+	var incomplete []string
+	notAssessed := func(check string, err error) {
+		incomplete = append(incomplete, check)
+		notes = append(notes, fmt.Sprintf("%s not assessed (%s)", strings.ReplaceAll(check, "_", " "), shortErr(err)))
+	}
 
 	f.Labels["version"] = versionName(st.Version)
 	f.Labels["cipher"] = tls.CipherSuiteName(st.CipherSuite)
@@ -352,14 +411,20 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 
 	pq := isPQ(st.CurveID)
 	supportedOnly := ""
+	pqUnknown := false
 	if !pq {
 		pqCfg := baseConfig(t)
 		pqCfg.MinVersion, pqCfg.CurvePreferences = tls.VersionTLS13, pqGroups
-		if pst, err := handshake(ctx, t, pqCfg); err == nil && isPQ(pst.CurveID) {
+		pst, err := handshake(ctx, t, pqCfg)
+		switch {
+		case err == nil && isPQ(pst.CurveID):
 			// Supported, but clients that also offer a classical group (all
 			// browsers do) get the classical one: still at risk.
 			supportedOnly = groupName(pst.CurveID)
 			notes = append(notes, fmt.Sprintf("supports %s but chooses %s when clients also offer it", supportedOnly, groupName(st.CurveID)))
+		case inconclusive(err):
+			pqUnknown = true
+			notAssessed("post_quantum_support", err)
 		}
 	}
 	kex := groupName(st.CurveID)
@@ -368,36 +433,73 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 		notes = append(notes, "RSA key exchange: no forward secrecy")
 	}
 	f.Labels["key_exchange"] = kex
-	if pq {
+	noTLS13 := st.Version < tls.VersionTLS13 && !capped
+	if noTLS13 {
+		f.Labels["tls13"] = "no"
+	}
+	switch {
+	case pq:
 		f.Labels["pq_key_exchange"] = "yes"
 		add(algo.Classify(kex))
-	} else if supportedOnly != "" {
+	case supportedOnly != "":
 		f.Labels["pq_key_exchange"] = "supported, not preferred"
 		k := algo.Classify(kex)
 		k.Advice = fmt.Sprintf("The server supports %s but chooses %s when clients also offer it, so real clients get quantum-vulnerable key exchange. Configure the server to prefer the hybrid group (list it first, e.g. ssl_ecdh_curve X25519MLKEM768:X25519; see `rewrap remediate`).", supportedOnly, kex)
 		add(k)
-	} else {
+	case pqUnknown:
+		// Real clients get the classical group (the first handshake offered
+		// the hybrid one first); whether the server could do better is not
+		// known.
+		f.Labels["pq_key_exchange"] = "unknown"
+		k := algo.Classify(kex)
+		k.Advice = fmt.Sprintf("Clients get %s, which is quantum-vulnerable: recorded traffic can be decrypted later. Rewrap could not finish checking whether the server supports post-quantum key exchange at all (the server stopped answering): scan it again. To fix, enable the hybrid group X25519MLKEM768 and list it first; `rewrap remediate` shows how.", kex)
+		add(k)
+	default:
 		f.Labels["pq_key_exchange"] = "no"
 		k := algo.Classify(kex)
 		k.Advice = "Key exchange is quantum-vulnerable: recorded traffic can be decrypted later. Enable the hybrid group X25519MLKEM768 (OpenSSL 3.5+, BoringSSL, Go 1.24+). `rewrap remediate` shows the configuration for nginx, Apache, HAProxy, Caddy, Envoy, Go, ingress-nginx and AWS load balancers; `rewrap pqcheck` tests that the network path tolerates it first."
+		if noTLS13 {
+			k.Advice = "Key exchange is quantum-vulnerable: recorded traffic can be decrypted later. The server does not offer TLS 1.3, and post-quantum key exchange (X25519MLKEM768) needs TLS 1.3: enable TLS 1.3 first (OpenSSL 1.1.1+), then the hybrid group (OpenSSL 3.5+, BoringSSL, Go 1.24+). `rewrap remediate` shows the configuration; `rewrap pqcheck` tests that the network path tolerates it."
+		}
 		add(k)
 	}
 
 	f.Labels["legacy_versions"] = "no"
+	legacyUnknown := false
 	for _, v := range []uint16{tls.VersionTLS10, tls.VersionTLS11} {
-		if _, err := handshake(ctx, t, legacyConfig(t, v, v)); err == nil { // every suite: old servers rarely share modern ones
+		_, err := handshake(ctx, t, legacyConfig(t, v, v)) // every suite: old servers rarely share modern ones
+		switch {
+		case err == nil:
 			f.Labels["legacy_versions"] = "yes"
 			add(algo.Classify(versionName(v)))
 			notes = append(notes, versionName(v)+" still accepted")
+		case inconclusive(err):
+			if !legacyUnknown {
+				notAssessed("legacy_versions", err)
+			}
+			legacyUnknown = true
 		}
 	}
-	if t.Proto == "" && supportsSSL3(ctx, t) {
-		f.Labels["legacy_versions"] = "yes"
-		add(algo.Classify("SSL 3.0"))
-		notes = append(notes, "SSL 3.0 still accepted (POODLE, RFC 7568)")
+	if t.Proto == "" {
+		_, ok, err := ssl3Reply(ctx, t)
+		switch {
+		case ok:
+			f.Labels["legacy_versions"] = "yes"
+			add(algo.Classify("SSL 3.0"))
+			notes = append(notes, "SSL 3.0 still accepted (POODLE, RFC 7568)")
+		case inconclusive(err):
+			if !legacyUnknown {
+				notAssessed("legacy_versions", err)
+			}
+			legacyUnknown = true
+		}
+	}
+	if legacyUnknown && f.Labels["legacy_versions"] == "no" {
+		f.Labels["legacy_versions"] = "unknown"
 	}
 
-	if weak := weakSuites(ctx, t); len(weak) > 0 {
+	weak, werr := weakSuites(ctx, t)
+	if len(weak) > 0 {
 		f.Labels["weak_suites"] = strings.Join(weak, ",")
 		for _, w := range weak {
 			add(algo.Classify(symmetricOf(w)))
@@ -408,6 +510,12 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 			}
 		}
 		notes = append(notes, "accepts insecure cipher suites: "+strings.Join(weak, ", "))
+	}
+	if inconclusive(werr) {
+		notAssessed("weak_suites", werr)
+	}
+	if len(incomplete) > 0 {
+		f.Labels["not_assessed"] = strings.Join(incomplete, ",")
 	}
 
 	if len(st.PeerCertificates) > 0 {
@@ -423,11 +531,30 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 		if t.Proto != "" {
 			opts.KeyUsages = []x509.ExtKeyUsage{x509.ExtKeyUsageAny}
 		}
-		if net.ParseIP(t.Host) == nil {
-			opts.DNSName = t.Host
+		opts.DNSName = t.serverName()
+		// The certificates the server sends after its own (intermediate
+		// CAs) are part of what a client must trust: their keys and
+		// signatures are listed too.
+		var chain []string
+		have := map[string]bool{}
+		for _, a := range f.Algorithms {
+			have[a.Name] = true
 		}
 		for _, c := range st.PeerCertificates[1:] {
 			opts.Intermediates.AddCert(c)
+			k := certKey(c)
+			chain = append(chain, k)
+			if !have[k] {
+				have[k] = true
+				add(algo.Classify(k))
+			}
+			if strings.Contains(c.SignatureAlgorithm.String(), "SHA1") && !have["SHA-1"] && !selfSigned(c) {
+				have["SHA-1"] = true
+				add(algo.Classify("SHA-1"))
+			}
+		}
+		if len(chain) > 0 {
+			f.Labels["chain_keys"] = strings.Join(chain, ",")
 		}
 		if _, err := leaf.Verify(opts); err != nil {
 			f.Labels["verified"] = "no"
@@ -445,6 +572,12 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 		f.Detail += "; " + strings.Join(notes, "; ")
 	}
 	return f.Finalize(o), nil
+}
+
+// selfSigned reports whether a certificate signs itself (a root sent along
+// with the chain): its own signature is not checked by clients.
+func selfSigned(c *x509.Certificate) bool {
+	return bytes.Equal(c.RawIssuer, c.RawSubject) && c.CheckSignatureFrom(c) == nil
 }
 
 func shortErr(err error) string {
@@ -504,8 +637,7 @@ var sshHostKeys = map[string]string{
 }
 
 func probeSSH(ctx context.Context, t Target, o scan.Options) (*scan.Finding, error) {
-	d := net.Dialer{Timeout: Timeout}
-	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(t.Host, t.Port))
+	conn, err := dial(ctx, t)
 	if err != nil {
 		return nil, err
 	}
@@ -515,25 +647,19 @@ func probeSSH(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 		return nil, err
 	}
 	br := bufio.NewReader(conn)
-	var banner string
-	for i := 0; i < 20; i++ { // servers may send lines before the version string
-		line, err := br.ReadString('\n')
-		if err != nil {
-			return nil, fmt.Errorf("ssh banner: %w", err)
-		}
-		if strings.HasPrefix(line, "SSH-") {
-			banner = strings.TrimSpace(line)
-			break
-		}
-	}
-	if banner == "" {
-		return nil, errors.New("ssh: no version banner")
+	banner, err := readSSHBanner(br)
+	if err != nil {
+		return nil, err
 	}
 	lists, err := readKexInit(br)
 	if err != nil {
 		return nil, err
 	}
 	f := &scan.Finding{Location: t.String(), Format: FormatSSH, Migrate: scan.MigrateManual, Labels: map[string]string{"banner": banner}}
+	// One connection: record the address it reached.
+	if a, ok := conn.RemoteAddr().(*net.TCPAddr); ok && a.IP.String() != t.Host {
+		f.Labels["address"] = a.IP.String()
+	}
 	var notes []string
 	kexes, hostKeys, ciphers := lists[0], lists[1], lists[2]
 	var macs []string
@@ -579,10 +705,13 @@ func probeSSH(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 	f.Labels["pq_key_exchange"] = map[bool]string{true: "yes", false: "no"}[pq]
 	seen := map[string]bool{}
 	for _, hk := range hostKeys {
-		if n, ok := sshHostKeys[hk]; ok && !seen[n] {
-			seen[n] = true
-			f.Algorithms = append(f.Algorithms, algo.Classify(n))
+		if i, ok := sshHostKeyInfo(hk); ok && !seen[i.Name] {
+			seen[i.Name] = true
+			f.Algorithms = append(f.Algorithms, i)
 		}
+	}
+	if len(hostKeys) > 0 {
+		f.Labels["host_keys"] = printable(strings.Join(hostKeys, ","), 1024)
 	}
 	var weak []string
 	for _, a := range append(append(append(append([]string{}, kexes...), hostKeys...), ciphers...), macs...) {
@@ -635,6 +764,9 @@ func readKexInit(r io.Reader) ([][]string, error) {
 		var l []string
 		if n > 0 {
 			l = strings.Split(string(p[4:4+n]), ",")
+			for j, name := range l {
+				l[j] = printable(name, 128) // names go into reports
+			}
 		}
 		lists = append(lists, l)
 		p = p[4+n:]

@@ -122,6 +122,47 @@ Compliance controls never pass on missing evidence: with no readable sources
 they are "not assessed", and with partial sources a clean result becomes a
 warning that names the incomplete sources.
 
+## Network endpoints
+
+`rewrap scan tls://host[:port] ssh://host` (or `--targets file`, one
+endpoint per line; `#` starts a comment, also at the end of a line) makes
+several connections to each endpoint: one as a current browser would, then
+follow-up checks for post-quantum support, old TLS versions and weak cipher
+suites.
+
+- A host name is connected to once (trying each of its addresses, as any
+  client does), and every later check goes to the address that answered,
+  so a name with several addresses gives one consistent answer. The address
+  is in the `address` label.
+- `--sni name` (or `tls://192.0.2.7?sni=www.example.com` for one target)
+  sends a different server name than the host, to check a virtual host by
+  its IP address. The certificate is checked against that name.
+- `--timeout` sets the per-connection timeout (default 8s). An endpoint
+  that refuses connections or does not answer at all is reported as an
+  error, not a finding.
+- A follow-up check that times out says nothing about the server, so its
+  label is `unknown`, never `no`: `pq_key_exchange` and `legacy_versions`
+  can be `unknown`, and `not_assessed` lists the checks that did not finish
+  (`post_quantum_support`, `legacy_versions`, `weak_suites`). Scan again.
+- `tls13: no` marks a server that does not offer TLS 1.3. Post-quantum key
+  exchange needs TLS 1.3, so the advice is to enable TLS 1.3 first.
+- SSH host certificates (`…-cert-v01@openssh.com`) are rated by the key
+  they certify; a host key type Rewrap does not know is rated medium for
+  review, never ignored. Text the server sends (banners, algorithm names)
+  is cleaned of control characters before it goes into a report.
+- Certificates the server sends after its own (intermediate CAs) are
+  inventoried too: their keys are listed in `chain_keys` and rated like the
+  server's own.
+- Mail and directory servers that start TLS inside their protocol are
+  reached with `tls+smtp://host` (port 25 by default; use `:587` for
+  submission), `tls+imap://host` (143), `tls+pop3://host` (110) and
+  `tls+ldap://host` (389). A server that does not offer STARTTLS is
+  reported as high risk, like a database without TLS. No credentials are
+  sent.
+- Passwords in a target (`tls+postgres://user:password@host`) are replaced
+  with `REDACTED` in reports and error messages. No database target needs
+  credentials.
+
 ## Database connections
 
 PostgreSQL and MySQL (and MariaDB) start TLS inside their own protocol,

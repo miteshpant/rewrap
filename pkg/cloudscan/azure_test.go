@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
@@ -62,7 +64,17 @@ func azureFake(t *testing.T) *httptest.Server {
 	}, "vault"))
 	srv = httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
+	allowTestVault(t, srv.URL)
 	return srv
+}
+
+// allowTestVault lets the Key Vault token go to a local test server (plain
+// http, not a Key Vault host name).
+func allowTestVault(t *testing.T, base string) {
+	old := vaultURLAllowed
+	host := strings.TrimPrefix(base, "http://")
+	vaultURLAllowed = func(u *url.URL) bool { return u.Host == host || old(u) }
+	t.Cleanup(func() { vaultURLAllowed = old })
 }
 
 func TestAzure(t *testing.T) {
@@ -122,5 +134,90 @@ func TestAzureDenied(t *testing.T) {
 	res := ScanAzure(context.Background(), cfg, scan.Options{})
 	if len(res.ErrorList) == 0 || res.Assessment == scan.AssessmentComplete {
 		t.Fatalf("denied ARM: errors %v assessment %s", res.ErrorList, res.Assessment)
+	}
+}
+
+// The Key Vault token goes only to Key Vault hosts over https, and links a
+// vault returns (nextLink, kid, certificate id) or redirects are followed
+// only on the vault's own host.
+func TestAzureVaultTokenStaysOnTheVault(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"https://kv1.vault.azure.net":          true,
+		"https://hsm.managedhsm.azure.net":     true,
+		"https://kv.vault.usgovcloudapi.net":   true,
+		"http://kv1.vault.azure.net":           false,
+		"https://evil.example.com":             false,
+		"https://kv1.vault.azure.net.evil.com": false,
+		"https://vault.azure.net":              false,
+		"https://user:pw@kv1.vault.azure.net":  false,
+		"https://evil.com/.vault.azure.net":    false,
+	} {
+		u, _ := url.Parse(raw)
+		if got := vaultURLAllowed(u); got != want {
+			t.Errorf("%s: allowed %v, want %v", raw, got, want)
+		}
+	}
+
+	var leaked int32
+	thief := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			atomic.AddInt32(&leaked, 1)
+		}
+		w.Write([]byte(`{"value":[]}`))
+	}))
+	defer thief.Close()
+	var vault *httptest.Server
+	vault = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/kv/keys":
+			json.NewEncoder(w).Encode(map[string]any{"value": []any{
+				map[string]any{"kid": thief.URL + "/kv/keys/stolen"},
+				map[string]any{"kid": vault.URL + "/kv/keys/redirect"},
+			}, "nextLink": thief.URL + "/kv/keys?page=2"})
+		case "/kv/keys/redirect":
+			http.Redirect(w, r, thief.URL+"/kv/keys/x", http.StatusFound)
+		case "/kv/certificates":
+			json.NewEncoder(w).Encode(map[string]any{"value": []any{map[string]any{"id": thief.URL + "/kv/certificates/c"}}, "nextLink": "https://" + strings.TrimPrefix(thief.URL, "http://") + "/c"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer vault.Close()
+	allowTestVault(t, vault.URL)
+	cfg := AzureConfig{Vaults: []string{vault.URL + "/kv", thief.URL + "/other", "http://kv2.vault.azure.net"},
+		VaultToken: func(context.Context) (string, error) { return "vault-secret", nil }}
+	res := ScanAzure(context.Background(), cfg, scan.Options{})
+	if n := atomic.LoadInt32(&leaked); n != 0 {
+		t.Fatalf("token sent to another host %d times", n)
+	}
+	joined := strings.Join(res.ErrorList, "\n")
+	for _, want := range []string{"leaves the vault", "not a Key Vault URL", "redirect"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("errors lack %q: %s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "vault-secret") {
+		t.Fatal("token in errors")
+	}
+}
+
+// ARM's nextLink is followed only on the ARM host.
+func TestAzureARMTokenStaysOnARM(t *testing.T) {
+	var leaked int32
+	thief := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			atomic.AddInt32(&leaked, 1)
+		}
+		w.Write([]byte(`{"value":[]}`))
+	}))
+	defer thief.Close()
+	arm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"value": []any{}, "nextLink": thief.URL + "/next"})
+	}))
+	defer arm.Close()
+	res := ScanAzure(context.Background(), AzureConfig{Subscriptions: []string{"s"}, ARMBase: arm.URL,
+		ARMToken: func(context.Context) (string, error) { return "arm-secret", nil }}, scan.Options{})
+	if atomic.LoadInt32(&leaked) != 0 || len(res.ErrorList) != 2 {
+		t.Fatalf("leaked %d, errors %v", leaked, res.ErrorList)
 	}
 }

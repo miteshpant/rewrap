@@ -181,7 +181,13 @@ func writeSources(e *env, f *finder.Finder, out string) error {
 		fmt.Fprintf(e.stderr, "  note: %s\n", s)
 	}
 	if out != "" {
-		fmt.Fprintf(e.stderr, "Scan them with: rewrap-scanner scan --sources %s\n", out)
+		// This binary scans them itself if it has the scan command
+		// (rewrap); rewrap-finder hands them to rewrap-scanner.
+		scanner := "rewrap-scanner"
+		if _, ok := commands["scan"]; ok {
+			scanner = progName
+		}
+		fmt.Fprintf(e.stderr, "Scan them with: %s scan --sources %s\n", scanner, out)
 	}
 	return nil
 }

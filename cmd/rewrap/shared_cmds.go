@@ -91,6 +91,8 @@ func cmdInspect(e *env, args []string) error {
 func cmdPQCheck(e *env, args []string) error {
 	fs := newFlags(e, "pqcheck")
 	jsonOut := fs.Bool("json", false, "print results as JSON")
+	timeout := fs.Duration("timeout", netscan.DefaultTimeout, "per-connection timeout")
+	sni := fs.String("sni", "", "server name to send (for testing a virtual host by IP address); a target's own ?sni= wins")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -98,12 +100,16 @@ func cmdPQCheck(e *env, args []string) error {
 	if len(pos) == 0 {
 		return exitError{exitUsage, "pqcheck needs one or more tls://host[:port] targets"}
 	}
+	if *timeout <= 0 {
+		return exitError{exitUsage, "--timeout must be positive"}
+	}
+	netscan.Timeout = *timeout
 	var results []netscan.CompatResult
 	broken, unreachable := 0, 0
 	for _, p := range pos {
-		t, err := netscan.ParseTarget(p)
+		t, err := netscan.ParseTarget(netscan.WithSNI(p, *sni))
 		if err != nil {
-			return err
+			return fmt.Errorf("%s", netscan.RedactError(p, err))
 		}
 		if t.Scheme != "tls" {
 			return exitError{exitUsage, p + ": pqcheck tests TLS endpoints (tls://host[:port])"}
