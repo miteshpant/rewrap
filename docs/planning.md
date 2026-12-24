@@ -64,7 +64,7 @@ The board report:
 | `classification` | `public`, `internal`, `confidential` or `restricted`. Sets the default secrecy horizon (0, 5, 10, 25 years). |
 | `secrecy_years` | How long the data must stay confidential; overrides the classification default. |
 | `exposure` | `internet`, `third-party`, `backup` or `internal`. |
-| `target_date` | The system's migration milestone. A system with work left after this date is **overdue**. |
+| `target_date` | The system's migration milestone. A system with work left after this date is **overdue**, and so is one with no evidence it is done (never scanned, or a place not rescanned completely). |
 | Exceptions | Documented risk acceptances. An approver and an expiry date at most one year away are required, and the pattern must name a specific location (`*`, `/` or a bare `s3://` are refused). Expired exceptions are listed and their findings return to the plan. |
 
 Suppliers go in a `vendors` list; see
@@ -150,7 +150,10 @@ owner and team, listing what to fix with advice, highest priority first.
   ticket is rewritten and a comment (Jira) or work note (ServiceNow) says so.
 - **Closed when fixed.** When a rescan shows an application has nothing left
   at risk, its ticket is resolved with a note saying when that was verified.
-  A ticket stays open if the application's places have not been scanned.
+  A ticket stays open until **every** place of the application (each host,
+  bucket and folder in its patterns) was rescanned by a scan that read
+  everything: a host left out of the scans, or one that could not be
+  reached, is no evidence that it was fixed.
 - **Closed too early?** If someone closes a ticket while findings remain, the
   next sync opens a new one that refers to it.
 - **Safe to try.** The CLI only shows what it would do until you add
@@ -158,7 +161,9 @@ owner and team, listing what to fix with advice, highest priority first.
   with `max_new`) are opened in one sync, so a mistake cannot flood a queue.
 - `--unassigned` / `"unassigned": true` also opens one ticket per place no
   application claims (a host or bucket missing from the CMDB), so those reach
-  someone too.
+  someone too. Such a ticket is closed only when its place was rescanned
+  completely and has nothing left at risk. A sync without `--unassigned`
+  leaves these tickets as they are.
 
 From the command line, with the planning file from `rewrap owners import`:
 
@@ -248,7 +253,10 @@ Progress is ready items out of all items, *including accepted risks*:
 accepting a risk is not migrating it, so a system whose only remaining items
 are accepted risks is shown as such, not "done", and is still overdue after
 its target date. A system that no finding matched shows **no evidence** (its
-patterns may be wrong, or it was never scanned), never 100%. Findings
+patterns may be wrong, or it was never scanned), never 100%. A system with
+a place that no complete scan covered (a host left out of the scans, or a
+scan with read errors) lists it under `unscanned` and stays below 100%;
+the totals also stay below 100% while any scan was incomplete. Findings
 outside every system are scored with an assumed 10-year horizon and counted as
 **at risk without an owner**, so gaps in ownership are visible rather than
 hidden.

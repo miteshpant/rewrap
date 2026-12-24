@@ -77,8 +77,14 @@ type Options struct {
 	MaxNew     int    // most tickets to open in one sync (default 25): a misconfigured plan cannot flood a queue
 	Unassigned bool   // also open tickets for places no application claims (one per host or bucket)
 	ReportURL  string // link to the Rewrap plan, if the server is reachable by ticket readers
-	MaxListed  int    // findings listed per ticket (default 25)
-	Now        time.Time
+	// PlaceRescanned reports whether an unowned place (host:NAME,
+	// bucket:NAME or a folder) was covered by complete scans: a ticket
+	// for an unowned place that no longer appears is closed only then.
+	// Sync sets it from the plan; nil means no evidence, so such tickets
+	// stay open.
+	PlaceRescanned func(place string) bool
+	MaxListed      int // findings listed per ticket (default 25)
+	Now            time.Time
 	// KeepUnchanged also returns tickets left as they were ("unchanged"),
 	// so a page can list every ticket Rewrap manages, not only this
 	// sync's changes. The command line leaves it off and prints changes.
@@ -93,6 +99,11 @@ type Group struct {
 	Key      string
 	System   plan.System
 	Evidence bool // the system's places were scanned (so "no findings" means fixed)
+	// Unscanned counts the system's places no complete scan covered (and
+	// UnscannedList names the first): while any remain, the ticket is
+	// not closed, since what was not looked at is not fixed.
+	Unscanned     int
+	UnscannedList []string
 	// Names maps system IDs to names, for findings shared with others.
 	Names map[string]string
 
@@ -206,6 +217,7 @@ func (c *Collector) Groups(p *plan.Plan) []Group {
 			g = &Group{Key: "rewrap:" + st.System.ID}
 		}
 		g.System, g.Evidence, g.Names = st.System, !st.NoEvidence, names
+		g.Unscanned, g.UnscannedList = st.UnscannedCount, st.Unscanned
 		out = append(out, *g)
 	}
 	places := make([]string, 0, len(c.gaps))
@@ -388,6 +400,9 @@ type StateEntry struct {
 
 // Sync brings the tracker in line with the plan and returns what it did.
 func Sync(ctx context.Context, tr Tracker, p *plan.Plan, st State, o Options) ([]Action, error) {
+	if o.PlaceRescanned == nil {
+		o.PlaceRescanned = p.PlaceRescanned
+	}
 	return SyncGroups(ctx, tr, Groups(p, o.Unassigned), st, o)
 }
 
@@ -422,6 +437,8 @@ func SyncGroups(ctx context.Context, tr Tracker, groups []Group, st State, o Opt
 			continue // nothing to do, nothing open
 		case g.Total() == 0 && !g.Evidence:
 			a.Kind, a.Reason = "unchanged", "no scan covers this application yet, so the ticket stays open"
+		case g.Total() == 0 && g.Unscanned > 0:
+			a.Kind, a.Reason = "unchanged", fmt.Sprintf("%d place(s) of this application were not rescanned completely (%s), so the ticket stays open", g.Unscanned, strings.Join(g.UnscannedList[:min(3, len(g.UnscannedList))], ", "))
 		case g.Total() == 0:
 			a.Kind, a.Reason = "close", "the latest scans show no findings at risk"
 			if !o.DryRun {
@@ -499,11 +516,25 @@ func SyncGroups(ctx context.Context, tr Tracker, groups []Group, st State, o Opt
 			continue
 		}
 		name := strings.TrimPrefix(key, "rewrap:")
-		if w, ok := strings.CutPrefix(name, "unowned:"); ok {
+		w, unowned := strings.CutPrefix(name, "unowned:")
+		if unowned {
 			name = "Unowned: " + w
 		}
 		a := Action{Kind: "close", Key: key, System: name, Ticket: t.Ref, URL: t.URL,
 			Reason: "no longer at risk, or now part of an application with its own ticket"}
+		if unowned {
+			// Not seeing an unowned place is no evidence it was fixed:
+			// it may simply not have been rescanned, or this sync may not
+			// manage unowned places at all.
+			switch {
+			case !o.Unassigned:
+				continue // managed only by syncs with unowned places on; left as is
+			case o.PlaceRescanned == nil || !o.PlaceRescanned(w):
+				a.Kind, a.Reason = "unchanged", "no longer reported, but this place was not rescanned completely, so the ticket stays open"
+				actions = append(actions, a)
+				continue
+			}
+		}
 		if !o.DryRun {
 			if err := tr.Close(ctx, t, fmt.Sprintf("Rewrap: resolved automatically. As of %s no findings at risk remain for %s, or they now belong to an application with its own ticket.", o.Now.UTC().Format("2006-01-02 15:04 UTC"), name)); err != nil {
 				a.Error = err.Error()

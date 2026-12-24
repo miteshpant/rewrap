@@ -557,6 +557,13 @@ type SystemStatus struct {
 	// summary does.
 	ByRisk            map[string]int `json:"by_risk,omitempty"`
 	QuantumVulnerable int            `json:"quantum_vulnerable"`
+	// UnscannedCount counts the system's patterns (its hosts, buckets
+	// and folders) that no complete scan covers: never scanned, not in
+	// the scans given, or scanned with errors. Unscanned lists the first
+	// of them. While any remain the system is not shown as finished: its
+	// progress stays below 100% and its ticket stays open.
+	UnscannedCount int      `json:"unscanned_count,omitempty"`
+	Unscanned      []string `json:"unscanned,omitempty"`
 }
 
 // Totals summarize the plan.
@@ -576,6 +583,12 @@ type Totals struct {
 	// VendorsWithoutPlan counts suppliers with findings at risk and no
 	// stated post-quantum plan.
 	VendorsWithoutPlan int `json:"vendors_without_plan"`
+	// IncompleteScans counts scans that could not read everything (read
+	// errors, unreachable places, a truncated scan); SystemsUnscanned
+	// counts systems with a place no complete scan covers. While either
+	// is above zero, progress stays below 100%.
+	IncompleteScans  int `json:"incomplete_scans,omitempty"`
+	SystemsUnscanned int `json:"systems_unscanned,omitempty"`
 }
 
 // TrendPoint is the number of quantum-vulnerable findings on a date, across
@@ -607,6 +620,93 @@ type Plan struct {
 	// ItemsLimited is set, when it lists the highest priority ones only.
 	ItemsTotal   int  `json:"items_total"`
 	ItemsLimited bool `json:"items_limited,omitempty"`
+
+	// What was scanned, for PlaceRescanned.
+	places map[string]uint8 // place (as in Unowned) → evidence bits
+	scans  []scannedRoot
+}
+
+// Evidence bits: a complete scan saw the place, an incomplete one did.
+const (
+	seenComplete   uint8 = 1
+	seenIncomplete uint8 = 2
+)
+
+// scannedRoot is where one scan looked.
+type scannedRoot struct {
+	source, host string
+	complete     bool
+}
+
+// Complete reports whether a scan read everything it was pointed at: its
+// assessment is complete, or (for scans saved before assessments) it
+// lists no errors and was not truncated. An incomplete scan is no
+// evidence that something was fixed.
+func Complete(r *scan.Result) bool {
+	switch r.Assessment {
+	case scan.AssessmentComplete:
+		return !r.Truncated
+	case "":
+		return r.Summary.Errors == 0 && len(r.ErrorList) == 0 && !r.Truncated
+	}
+	return false
+}
+
+// PlaceRescanned reports whether a place (host:NAME, bucket:NAME or a
+// folder, as in Unowned) was covered by the plan's scans, and only by
+// complete ones: positive evidence that what is no longer reported there
+// was fixed, not missed.
+func (p *Plan) PlaceRescanned(place string) bool {
+	bits := p.places[place]
+	for _, sc := range p.scans {
+		if rootCovers(sc, place) {
+			if sc.complete {
+				bits |= seenComplete
+			} else {
+				bits |= seenIncomplete
+			}
+		}
+	}
+	return bits == seenComplete
+}
+
+// rootCovers reports whether a scan's root holds a place.
+func rootCovers(sc scannedRoot, place string) bool {
+	if gapKey(sc.source, sc.host) == place {
+		return true
+	}
+	if k, name, ok := strings.Cut(place, ":"); ok && (k == "host" || k == "bucket") {
+		if k == "host" {
+			h := locationHost(sc.source)
+			if h == "" && !strings.Contains(sc.source, "://") {
+				h = strings.ToLower(sc.host)
+			}
+			return h != "" && h == name
+		}
+		b, ok := strings.CutPrefix(sc.source, "s3://")
+		b, _, _ = strings.Cut(b, "/")
+		return ok && b == name
+	}
+	// A folder: inside the scanned folder.
+	return !strings.Contains(sc.source, "://") && prefixAtBoundary(place, strings.TrimRight(sc.source, "/\\"))
+}
+
+// patternCoversRoot reports whether a scan looked at a system's pattern:
+// the scan's root is inside the pattern's place, or the pattern's place
+// is inside the scan's root.
+func patternCoversRoot(pattern string, sc scannedRoot) bool {
+	if ok, _ := matchesOn(pattern, sc.source, sc.host); ok {
+		return true
+	}
+	if strings.HasPrefix(pattern, "host:") || strings.HasPrefix(pattern, "bucket:") {
+		return false
+	}
+	lit := pattern
+	if i := strings.IndexAny(lit, "*?"); i >= 0 {
+		lit = lit[:i]
+	}
+	root := strings.TrimRight(sc.source, "/\\")
+	return root != "" && lit != "" && prefixAtBoundary(lit, root)
 }
 
 // BuildOptions tune BuildSeq.
@@ -708,6 +808,13 @@ func localGap(loc string) string {
 // TopN is the number of top risks listed.
 const TopN = 10
 
+// maxUnscannedListed is how many unscanned patterns a system lists;
+// maxPlaces bounds the places remembered for PlaceRescanned.
+const (
+	maxUnscannedListed = 20
+	maxPlaces          = 1 << 20
+)
+
 func ready(f scan.Finding) bool { return f.Risk == algo.RiskNone && !f.QuantumVulnerable }
 
 // Build scores all findings and computes progress per system.
@@ -744,10 +851,68 @@ func BuildSeq(results iter.Seq[*scan.Result], systems []System, exceptions []Exc
 	kept := &itemHeap{}
 	top := &itemHeap{}
 	seq := 0
+	// Evidence per system pattern: which were covered by a complete scan,
+	// which by an incomplete one.
+	evidence := make([][]uint8, len(systems))
+	for i := range systems {
+		evidence[i] = make([]uint8, len(systems[i].Patterns))
+	}
+	sysIndex := make(map[string]int, len(systems))
+	for i := range systems {
+		sysIndex[systems[i].ID] = i
+	}
+	p.places = map[string]uint8{}
+	// unmarked counts, per system and bit, the patterns not yet marked, so
+	// a system whose every pattern is covered costs nothing more.
+	unmarked := make([][3]int, len(systems))
+	for i := range systems {
+		n := len(systems[i].Patterns)
+		unmarked[i] = [3]int{0, n, n}
+	}
+	set := func(si, pi int, bit uint8) {
+		if evidence[si][pi]&bit == 0 {
+			evidence[si][pi] |= bit
+			unmarked[si][bit]--
+		}
+	}
+	mark := func(si int, loc, host string, bit uint8) {
+		if unmarked[si][bit] == 0 {
+			return
+		}
+		for pi, pat := range systems[si].Patterns {
+			if evidence[si][pi]&bit == 0 && MatchPattern(pat, loc, host) {
+				set(si, pi, bit)
+			}
+		}
+	}
 	for r := range results {
+		complete := Complete(r)
+		bit := seenComplete
+		if !complete {
+			bit = seenIncomplete
+			p.Totals.IncompleteScans++
+		}
+		root := scannedRoot{source: r.Source, host: r.Host, complete: complete}
+		p.scans = append(p.scans, root)
+		for si := range systems {
+			for pi, pat := range systems[si].Patterns {
+				if evidence[si][pi]&bit == 0 && patternCoversRoot(pat, root) {
+					set(si, pi, bit)
+				}
+			}
+		}
 		for _, f := range r.Findings {
 			m := MatchAllOn(f.Location, r.Host, systems)
 			sys := m.System
+			if len(p.places) < maxPlaces {
+				p.places[gapKey(f.Location, r.Host)] |= bit
+			}
+			if sys != nil {
+				mark(sysIndex[sys.ID], f.Location, r.Host, bit)
+				for _, o := range m.Shared {
+					mark(sysIndex[o.ID], f.Location, r.Host, bit)
+				}
+			}
 			it := Item{Finding: f, Priority: Score(f, sys)}
 			var st *SystemStatus
 			if sys != nil {
@@ -879,15 +1044,34 @@ func BuildSeq(results iter.Seq[*scan.Result], systems []System, exceptions []Exc
 		}
 		return a.Where < b.Where
 	})
-	for _, s := range systems {
+	for si, s := range systems {
 		st := status[s.ID]
 		st.Progress = percent(st.Ready, st.Ready+st.AtRisk+st.Excepted)
 		st.NoEvidence = st.Findings == 0 && !sharedSeen[s.ID]
-		st.Overdue = st.AtRisk+st.Excepted > 0 && s.TargetDate != "" && s.TargetDate < today
+		for pi, pat := range s.Patterns {
+			if evidence[si][pi] != seenComplete {
+				st.UnscannedCount++
+				if len(st.Unscanned) < maxUnscannedListed {
+					st.Unscanned = append(st.Unscanned, pat)
+				}
+			}
+		}
+		if st.UnscannedCount > 0 {
+			p.Totals.SystemsUnscanned++
+			// Not every place was rescanned: what was not looked at
+			// cannot count as done.
+			st.Progress = min(st.Progress, 99)
+		}
+		// Past its target date with work left, or with no evidence it is
+		// done (never scanned, or a place not rescanned completely).
+		st.Overdue = s.TargetDate != "" && s.TargetDate < today && (st.AtRisk+st.Excepted > 0 || st.NoEvidence || st.UnscannedCount > 0)
 		if st.Overdue {
 			p.Totals.Overdue++
 		}
 		p.Systems = append(p.Systems, *st)
+	}
+	if p.Totals.IncompleteScans > 0 || p.Totals.SystemsUnscanned > 0 {
+		p.Totals.Progress = min(p.Totals.Progress, 99)
 	}
 	yearAgo := now.UTC().AddDate(-1, 0, 0).Format(dateLayout)
 	for _, v := range vendors {

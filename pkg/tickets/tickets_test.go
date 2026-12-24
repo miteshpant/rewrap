@@ -114,15 +114,17 @@ func lifecycle(t *testing.T, tr Tracker, writes func() int, closeByHand func(ref
 	w = writes()
 	p = build(finding("tls://pay-01.corp:443", algo.RiskCritical), finding("ssh://hr-01:22", algo.RiskCritical), finding("tls://new.corp:443", algo.RiskHigh))
 	as, _ = Sync(ctx, tr, p, st, Options{DryRun: true, Unassigned: true})
-	if kinds(as) != "reopen:HR System create:Unowned: host:new.corp close:Unowned: host:shadow.corp" {
+	// The shadow server is simply missing from these scans: no evidence
+	// it was fixed, so its ticket stays open.
+	if kinds(as) != "reopen:HR System create:Unowned: host:new.corp unchanged:Unowned: host:shadow.corp" {
 		t.Fatalf("dry run: %s", kinds(as))
 	}
 	if writes() != w {
 		t.Fatalf("dry run wrote %d times", writes()-w)
 	}
-	// 9. The shadow server fixed: its ticket closes even though the place
-	// no longer appears in the plan at all.
-	p = build(finding("tls://pay-01.corp:443", algo.RiskCritical))
+	// 9. The shadow server fixed and rescanned: its ticket closes even
+	// though the place has nothing at risk left in the plan.
+	p = build(finding("tls://pay-01.corp:443", algo.RiskCritical), scan.Finding{Location: "tls://shadow.corp:443", Risk: algo.RiskNone})
 	if as, _ = Sync(ctx, tr, p, st, o); kinds(as) != "close:Unowned: host:shadow.corp" {
 		t.Fatalf("unowned place fixed: %s", kinds(as))
 	}
