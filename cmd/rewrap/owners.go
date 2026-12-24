@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/plan"
-	"github.com/miteshpant/rewrap/pkg/scan"
 )
 
 // cmdOwners imports owners from a CMDB or spreadsheet export into a planning
@@ -123,17 +122,9 @@ func ownersCheck(e *env, args []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", *planPath, err)
 	}
-	var results []*scan.Result
-	for _, path := range pos {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		var res scan.Result
-		if err := json.Unmarshal(b, &res); err != nil {
-			return fmt.Errorf("%s is not a rewrap JSON scan: %w", path, err)
-		}
-		results = append(results, &res)
+	results, err := readPlanScans(e, pos)
+	if err != nil {
+		return err
 	}
 	p := plan.Build(results, cfg.Systems, cfg.Exceptions, time.Now(), cfg.Vendors...)
 	t := p.Totals

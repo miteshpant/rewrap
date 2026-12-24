@@ -288,6 +288,14 @@ The CSV lists every finding with its score, system, owner, migration path,
 exception and reasons, ready to import into a ticketing tool or spreadsheet.
 Values that a spreadsheet would treat as formulas are escaped.
 
+`board`, `owners check` and `tickets sync` count what the scans say now, as
+the control plane does: of several scans of the same place (source and
+host) only the newest counts, a finding is counted once even if
+overlapping scans both report it, and a finding an older scan reported
+where a newer complete scan looked is left out. What was left out is said
+on standard error. A file that is not a Rewrap scan (one with neither a
+source nor findings, such as `{}`) is refused.
+
 ## Control plane
 
 | Route | Role | |

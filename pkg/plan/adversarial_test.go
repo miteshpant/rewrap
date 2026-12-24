@@ -2,6 +2,7 @@ package plan
 
 import (
 	"testing"
+	"time"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -164,5 +165,23 @@ func TestUnclassifiedSystemScoresAsUnowned(t *testing.T) {
 	}
 	if pub := Score(fd, &System{ID: "p", Name: "P", Classification: "public"}); pub.Score >= owned.Score {
 		t.Fatalf("public %d not below unclassified %d", pub.Score, owned.Score)
+	}
+}
+
+func TestLatestScansKeepsNewestOnce(t *testing.T) {
+	at := func(loc string) scan.Finding { return scan.Finding{Location: loc, Risk: algo.RiskHigh, QuantumVulnerable: true} }
+	t0 := now
+	old := &scan.Result{Source: "/srv", Host: "web01", Finished: t0, Findings: []scan.Finding{at("/srv/pay/a"), at("/srv/hr/b")}}
+	again := &scan.Result{Source: "/srv", Host: "web01", Finished: t0.Add(-time.Hour), Findings: []scan.Finding{at("/srv/pay/a"), at("/srv/old/c")}}
+	narrow := &scan.Result{Source: "/srv/pay", Host: "web01", Finished: t0.Add(time.Hour)}
+	otherHost := &scan.Result{Source: "/srv", Host: "web02", Finished: t0, Findings: []scan.Finding{at("/srv/pay/a")}}
+	kept, notes := LatestScans([]*scan.Result{old, again, narrow, otherHost})
+	n := 0
+	for _, r := range kept {
+		n += len(r.Findings)
+	}
+	// /srv/hr/b on web01 and /srv/pay/a on web02.
+	if len(kept) != 3 || n != 2 || len(notes) == 0 || len(old.Findings) != 2 {
+		t.Fatalf("kept %d scans, %d findings, notes %v", len(kept), n, notes)
 	}
 }
