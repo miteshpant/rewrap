@@ -243,7 +243,12 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 			byID[id] = s
 			order = append(order, id)
 		}
-		if owner := get(row, idx["owner"]); owner != "" {
+		owner := get(row, idx["owner"])
+		if owner != "" && !RealOwner(owner) {
+			warn("placeholder:"+strings.ToLower(owner), fmt.Sprintf("row %d: owner %q names nobody; left empty", n+2, owner))
+			owner = ""
+		}
+		if owner != "" {
 			if s.Owner == "" {
 				s.Owner = owner
 				owners[id] = map[string]int{}
@@ -443,7 +448,7 @@ func catchAll(p string) bool {
 	if k, name, ok := strings.Cut(p, ":"); ok && (k == "host" || k == "bucket") {
 		return strings.Trim(name, "*?.- ") == ""
 	}
-	return p == "" || blanket(p)
+	return p == "" || everything(p)
 }
 
 func rawPattern(v, kind string) string {

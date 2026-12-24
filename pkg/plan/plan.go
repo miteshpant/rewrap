@@ -148,6 +148,8 @@ func (c *Config) Validate() error {
 		for _, p := range s.Patterns {
 			if k, name, ok := strings.Cut(p, ":"); ok && (k == "host" || k == "bucket") && strings.Trim(name, "*?.- ") == "" {
 				errs = append(errs, fmt.Errorf("%s: pattern %q needs a name, not only wildcards", where, p))
+			} else if everything(p) {
+				errs = append(errs, fmt.Errorf("%s: pattern %q would claim every finding; name the system's hosts, buckets or folders", where, p))
 			}
 		}
 		if _, ok := classifications[s.Classification]; !ok {
@@ -222,7 +224,15 @@ func (c *Config) Validate() error {
 // far more than one place: empty, only wildcards and separators, a bare
 // scheme or kind ("s3://", "tls:", "host:*"), or a local path with a
 // wildcard in its top folder ("/*", "/tmp*", "C:\\*").
-func blanket(p string) bool {
+func blanket(p string) bool { return wide(p, false) }
+
+// everything reports whether a pattern would match everything: empty,
+// only wildcards and separators, or a bare scheme or kind ("s3://",
+// "tls:", "host:*"). A system may claim a whole top folder ("/data*"); no
+// system may claim everything.
+func everything(p string) bool { return wide(p, true) }
+
+func wide(p string, onlyFolders bool) bool {
 	rest := strings.TrimSpace(p)
 	local := true
 	if i := strings.Index(rest, "://"); i >= 0 {
@@ -235,7 +245,7 @@ func blanket(p string) bool {
 	if strings.Trim(rest, "*?/\\.- ") == "" {
 		return true
 	}
-	if local {
+	if local && !onlyFolders {
 		top := strings.TrimLeft(rest, "/\\")
 		if i := strings.IndexAny(top, "/\\"); i >= 0 {
 			top = top[:i]
@@ -536,6 +546,18 @@ func Score(f scan.Finding, sys *System) Priority {
 	}
 	p.Score = min(p.Score, 100)
 	return p
+}
+
+// placeholderOwners are values exports use for "nobody yet".
+var placeholderOwners = map[string]bool{"tbd": true, "tba": true, "tbc": true, "unknown": true, "n/a": true, "na": true, "none": true,
+	"-": true, "--": true, "?": true, "todo": true, "unassigned": true, "nobody": true, "null": true, "nil": true}
+
+// RealOwner reports whether an owner names someone: not empty and not a
+// placeholder such as "TBD", "n/a" or "unknown". Only a real owner counts
+// towards owner coverage.
+func RealOwner(o string) bool {
+	o = strings.ToLower(strings.TrimSpace(o))
+	return o != "" && !placeholderOwners[strings.Trim(o, " .")]
 }
 
 func orDefault(s, d string) string {
@@ -1046,7 +1068,7 @@ func BuildSeq(results iter.Seq[*scan.Result], systems []System, exceptions []Exc
 						st.Critical++
 					}
 					st.TopScore = max(st.TopScore, it.Priority.Score)
-					if sys.Owner != "" {
+					if RealOwner(sys.Owner) {
 						p.Totals.Owned++
 					}
 				} else {

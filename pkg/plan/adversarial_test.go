@@ -281,3 +281,33 @@ func TestDiffConfigShowsExceptionEdits(t *testing.T) {
 		t.Fatalf("no change described as %v", d)
 	}
 }
+
+// No system may claim everything, and an owner of "TBD" is no owner.
+func TestCatchAllSystemsAndPlaceholderOwners(t *testing.T) {
+	for _, p := range []string{"*", "/", "/*", "**", "s3://", "tls:", "tls://*", "file:///"} {
+		c := Config{Systems: []System{{ID: "all", Name: "All", Patterns: []string{p}}}}
+		if err := c.Validate(); err == nil {
+			t.Errorf("system pattern %q accepted", p)
+		}
+	}
+	c := Config{Systems: []System{{ID: "data", Name: "Data", Patterns: []string{"/data*", "host:db*"}}}}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("specific patterns refused: %v", err)
+	}
+	sys := []System{{ID: "a", Name: "A", Owner: "TBD", Patterns: []string{"/srv/a"}}, {ID: "b", Name: "B", Owner: " n/a ", Patterns: []string{"/srv/b"}},
+		{ID: "c", Name: "C", Owner: "Priya", Patterns: []string{"/srv/c"}}}
+	at := func(loc string) scan.Finding { return scan.Finding{Location: loc, Risk: algo.RiskHigh, QuantumVulnerable: true} }
+	p := Build([]*scan.Result{{Source: "/srv", Findings: []scan.Finding{at("/srv/a/k"), at("/srv/b/k"), at("/srv/c/k")}}}, sys, nil, now)
+	if p.Totals.Owned != 1 || p.Totals.OwnerCoverage != 33 {
+		t.Fatalf("placeholder owners counted: %+v", p.Totals)
+	}
+	im, err := Import([]byte("application,owner,host\nA,TBD,a01\nB,Unknown,b01\nC,Priya,c01\n"), ImportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range im.Systems {
+		if s.Name != "C" && s.Owner != "" {
+			t.Fatalf("placeholder owner imported: %+v", s)
+		}
+	}
+}
