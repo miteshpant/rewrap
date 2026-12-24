@@ -105,7 +105,10 @@ All notable changes to Rewrap. Dates are release dates.
   takes an RWP policy name (also `--rwp-policy`), next to `--targets`,
   which takes a file of endpoints. `make build` also builds
   `rewrap-server` and `rewrap-agent`. The GitHub Action example pins
-  v0.8.7. The web UI names the federal plan as the CLI does.
+  v0.8.7. The web UI names the federal plan as the CLI does. The result
+  table shows paths relative to the scanned folder (reports keep full
+  paths), and help shows the default keyring as `~/.rewrap/keyring.json`
+  instead of the full path of whoever ran it.
 - **The demo shows `rewrap fix`.** `rewrap demo` also makes a `services`
   folder (nginx and SSH configurations, Go, Node.js and Python
   dependency files); `rewrap fix services --write` takes its score from

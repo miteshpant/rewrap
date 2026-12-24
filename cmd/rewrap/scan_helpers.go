@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/k8sscan"
-	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/misuse"
 	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/report"
@@ -28,7 +28,7 @@ type common struct{ keyring, policies, kms *string }
 
 func addCommon(fs *flag.FlagSet) common {
 	return common{
-		keyring:  fs.String("keyring", keyring.DefaultPath(), "keyring file"),
+		keyring:  fs.String("keyring", "", "keyring file (default $REWRAP_KEYRING, else ~/.rewrap/keyring.json)"),
 		policies: fs.String("policies", "", "JSON policy file merged over the built-in policies"),
 		kms:      fs.String("kms-config", os.Getenv("REWRAP_KMS_CONFIG"), "JSON file configuring KMS providers (vault, aws, gcp, azure)"),
 	}
@@ -116,6 +116,11 @@ func summaryTable(w io.Writer, res *scan.Result) {
 			names = append(names, a.Name)
 		}
 		loc := f.Location
+		// In the table, a path under the scanned folder is shown relative
+		// to it (the JSON report keeps the full path).
+		if rel, ok := strings.CutPrefix(loc, strings.TrimSuffix(res.Source, string(os.PathSeparator))+string(os.PathSeparator)); ok && res.Source != "" && filepath.IsAbs(res.Source) {
+			loc = rel
+		}
 		if f.Line > 0 {
 			loc = fmt.Sprintf("%s:%d", loc, f.Line)
 		}

@@ -262,6 +262,9 @@ func cmdVerify(e *env, args []string) error {
 // openKeyring opens a keyring and warns when other users can read it:
 // its private keys are stored in the clear.
 func openKeyring(path string) (*keyring.Keyring, error) {
+	if path == "" {
+		path = keyring.DefaultPath()
+	}
 	kr, err := keyring.Open(path)
 	if err == nil && kr.Loose {
 		fmt.Fprintf(os.Stderr, "warning: %s can be read by other users; its private keys are not protected (chmod 600 %s)\n", path, path)
