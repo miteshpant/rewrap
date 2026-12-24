@@ -126,6 +126,11 @@ func solveAgent(ctx context.Context, work string, m migrateagent.Model) error {
 			if err := os.WriteFile(filepath.Join(work, filepath.FromSlash(r.Path)), r.After, 0o644); err != nil {
 				return err
 			}
+			for p, b := range r.NewFiles {
+				if err := os.WriteFile(filepath.Join(work, filepath.FromSlash(p)), b, 0o644); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil

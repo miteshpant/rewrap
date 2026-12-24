@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -44,16 +45,19 @@ type Task struct {
 // Result is what happened to a task.
 type Result struct {
 	Task
-	Status      string   `json:"status"`
-	By          string   `json:"by,omitempty"` // "rules" or "model:<name>"
-	Attempts    int      `json:"attempts,omitempty"`
-	Explanation string   `json:"explanation,omitempty"`
-	Checks      []string `json:"checks,omitempty"` // what was verified
-	Problems    []string `json:"problems,omitempty"`
-	Diff        string   `json:"diff,omitempty"`
-	Redacted    int      `json:"redacted,omitempty"` // secrets withheld from the model
-	After       []byte   `json:"-"`
-	Seconds     float64  `json:"seconds"`
+	Status      string            `json:"status"`
+	By          string            `json:"by,omitempty"` // "rules" or "model:<name>"
+	Attempts    int               `json:"attempts,omitempty"`
+	Explanation string            `json:"explanation,omitempty"`
+	Checks      []Check           `json:"checks,omitempty"` // the gate's checks on the offered change
+	NewTests    []string          `json:"new_tests,omitempty"`
+	Problems    []string          `json:"problems,omitempty"`
+	Diff        string            `json:"diff,omitempty"`
+	Redacted    int               `json:"redacted,omitempty"` // secrets withheld from the model
+	Before      []byte            `json:"-"`                  // the file as read: --write replaces it only if unchanged
+	After       []byte            `json:"-"`
+	NewFiles    map[string][]byte `json:"-"` // new test files, written with After
+	Seconds     float64           `json:"seconds"`
 }
 
 // Options control a run.
@@ -173,12 +177,14 @@ func runTask(ctx context.Context, root string, t Task, o Options) Result {
 		r.Status, r.Problems = Failed, []string{err.Error()}
 		return r
 	}
+	r.Before = before
 
 	// Rules first.
 	e, err := fix.Rules(t.Path, before)
 	switch {
 	case err == nil:
-		checks, problems := Verify(ctx, root, t, before, e.After, o.NoBuild)
+		checks := Gate(ctx, root, Change{Task: t, Before: before, After: e.After}, o.NoBuild)
+		problems := failures(checks)
 		r.By, r.Explanation = "rules", e.Summary
 		if len(problems) == 0 {
 			r.Status, r.Checks, r.After, r.Diff = Fixed, checks, e.After, UnifiedDiff(t.Path, before, e.After)
@@ -215,28 +221,43 @@ func modelLoop(ctx context.Context, root string, t Task, before []byte, o Option
 			r.Status, r.Problems = Failed, append(r.Problems, err.Error())
 			return r
 		}
-		explanation, code, perr := parseAnswer(answer)
+		explanation, code, tests, perr := parseAnswer(t.Path, answer)
 		var problems []string
-		var after []byte
 		if perr != nil {
 			problems = []string{perr.Error()}
 		} else if restored, err := red.Restore(redactedFile, code); err != nil {
 			problems = []string{err.Error()}
 		} else {
-			after = []byte(restored)
-			var checks []string
-			checks, problems = Verify(ctx, root, t, before, after, o.NoBuild)
+			newFiles := map[string][]byte{}
+			for p, b := range tests {
+				// A new test was never redacted: it may hold no placeholder.
+				if _, err := red.Restore("", b); err != nil {
+					problems = append(problems, p+": "+err.Error())
+				}
+				newFiles[p] = []byte(b)
+			}
 			if len(problems) == 0 {
-				r.Status, r.Explanation, r.Checks, r.After = Fixed, explanation, checks, after
-				r.Diff = UnifiedDiff(t.Path, before, after)
-				return r
+				after := []byte(restored)
+				checks := Gate(ctx, root, Change{Task: t, Before: before, After: after, NewFiles: newFiles}, o.NoBuild)
+				if problems = failures(checks); len(problems) == 0 {
+					r.Status, r.Explanation, r.Checks, r.After = Fixed, explanation, checks, after
+					r.Diff = UnifiedDiff(t.Path, before, after)
+					if len(newFiles) > 0 {
+						r.NewFiles = newFiles
+					}
+					for _, p := range sortedKeys(newFiles) {
+						r.NewTests = append(r.NewTests, p)
+						r.Diff += UnifiedDiff(p, nil, newFiles[p])
+					}
+					return r
+				}
 			}
 		}
 		r.Problems = append(r.Problems, fmt.Sprintf("attempt %d: %s", attempt, strings.Join(problems, "; ")))
 		// Feedback, redacted like everything else the model sees.
 		msgs = append(msgs, Message{Role: "assistant", Content: answer},
 			Message{Role: "user", Content: red.Redact("Rewrap's checks refused that change:\n- " + strings.Join(problems, "\n- ") +
-				"\n\nFix these problems and answer again in the same format, with the complete file.")})
+				"\n\nFix these problems and answer again in the same format: the complete file, and any new test file.")})
 	}
 	r.Status = NeedPerson
 	return r
@@ -244,26 +265,62 @@ func modelLoop(ctx context.Context, root string, t Task, before []byte, o Option
 
 var fence = regexp.MustCompile("(?s)```[a-zA-Z0-9_+.-]*[ \t]*\n(.*?)\n?```")
 
-// parseAnswer splits an answer into its explanation and the file, which
-// must be the only fenced block.
-func parseAnswer(a string) (string, string, error) {
+var reTestFile = regexp.MustCompile(`^//\s*file:\s*([A-Za-z0-9_.-]+_test\.go)\s*\n`)
+
+// parseAnswer splits an answer into its explanation, the changed file
+// (the first fenced block) and new test files (further blocks that start
+// with "// file: name_test.go", next to the changed file).
+func parseAnswer(changed, a string) (string, string, map[string]string, error) {
 	m := fence.FindAllStringSubmatchIndex(a, -1)
-	switch len(m) {
-	case 0:
-		return "", "", errors.New("the answer has no fenced code block with the file")
-	case 1:
-	default:
-		return "", "", fmt.Errorf("the answer has %d code blocks; give exactly one, the complete file", len(m))
+	if len(m) == 0 {
+		return "", "", nil, errors.New("the answer has no fenced code block with the file")
 	}
-	code := a[m[0][2]:m[0][3]]
-	if !strings.HasSuffix(code, "\n") {
-		code += "\n"
+	if len(m) > 3 {
+		return "", "", nil, fmt.Errorf("the answer has %d code blocks: give the file and at most two new test files", len(m))
 	}
-	expl := strings.TrimSpace(a[:m[0][0]] + a[m[0][1]:])
+	block := func(i int) string {
+		s := a[m[i][2]:m[i][3]]
+		if !strings.HasSuffix(s, "\n") {
+			s += "\n"
+		}
+		return s
+	}
+	code := block(0)
+	tests := map[string]string{}
+	expl := a[:m[0][0]]
+	for i := 1; i < len(m); i++ {
+		b := block(i)
+		fm := reTestFile.FindStringSubmatch(b)
+		if fm == nil {
+			return "", "", nil, fmt.Errorf("code block %d is not a new test: start it with a line \"// file: name_test.go\", or give only the complete file", i+1)
+		}
+		tests[path.Join(path.Dir(changed), fm[1])] = b
+		expl += a[m[i-1][1]:m[i][0]]
+	}
+	expl = strings.TrimSpace(expl + a[m[len(m)-1][1]:])
 	if len(expl) > 2000 {
 		expl = expl[:2000] + "…"
 	}
-	return expl, code, nil
+	return expl, code, tests, nil
+}
+
+func failures(checks []Check) []string {
+	var out []string
+	for _, c := range checks {
+		if c.Status == Failure {
+			out = append(out, c.Name+": "+c.Detail)
+		}
+	}
+	return out
+}
+
+func sortedKeys(m map[string][]byte) []string {
+	var k []string
+	for p := range m {
+		k = append(k, p)
+	}
+	sort.Strings(k)
+	return k
 }
 
 // related returns other files that help the model: in Go, the package's

@@ -886,7 +886,7 @@ func codeSpec(id, title, pkg string, v codeVars, src, sol, visible, hidden strin
 	file := pkg + ".go"
 	return spec{
 		task: Task{ID: id, Type: "code", Platform: "go", Title: title, Finding: Finding{Path: file},
-			Checks: []Check{{Kind: "rescan"}, {Kind: "go_test"}, {Kind: "stdlib_crypto"}, {Kind: "tests_unchanged"}, {Kind: "max_changed_lines", Max: 200}}},
+			Checks: []Check{{Kind: "rescan"}, {Kind: "go_test"}, {Kind: "stdlib_crypto"}, {Kind: "tests_unchanged"}, {Kind: "max_changed_lines", Max: 300}}},
 		repo:     map[string]string{"go.mod": gomod, file: src, pkg + "_test.go": visible},
 		solution: map[string]string{"go.mod": gomod, file: sol, pkg + "_test.go": visible},
 		// ".hidden" keeps the Go tool from building it where it is stored.

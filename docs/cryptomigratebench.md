@@ -50,8 +50,8 @@ A fix passes when all of its task's checks pass:
 - **stdlib_crypto:** Go code imports only the standard library: no
   third-party or hand-written cryptography.
 - **tests_unchanged:** the repository's own tests are not edited.
-- **max_changed_lines:** the fix stays small (a few lines for config, 200
-  for code).
+- **max_changed_lines:** the fix stays small (a few lines for config, 300
+  for code, the agent's own limit).
 
 `internal/cryptomigrate/bench_test.go` also submits wrong fixes. Each one
 must fail, and each one targets a different check:

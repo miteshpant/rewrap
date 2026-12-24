@@ -110,8 +110,14 @@ func TestModelFixVerified(t *testing.T) {
 	if r.Status != Fixed || r.Attempts != 1 || string(r.After) != sol {
 		t.Fatalf("%+v", r)
 	}
-	if !strings.Contains(strings.Join(r.Checks, "\n"), "go build and go test pass") {
-		t.Errorf("checks: %v", r.Checks)
+	passed := map[string]bool{}
+	for _, c := range r.Checks {
+		passed[c.Name] = c.Status == Passed
+	}
+	for _, n := range []string{"re-scan", "imports", "public API", "build", "vet", "tests", "coverage"} {
+		if !passed[n] {
+			t.Errorf("%s did not pass: %+v", n, r.Checks)
+		}
 	}
 	if !strings.Contains(m.system, "standard library") || !strings.Contains(m.sent[0][0].Content, "keywrap_test.go") {
 		t.Error("the prompt lacks the rules or the package's test for reference")

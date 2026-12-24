@@ -119,7 +119,10 @@ func cmdFix(e *env, args []string) error {
 			fmt.Fprintf(e.stdout, "  why: %s\n", strings.Join(wrapText(r.Explanation, 96), "\n       "))
 		}
 		for _, c := range r.Checks {
-			fmt.Fprintf(e.stdout, "  checked: %s\n", c)
+			fmt.Fprintf(e.stdout, "  %-7s %s: %s\n", c.Status, c.Name, c.Detail)
+		}
+		for _, p := range r.NewTests {
+			fmt.Fprintf(e.stdout, "  new test: %s\n", p)
 		}
 		for _, p := range r.Problems {
 			fmt.Fprintf(e.stdout, "  problem: %s\n", p)
@@ -155,8 +158,22 @@ func writeVerified(root string, r migrateagent.Result) error {
 	if err != nil {
 		return err
 	}
-	if migrateagent.UnifiedDiff(r.Path, cur, r.After) != r.Diff {
+	if !bytes.Equal(cur, r.Before) {
 		return fmt.Errorf("%s changed since it was read", r.Path)
+	}
+	// New tests first, never over an existing file.
+	for rel, b := range r.NewFiles {
+		f, err := os.OpenFile(filepath.Join(root, filepath.FromSlash(rel)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil {
+			return fmt.Errorf("new test %s: %w", rel, err)
+		}
+		_, werr := f.Write(b)
+		if cerr := f.Close(); werr == nil {
+			werr = cerr
+		}
+		if werr != nil {
+			return werr
+		}
 	}
 	tmp := p + ".rewrap-fix.tmp"
 	if err := os.WriteFile(tmp, r.After, fi.Mode().Perm()); err != nil {

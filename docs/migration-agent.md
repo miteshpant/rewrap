@@ -29,20 +29,30 @@ rewrap fix --patch fix.diff ./my-service   # save them as one diff
    its package for reference. Secrets are redacted first (see below). The
    model answers with an explanation and the new file. A refused answer is
    sent back with the reasons, up to `--attempts` (default 3).
-4. **Checks.** A change is offered only if all of these pass:
-   - Rewrap re-scans the new file, the finding is gone, and nothing new is
-     reported;
-   - Go code imports only the standard library (no third-party packages,
-     `unsafe` or `math/rand`);
-   - the module builds, vets and passes its own tests in a temporary copy,
-     offline;
-   - tests are never changed;
-   - Maven files stay well-formed XML;
-   - the change is at most 300 lines.
+4. **The gate.** A change is offered only if no check fails. Every check
+   is listed in the output as *passed*, *failed* or *skipped*. A skipped
+   check could not run on this machine and is never counted as passed.
 
-   A change that fails is reported as *needs person*, with every problem.
+   | Check | Applies to | Fails when |
+   |---|---|---|
+   | re-scan | all | Rewrap still reports the finding, or the changed file or a new test has a finding |
+   | size | all | more than 300 lines change, new tests included |
+   | tests untouched | all | an existing test would change |
+   | new files | all | a new file is not a `_test.go` next to the changed file, or the name exists |
+   | compatibility | TLS and SSH configuration, Go `CurvePreferences` | the post-quantum group is not first, no classical group is left for older clients, or a setting was deleted |
+   | validator | nginx, HAProxy, Apache, Caddy, Envoy, OpenSSH | the platform's own check (`nginx -t`, `haproxy -c`, `sshd -t` and so on) accepts the original but rejects the change; skipped when the tool is not installed or rejects the original too |
+   | well-formed | Maven | `pom.xml` no longer parses |
+   | imports | Go | an import is not in the standard library, or is `unsafe` or `math/rand` |
+   | public API | Go | an exported name is removed or its signature changes |
+   | build, vet, tests | Go | `go build`, `go vet` or `go test` fails in a temporary copy of the module, offline |
+   | coverage | Go | a changed or new function never runs in a test, or tests run less than half of the changed statements |
+
+   A model may add a new test file to cover its change. It may never edit
+   an existing test, and a failing new test fails the gate. A change that
+   fails is reported as *needs person*, with every problem.
 5. **Write, if asked.** `--write` replaces only files that still match what
-   the agent read, and keeps their permissions.
+   the agent read, and keeps their permissions. It creates new tests only
+   where no file exists.
 
 ## Models
 

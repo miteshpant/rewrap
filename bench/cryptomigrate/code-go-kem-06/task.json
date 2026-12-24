@@ -24,7 +24,7 @@
     },
     {
       "kind": "max_changed_lines",
-      "max": 200
+      "max": 300
     }
   ]
 }

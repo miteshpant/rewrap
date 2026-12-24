@@ -25,6 +25,18 @@ All notable changes to Rewrap. Dates are release dates.
   tests unchanged. Secrets are redacted before anything reaches a model,
   and an answer that touches them is refused. It writes only with
   `--write`, and never commits. In `rewrap` and `rewrap-remediator`.
+  Each change passes a gate whose checks are listed as passed, failed or
+  skipped:
+  - compatibility with older clients (post-quantum first, classical
+    fallback kept);
+  - the platform's own validator (`nginx -t`, `haproxy -c`, `sshd -t`…),
+    run on the original and the change;
+  - Go's public API unchanged;
+  - every changed function run by a test, and at least half the changed
+    statements.
+
+  A model may add a new test to cover its change, never edit an existing
+  one.
 - **CryptoMigrateBench v0** ([docs](docs/cryptomigratebench.md)): 100
   migration tasks (50 configuration, 25 library, 25 Go code) with checks
   that prove a fix, a scoring harness for any solver, and the rules as the
