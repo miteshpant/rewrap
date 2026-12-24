@@ -418,7 +418,7 @@ func claudeLogs(m logMatcher, dir string, since time.Time) ([]Evidence, []string
 	var notes []string
 	files, _ := filepath.Glob(filepath.Join(dir, "projects", "*", "*.jsonl"))
 	for _, f := range files {
-		if fi, err := os.Stat(f); err != nil || fi.ModTime().Before(since) {
+		if fi, err := os.Stat(f); err != nil || unchangedSince(fi, since) {
 			continue
 		}
 		skipped, err := eachLine(f, func(b []byte) {
@@ -498,7 +498,7 @@ func codexLogs(m logMatcher, dir string, since time.Time) ([]Evidence, []string)
 		if err != nil || d.IsDir() || !strings.HasSuffix(f, ".jsonl") {
 			return nil
 		}
-		if fi, err := d.Info(); err != nil || fi.ModTime().Before(since) {
+		if fi, err := d.Info(); err != nil || unchangedSince(fi, since) {
 			return nil
 		}
 		cwd := ""
@@ -581,6 +581,19 @@ func codexLogs(m logMatcher, dir string, since time.Time) ([]Evidence, []string)
 		return nil
 	})
 	return out, notes
+}
+
+// unchangedSince reports a log file not written since a time, so not worth
+// reading. The modification time alone can be set back (touch -d) to hide
+// a log; the change time, which moves when it is set, cannot.
+func unchangedSince(fi fs.FileInfo, since time.Time) bool {
+	if !fi.ModTime().Before(since) {
+		return false
+	}
+	if ct, ok := changeTime(fi); ok && !ct.Before(since) {
+		return false
+	}
+	return true
 }
 
 // maxLogLine caps one line of a log: an agent writing a huge file puts its

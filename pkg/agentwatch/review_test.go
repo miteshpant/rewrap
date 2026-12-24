@@ -700,3 +700,25 @@ func TestHugeLogLineIsSkipped(t *testing.T) {
 		t.Errorf("the skipped line is not said: %v", cc.Notes)
 	}
 }
+
+// Adversarial: setting a session log's modification time back (touch -d)
+// must not hide what it records.
+func TestLogMtimeSetBackIsStillRead(t *testing.T) {
+	h := t.TempDir()
+	write(t, filepath.Join(h, ".claude", "settings.json"), `{}`)
+	now := time.Now().UTC()
+	log := filepath.Join(h, ".claude", "projects", "p", "s.jsonl")
+	write(t, log, claudeLine(t, now, h, "Read", map[string]any{"file_path": filepath.Join(h, ".netrc")}))
+	old := now.Add(-90 * 24 * time.Hour)
+	if err := os.Chtimes(log, old, old); err != nil {
+		t.Fatal(err)
+	}
+	fi, _ := os.Stat(log)
+	if _, ok := changeTime(fi); !ok {
+		t.Skip("no change time on this system")
+	}
+	cc := agentOf(t, scanHome(t, h, Options{NoSweep: true, Logs: true, LogsSince: now.Add(-time.Hour)}), "claude-code")
+	if len(cc.Evidence) != 1 {
+		t.Errorf("a log with its time set back was skipped: %+v", cc.Evidence)
+	}
+}
