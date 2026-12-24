@@ -29,7 +29,7 @@ defence. A defence without a test is listed as a limit.
 | The model key leaks | Read only from the environment; sent only to the configured URL; never over plain HTTP to another machine; redirects not followed; removed from errors; absent from the environment builds and tests run in. | `TestHTTPModels`, `TestSecretsStayHome`, `TestFixCommand` |
 | The forge token leaks or is misused | Same handling as the model key. The code has no call that merges, approves or changes branch protection. | `TestForgeSafety` |
 | Pushes damage the repository | Work happens in a temporary worktree. Only new `rewrap/pq-fix-…` branches are pushed, never forced. A change is opened only if the base branch holds exactly what was read. | `TestWritePerOwner`, `TestWriteRefusesStaleOrDirty` |
-| Files outside the folder are touched | Symbolic links and paths that leave the folder are refused; `--write` replaces a file only if it is unchanged since it was read. | `TestPathSafety`, `TestFixCommand` |
+| Files outside the folder are touched | Symbolic links (of the file or of any folder on its path) and paths that leave the folder are refused, for changed files and new tests alike, and checked again just before writing; `--write` replaces a file only if it is unchanged since it was read. | `TestPathSafety`, `TestNewTestThroughLinkedFolder`, `TestWriteRefusesLinkedFolder`, `TestFixCommand` |
 | Stored data is lost | Data is never edited. `--runbook` writes a plan whose commands keep the originals, and it holds no keys. | `TestFixRunbookCommandsRun` |
 
 ## Limits

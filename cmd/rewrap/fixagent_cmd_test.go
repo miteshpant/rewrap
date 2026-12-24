@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/miteshpant/rewrap/pkg/migrateagent"
 )
 
 func TestFixCommand(t *testing.T) {
@@ -178,5 +180,32 @@ func TestFixRunbookCommandsRun(t *testing.T) {
 	after, _ := os.ReadDir(filepath.Join(data, "archive"))
 	if len(before) != len(after) {
 		t.Error("plan wrote files")
+	}
+}
+
+// --write never creates a file outside the folder, even when a folder on
+// the new test's path is a link made after the change was checked.
+func TestWriteRefusesLinkedFolder(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(dir, "keywrap.py"), []byte("x = 1\n"), 0o644)
+	if err := os.Symlink(outside, filepath.Join(dir, "ext")); err != nil {
+		t.Skip(err)
+	}
+	r := migrateagent.Result{Task: migrateagent.Task{Path: "keywrap.py"}, Before: []byte("x = 1\n"), After: []byte("x = 2\n"),
+		NewFiles: map[string][]byte{"ext/test_keywrap.py": []byte("def test_x(): pass\n")}}
+	if err := writeVerified(dir, r); err == nil {
+		t.Fatal("a new test was written through a linked folder")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "test_keywrap.py")); err == nil {
+		t.Fatal("a file was created outside the folder")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "keywrap.py")); string(b) != "x = 1\n" {
+		t.Fatal("the file was changed")
+	}
+	// The changed file itself behind a linked folder is refused too.
+	os.WriteFile(filepath.Join(outside, "a.py"), []byte("x = 1\n"), 0o644)
+	r = migrateagent.Result{Task: migrateagent.Task{Path: "ext/a.py"}, Before: []byte("x = 1\n"), After: []byte("x = 2\n")}
+	if err := writeVerified(dir, r); err == nil {
+		t.Fatal("a file was written through a linked folder")
 	}
 }

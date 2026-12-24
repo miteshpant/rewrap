@@ -228,11 +228,35 @@ func TestPathSafety(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, "nginx.conf")); err != nil {
 		t.Skip(err)
 	}
-	for _, task := range []Task{{Path: "nginx.conf"}, {Path: "../x/nginx.conf"}, {Path: "/etc/nginx/nginx.conf"}} {
+	// A folder on the way that is a link leaves the repository too.
+	os.Symlink(filepath.Dir(outside), filepath.Join(dir, "linked"))
+	for _, task := range []Task{{Path: "nginx.conf"}, {Path: "../x/nginx.conf"}, {Path: "/etc/nginx/nginx.conf"}, {Path: "linked/nginx.conf"}} {
 		r := Run(context.Background(), dir, []Task{task}, Options{})
 		if r[0].Status != Failed {
 			t.Errorf("%s: %+v", task.Path, r[0])
 		}
+	}
+}
+
+// A new test file may not be put through a linked folder: that would
+// write outside the repository.
+func TestNewTestThroughLinkedFolder(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(dir, "keywrap.py"), []byte("x = 1\n"), 0o644)
+	if err := os.Symlink(outside, filepath.Join(dir, "ext")); err != nil {
+		t.Skip(err)
+	}
+	os.Mkdir(filepath.Join(dir, "tests"), 0o755)
+	for _, p := range []string{"ext/test_x.py", "ext/sub/test_x.py"} {
+		if err := newFilesOK(dir, "keywrap.py", map[string][]byte{p: []byte("def test_x(): pass\n")}); err == nil {
+			t.Errorf("%s accepted", p)
+		}
+	}
+	if err := newFilesOK(dir, "keywrap.py", map[string][]byte{"tests/test_x.py": []byte("def test_x(): pass\n")}); err != nil {
+		t.Errorf("a real folder was refused: %v", err)
+	}
+	if err := SafeParents(dir, "ext/test_x.py"); err == nil {
+		t.Error("SafeParents accepted a linked folder")
 	}
 }
 

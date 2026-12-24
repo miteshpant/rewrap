@@ -231,6 +231,15 @@ func cmdFix(e *env, args []string) error {
 // writeVerified replaces a file with its verified version, only if the
 // file is still what the agent read, keeping its permissions.
 func writeVerified(root string, r migrateagent.Result) error {
+	if err := migrateagent.SafeParents(root, r.Path); err != nil {
+		return err
+	}
+	for rel := range r.NewFiles {
+		// A folder on the way may have become a link since the gate ran.
+		if err := migrateagent.SafeParents(root, rel); err != nil {
+			return fmt.Errorf("new test %s: %w", rel, err)
+		}
+	}
 	p := filepath.Join(root, filepath.FromSlash(r.Path))
 	fi, err := os.Lstat(p)
 	if err != nil {

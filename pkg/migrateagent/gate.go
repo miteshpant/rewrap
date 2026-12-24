@@ -173,6 +173,9 @@ func newFilesOK(root, changed string, files map[string][]byte) error {
 		case !isTestFile(p):
 			return fmt.Errorf("%s: only new test files may be added", p)
 		}
+		if err := SafeParents(root, p); err != nil {
+			return err
+		}
 		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p))); err == nil {
 			return fmt.Errorf("%s exists: existing tests are never changed", p)
 		}
