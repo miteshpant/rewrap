@@ -164,6 +164,7 @@ func cmdVerify(e *env, args []string) error {
 	embedded := fs.Bool("embedded-key", false, "verify with the public key inside the signature when the signer is not in the keyring: without --signer this detects accidental corruption only, since anyone can re-sign a changed document with a new key")
 	signer := fs.String("signer", "", "the signer's key ID (rk_…), learned from the signer out of band: the signature must be by this key; with --embedded-key the embedded key is trusted only if it has this ID")
 	requirePQ := fs.Bool("require-pq", false, "fail unless the signature is post-quantum (reject classical-only algorithms such as Ed25519)")
+	requireAnchors := fs.Bool("require-anchors", false, "fail unless every anchored signature is found next to the signature and checked")
 	integrityOnly := fs.Bool("integrity-only", false, "with --embedded-key and no --signer: exit 0 when the document matches the embedded key's signature, as a check for accidental corruption (the signer is not authenticated)")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -237,6 +238,19 @@ func cmdVerify(e *env, args []string) error {
 	}
 	if !res.Valid {
 		return exitError{exitErr, "INVALID: " + res.Reason}
+	}
+	if res.AnchorsUnchecked > 0 {
+		// Said apart from the result line, so it is not missed (REM-12).
+		var missing []string
+		for _, a := range env.Anchors {
+			if _, ok := anchors[a.Name]; !ok {
+				missing = append(missing, a.Name)
+			}
+		}
+		if *requireAnchors {
+			return exitError{exitErr, fmt.Sprintf("NOT VERIFIED: anchored signature(s) not found next to %s: %s (--require-anchors)", pos[0], strings.Join(missing, ", "))}
+		}
+		fmt.Fprintf(e.stderr, "warning: anchored signature(s) not found next to %s, so not checked: %s (--require-anchors makes this an error)\n", pos[0], strings.Join(missing, ", "))
 	}
 	kind := "post-quantum"
 	if !res.PostQuantum {

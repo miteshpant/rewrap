@@ -162,3 +162,49 @@ func TestMissingKeyErrorNamesScheme(t *testing.T) {
 		}
 	}
 }
+
+// REM-12: sign -o could replace the document it signs; two anchors with one
+// name made a signature that never verifies; a missing anchor was easy to
+// miss.
+func TestSignAndAnchorSafety(t *testing.T) {
+	dir := t.TempDir()
+	kr := filepath.Join(dir, "k.json")
+	cli(t, "", "keygen", "--keyring", kr, "--scheme", "Ed25519MLDSA65")
+	doc := filepath.Join(dir, "doc.txt")
+	os.WriteFile(doc, []byte("the contract"), 0o644)
+	link := filepath.Join(dir, "link.txt")
+	os.Symlink(doc, link)
+	for _, o := range []string{doc, link, filepath.Join(dir, ".", "doc.txt")} {
+		if r := cli(t, "", "sign", "--keyring", kr, "-o", o, doc); r.code == 0 {
+			t.Fatalf("-o %s accepted: %+v", o, r)
+		}
+		if b, _ := os.ReadFile(doc); string(b) != "the contract" {
+			t.Fatalf("-o %s replaced the document", o)
+		}
+	}
+	os.MkdirAll(filepath.Join(dir, "a"), 0o755)
+	os.MkdirAll(filepath.Join(dir, "b"), 0o755)
+	os.WriteFile(filepath.Join(dir, "a", "old.sig"), []byte("sig a"), 0o644)
+	os.WriteFile(filepath.Join(dir, "b", "old.sig"), []byte("sig b"), 0o644)
+	if r := cli(t, "", "sign", "--keyring", kr, "--anchor", filepath.Join(dir, "a", "old.sig"), "--anchor", filepath.Join(dir, "b", "old.sig"), doc); r.code == 0 || !strings.Contains(r.stderr, "same name") {
+		t.Fatalf("duplicate anchor names: %+v", r)
+	}
+	if r := cli(t, "", "sign", "--keyring", kr, "--anchor", filepath.Join(dir, "a", "old.sig"), "-o", filepath.Join(dir, "a", "old.sig"), doc); r.code == 0 {
+		t.Fatalf("-o replacing an anchor: %+v", r)
+	}
+	// One anchor, not next to the signature.
+	if r := cli(t, "", "sign", "--keyring", kr, "--anchor", filepath.Join(dir, "a", "old.sig"), doc); r.code != 0 {
+		t.Fatalf("sign: %+v", r)
+	}
+	r := cli(t, "", "verify", "--keyring", kr, doc+".rws")
+	if r.code != 0 || !strings.Contains(r.stderr, "old.sig") || !strings.Contains(r.stderr, "not found") {
+		t.Fatalf("missing anchor not reported: %+v", r)
+	}
+	if r := cli(t, "", "verify", "--keyring", kr, "--require-anchors", doc+".rws"); r.code == 0 {
+		t.Fatalf("--require-anchors with a missing anchor: %+v", r)
+	}
+	os.WriteFile(filepath.Join(dir, "old.sig"), []byte("sig a"), 0o644)
+	if r := cli(t, "", "verify", "--keyring", kr, "--require-anchors", doc+".rws"); r.code != 0 || r.stderr != "" {
+		t.Fatalf("--require-anchors with the anchor: %+v", r)
+	}
+}

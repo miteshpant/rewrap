@@ -526,8 +526,26 @@ func cmdSign(e *env, args []string) error {
 		return fmt.Errorf("%w (run `rewrap keygen --scheme %s`)", err, sig.NameHybrid)
 	}
 	scheme, _ := sig.Lookup(k.Scheme)
+	dst := *out
+	if dst == "" {
+		dst = pos[0] + ".rws"
+	}
+	// The signature must not replace the document or an anchor (REM-12).
+	if sameFile(dst, pos[0]) {
+		return exitError{exitUsage, "-o names the document itself: the signature would replace it"}
+	}
 	var as []sig.Anchor
+	names := map[string]string{}
 	for _, a := range anchors {
+		if sameFile(dst, a) {
+			return exitError{exitUsage, "-o names the anchor " + a + ": the signature would replace it"}
+		}
+		// verify finds an anchor by its name next to the signature: two
+		// with one name could never both be found (REM-12).
+		if prev, dup := names[filepath.Base(a)]; dup {
+			return exitError{exitUsage, fmt.Sprintf("anchors %s and %s have the same name %s: verify looks for anchors by name next to the signature, so rename one", prev, a, filepath.Base(a))}
+		}
+		names[filepath.Base(a)] = a
 		b, err := os.ReadFile(a)
 		if err != nil {
 			return err
@@ -547,10 +565,6 @@ func cmdSign(e *env, args []string) error {
 	raw, err := env.Marshal()
 	if err != nil {
 		return err
-	}
-	dst := *out
-	if dst == "" {
-		dst = pos[0] + ".rws"
 	}
 	if err := os.WriteFile(dst, append(raw, '\n'), 0o644); err != nil {
 		return err
@@ -843,6 +857,19 @@ func cmdAge(e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Created %s age identity in %s\nRecipient: %s\n", kind, *out, recipient)
 	return nil
+}
+
+// sameFile reports whether a and b name one file: the same path, or two
+// paths (links included) to an existing file.
+func sameFile(a, b string) bool {
+	pa, _ := filepath.Abs(a)
+	pb, _ := filepath.Abs(b)
+	if pa == pb {
+		return true
+	}
+	fa, err1 := os.Stat(a)
+	fb, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && os.SameFile(fa, fb)
 }
 
 // writeKeyFile creates a key file that must not exist: an existing key is

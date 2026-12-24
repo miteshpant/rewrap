@@ -78,7 +78,9 @@ the security of third-party KMS and HSM services themselves.
   not `valid:`, and exits 1, so a script never takes it for a verified
   signature. Add `--integrity-only` to accept it as a check for accidental
   corruption (exit 0); it never satisfies `--require-pq`. With `--signer rk_…` the
-  embedded key must have that ID. A key ID is a 64-bit fingerprint of the
+  embedded key must have that ID. Anchored signatures are looked up by name
+  next to the `.rws` file; one that is not found is reported on stderr, and
+  `--require-anchors` makes it an error. A key ID is a 64-bit fingerprint of the
   key; importing the signer's public key into the keyring is the stronger
   check.
 

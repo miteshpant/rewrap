@@ -353,6 +353,7 @@ rewrap verify -integrity-only
 rewrap verify -keyring
 rewrap verify -kms-config
 rewrap verify -policies
+rewrap verify -require-anchors
 rewrap verify -require-pq
 rewrap verify -signer
 rewrap version
