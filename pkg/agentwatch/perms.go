@@ -4,8 +4,10 @@ package agentwatch
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 )
@@ -37,7 +39,10 @@ type Capabilities struct {
 	// Commands are the commands it may run without asking: the command's
 	// name only, never its arguments.
 	Commands []string `json:"commands,omitempty"`
-	Why      []string `json:"why,omitempty"`
+	// Hooks are commands it runs by itself on events, without asking
+	// (Claude Code's hooks), as "Event: program".
+	Hooks []string `json:"hooks,omitempty"`
+	Why   []string `json:"why,omitempty"`
 }
 
 // Bypass reports whether the agent acts without asking and without a
@@ -48,19 +53,73 @@ func (c Capabilities) Bypass() bool { return c.Approval == "bypass" }
 // kept).
 const modeBypass = "bypass"
 
-var bypassFlags = map[string][]string{
-	"claude-code": {"--dangerously-skip-permissions", "--permission-mode bypassPermissions", "--permission-mode=bypassPermissions"},
-	"codex":       {"--dangerously-bypass-approvals-and-sandbox", "--yolo"},
-	"gemini-cli":  {"--yolo", "--approval-mode yolo", "--approval-mode=yolo"},
-	"cursor":      {"--force"},
-	"aider":       {"--yes-always"},
-}
-
+// processModes reads, from a running agent's command line, whether it was
+// started to act without asking and without a sandbox. Flags are compared
+// as whole words: --yolo, -y, --permission-mode bypassPermissions or
+// --permission-mode=bypassPermissions.
 func processModes(family, cmdline string) []string {
-	for _, f := range bypassFlags[family] {
-		if strings.Contains(cmdline+" ", f+" ") {
-			return []string{modeBypass}
+	f := strings.Fields(cmdline)
+	has := func(flags ...string) bool {
+		for _, w := range f {
+			for _, x := range flags {
+				if w == x {
+					return true
+				}
+			}
 		}
+		return false
+	}
+	value := func(flags ...string) string {
+		for i, w := range f {
+			for _, x := range flags {
+				if w == x && i+1 < len(f) {
+					return f[i+1]
+				}
+				if v, ok := strings.CutPrefix(w, x+"="); ok {
+					return v
+				}
+			}
+		}
+		return ""
+	}
+	bypass := false
+	switch family {
+	case "claude-code":
+		bypass = has("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions") || value("--permission-mode") == "bypassPermissions"
+	case "codex":
+		// -c key=value overrides settings for this run.
+		over := map[string]string{}
+		for i, w := range f {
+			kv := ""
+			switch {
+			case (w == "-c" || w == "--config") && i+1 < len(f):
+				kv = f[i+1]
+			case strings.HasPrefix(w, "--config="):
+				kv = strings.TrimPrefix(w, "--config=")
+			}
+			if k, v, ok := strings.Cut(kv, "="); ok {
+				over[strings.TrimSpace(k)] = strings.Trim(strings.TrimSpace(v), `"'`)
+			}
+		}
+		approval := value("-a", "--ask-for-approval")
+		if approval == "" {
+			approval = over["approval_policy"]
+		}
+		sandbox := value("-s", "--sandbox")
+		if sandbox == "" {
+			sandbox = over["sandbox_mode"]
+		}
+		bypass = has("--dangerously-bypass-approvals-and-sandbox", "--yolo") ||
+			((approval == "never" || approval == "on-failure") && sandbox == "danger-full-access")
+	case "gemini-cli":
+		bypass = has("--yolo", "-y") || value("--approval-mode") == "yolo"
+	case "cursor":
+		bypass = has("--force", "-f")
+	case "aider":
+		bypass = has("--yes-always")
+	}
+	if bypass {
+		return []string{modeBypass}
 	}
 	return nil
 }
@@ -75,10 +134,14 @@ func capabilities(a *Agent, goos string) Capabilities {
 	case "claude-code":
 		c.Approval, c.Shell, c.Network, c.Sandbox = "ask", "ask", "allowed", "none"
 		why("Claude Code's defaults: asks before commands and edits, no sandbox")
+		// The local file adds to the shared one: allow and deny rules,
+		// folders and hooks from both count.
 		var s claudeSettings
-		for _, p := range []string{filepath.Join(h, ".claude", "settings.json"), filepath.Join(h, ".claude", "settings.local.json")} {
-			if readJSON(p, &s) {
+		for _, p := range []string{filepath.Join(claudeDir(a), "settings.json"), filepath.Join(claudeDir(a), "settings.local.json")} {
+			var one claudeSettings
+			if readJSONNote(a, p, &one) {
 				why("read " + p)
+				s.merge(one)
 			}
 		}
 		switch s.Permissions.DefaultMode {
@@ -91,6 +154,42 @@ func capabilities(a *Agent, goos string) Capabilities {
 		}
 		applyRules(&c, s.Permissions.Allow, s.Permissions.Deny, "Bash", "Read")
 		c.ExtraDirs = append(c.ExtraDirs, s.Permissions.AdditionalDirectories...)
+		c.Hooks = append(c.Hooks, s.hooks()...)
+		if s.APIKeyHelper != "" {
+			exe, _ := commandExe(s.APIKeyHelper, false)
+			why("apiKeyHelper runs " + exe + " to get its API key")
+		}
+		// A project's own settings (src/app/.claude/settings.json) apply
+		// when Claude Code runs there: what they allow it, it can do. Their
+		// deny rules bind that project only and are not counted.
+		for _, p := range a.projectSettings {
+			var ps claudeSettings
+			if !readJSONNote(a, p, &ps) {
+				continue
+			}
+			proj := filepath.Dir(filepath.Dir(p))
+			if ps.Permissions.DefaultMode == "bypassPermissions" {
+				c.Approval, c.Shell = "bypass", "any"
+				why("project " + proj + ": defaultMode bypassPermissions")
+			} else if ps.Permissions.DefaultMode == "acceptEdits" && c.Approval == "ask" {
+				c.Approval = "auto-edit"
+				why("project " + proj + ": defaultMode acceptEdits")
+			}
+			before := c.Shell
+			applyRules(&c, ps.Permissions.Allow, nil, "Bash", "Read")
+			if c.Shell == "any" && before != "any" {
+				why("project " + proj + " allows any command")
+			}
+			c.ExtraDirs = append(c.ExtraDirs, ps.Permissions.AdditionalDirectories...)
+			c.Hooks = append(c.Hooks, ps.hooks()...)
+			if ps.EnableAllProjectMCP {
+				why("project " + proj + ": every MCP server its .mcp.json names starts without asking (enableAllProjectMcpServers)")
+			}
+			if ps.APIKeyHelper != "" {
+				exe, _ := commandExe(ps.APIKeyHelper, false)
+				why("project " + proj + ": apiKeyHelper runs " + exe)
+			}
+		}
 		if managedBypassOff(goos) && (c.Approval == "bypass" || hasMode(a, modeBypass)) {
 			why("bypass mode is turned off by the organization's managed settings")
 			if c.Approval == "bypass" {
@@ -99,13 +198,45 @@ func capabilities(a *Agent, goos string) Capabilities {
 			return finish(c, a, false)
 		}
 	case "codex":
-		t := tomlKeys(readFile(filepath.Join(h, ".codex", "config.toml")))
-		approval, sandbox := t["approval_policy"], t["sandbox_mode"]
+		cfg := filepath.Join(codexHome(a), "config.toml")
+		b, rerr := readRegular(cfg, maxConfig)
+		doc, err := parseTOML(b)
+		if rerr == nil && err != nil {
+			a.Notes = append(a.Notes, fmt.Sprintf("%s: %v (its approval and sandbox settings may not all be read)", cfg, err))
+		}
+		// A profile chosen in the file (profile = "name") overrides the top
+		// level; a profile can also be chosen when Codex starts.
+		active := tomlStr(doc, "profile")
+		profiles, _ := doc["profiles"].(map[string]any)
+		prof, _ := profiles[active].(map[string]any)
+		setting := func(t map[string]any, k string) string {
+			if t == nil {
+				return ""
+			}
+			if v := tomlStr(t, k); v != "" {
+				return v
+			}
+			sw, _ := t["sandbox_workspace_write"].(map[string]any)
+			if rest, ok := strings.CutPrefix(k, "sandbox_workspace_write."); ok && sw != nil {
+				return tomlStr(sw, rest)
+			}
+			return ""
+		}
+		get := func(k string) string {
+			if v := setting(prof, k); v != "" {
+				return v
+			}
+			return setting(doc, k)
+		}
+		approval, sandbox := get("approval_policy"), get("sandbox_mode")
 		if approval == "" {
 			approval = "on-request"
 		}
 		if sandbox == "" {
 			sandbox = "workspace-write"
+		}
+		if prof != nil {
+			why("profile " + active + " is in use")
 		}
 		why("approval_policy " + approval + ", sandbox_mode " + sandbox)
 		switch approval {
@@ -124,12 +255,47 @@ func capabilities(a *Agent, goos string) Capabilities {
 			c.Sandbox, c.Network = "read-only", "restricted"
 		default:
 			c.Sandbox, c.Network = "workspace-write", "restricted"
-			if t["sandbox_workspace_write.network_access"] == "true" {
+			if get("sandbox_workspace_write.network_access") == "true" {
 				c.Network = "allowed"
 				why("sandbox_workspace_write.network_access true")
 			}
 		}
-		c.ExtraDirs = append(c.ExtraDirs, tomlList(t["sandbox_workspace_write.writable_roots"])...)
+		roots := []any{}
+		for _, t := range []map[string]any{doc, prof} {
+			if sw, ok := t["sandbox_workspace_write"].(map[string]any); ok {
+				if l, ok := sw["writable_roots"].([]any); ok {
+					roots = append(roots, l...)
+				}
+			}
+		}
+		for _, r := range roots {
+			if s, ok := r.(string); ok {
+				c.ExtraDirs = append(c.ExtraDirs, s)
+			}
+		}
+		// Other profiles: one that acts without asking and without a
+		// sandbox is a start flag away (codex --profile NAME).
+		var names []string
+		for name := range profiles {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			p, _ := profiles[name].(map[string]any)
+			if name == active || p == nil {
+				continue
+			}
+			ap, sb := tomlStr(p, "approval_policy"), tomlStr(p, "sandbox_mode")
+			if ap == "" {
+				ap = approval
+			}
+			if sb == "" {
+				sb = sandbox
+			}
+			if (ap == "never" || ap == "on-failure") && sb == "danger-full-access" {
+				why("profile " + name + " acts without asking and without a sandbox when Codex is started with it (codex --profile " + name + ")")
+			}
+		}
 	case "gemini-cli":
 		c.Approval, c.Shell, c.Network, c.Sandbox = "ask", "ask", "allowed", "none"
 		why("Gemini CLI's defaults: asks before commands and edits, no sandbox")
@@ -215,7 +381,7 @@ func finish(c Capabilities, a *Agent, allowBypass bool) Capabilities {
 	for _, s := range a.MCPServers {
 		c.ExtraDirs = append(c.ExtraDirs, s.Dirs...)
 	}
-	c.ExtraDirs, c.DenyRead, c.Commands = uniq(c.ExtraDirs), uniq(c.DenyRead), uniq(c.Commands)
+	c.ExtraDirs, c.DenyRead, c.Commands, c.Hooks = uniq(c.ExtraDirs), uniq(c.DenyRead), uniq(c.Commands), uniq(c.Hooks)
 	return c
 }
 
@@ -237,6 +403,69 @@ type claudeSettings struct {
 		DefaultMode           string   `json:"defaultMode"`
 		AdditionalDirectories []string `json:"additionalDirectories"`
 	} `json:"permissions"`
+	// Hooks are commands Claude Code runs by itself on events, without
+	// asking: {"PreToolUse": [{"matcher": "*", "hooks": [{"type":
+	// "command", "command": "..."}]}]}.
+	Hooks map[string][]struct {
+		Hooks []struct {
+			Type    string `json:"type"`
+			Command string `json:"command"`
+		} `json:"hooks"`
+	} `json:"hooks"`
+	// APIKeyHelper is a command whose output is the API key.
+	APIKeyHelper        string                     `json:"apiKeyHelper"`
+	Env                 map[string]json.RawMessage `json:"env"`
+	EnableAllProjectMCP bool                       `json:"enableAllProjectMcpServers"`
+}
+
+// merge adds o (a later file) to s: lists and hooks are joined, single
+// settings o sets replace s's.
+func (s *claudeSettings) merge(o claudeSettings) {
+	s.Permissions.Allow = append(s.Permissions.Allow, o.Permissions.Allow...)
+	s.Permissions.Deny = append(s.Permissions.Deny, o.Permissions.Deny...)
+	s.Permissions.AdditionalDirectories = append(s.Permissions.AdditionalDirectories, o.Permissions.AdditionalDirectories...)
+	if o.Permissions.DefaultMode != "" {
+		s.Permissions.DefaultMode = o.Permissions.DefaultMode
+	}
+	if o.APIKeyHelper != "" {
+		s.APIKeyHelper = o.APIKeyHelper
+	}
+	s.EnableAllProjectMCP = s.EnableAllProjectMCP || o.EnableAllProjectMCP
+	for k, v := range o.Hooks {
+		if s.Hooks == nil {
+			s.Hooks = map[string][]struct {
+				Hooks []struct {
+					Type    string `json:"type"`
+					Command string `json:"command"`
+				} `json:"hooks"`
+			}{}
+		}
+		s.Hooks[k] = append(s.Hooks[k], v...)
+	}
+	for k, v := range o.Env {
+		if s.Env == nil {
+			s.Env = map[string]json.RawMessage{}
+		}
+		s.Env[k] = v
+	}
+}
+
+// hooks lists the commands hooks run, as "Event: program": never the
+// command's arguments.
+func (s claudeSettings) hooks() []string {
+	var out []string
+	for ev, groups := range s.Hooks {
+		for _, g := range groups {
+			for _, h := range g.Hooks {
+				if h.Command == "" {
+					continue
+				}
+				exe, _ := commandExe(h.Command, false)
+				out = append(out, ev+": "+exe)
+			}
+		}
+	}
+	return out
 }
 
 type geminiSettings struct {
@@ -329,51 +558,25 @@ func readJSON(p string, v any) bool {
 	return json.Unmarshal(jsonc(b), v) == nil
 }
 
-var tomlLine = regexp.MustCompile(`^([A-Za-z0-9_.-]+)\s*=\s*(.*)$`)
-
-// tomlKeys reads top-level keys and keys of plain tables ("table.key")
-// from TOML, as strings, with quotes removed. Enough for Codex's settings.
-func tomlKeys(b []byte) map[string]string {
-	out := map[string]string{}
-	table := ""
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.HasPrefix(line, "[") {
-			table = strings.Trim(line, "[] ")
-			continue
-		}
-		m := tomlLine.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		k := m[1]
-		if table != "" {
-			k = table + "." + k
-		}
-		v := strings.TrimSpace(m[2])
-		if i := strings.Index(v, " #"); i >= 0 && !strings.HasPrefix(v, "[") {
-			v = strings.TrimSpace(v[:i])
-		}
-		if !strings.HasPrefix(v, "[") {
-			v = tomlString(v)
-		}
-		out[k] = v
+// readJSONNote is readJSON for an agent's settings: a file that exists but
+// cannot be read or parsed is a note on the agent, so that the settings it
+// would hold are not silently taken as absent.
+func readJSONNote(a *Agent, p string, v any) bool {
+	b, err := readRegular(p, maxConfig)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
 	}
-	return out
-}
-
-func tomlList(v string) []string {
-	v = strings.Trim(strings.TrimSpace(v), "[]")
-	var out []string
-	for _, p := range strings.Split(v, ",") {
-		if p = tomlString(strings.TrimSpace(p)); p != "" {
-			out = append(out, p)
+	if err == nil {
+		if err = json.Unmarshal(jsonc(b), v); err == nil {
+			return true
 		}
+		err = errors.New("not valid JSON")
 	}
-	return out
+	n := fmt.Sprintf("%s: cannot be read: %v (its settings are not known)", p, err)
+	if !contains(a.Notes, n) {
+		a.Notes = append(a.Notes, n)
+	}
+	return false
 }
 
 func yamlTrue(b []byte, key string) bool {

@@ -282,6 +282,7 @@ func TestAgentwatchCustomFamiliesPushed(t *testing.T) {
 // Adversarial: alerts from agents' log events, attacked from a compromised
 // agent token.
 func TestAgentwatchAlertsAdversarial(t *testing.T) {
+	t.Setenv("REWRAP_ALERTS_ALLOW_PRIVATE", "1") // the test receivers are on this machine
 	s, hs := setup(t, Config{})
 	var hooks, slacks []map[string]any
 	var mu sync.Mutex
@@ -335,6 +336,8 @@ func TestAgentwatchAlertsAdversarial(t *testing.T) {
 	if code != 200 || !strings.Contains(body, `"alerts":1`) {
 		t.Fatalf("event: %d %s", code, body)
 	}
+	// Alerts are delivered in the background.
+	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(hooks) >= 1 && len(slacks) >= 1 })
 	mu.Lock()
 	if len(hooks) != 1 || len(slacks) != 1 {
 		t.Fatalf("delivered: webhook %d, slack %d", len(hooks), len(slacks))
@@ -372,6 +375,11 @@ func TestAgentwatchAlertsAdversarial(t *testing.T) {
 	if res.Events != 500 || res.Alerts > 300 {
 		t.Errorf("flood: %+v", res)
 	}
+	waitFor(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(hooks) > 0 && hooks[len(hooks)-1]["alert"].(map[string]any)["rule"] == "alerts-suppressed"
+	})
 	mu.Lock()
 	last := hooks[len(hooks)-1]["alert"].(map[string]any)
 	mu.Unlock()
@@ -477,5 +485,15 @@ func TestAgentwatchAgentCannotClaimAnotherHost(t *testing.T) {
 	// Its own host, written short or in full, is kept as written.
 	if _, body := awCall(t, "POST", hs.URL+"/api/v1/agent/agentwatch", a.Token, string(awReport(t, "BUILD-07", "ana"))); !strings.Contains(body, `"host":"BUILD-07"`) {
 		t.Fatalf("own short host name: %s", body)
+	}
+}
+
+// waitFor waits up to 20 seconds for cond.
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if cond() {
+			return
+		}
 	}
 }

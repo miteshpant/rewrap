@@ -4,7 +4,9 @@ package agentwatch
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -57,11 +59,26 @@ type logMatcher struct {
 	home      string
 	secrets   map[string]string // path: kind
 	protected []string          // paths whose every file counts
+	// copying is set while a command or tool that copies, archives, sends
+	// or searches through whole folders is matched (tar, cp -r, rsync,
+	// grep): then a folder that holds keys counts as touching them.
+	copying bool
 }
 
 // ProtectedFileKind is the kind of a file recorded from an agent's log only
 // because it is in a protected path (not a key or credential file).
 const ProtectedFileKind = "file in a protected path"
+
+// ProtectedFolderKind is a protected folder, or a folder inside one, that an
+// agent's log shows it named (tar czf - /srv/keys).
+const ProtectedFolderKind = "protected folder"
+
+// SecretFolderKind is a folder holding keys or credential files that an
+// agent copied, archived, sent or searched through whole (cp -r ~/.ssh).
+const SecretFolderKind = "folder holding keys"
+
+// isProtectedKind reports kinds recorded only because of protected paths.
+func isProtectedKind(k string) bool { return k == ProtectedFileKind || k == ProtectedFolderKind }
 
 // match returns the kind of secret a path is, or "".
 func (m logMatcher) match(p, cwd string) (string, string) {
@@ -99,24 +116,69 @@ func (m logMatcher) match(p, cwd string) (string, string) {
 			}
 		}
 	}
-	// A link to a key is the key: report the file it points to.
-	if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			p, bare = real, false
+	// A link to a key, or a path through a linked folder (proj/k ->
+	// /srv/keys), is the file it leads to: report that one first.
+	if real := realPath(p); real != p {
+		if rp, k := m.classify(real, false); rp != "" {
+			return rp, k
 		}
 	}
+	return m.classify(p, bare)
+}
+
+// realPath resolves the links in p, or in its folder when p itself does
+// not exist (an agent may have written or removed it).
+func realPath(p string) string {
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		return real
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+		return filepath.Join(dir, filepath.Base(p))
+	}
+	return p
+}
+
+// classify decides what an absolute, clean path an agent used is.
+func (m logMatcher) classify(p string, bare bool) (string, string) {
 	if k, ok := m.secrets[p]; ok {
 		return p, k
+	}
+	fi, err := os.Stat(p)
+	isDir := err == nil && fi.IsDir()
+	protected := len(m.protected) > 0 && (Policy{ProtectedPaths: m.protected}).Protects(p, m.home) != ""
+	if isDir {
+		// A folder: a protected one (or one inside), or, when it was
+		// copied or searched through whole, one that holds keys.
+		if protected {
+			return p, ProtectedFolderKind
+		}
+		if m.copying && m.holdsSecret(p) {
+			return p, SecretFolderKind
+		}
+		return "", ""
 	}
 	if plausibleSecret(p, bare) {
 		return p, sensitiveKind(p)
 	}
 	// Any other file counts only inside a protected path, which an
 	// administrator chose: elsewhere, what agents read is not recorded.
-	if len(m.protected) > 0 && (Policy{ProtectedPaths: m.protected}).Protects(p, m.home) != "" {
+	if protected {
 		return p, ProtectedFileKind
 	}
 	return "", ""
+}
+
+// holdsSecret reports whether a known key or credential file is inside dir.
+func (m logMatcher) holdsSecret(dir string) bool {
+	for s := range m.secrets {
+		if under(s, []string{dir}) && s != dir {
+			return true
+		}
+		if real := realPath(s); real != s && under(real, []string{dir}) {
+			return true
+		}
+	}
+	return false
 }
 
 // matchGlob handles a glob in a command (cat /srv/keys/*.key): it counts
@@ -188,23 +250,66 @@ func plausibleSecret(p string, bare bool) bool {
 }
 
 // pathWords are the words of a command that could be paths.
-var pathWords = regexp.MustCompile(`[~./A-Za-z0-9_$][^\s;|&<>()'"]*`)
+var pathWords = regexp.MustCompile(`[~./A-Za-z0-9_$*?][^\s;|&<>()'"]*`)
+
+// copyVerbs are programs that copy, archive, send or search through whole
+// folders: naming a folder that holds keys with one of them touches the
+// keys.
+var copyVerbs = regexp.MustCompile(`(^|[\s/])(tar|bsdtar|zip|7z|7za|rar|cpio|pax|ditto|cp|mv|rsync|scp|sftp|rclone|gsutil|azcopy|aws|grep|egrep|rg|ag|ack|find|base64|xxd|od|hexdump|strings)(\s|$)`)
+
+// segments splits a command at ;, &&, || and |, the places where a cd can
+// change the folder the next part runs in.
+var segments = regexp.MustCompile(`;|&&|\|\||\|`)
 
 // commandPaths returns the secrets a command names. The command itself is
 // not kept.
 func (m logMatcher) commandPaths(cmd, cwd string) [][2]string {
 	var out [][2]string
 	seen := map[string]bool{}
-	for _, w := range pathWords.FindAllString(cmd, -1) {
-		if !strings.ContainsAny(w, "/.") {
+	// Quotes only group words: "$HOME"/.ssh/id_rsa is $HOME/.ssh/id_rsa.
+	cmd = strings.NewReplacer(`"`, "", `'`, "").Replace(cmd)
+	for _, seg := range segments.Split(cmd, -1) {
+		seg = strings.TrimSpace(seg)
+		mm := m
+		mm.copying = copyVerbs.MatchString(seg)
+		if f := strings.Fields(seg); len(f) >= 1 && (f[0] == "cd" || f[0] == "pushd") {
+			// cd DIR: the rest of the command runs there.
+			if len(f) == 1 {
+				cwd = m.home
+				continue
+			}
+			d := f[1]
+			if d == "~" || strings.HasPrefix(d, "~/") || strings.HasPrefix(d, "$HOME") || strings.HasPrefix(d, "${HOME}") {
+				d = filepath.Join(m.home, strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(d, "${HOME}"), "$HOME"), "~"), "/"))
+			} else if !filepath.IsAbs(d) && cwd != "" {
+				d = filepath.Join(cwd, d)
+			}
+			if filepath.IsAbs(d) {
+				if p, k := mm.match(d, cwd); p != "" && !seen[p] && isProtectedKind(k) {
+					seen[p] = true
+					out = append(out, [2]string{p, k})
+				}
+				cwd = filepath.Clean(d)
+			}
 			continue
 		}
-		if i := strings.IndexByte(w, '='); i >= 0 && !strings.HasPrefix(w, "/") {
-			w = w[i+1:] // --key=path, VAR=path
-		}
-		if p, k := m.match(w, cwd); p != "" && !seen[p] {
-			seen[p] = true
-			out = append(out, [2]string{p, k})
+		for _, w := range pathWords.FindAllString(seg, -1) {
+			if i := strings.IndexByte(w, '='); i >= 0 && !strings.HasPrefix(w, "/") {
+				w = w[i+1:] // --key=path, VAR=path
+			}
+			if w == "" || strings.HasPrefix(w, "-") {
+				continue
+			}
+			if !strings.ContainsAny(w, "/.*?") && (!mm.copying || cwd == "") {
+				continue // a plain word: a path only as an argument of a copy (tar cf x keys)
+			}
+			if !strings.ContainsAny(w, "/.") && strings.ContainsAny(w, "*?") && cwd == "" {
+				continue
+			}
+			if p, k := mm.match(w, cwd); p != "" && !seen[p] {
+				seen[p] = true
+				out = append(out, [2]string{p, k})
+			}
 		}
 	}
 	return out
@@ -214,17 +319,109 @@ var fileTools = map[string]string{
 	"Read": "read", "NotebookRead": "read", "Edit": "write", "MultiEdit": "write", "Write": "write", "NotebookEdit": "write",
 }
 
-// claudeLogs reads Claude Code's session logs under
-// ~/.claude/projects/*/*.jsonl.
-func claudeLogs(m logMatcher, since time.Time) ([]Evidence, []string) {
-	var out []Evidence
-	var notes []string
-	files, _ := filepath.Glob(filepath.Join(m.home, ".claude", "projects", "*", "*.jsonl"))
-	for _, f := range files {
-		if fi, err := os.Stat(f); err != nil || fi.ModTime().Before(since) {
+// searchTools read or list whole folders: Grep reads every file's
+// content, Glob and LS list names.
+var searchTools = map[string]bool{"Grep": true, "Glob": true, "LS": true}
+
+// searchPaths returns what a Grep, Glob or LS call touched: the folder it
+// searched (a protected one, or, for Grep, one holding keys), and the keys
+// its glob names.
+func (m logMatcher) searchPaths(tool, dir, pattern, glob, cwd string) [][2]string {
+	if dir == "" {
+		dir = cwd
+	}
+	var out [][2]string
+	mm := m
+	mm.copying = tool == "Grep" // it reads the content of every file under dir
+	if dir != "" {
+		if p, k := mm.match(dir, cwd); p != "" {
+			out = append(out, [2]string{p, k})
+		}
+	}
+	g := glob
+	if tool == "Glob" {
+		g = pattern
+	}
+	if g != "" && dir != "" && !strings.Contains(g, "**") {
+		if p, k := m.match(filepath.Join(dir, g), cwd); p != "" {
+			out = append(out, [2]string{p, k})
+		}
+	}
+	return out
+}
+
+// pathKey are the argument names MCP file tools give paths in.
+var pathKey = regexp.MustCompile(`(?i)(path|file|dir|folder|source|destination|target|root|src|dst)`)
+
+// toolArgPaths returns the paths an MCP tool was given: string arguments,
+// or lists of them, whose names say they are paths (path, paths,
+// file_path, source, destination).
+func (m logMatcher) toolArgPaths(raw json.RawMessage, cwd string) [][2]string {
+	var in map[string]json.RawMessage
+	if json.Unmarshal(raw, &in) != nil {
+		return nil
+	}
+	var out [][2]string
+	seen := map[string]bool{}
+	mm := m
+	mm.copying = true // a file server reads what it is pointed at
+	try := func(v string) {
+		if p, k := mm.match(v, cwd); p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, [2]string{p, k})
+		}
+	}
+	for k, v := range in {
+		if !pathKey.MatchString(k) {
 			continue
 		}
-		err := eachLine(f, func(b []byte) {
+		var one string
+		var many []string
+		switch {
+		case json.Unmarshal(v, &one) == nil:
+			try(one)
+		case json.Unmarshal(v, &many) == nil:
+			for _, x := range many {
+				try(x)
+			}
+		}
+	}
+	return out
+}
+
+var writeVerb = regexp.MustCompile(`(?i)(write|edit|create|move|rename|delete|remove|copy|upload|put|append|patch)`)
+
+// mcpAction is "write" for an MCP tool whose name says it changes files,
+// else "read".
+func mcpAction(tool string) string {
+	if writeVerb.MatchString(tool) {
+		return "write"
+	}
+	return "read"
+}
+
+// toolName keeps a tool's name, unless part of it is in a token's shape
+// (an MCP server named with a token: mcp__ghp_...__read_file).
+func toolName(name string) string {
+	for _, part := range strings.Split(name, "__") {
+		if looksSecret(part) {
+			return redacted
+		}
+	}
+	return name
+}
+
+// claudeLogs reads Claude Code's session logs under
+// ~/.claude/projects/*/*.jsonl.
+func claudeLogs(m logMatcher, dir string, since time.Time) ([]Evidence, []string) {
+	var out []Evidence
+	var notes []string
+	files, _ := filepath.Glob(filepath.Join(dir, "projects", "*", "*.jsonl"))
+	for _, f := range files {
+		if fi, err := os.Stat(f); err != nil || unchangedSince(fi, since) {
+			continue
+		}
+		skipped, err := eachLine(f, func(b []byte) {
 			var e struct {
 				Type      string    `json:"type"`
 				Timestamp time.Time `json:"timestamp"`
@@ -237,13 +434,9 @@ func claudeLogs(m logMatcher, since time.Time) ([]Evidence, []string) {
 				return
 			}
 			var parts []struct {
-				Type  string `json:"type"`
-				Name  string `json:"name"`
-				Input struct {
-					FilePath     string `json:"file_path"`
-					NotebookPath string `json:"notebook_path"`
-					Command      string `json:"command"`
-				} `json:"input"`
+				Type  string          `json:"type"`
+				Name  string          `json:"name"`
+				Input json.RawMessage `json:"input"`
 			}
 			if json.Unmarshal(e.Message.Content, &parts) != nil {
 				return
@@ -252,48 +445,64 @@ func claudeLogs(m logMatcher, since time.Time) ([]Evidence, []string) {
 				if p.Type != "tool_use" {
 					continue
 				}
-				ev := Evidence{Tool: p.Name, Time: e.Timestamp.UTC(), Session: filepath.Base(f)}
-				if act, ok := fileTools[p.Name]; ok {
-					fp := p.Input.FilePath
+				var in struct {
+					FilePath     string `json:"file_path"`
+					NotebookPath string `json:"notebook_path"`
+					Command      string `json:"command"`
+					Path         string `json:"path"`
+					Pattern      string `json:"pattern"`
+					Glob         string `json:"glob"`
+				}
+				json.Unmarshal(p.Input, &in)
+				ev := Evidence{Tool: toolName(p.Name), Time: e.Timestamp.UTC(), Session: filepath.Base(f)}
+				add := func(pk [2]string, act string) {
+					x := ev
+					x.Path, x.Kind, x.Action = pk[0], pk[1], act
+					out = append(out, x)
+				}
+				switch {
+				case fileTools[p.Name] != "":
+					fp := in.FilePath
 					if fp == "" {
-						fp = p.Input.NotebookPath
+						fp = in.NotebookPath
 					}
 					if path, kind := m.match(fp, e.Cwd); path != "" {
-						ev.Path, ev.Kind, ev.Action = path, kind, act
-						out = append(out, ev)
+						add([2]string{path, kind}, fileTools[p.Name])
 					}
-					continue
-				}
-				if p.Name == "Bash" && p.Input.Command != "" {
-					for _, pk := range m.commandPaths(p.Input.Command, e.Cwd) {
-						x := ev
-						x.Path, x.Kind, x.Action = pk[0], pk[1], "command"
-						out = append(out, x)
+				case p.Name == "Bash" && in.Command != "":
+					for _, pk := range m.commandPaths(in.Command, e.Cwd) {
+						add(pk, "command")
+					}
+				case searchTools[p.Name]:
+					for _, pk := range m.searchPaths(p.Name, in.Path, in.Pattern, in.Glob, e.Cwd) {
+						add(pk, "read")
+					}
+				case strings.HasPrefix(p.Name, "mcp__"):
+					for _, pk := range m.toolArgPaths(p.Input, e.Cwd) {
+						add(pk, mcpAction(p.Name))
 					}
 				}
 			}
 		})
-		if err != nil {
-			notes = append(notes, f+": "+err.Error())
-		}
+		notes = append(notes, lineNotes(f, skipped, err)...)
 	}
 	return out, notes
 }
 
 // codexLogs reads Codex's session logs under ~/.codex/sessions/.
-func codexLogs(m logMatcher, since time.Time) ([]Evidence, []string) {
+func codexLogs(m logMatcher, dir string, since time.Time) ([]Evidence, []string) {
 	var out []Evidence
 	var notes []string
-	root := filepath.Join(m.home, ".codex", "sessions")
+	root := filepath.Join(dir, "sessions")
 	filepath.WalkDir(root, func(f string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(f, ".jsonl") {
 			return nil
 		}
-		if fi, err := d.Info(); err != nil || fi.ModTime().Before(since) {
+		if fi, err := d.Info(); err != nil || unchangedSince(fi, since) {
 			return nil
 		}
 		cwd := ""
-		err = eachLine(f, func(b []byte) {
+		skipped, err := eachLine(f, func(b []byte) {
 			var e struct {
 				Timestamp time.Time `json:"timestamp"`
 				Type      string    `json:"type"`
@@ -337,6 +546,13 @@ func codexLogs(m logMatcher, since time.Time) ([]Evidence, []string) {
 				if args.Workdir != "" {
 					cwd = args.Workdir
 				}
+				if len(cmd) == 0 && args.Input == "" {
+					// Another tool (an MCP server's): the paths it was given.
+					for _, pk := range m.toolArgPaths(json.RawMessage(e.Payload.Arguments), cwd) {
+						out = append(out, Evidence{Path: pk[0], Kind: pk[1], Tool: toolName(e.Payload.Name), Action: mcpAction(e.Payload.Name), Time: e.Timestamp.UTC(), Session: filepath.Base(f)})
+					}
+					return
+				}
 				if args.Input != "" {
 					for _, line := range strings.Split(args.Input, "\n") {
 						for _, pre := range []string{"*** Update File: ", "*** Add File: ", "*** Delete File: "} {
@@ -361,34 +577,86 @@ func codexLogs(m logMatcher, since time.Time) ([]Evidence, []string) {
 				out = append(out, Evidence{Path: pk[0], Kind: pk[1], Tool: tool, Action: "command", Time: e.Timestamp.UTC(), Session: filepath.Base(f)})
 			}
 		})
-		if err != nil {
-			notes = append(notes, f+": "+err.Error())
-		}
+		notes = append(notes, lineNotes(f, skipped, err)...)
 		return nil
 	})
 	return out, notes
 }
 
-// eachLine calls fn for each line of a JSON Lines file, however long.
-func eachLine(path string, fn func([]byte)) error {
+// unchangedSince reports a log file not written since a time, so not worth
+// reading. The modification time alone can be set back (touch -d) to hide
+// a log; the change time, which moves when it is set, cannot.
+func unchangedSince(fi fs.FileInfo, since time.Time) bool {
+	if !fi.ModTime().Before(since) {
+		return false
+	}
+	if ct, ok := changeTime(fi); ok && !ct.Before(since) {
+		return false
+	}
+	return true
+}
+
+// maxLogLine caps one line of a log: an agent writing a huge file puts its
+// content in one line, and a line is held in memory whole. Longer lines
+// are skipped and counted.
+var maxLogLine = 64 << 20
+
+// eachLine calls fn for each line of a JSON Lines file, up to maxLogLine
+// long, and returns how many longer lines it skipped.
+func eachLine(path string, fn func([]byte)) (int, error) {
 	f, err := openRegular(path)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer f.Close()
 	r := bufio.NewReaderSize(f, 1<<20)
+	var line []byte
+	skipped, over, first := 0, false, true
 	for {
-		line, err := r.ReadBytes('\n')
-		if len(line) > 0 {
+		chunk, err := r.ReadSlice('\n')
+		if !over {
+			if len(line)+len(chunk) > maxLogLine {
+				over, line = true, line[:0]
+			} else {
+				line = append(line, chunk...)
+			}
+		}
+		if err == bufio.ErrBufferFull {
+			continue // the same line goes on
+		}
+		switch {
+		case over:
+			skipped++
+		case len(line) > 0:
+			if first {
+				line = bytes.TrimPrefix(line, utf8BOM)
+			}
 			fn(line)
 		}
+		first, over, line = false, false, line[:0]
 		if err == io.EOF {
-			return nil
+			return skipped, nil
 		}
 		if err != nil {
-			return err
+			return skipped, err
 		}
 	}
+}
+
+// lineNotes says what eachLine could not read in a log.
+func lineNotes(f string, skipped int, err error) []string {
+	var out []string
+	if err != nil {
+		out = append(out, f+": "+err.Error())
+	}
+	if skipped > 0 {
+		what := fmt.Sprintf("%d lines longer than %d MB were", skipped, maxLogLine>>20)
+		if skipped == 1 {
+			what = fmt.Sprintf("1 line longer than %d MB was", maxLogLine>>20)
+		}
+		out = append(out, f+": "+what+" not read (what the agent did there is not known)")
+	}
+	return out
 }
 
 // evidence reads an agent's logs, when its family keeps them.
@@ -404,9 +672,9 @@ func evidence(a *Agent, secrets []Secret, protected []string, since time.Time) (
 	var notes []string
 	switch a.Family {
 	case "claude-code":
-		ev, notes = claudeLogs(m, since)
+		ev, notes = claudeLogs(m, claudeDir(a), since)
 	case "codex":
-		ev, notes = codexLogs(m, since)
+		ev, notes = codexLogs(m, codexHome(a), since)
 	default:
 		return nil, nil
 	}

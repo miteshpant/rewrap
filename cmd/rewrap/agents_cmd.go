@@ -112,11 +112,14 @@ func cmdAgents(e *env, args []string) error {
 	}
 	var w io.Writer = e.stdout
 	if *out != "" {
-		f, err := os.Create(*out)
+		// The report names keys, credential files and who can read them:
+		// only its owner may read it, also when the file already existed.
+		f, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 		if err != nil {
 			return err
 		}
 		defer f.Close()
+		f.Chmod(0o600)
 		w = f
 	}
 	switch *format {
@@ -134,15 +137,30 @@ func cmdAgents(e *env, args []string) error {
 		return exitError{exitUsage, "unknown format " + *format + " (text or json)"}
 	}
 	if *failOn != "" {
-		for _, a := range rep.Agents {
-			for _, v := range a.Violations {
-				if agentwatch.SeverityAtLeast(v.Severity, *failOn) {
-					return exitError{exitGate, fmt.Sprintf("policy violations at or above %q (exit %d)", *failOn, exitGate)}
-				}
+		for _, v := range allViolations(rep) {
+			if agentwatch.SeverityAtLeast(v.Severity, *failOn) {
+				return exitError{exitGate, fmt.Sprintf("policy violations at or above %q (exit %d)", *failOn, exitGate)}
 			}
 		}
 	}
 	return nil
+}
+
+// allViolations are the violations of the agents, of the MCP
+// configurations found outside their folders, and of the possible agents
+// agentwatch does not recognize.
+func allViolations(r *agentwatch.Report) []agentwatch.Violation {
+	var out []agentwatch.Violation
+	for _, a := range r.Agents {
+		out = append(out, a.Violations...)
+	}
+	for _, c := range r.MCPConfigs {
+		out = append(out, c.Violations...)
+	}
+	for _, u := range r.Unknown {
+		out = append(out, u.Violations...)
+	}
+	return out
 }
 
 func writeAgents(w io.Writer, r *agentwatch.Report) {
@@ -154,13 +172,15 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 		}
 		mcp += len(a.MCPServers)
 	}
-	reaching, creds, violations := 0, 0, 0
+	reaching, creds, violations := 0, 0, len(allViolations(r))
 	for _, a := range r.Agents {
-		violations += len(a.Violations)
 		if len(a.Reach) > 0 {
 			reaching++
 		}
 		creds += len(a.Credentials)
+	}
+	for _, c := range r.MCPConfigs {
+		creds += len(c.Credentials)
 	}
 	fmt.Fprintf(w, "AI agents on %s: %d found (%d running), %d MCP servers. Read: %s.\n", r.Host, len(r.Agents), running, mcp, strings.Join(r.Homes, ", "))
 	fmt.Fprintf(w, "Policy %s: %s.\n", r.Policy, plural(violations, "violation"))
@@ -196,7 +216,7 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 	tw.Flush()
 	for _, a := range r.Agents {
 		c := a.Capabilities
-		if len(a.MCPServers) == 0 && len(a.Notes) == 0 && !c.Bypass() && len(c.ExtraDirs)+len(c.DenyRead)+len(c.Commands)+len(a.Reach)+len(a.Credentials)+len(a.Violations)+len(a.Evidence) == 0 {
+		if len(a.MCPServers) == 0 && len(a.Notes) == 0 && !c.Bypass() && len(c.ExtraDirs)+len(c.DenyRead)+len(c.Commands)+len(c.Hooks)+len(a.Reach)+len(a.Credentials)+len(a.Violations)+len(a.Evidence) == 0 {
 			continue
 		}
 		fmt.Fprintf(w, "\n%s (%s):\n", a.Name, a.User)
@@ -214,6 +234,9 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 		}
 		if len(c.Commands) > 0 {
 			fmt.Fprintf(w, "  Runs without asking: %s\n", strings.Join(c.Commands, ", "))
+		}
+		if len(c.Hooks) > 0 {
+			fmt.Fprintf(w, "  Hooks it runs by itself: %s\n", strings.Join(c.Hooks, ", "))
 		}
 		for _, s := range a.MCPServers {
 			target := s.Command
@@ -235,7 +258,11 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 			if x.Unencrypted {
 				enc = ", unencrypted"
 			}
-			fmt.Fprintf(w, "  Can read %s (%s%s, via %s)\n", x.Path, x.Kind, enc, x.Via)
+			why := ""
+			if x.Why != "" {
+				why = "; " + x.Why
+			}
+			fmt.Fprintf(w, "  Can read %s (%s%s, via %s%s)\n", x.Path, x.Kind, enc, x.Via, why)
 		}
 		type touched struct {
 			kind, tools string

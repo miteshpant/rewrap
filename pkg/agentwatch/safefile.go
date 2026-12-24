@@ -3,6 +3,7 @@
 package agentwatch
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -50,5 +51,9 @@ func readRegular(path string, max int64) ([]byte, error) {
 	if int64(len(b)) > max {
 		return nil, errors.New("larger than agentwatch reads")
 	}
-	return b, nil
+	// A byte-order mark, as Windows editors write: JSON and TOML readers
+	// refuse it, which would hide the whole file.
+	return bytes.TrimPrefix(b, utf8BOM), nil
 }
+
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
