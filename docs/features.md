@@ -54,6 +54,7 @@ targets.
 | `rewrap scan tls://host[:port] ssh://host` | Endpoint inventory: post-quantum key exchange, legacy TLS (SSL 3.0, TLS 1.0, 1.1) and weak suites, weak SSH (`--targets file` for many) |
 | `rewrap scan sqlite://… postgres://… mysql://…` | Sample database columns for encrypted values, tokens and keys (read-only), and check the connection's TLS |
 | `rewrap scan tls+postgres://host tls+mysql://host` | TLS of database servers, without credentials |
+| `rewrap scan tls+smtp://host tls+imap://host tls+pop3://host tls+ldap://host` | STARTTLS on mail and directory servers, without credentials ([details](scanning.md#network-endpoints)) |
 | `rewrap k8s [--context C] [--namespace N]` | Read-only scan of a Kubernetes cluster ([guide](kubernetes.md)) |
 | `rewrap cert renew \| acm-request \| k8s-renew` | Reissue certificates with a new key ([guide](certificates.md)) |
 | `rewrap windows [--store S] [--templates f.ldf] [--ad]` | Windows certificate stores and AD CS templates ([guide](windows.md)) |

@@ -102,6 +102,8 @@ func startTLS(conn net.Conn, proto string) (info string, err error) {
 			return version, errors.New("mysql: unexpected data before TLS")
 		}
 		return version, nil
+	case "smtp", "imap", "pop3", "ldap":
+		return startTLSText(conn, proto)
 	}
 	return "", fmt.Errorf("netscan: unknown database protocol %q", proto)
 }
@@ -111,6 +113,12 @@ func noTLSFinding(t Target, info string, o scan.Options) *scan.Finding {
 	f := &scan.Finding{Location: t.String(), Format: FormatTLS, Migrate: scan.MigrateManual, Labels: map[string]string{"protocol": t.Proto, "tls": "no"}}
 	if info != "" {
 		f.Labels["server"] = info
+	}
+	if mailOrDirectory(t.Proto) {
+		f.Algorithms = append(f.Algorithms, algo.Info{Name: "No TLS (plaintext " + t.Proto + ")", Kind: algo.Protocol, Risk: algo.RiskHigh,
+			Advice: fmt.Sprintf("The %s server does not offer STARTTLS: messages and credentials cross the network in the clear. Enable STARTTLS on the server, and require it from clients.", strings.ToUpper(t.Proto))})
+		f.Detail = "STARTTLS not offered: traffic is plaintext"
+		return f.Finalize(o)
 	}
 	f.Algorithms = append(f.Algorithms, algo.Info{Name: "No TLS (plaintext " + t.Proto + ")", Kind: algo.Protocol, Risk: algo.RiskHigh,
 		Advice: fmt.Sprintf("The %s server does not offer TLS: queries, results and credentials cross the network in the clear. Enable TLS on the server (PostgreSQL: ssl = on; MySQL/MariaDB: ssl_cert and ssl_key, require_secure_transport = ON) and require it in clients (sslmode=verify-full, ssl-mode=VERIFY_IDENTITY).", t.Proto)})
@@ -166,7 +174,7 @@ func AddDatabaseTLS(ctx context.Context, res *scan.Result, loc string, o scan.Op
 // dbInfo reads what a MySQL server says about itself (its version);
 // PostgreSQL says nothing before authentication.
 func dbInfo(ctx context.Context, t Target) string {
-	if t.Proto != "mysql" {
+	if t.Proto != "mysql" && t.Proto != "smtp" { // an SMTP server names itself in its greeting
 		return ""
 	}
 	c, err := dial(ctx, t)
@@ -175,6 +183,6 @@ func dbInfo(ctx context.Context, t Target) string {
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(Timeout))
-	v, _ := startTLS(c, "mysql")
+	v, _ := startTLS(c, t.Proto)
 	return printable(v, 120)
 }

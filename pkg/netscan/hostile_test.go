@@ -4,7 +4,14 @@ package netscan
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
 	"encoding/binary"
 	"encoding/json"
 	"net"
@@ -392,5 +399,33 @@ m.test,TLSv1.3,SecP256r1MLKEM768 (0x11eb)
 		if !got[h] {
 			t.Errorf("no finding for %s", h)
 		}
+	}
+}
+
+func scanOpts() scan.Options { return scan.Options{SecrecyYears: 10} }
+
+// Intermediate certificates are inventoried too: an RSA intermediate under
+// an ECDSA leaf is reported, with chain_keys.
+func TestTLSIntermediateKeys(t *testing.T) {
+	caKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	caTmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Test Intermediate"}, IsCA: true, BasicConstraintsValid: true,
+		KeyUsage: x509.KeyUsageCertSign, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, _ := x509.ParseCertificate(caDER)
+	leafKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	leafTmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "leaf.test"}, DNSNames: []string{"leaf.test"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, ca, &leafKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := probe(t, tlsServer(t, func(c *tls.Config) {
+		c.Certificates = []tls.Certificate{{Certificate: [][]byte{leafDER, caDER}, PrivateKey: leafKey}}
+	}))
+	if f.Labels["chain_keys"] != "RSA-2048 signature" || !strings.Contains(names(f), "RSA-2048 signature") || !strings.Contains(names(f), "ECDSA-P-256") {
+		t.Fatalf("chain: %+v (%s)", f.Labels, names(f))
 	}
 }

@@ -149,6 +149,15 @@ suites.
   they certify; a host key type Rewrap does not know is rated medium for
   review, never ignored. Text the server sends (banners, algorithm names)
   is cleaned of control characters before it goes into a report.
+- Certificates the server sends after its own (intermediate CAs) are
+  inventoried too: their keys are listed in `chain_keys` and rated like the
+  server's own.
+- Mail and directory servers that start TLS inside their protocol are
+  reached with `tls+smtp://host` (port 25 by default; use `:587` for
+  submission), `tls+imap://host` (143), `tls+pop3://host` (110) and
+  `tls+ldap://host` (389). A server that does not offer STARTTLS is
+  reported as high risk, like a database without TLS. No credentials are
+  sent.
 - Passwords in a target (`tls+postgres://user:password@host`) are replaced
   with `REDACTED` in reports and error messages. No database target needs
   credentials.

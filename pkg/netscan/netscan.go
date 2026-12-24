@@ -10,6 +10,7 @@ package netscan
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -70,8 +71,9 @@ func (t Target) String() string {
 	return s
 }
 
-// ParseTarget accepts tls://host[:port], ssh://host[:port], https://host and
-// host:port (TLS).
+// ParseTarget accepts tls://host[:port], ssh://host[:port], https://host,
+// host:port (TLS), the database forms tls+postgres:// and tls+mysql://, and
+// the STARTTLS forms tls+smtp://, tls+imap://, tls+pop3:// and tls+ldap://.
 func ParseTarget(s string) (Target, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -106,8 +108,13 @@ func ParseTarget(s string) (Target, error) {
 		if t.Port == "" {
 			t.Port = "3306"
 		}
+	case "tls+smtp", "tls+imap", "tls+pop3", "tls+ldap":
+		t.Scheme, t.Proto = "tls", strings.TrimPrefix(u.Scheme, "tls+")
+		if t.Port == "" {
+			t.Port = map[string]string{"smtp": "25", "imap": "143", "pop3": "110", "ldap": "389"}[t.Proto]
+		}
 	default:
-		return Target{}, fmt.Errorf("netscan: unsupported scheme %q (tls://, ssh://, tls+postgres://, tls+mysql://)", u.Scheme)
+		return Target{}, fmt.Errorf("netscan: unsupported scheme %q (tls://, ssh://, tls+postgres://, tls+mysql://, tls+smtp://, tls+imap://, tls+pop3://, tls+ldap://)", u.Scheme)
 	}
 	if t.Host == "" {
 		return Target{}, fmt.Errorf("netscan: no host in %q", s)
@@ -117,7 +124,7 @@ func ParseTarget(s string) (Target, error) {
 
 // IsTarget reports whether a scan location is a network endpoint.
 func IsTarget(loc string) bool {
-	for _, p := range []string{"tls://", "ssh://", "https://", "tls+postgres://", "tls+postgresql://", "tls+mysql://"} {
+	for _, p := range []string{"tls://", "ssh://", "https://", "tls+postgres://", "tls+postgresql://", "tls+mysql://", "tls+smtp://", "tls+imap://", "tls+pop3://", "tls+ldap://"} {
 		if strings.HasPrefix(loc, p) {
 			return true
 		}
@@ -525,8 +532,29 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 			opts.KeyUsages = []x509.ExtKeyUsage{x509.ExtKeyUsageAny}
 		}
 		opts.DNSName = t.serverName()
+		// The certificates the server sends after its own (intermediate
+		// CAs) are part of what a client must trust: their keys and
+		// signatures are listed too.
+		var chain []string
+		have := map[string]bool{}
+		for _, a := range f.Algorithms {
+			have[a.Name] = true
+		}
 		for _, c := range st.PeerCertificates[1:] {
 			opts.Intermediates.AddCert(c)
+			k := certKey(c)
+			chain = append(chain, k)
+			if !have[k] {
+				have[k] = true
+				add(algo.Classify(k))
+			}
+			if strings.Contains(c.SignatureAlgorithm.String(), "SHA1") && !have["SHA-1"] && !selfSigned(c) {
+				have["SHA-1"] = true
+				add(algo.Classify("SHA-1"))
+			}
+		}
+		if len(chain) > 0 {
+			f.Labels["chain_keys"] = strings.Join(chain, ",")
 		}
 		if _, err := leaf.Verify(opts); err != nil {
 			f.Labels["verified"] = "no"
@@ -544,6 +572,12 @@ func probeTLS(ctx context.Context, t Target, o scan.Options) (*scan.Finding, err
 		f.Detail += "; " + strings.Join(notes, "; ")
 	}
 	return f.Finalize(o), nil
+}
+
+// selfSigned reports whether a certificate signs itself (a root sent along
+// with the chain): its own signature is not checked by clients.
+func selfSigned(c *x509.Certificate) bool {
+	return bytes.Equal(c.RawIssuer, c.RawSubject) && c.CheckSignatureFrom(c) == nil
 }
 
 func shortErr(err error) string {
