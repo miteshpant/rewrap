@@ -123,8 +123,9 @@ func (x *Extension) importCBOM(w http.ResponseWriter, r *http.Request, p *api.Pr
 		server.WriteError(w, 400, "vendor is required (?vendor=<id from the planning file>)")
 		return
 	}
-	// Only a vendor the planning file knows: an unknown id would attribute
-	// the findings to nobody, silently.
+	// A vendor the planning file does not know yet is accepted (the CBOM can
+	// come before the vendor is written down), but the answer says so, so
+	// the findings are not attributed to nobody silently.
 	c, err := x.config()
 	if err != nil {
 		server.WriteError(w, 500, err.Error())
@@ -136,9 +137,9 @@ func (x *Extension) importCBOM(w http.ResponseWriter, r *http.Request, p *api.Pr
 		known = known || v.ID == vendor
 		ids = append(ids, v.ID)
 	}
+	var warnings []string
 	if !known {
-		server.WriteError(w, 400, fmt.Sprintf("vendor %q is not in the planning file (vendors: %s); add it first", vendor, strings.Join(ids, ", ")))
-		return
+		warnings = append(warnings, fmt.Sprintf("vendor %q is not in the planning file yet (vendors: %s): add it so these findings are tracked to a supplier", vendor, strings.Join(ids, ", ")))
 	}
 	res, err := cbom.Read(http.MaxBytesReader(w, r.Body, 64<<20), cbom.ReadOptions{Vendor: vendor})
 	if err != nil {
@@ -150,7 +151,11 @@ func (x *Extension) importCBOM(w http.ResponseWriter, r *http.Request, p *api.Pr
 		server.WriteError(w, 500, err.Error())
 		return
 	}
-	server.WriteJSON(w, 201, map[string]any{"id": id, "findings": len(res.Findings), "quantum_vulnerable": res.Summary.QuantumVulnerable})
+	out := map[string]any{"id": id, "findings": len(res.Findings), "quantum_vulnerable": res.Summary.QuantumVulnerable}
+	if len(warnings) > 0 {
+		out["warnings"] = warnings
+	}
+	server.WriteJSON(w, 201, out)
 }
 
 // importOwners reads a CMDB or spreadsheet export (CSV or ServiceNow JSON)

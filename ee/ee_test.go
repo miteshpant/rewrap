@@ -306,14 +306,18 @@ func TestPlanningRoutes(t *testing.T) {
 	if code, body := put(`{"systems":[],"vendors":[{"id":"acme","name":"Acme","status":"unknown"}]}`); code != 200 {
 		t.Fatalf("vendors: %d %s", code, body)
 	}
-	// A vendor the planning file does not know is refused: its findings
-	// would belong to nobody.
+	// A vendor the planning file does not know yet is accepted with a
+	// warning: its findings would otherwise belong to nobody, silently.
 	req, _ = http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/cbom?vendor=Acme", strings.NewReader(`{"bomFormat":"CycloneDX","specVersion":"1.6"}`))
 	req.Header.Set("Authorization", "Bearer "+admin)
-	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 400 {
-		t.Fatalf("unknown vendor accepted: %v %v", resp.StatusCode, err)
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 201 {
+		t.Fatalf("unknown vendor: %v %v", resp.StatusCode, err)
 	} else {
+		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
+		if !strings.Contains(string(b), `not in the planning file yet`) {
+			t.Fatalf("no warning for an unknown vendor: %s", b)
+		}
 	}
 	req, _ = http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/cbom?vendor=acme", strings.NewReader(`{"bomFormat":"CycloneDX","specVersion":"1.6",
 		"components":[{"type":"application","bom-ref":"app","name":"Gateway"},{"type":"cryptographic-asset","bom-ref":"a","name":"RSA-2048",
