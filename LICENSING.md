@@ -37,6 +37,43 @@ If you want to do that, ask for a commercial license through a
 **Two years after each release**, that release is also available under the
 Apache License 2.0, with no restriction on competing use.
 
+## Common questions
+
+These answers are a plain reading of FSL; [LICENSE](./LICENSE) decides,
+and this page is not legal advice. When a case is not clearly covered,
+ask before you build on it.
+
+**We are a managed service provider (MSP or MSSP). May we run Rewrap for
+our clients?** FSL allows professional services to a client who is
+itself using Rewrap under these terms: for example, running Rewrap in the
+client's environment, for that client, and handing over its results. What
+needs a commercial license is offering Rewrap itself, or something built
+from it, as your own commercial product or service: for example a hosted
+"quantum readiness scanner" that clients sign up for. Between the two is
+a judgement call; ask. [Tenants for service
+providers](docs/msp.md) describes running one server for several
+clients.
+
+**We are a consultancy. May we use Rewrap on engagements?** Yes: scanning
+a client's estate, writing their migration plan and running the
+migration with Rewrap are professional services. Leave the client able to
+keep using it under the same terms.
+
+**We build a security product (OEM). May we embed Rewrap?** Not the
+FSL-licensed code, if the product offers cryptographic inventory or
+migration: that is the competing use FSL excludes. The SDKs under `sdk/`
+(Apache-2.0) and the RWP format specification (CC-BY-4.0) can go in any
+product. You can also run Rewrap beside your product and read its JSON,
+SARIF or CycloneDX output; integrating with its output is not embedding
+it. For anything else, ask for a commercial license.
+
+**May we change Rewrap and keep our changes private?** Yes, for your own
+use. If you give the changed version to others, it stays under FSL.
+
+**What happens after two years?** Each release becomes available under
+Apache-2.0 two years after it is published, without the competing-use
+restriction. Later releases keep their own two-year clock.
+
 ## Earlier releases
 
 v0.1.0, v0.2.0 and v0.3.0 were published under Apache-2.0 (libraries, CLI,

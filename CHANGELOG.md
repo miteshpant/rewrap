@@ -94,6 +94,9 @@ All notable changes to Rewrap. Dates are release dates.
   tests no longer catch their own failed assertions.
 - **The code scanner reports Go crypto functions taken as values**
   (`var enc = rsa.EncryptOAEP`), which ran unreported.
+- **Licensing questions answered.** [LICENSING.md](LICENSING.md) answers
+  what service providers, consultancies and product makers (OEMs) may do,
+  in plain words, with a pointer to the licence text.
 - **Certificate advice fits certificates.** A certificate or request was
   told to "re-wrap immediately" or to "add a hybrid signature". It is now
   told to reissue (at once below RSA-2048), and that browsers do not
