@@ -416,3 +416,26 @@ func TestBodyEscapesModelText(t *testing.T) {
 		t.Errorf("a table row was added:\n%s", body)
 	}
 }
+
+// docs/* owns the files in docs, not those in its folders; a GitLab rule
+// with no owners takes its section's default owners; escaped spaces are
+// part of a path.
+func TestOwnersEdgeCases(t *testing.T) {
+	o := ParseOwners([]byte("* @all\n/docs/* @docs\n/src/**/*.go @gophers\n[Backend][2] @backend @acme/api\n/api/\n/api/legacy/ @legacy\n^[Optional] @opt\n/opt/\n[Empty]\n/empty/\n/my\\ dir/ @spaces # comment\n"))
+	for p, want := range map[string]string{
+		"docs/a.md":         "@docs",
+		"docs/guide/b.md":   "@all",
+		"src/x/y/z.go":      "@gophers",
+		"api/svc.go":        "@backend @acme/api",
+		"api/legacy/old.go": "@legacy",
+		"opt/x":             "@opt",
+		"empty/x":           "",
+		"my dir/file.txt":   "@spaces",
+		"my/file.txt":       "@all",
+		"README.md":         "@all",
+	} {
+		if got := strings.Join(o.For(p), " "); got != want {
+			t.Errorf("%s: %q, want %q", p, got, want)
+		}
+	}
+}

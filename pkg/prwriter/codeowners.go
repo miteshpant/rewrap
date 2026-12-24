@@ -13,8 +13,9 @@ import (
 )
 
 // Owners maps paths to owners with a CODEOWNERS file (GitHub and GitLab
-// syntax: the last matching pattern wins; GitLab [Section] headers are
-// read as plain rules).
+// syntax: the last matching pattern wins). In GitLab sections
+// ([Section] @default-owners), a rule with no owners takes its section's
+// default owners.
 type Owners struct {
 	rules []ownerRule
 	File  string // the CODEOWNERS file read, relative; "" if none
@@ -43,30 +44,81 @@ func LoadOwners(root string) *Owners {
 	return &Owners{}
 }
 
+// reSection is a GitLab section header: [Name], ^[Name] (optional),
+// [Name][2] (approvals), then its default owners.
+var reSection = regexp.MustCompile(`^\^?\[[^\]]+\](?:\[\d+\])?(.*)$`)
+
 // ParseOwners parses CODEOWNERS text.
 func ParseOwners(b []byte) *Owners {
 	o := &Owners{}
 	sc := bufio.NewScanner(bytes.NewReader(b))
+	inSection := false
+	var defaults []string
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
-		if i := strings.Index(line, " #"); i >= 0 {
-			line = strings.TrimSpace(line[:i])
-		}
-		if line == "" || line[0] == '#' || line[0] == '[' || line[0] == '^' {
+		if line == "" || line[0] == '#' {
 			continue
 		}
-		f := strings.Fields(line)
-		var owners []string
-		for _, w := range f[1:] {
-			if strings.HasPrefix(w, "@") || strings.Contains(w, "@") {
-				owners = append(owners, w)
-			}
+		f := fields(line)
+		if m := reSection.FindStringSubmatch(line); m != nil {
+			inSection = true
+			defaults = ownersIn(fields(m[1]))
+			continue
+		}
+		if len(f) == 0 {
+			continue
+		}
+		owners := ownersIn(f[1:])
+		if len(f) == 1 && inSection {
+			owners = defaults // a GitLab rule with no owners: the section's
 		}
 		if re := patternRE(f[0]); re != nil {
 			o.rules = append(o.rules, ownerRule{re, owners})
 		}
 	}
 	return o
+}
+
+// fields splits a line on white space that is not escaped ("\ " is a
+// space in a path) and stops at a comment (" #").
+func fields(line string) []string {
+	var out []string
+	var cur strings.Builder
+	in := false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case c == '\\' && i+1 < len(line):
+			i++
+			cur.WriteByte(line[i])
+			in = true
+		case c == ' ' || c == '\t':
+			if in {
+				out = append(out, cur.String())
+				cur.Reset()
+				in = false
+			}
+		case c == '#' && !in:
+			return out
+		default:
+			cur.WriteByte(c)
+			in = true
+		}
+	}
+	if in {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+func ownersIn(words []string) []string {
+	var owners []string
+	for _, w := range words {
+		if strings.HasPrefix(w, "@") || strings.Contains(w, "@") {
+			owners = append(owners, w)
+		}
+	}
+	return owners
 }
 
 // patternRE turns a gitignore-style pattern into a regexp over a
@@ -101,8 +153,13 @@ func patternRE(p string) *regexp.Regexp {
 		prefix = "^(?:.*/)?"
 	}
 	suffix := "(?:/.*)?$" // a directory owns what is below it
-	if dir {
+	last := p[strings.LastIndex(p, "/")+1:]
+	switch {
+	case dir:
 		suffix = "/.*$"
+	case strings.Contains(last, "*") && !strings.Contains(last, "**"):
+		// docs/* owns the files in docs, not those in its folders.
+		suffix = "$"
 	}
 	if p == "*" {
 		return regexp.MustCompile("^.*$")
@@ -114,7 +171,8 @@ func patternRE(p string) *regexp.Regexp {
 	return re
 }
 
-// For returns the owners of a path (relative, with /), or nil.
+// For returns the owners of a path (relative, with /), or nil. The last
+// matching rule wins, in any section.
 func (o *Owners) For(p string) []string {
 	p = path.Clean(strings.TrimPrefix(p, "/"))
 	var owners []string
