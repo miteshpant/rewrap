@@ -248,12 +248,18 @@ func (p Policy) Check(a *Agent, host string) []Violation {
 			add("protected-touched", "critical", "%s's log shows it touching protected %s (%s, %s with %s)", a.Name, e.Path, pp, e.Action, e.Tool)
 		}
 	}
-	if p.SecretsTouched != "allow" && len(a.Evidence) > 0 {
+	if p.SecretsTouched != "allow" {
+		// Keys and credentials only: other files in protected paths are
+		// reported as protected-touched above.
 		paths := map[string]bool{}
 		for _, e := range a.Evidence {
-			paths[e.Path] = true
+			if e.Kind != ProtectedFileKind {
+				paths[e.Path] = true
+			}
 		}
-		add("secrets-touched", "high", "%s's log shows it touching %s", a.Name, countOf(len(paths), "key or credential file"))
+		if len(paths) > 0 {
+			add("secrets-touched", "high", "%s's log shows it touching %s", a.Name, countOf(len(paths), "key or credential file"))
+		}
 	}
 	if (p.RequireOwner == nil || *p.RequireOwner) && !a.Owner.Known {
 		add("require-owner", "low", "%s on account %s has no known owner", a.Name, a.User)
@@ -346,6 +352,9 @@ type Event struct {
 func (p Policy) CheckEvent(e Event) *Violation {
 	if pp := p.Protects(e.Path, e.Home); pp != "" {
 		return &Violation{Rule: "protected-touched", Severity: "critical", Message: fmt.Sprintf("%s on %s (account %s) touched protected %s (%s, %s with %s)", e.Agent, e.Host, e.User, e.Path, pp, e.Action, e.Tool)}
+	}
+	if e.Kind == ProtectedFileKind {
+		return nil // an ordinary file, sent while its path was protected; it no longer is
 	}
 	if p.SecretsTouched != "allow" {
 		return &Violation{Rule: "secrets-touched", Severity: "high", Message: fmt.Sprintf("%s on %s (account %s) touched %s (%s, %s with %s)", e.Agent, e.Host, e.User, e.Path, e.Kind, e.Action, e.Tool)}

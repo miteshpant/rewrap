@@ -1244,7 +1244,11 @@ func (r *runner) upgradeZip(ctx context.Context, it Item) Item {
 	}
 	sort.Strings(was)
 	it.Status, it.Output = StatusDone, r.st.URL(dest)
-	it.Reason = fmt.Sprintf("%d entries re-encrypted with AES-256 (were %s)", res.Upgraded, strings.Join(was, ", "))
+	entries := "entries"
+	if res.Upgraded == 1 {
+		entries = "entry"
+	}
+	it.Reason = fmt.Sprintf("%d %s re-encrypted with AES-256 (were %s)", res.Upgraded, entries, strings.Join(was, ", "))
 	if kinds[zipx.KindZipCrypto] > 0 && bytes.Equal(newPass, r.o.ZipPassword) {
 		it.Reason += "; " + zipSamePasswordNote
 		r.noteZipSamePassword()

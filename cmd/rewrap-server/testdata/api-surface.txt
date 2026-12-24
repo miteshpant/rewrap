@@ -269,6 +269,7 @@ route DELETE /api/v1/ee/tokens/{id}
 route DELETE /scim/v2/Groups/{id}
 route DELETE /scim/v2/Users/{id}
 route GET /api/v1/agent/agentwatch/families
+route GET /api/v1/agent/agentwatch/protected
 route GET /api/v1/agent/policies
 route GET /api/v1/agents
 route GET /api/v1/audit

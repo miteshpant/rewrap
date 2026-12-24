@@ -374,7 +374,15 @@ func cmdWindows(e *env, args []string) error {
 	}
 	host, _ := os.Hostname()
 	scan.ToolVersion = rewrap.Version
-	res := winstore.Combined(host, "Windows certificate stores and AD CS templates", entries, ts, errs, scan.Options{SecrecyYears: *secrecy})
+	// Name what was read: stores, templates from a file, templates from AD.
+	var read []string
+	if readStores {
+		read = append(read, "Windows certificate stores")
+	}
+	if len(templates) > 0 || *ad {
+		read = append(read, "AD CS templates")
+	}
+	res := winstore.Combined(host, strings.Join(read, " and "), entries, ts, errs, scan.Options{SecrecyYears: *secrecy})
 	return emitCloud(e, res, *format, *out, *failOn)
 }
 

@@ -54,9 +54,14 @@ func sensitiveKind(p string) string {
 }
 
 type logMatcher struct {
-	home    string
-	secrets map[string]string // path: kind
+	home      string
+	secrets   map[string]string // path: kind
+	protected []string          // paths whose every file counts
 }
+
+// ProtectedFileKind is the kind of a file recorded from an agent's log only
+// because it is in a protected path (not a key or credential file).
+const ProtectedFileKind = "file in a protected path"
 
 // match returns the kind of secret a path is, or "".
 func (m logMatcher) match(p, cwd string) (string, string) {
@@ -105,6 +110,11 @@ func (m logMatcher) match(p, cwd string) (string, string) {
 	}
 	if plausibleSecret(p, bare) {
 		return p, sensitiveKind(p)
+	}
+	// Any other file counts only inside a protected path, which an
+	// administrator chose: elsewhere, what agents read is not recorded.
+	if len(m.protected) > 0 && (Policy{ProtectedPaths: m.protected}).Protects(p, m.home) != "" {
+		return p, ProtectedFileKind
 	}
 	return "", ""
 }
@@ -382,11 +392,11 @@ func eachLine(path string, fn func([]byte)) error {
 }
 
 // evidence reads an agent's logs, when its family keeps them.
-func evidence(a *Agent, secrets []Secret, since time.Time) ([]Evidence, []string) {
+func evidence(a *Agent, secrets []Secret, protected []string, since time.Time) ([]Evidence, []string) {
 	if a.Home == "" {
 		return nil, nil
 	}
-	m := logMatcher{home: a.Home, secrets: map[string]string{}}
+	m := logMatcher{home: a.Home, secrets: map[string]string{}, protected: protected}
 	for _, s := range secrets {
 		m.secrets[s.Path] = s.Kind
 	}

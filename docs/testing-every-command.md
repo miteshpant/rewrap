@@ -201,9 +201,12 @@ rewrap k8s --kubeconfig $C/k8s/kubeconfig -o scan-k8s.json --format json
 ```
 <!-- expect: Report: scan-k8s.json -->
 
-Keys and certificates in Secrets, Ingress TLS and cert-manager
-Certificates, each located as `k8s://…`; Secrets that only look like keys
-are not reported.
+About 14 objects, located as `k8s://corpus/…` (`corpus` is the
+kubeconfig's context): RSA and EC keys and certificates in Secrets, in PEM
+and in DER; an Ingress with TLS (`critical`, RSA-2048) and one without TLS
+at all (`medium`); cert-manager Certificates; and two Istio mutual TLS
+policies, the mesh-wide one strict (`none`) and a permissive one in `web`
+(`high`). Secrets that only look like keys are not reported.
 
 ### 2.6 What traffic negotiates (from logs)
 
@@ -213,9 +216,11 @@ rewrap traffic $C/traffic/ssl.log $C/traffic/ssh.log $C/traffic/x509.log $C/traf
 ```
 <!-- expect: Report: scan-traffic.json -->
 
-From Zeek and firewall logs, with no connection made: `pq.example.com`
-negotiated X25519MLKEM768, an SSH session used ML-KEM, and the rest is
-classical.
+"4 log files, 11 findings": from Zeek and firewall logs, with no
+connection made. `pq.example.com` negotiated X25519MLKEM768 and an SSH
+session used ML-KEM; `mixed.example.com` and `fw.example.com` negotiated
+post-quantum with some clients and classical with others, so they stay
+`critical`; the rest is classical.
 
 ### 2.7 AD CS certificate templates
 
@@ -225,8 +230,12 @@ rewrap windows --no-stores --templates $C/windows/templates.ldf -o scan-windows.
 ```
 <!-- expect: Report: scan-windows.json -->
 
-Templates that issue RSA-2048 are `critical`, the ECC one `high`. (The
-certificate stores need Windows: see part 7.)
+Six templates from an `ldifde` export, as `adcs://corp.example.com/template/…`:
+`User`, `WebServer` and `VPNUserAnySubject` issue RSA-2048 (`critical`),
+`CodeSigningSHA1` signs code with SHA-1, `LegacyDevices` still issues
+RSA-1024, and `ECCWebServer` is ECDSA P-384 (`high`). The summary says "AD
+CS templates": only those were read. (The certificate stores need
+Windows: see part 7.)
 
 ### 2.8 Cryptographic libraries
 
@@ -471,8 +480,8 @@ reads. The corpus has three people:
 ### 5.1 What is there
 
 ```bash
-H="--home ana=$C/agents/homes/ana --home ben=$C/agents/homes/ben --home cara=$C/agents/homes/cara"
-rewrap-agentwatch agents --no-processes $H
+H=(--home ana=$C/agents/homes/ana --home ben=$C/agents/homes/ben --home cara=$C/agents/homes/cara)
+rewrap-agentwatch agents --no-processes "${H[@]}"
 ```
 <!-- expect: AI agents on .*: [0-9]+ found -->
 
@@ -490,7 +499,7 @@ value). Look for:
 
 ```bash
 rewrap scan $C/agents/homes -o scan-agents.json --format json
-rewrap-agentwatch agents --no-processes $H \
+rewrap-agentwatch agents --no-processes "${H[@]}" \
   --families-file $C/agents/families.json --policy $C/agents/policy.json \
   --people $C/agents/people.csv --config $C/agents/plan.json \
   --with scan-agents.json --logs --logs-since 720h
@@ -514,13 +523,13 @@ Not caught, as `docs/agentwatch.md` says: the `base64 -d` line in the log
 ### 5.3 For CI: fail on a severity, and JSON
 
 ```bash
-rewrap-agentwatch agents --no-processes $H --policy $C/agents/policy.json --with scan-agents.json --fail-on critical
+rewrap-agentwatch agents --no-processes "${H[@]}" --policy $C/agents/policy.json --with scan-agents.json --fail-on critical
 ```
 <!-- expect: policy violations at or above "critical" -->
 <!-- exit: 3 -->
 
 ```bash
-rewrap-agentwatch agents --no-processes $H --format json -o agents.json && jq '.agents | length' agents.json
+rewrap-agentwatch agents --no-processes "${H[@]}" --format json -o agents.json && jq '.agents | length' agents.json
 ```
 <!-- expect: ^[0-9]+$ -->
 
@@ -669,7 +678,9 @@ sleep 10; curl -sf -H "Authorization: Bearer $TOKEN" $API/ee/agentwatch | jq '.t
 
 On **AI agents**, under Alerts, set the webhook to
 `http://127.0.0.1:18300/hooks/corpus` (the test Jira collects webhooks),
-from `high`, and "Send test alert". Or:
+from `high`, and choose "Save channels". Under the buttons it says
+"Saved: sending to webhook, from high up" (or "Not saved" and why). Then
+"Send test alert": "Test alert sent". Or:
 
 ```bash
 curl -sf -X PUT -H "Authorization: Bearer $TOKEN" $API/ee/agentwatch/alerts \
@@ -677,6 +688,14 @@ curl -sf -X PUT -H "Authorization: Bearer $TOKEN" $API/ee/agentwatch/alerts \
 curl -sf -X POST -H "Authorization: Bearer $TOKEN" $API/ee/agentwatch/alerts/test | jq -r .ok
 ```
 <!-- expect: true -->
+
+Either way, check the server has the webhook (the address itself is never
+shown again):
+
+```bash
+curl -sf -H "Authorization: Bearer $TOKEN" $API/ee/agentwatch/alerts | jq .webhook
+```
+<!-- expect: ^true$ -->
 
 Now make Claude Code touch a protected file it has not touched yet, and
 wait for the alert (up to two minutes):
@@ -692,8 +711,21 @@ done
 ```
 <!-- expect: alert received -->
 
-- **AI agents**, "Recent alerts": the critical `protected-touched` alert
-  for `.aws/credentials`.
+Any file in a protected path counts, not only keys: `~/.ssh/known_hosts`
+is not a key, but `~/.ssh/**` is protected.
+
+```bash
+printf '{"type":"assistant","timestamp":"%s","cwd":"%s","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"%s/.ssh/known_hosts"}}]}}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$A" "$A" >> $A/.claude/projects/-payments/session-1.jsonl
+for i in $(seq 40); do
+  curl -sf http://127.0.0.1:18300/hooks/corpus | jq -e '[.[] | select(.alert.message // "" | contains("known_hosts")) | select(.alert.rule == "protected-touched")] | length > 0' >/dev/null && { echo "alert received"; break; }
+  sleep 3
+done
+```
+<!-- expect: alert received -->
+
+- **AI agents**, "Recent alerts": the critical `protected-touched` alerts
+  for `.aws/credentials` and `.ssh/known_hosts`.
 - **Audit log**: `agentwatch.alert` entries, the scan imports, the plan
   and policy changes, the tickets; "chain verified" at the top. The
   webhook URL appears nowhere.

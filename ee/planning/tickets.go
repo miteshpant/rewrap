@@ -64,6 +64,9 @@ type TicketRun struct {
 	By      string           `json:"by"`
 	DryRun  bool             `json:"dry_run"`
 	Actions []tickets.Action `json:"actions"`
+	// Tickets is every ticket this sync looked at, unchanged ones too, so
+	// the Plan page can list them all (actions holds only the changes).
+	Tickets []tickets.Action `json:"tickets,omitempty"`
 	Error   string           `json:"error,omitempty"`
 }
 
@@ -183,9 +186,15 @@ func (x *Extension) SyncTickets(ctx context.Context, by string, dryRun bool) (*T
 	if v, _ := x.s.Setting(ticketStateKey); v != "" {
 		json.Unmarshal([]byte(v), &st)
 	}
-	run.Actions, err = tickets.SyncGroups(ctx, tr, col.Groups(pl), st, tickets.Options{DryRun: dryRun, MaxNew: tc.MaxNew, Unassigned: tc.Unassigned, ReportURL: tc.ReportURL, Now: x.Now()})
+	run.Actions, err = tickets.SyncGroups(ctx, tr, col.Groups(pl), st, tickets.Options{DryRun: dryRun, MaxNew: tc.MaxNew, Unassigned: tc.Unassigned, ReportURL: tc.ReportURL, Now: x.Now(), KeepUnchanged: true})
 	if err != nil {
 		run.Error = err.Error()
+	}
+	run.Tickets, run.Actions = run.Actions, nil
+	for _, a := range run.Tickets {
+		if !a.Kept {
+			run.Actions = append(run.Actions, a)
+		}
 	}
 	if run.Actions == nil {
 		run.Actions = []tickets.Action{}

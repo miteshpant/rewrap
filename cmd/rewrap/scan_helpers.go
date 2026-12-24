@@ -58,8 +58,8 @@ func emit(e *env, res *scan.Result, format, out string) error {
 		err = cerr
 	}
 	if err == nil && out != "" {
-		fmt.Fprintf(e.stderr, "Scanned %s: %d with cryptography, %d quantum-vulnerable, score %d/100. Report: %s\n",
-			plural(res.Summary.Objects, "object"), res.Summary.Findings, res.Summary.QuantumVulnerable, res.Score, out)
+		fmt.Fprintf(e.stderr, "Scanned %s, %d quantum-vulnerable, score %d/100. Report: %s\n",
+			counted(res), res.Summary.QuantumVulnerable, res.Score, out)
 	}
 	return err
 }
@@ -67,12 +67,12 @@ func emit(e *env, res *scan.Result, format, out string) error {
 func summary(w io.Writer, res *scan.Result) {
 	s := res.Summary
 	if len(res.Findings) > 0 && s.ByFormat[misuse.FormatMisuse]+s.ByFormat[misuse.FormatMisusePython]+s.ByFormat[misuse.FormatMisuseJava] == len(res.Findings) || (len(res.Findings) == 0 && strings.HasSuffix(res.Tool, "misuse")) {
-		fmt.Fprintf(w, "Checked %s: %d source files (Go, Python, Java), %d findings (critical %d, high %d, medium %d)\n\n", res.Source, s.Objects, s.Findings,
+		fmt.Fprintf(w, "Checked %s: %s (Go, Python, Java), %s (critical %d, high %d, medium %d)\n\n", res.Source, plural(s.Objects, "source file"), plural(s.Findings, "finding"),
 			s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"])
 		summaryTable(w, res)
 		return
 	}
-	fmt.Fprintf(w, "Scanned %s: %s, %d with cryptography, %d quantum-vulnerable\n", res.Source, plural(s.Objects, "object"), s.Findings, s.QuantumVulnerable)
+	fmt.Fprintf(w, "Scanned %s: %s, %d quantum-vulnerable\n", res.Source, counted(res), s.QuantumVulnerable)
 	switch res.Assessment {
 	case scan.AssessmentNone:
 		fmt.Fprintf(w, "Not assessed: nothing could be read (%d errors). This is not a clean result.\n\n", s.Errors)
@@ -144,4 +144,21 @@ func loadK8s(ctx context.Context, inCluster bool, kubeconfig, kctx string) (*k8s
 		}
 	}
 	return k8sscan.LoadKubectl(ctx, kubeconfig, kctx)
+}
+
+// counted says what was read and what was found in it: "83 objects, 62 with
+// cryptography". Where one object holds many findings (a log file names
+// many endpoints, an archive holds many keys) the second count would read
+// as larger than the first, so it is given as findings instead: "4 log
+// files, 11 findings".
+func counted(res *scan.Result) string {
+	s := res.Summary
+	noun := "object"
+	if strings.HasPrefix(res.Source, "traffic logs:") {
+		noun = "log file"
+	}
+	if s.Findings > s.Objects {
+		return plural(s.Objects, noun) + ", " + plural(s.Findings, "finding")
+	}
+	return fmt.Sprintf("%s, %d with cryptography", plural(s.Objects, noun), s.Findings)
 }

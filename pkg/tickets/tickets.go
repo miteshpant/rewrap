@@ -66,6 +66,9 @@ type Action struct {
 	Reason  string `json:"reason"`
 	Error   string `json:"error,omitempty"`
 	Summary string `json:"summary,omitempty"`
+	// Kept marks a ticket left as it was, returned only with
+	// Options.KeepUnchanged: not a change.
+	Kept bool `json:"-"`
 }
 
 // Options control a sync.
@@ -76,6 +79,10 @@ type Options struct {
 	ReportURL  string // link to the Rewrap plan, if the server is reachable by ticket readers
 	MaxListed  int    // findings listed per ticket (default 25)
 	Now        time.Time
+	// KeepUnchanged also returns tickets left as they were ("unchanged"),
+	// so a page can list every ticket Rewrap manages, not only this
+	// sync's changes. The command line leaves it off and prints changes.
+	KeepUnchanged bool
 }
 
 // Group is the work for one ticket. It holds what the ticket shows, not
@@ -440,7 +447,10 @@ func SyncGroups(ctx context.Context, tr Tracker, groups []Group, st State, o Opt
 			}
 		case last.Digest == c.Digest && last.Ticket == t.Ref, t.Digest != "" && t.Digest == c.Digest:
 			a.Kind, a.Reason = "unchanged", "same findings as last time"
-			continue
+			if !o.KeepUnchanged {
+				continue
+			}
+			a.Kept = true
 		case legacyDigest(last.Digest) || legacyDigest(t.Digest):
 			// Written before digests were "v2-": the findings may well be
 			// the same, so refresh the ticket once without saying they
