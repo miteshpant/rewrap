@@ -491,8 +491,36 @@ func server(name, source, scope string, r rawServer) MCPServer {
 	if u != "" && urlSecret.MatchString(u) {
 		s.plaintext = append(s.plaintext, "url")
 	}
+	s.plaintext = append(s.plaintext, plaintextArgs(r.Args)...)
 	sort.Strings(s.EnvKeys)
 	return s
+}
+
+// plaintextArgs finds credentials written into a server's command line: a
+// URL with a password or token (postgres://app:pw@db), --token=VALUE,
+// --token VALUE, or a value in a known token shape. They are named by
+// position (args[2]); the values are not kept.
+func plaintextArgs(raws []json.RawMessage) []string {
+	args := make([]string, len(raws))
+	for i, raw := range raws {
+		json.Unmarshal(raw, &args[i])
+	}
+	var out []string
+	for i, a := range args {
+		hit := false
+		if k, v, ok := strings.Cut(a, "="); ok && strings.HasPrefix(k, "-") {
+			hit = isPlaintext(strings.TrimLeft(k, "-"), v)
+		} else if i > 0 && strings.HasPrefix(args[i-1], "-") && !strings.Contains(args[i-1], "=") && secretName.MatchString(args[i-1]) && !strings.HasPrefix(a, "-") {
+			hit = isPlaintext(strings.TrimLeft(args[i-1], "-"), a)
+		} else {
+			v := strings.TrimSpace(a)
+			hit = !reference.MatchString(v) && (secretValue.MatchString(v) || urlSecret.MatchString(v))
+		}
+		if hit {
+			out = append(out, fmt.Sprintf("args[%d]", i))
+		}
+	}
+	return out
 }
 
 var hostRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)`)

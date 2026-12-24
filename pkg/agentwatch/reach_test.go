@@ -3,6 +3,7 @@
 package agentwatch
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -181,6 +182,48 @@ func TestIsPlaintext(t *testing.T) {
 	} {
 		if got := isPlaintext(c.name, c.value); got != c.want {
 			t.Errorf("isPlaintext(%s, %s) = %v", c.name, c.value, got)
+		}
+	}
+}
+
+// Adversarial: credentials hidden in an MCP server's command line, the way
+// database and API servers are often configured.
+func TestPlaintextInArgs(t *testing.T) {
+	args := func(a ...string) []json.RawMessage {
+		var out []json.RawMessage
+		for _, s := range a {
+			b, _ := json.Marshal(s)
+			out = append(out, b)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-y", "@modelcontextprotocol/server-postgres", "postgres://app:Hunter2pw@db.internal/app"}, "args[2]"},
+		{[]string{"server.js", "--api-key=sk-proj-abcdefghijklmnop1234"}, "args[1]"},
+		{[]string{"server.js", "--token", "ghp_abcdefghijklmnopqrstuvwx1234"}, "args[2]"},
+		{[]string{"server.js", "--password", "correct-horse-battery"}, "args[2]"},
+		{[]string{"run", "ghp_abcdefghijklmnopqrstuvwx1234"}, "args[1]"},
+		{[]string{"https://api.example.com/mcp?access_token=abcdef123456"}, "args[0]"},
+	} {
+		if got := plaintextArgs(args(c.args...)); len(got) != 1 || got[0] != c.want {
+			t.Errorf("%q: got %v, want %s", c.args, got, c.want)
+		}
+	}
+	// References and ordinary arguments are not credentials.
+	for _, a := range [][]string{
+		{"-y", "@modelcontextprotocol/server-github"},
+		{"--token", "${GITHUB_TOKEN}"},
+		{"--api-key=$API_KEY"},
+		{"--token-file", "/etc/secrets/token"},
+		{"postgres://db.internal/app"},
+		{"--auth", "--verbose"},
+		{"/Users/ana/projects"},
+	} {
+		if got := plaintextArgs(args(a...)); len(got) != 0 {
+			t.Errorf("%q flagged: %v", a, got)
 		}
 	}
 }

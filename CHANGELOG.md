@@ -63,6 +63,11 @@ binaries are unchanged; nothing is removed from any command or API.
   settings in `C:\ProgramData\ClaudeCode\`, a legacy path Claude Code no
   longer reads, so a file left there could be reported as turning bypass
   off when it did not. It now reads `C:\Program Files\ClaudeCode\`.
+- agentwatch now reads an MCP server's command-line arguments for
+  credentials: a database password in `postgres://app:PASSWORD@db`,
+  `--api-key=VALUE`, `--token VALUE`, or a token passed as an argument.
+  They were not reported before. References (`${TOKEN}`, `$API_KEY`) and
+  file paths are left alone.
 - **Hardening from adversarial tests:** agentwatch reads only regular files
   from home folders, opened without blocking, so a FIFO named `.mcp.json`
   in a cloned repository cannot hang a scan; the text report drops control
