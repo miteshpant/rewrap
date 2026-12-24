@@ -567,14 +567,27 @@ func (x *Extension) view(w http.ResponseWriter, r *http.Request, p *api.Principa
 			for _, vi := range a.Violations {
 				vs = append(vs, vi.Severity+": "+vi.Message)
 			}
-			cw.Write([]string{row.Host, a.Name, a.User, row.OwnerLabel, a.Owner.SystemName, fmt.Sprint(a.Running), a.Version,
+			cells := []string{row.Host, a.Name, a.User, row.OwnerLabel, a.Owner.SystemName, fmt.Sprint(a.Running), a.Version,
 				a.Capabilities.Approval, a.Capabilities.Shell, a.Capabilities.Sandbox, fmt.Sprint(len(a.MCPServers)),
-				fmt.Sprint(len(a.Reach)), fmt.Sprint(len(a.Credentials)), row.Worst, strings.Join(vs, "; ")})
+				fmt.Sprint(len(a.Reach)), fmt.Sprint(len(a.Credentials)), row.Worst, strings.Join(vs, "; ")}
+			for i := range cells {
+				cells[i] = safeCell(cells[i])
+			}
+			cw.Write(cells)
 		}
 		cw.Flush()
 		return
 	}
 	server.WriteJSON(w, 200, v)
+}
+
+// safeCell keeps a spreadsheet from reading a cell as a formula: the
+// fields come from what agents report.
+func safeCell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }
 
 // ---------------------------------------------------------------- export
