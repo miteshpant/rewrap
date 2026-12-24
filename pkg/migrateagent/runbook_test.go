@@ -27,7 +27,7 @@ func TestRunbook(t *testing.T) {
 	md := Runbook("my data's", fs, now)
 	for _, want := range []string{
 		"rewrap-remediator plan 'my data'\\''s' --keyring <keyring.json>", // a path with a space and a quote, quoted for the shell
-		"… and 10 more", // long lists are cut
+		"… and 10 more",                         // long lists are cut
 		"| 1 | certificate | `my data/a.crt` |", // soonest expiry first
 		"(expired)",
 		"CN=b/x", // a | in a subject does not break the table
