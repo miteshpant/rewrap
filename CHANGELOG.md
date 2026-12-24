@@ -153,6 +153,18 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- `rewrap migrate` no longer drops other people's access to shared RWP files: a file also encrypted to a key whose private part your keyring does not hold (a colleague's or an escrow key) is now refused with an explanation, instead of being re-encrypted to your key alone. Pass `--allow-fewer-recipients` to drop them on purpose.
+- `rewrap migrate` to a policy that is not post-quantum (such as `legacy-x25519`, or a classical default) now leaves files that are already post-quantum as they are, warns in the report, and the prompt no longer calls it an upgrade.
+- Upgrading OpenPGP, age or CMS files in place now warns, in the prompt and the report, that only software with post-quantum support can open the new copies, and points to `--keep-original`.
+- `--keep-original` with an RWP policy used to be ignored while the originals were replaced; it is now refused with an explanation. `--keep-original` together with `--replace-original` is refused too.
+- `rewrap verify --embedded-key` without `--signer` or the signer in the keyring now exits 1, so scripts no longer take a signature anyone could have made as verified. Add the new `--integrity-only` flag to use it as a corruption check with exit 0.
+- Passphrase-protected (scrypt) age files are now reported as skipped with the reason, instead of planned and then failed; the migration guide no longer says they are upgraded.
+- `rewrap plan` now checks that the keys or password open each file before saying "planned": OpenPGP imports with the wrong key, ZIP archives with the wrong password and age files with the wrong identity are reported as failing, as `migrate` would.
+- KMS calls no longer follow redirects, so the Vault token and data keys are sent only to the address you configured. A Vault address with plain `http://` is now refused unless it is this machine or `"allow_http": true` is set.
+- New `rewrap keys export <key ID>` and `rewrap keys import <file>` share public keys, for example a signer's key for `rewrap verify`. An imported key must match its key ID and must not carry a private key.
+- `rewrap sign` refuses an `-o` that names the document or an anchor (it would have replaced it), and two anchors with the same file name. `rewrap verify` now names anchors it could not find, and the new `--require-anchors` flag makes a missing anchor an error.
+- `rewrap pqcheck` no longer tells a TLS 1.2-only server that enabling post-quantum key exchange is safe: it says to enable TLS 1.3 first. Each handshake in the JSON output now has a `version` field.
+- The "no active key" error now gives the exact `rewrap keygen --scheme ...` command, and `rewrap keygen -h` lists every key scheme.
 - Keys added to one keyring by commands running at the same time are all
   kept: saves take a lock, add keys saved meanwhile, and sync the file
   and folder. Concurrent `keygen` runs lost keys they reported as saved.
