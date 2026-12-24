@@ -313,3 +313,23 @@ func TestCatchAllSystemsAndPlaceholderOwners(t *testing.T) {
 		}
 	}
 }
+
+// A planning file written before broad patterns were refused still loads:
+// only those patterns are left out, with a warning each.
+func TestOldPlanningFileWithBroadPatternsLoads(t *testing.T) {
+	b := []byte(`{"systems":[{"id":"pay","name":"Pay","patterns":["/srv/pay"]},{"id":"all","name":"All","patterns":["*"]}],
+	"exceptions":[{"id":"EX-1","pattern":"tls:","reason":"r","approver":"a","expires":"` + time.Now().AddDate(0, 1, 0).Format("2006-01-02") + `"}]}`)
+	if _, err := ParseConfig(b); err == nil {
+		t.Fatal("ParseConfig accepted broad patterns")
+	}
+	c, warn, err := LoadConfig(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Systems) != 1 || c.Systems[0].ID != "pay" || len(c.Exceptions) != 0 || len(warn) != 3 {
+		t.Fatalf("%+v %v", c, warn)
+	}
+	if _, _, err := LoadConfig([]byte(`{"systems":[{"id":"x","patterns":["/a"]}]}`)); err == nil {
+		t.Fatal("other errors still fail")
+	}
+}

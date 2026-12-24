@@ -118,9 +118,9 @@ func ownersCheck(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := plan.ParseConfig(pb)
+	cfg, err := loadPlanFile(e, *planPath, pb)
 	if err != nil {
-		return fmt.Errorf("%s: %w", *planPath, err)
+		return err
 	}
 	results, err := readPlanScans(e, pos)
 	if err != nil {
@@ -146,4 +146,18 @@ func ownersCheck(e *env, args []string) error {
 		return exitError{exitGate, fmt.Sprintf("owner coverage %d%% is below %d%%", t.OwnerCoverage, *min)}
 	}
 	return nil
+}
+
+// loadPlanFile reads an existing planning file for a command that only
+// reads it: patterns this version refuses are left out with a warning
+// (plan.LoadConfig), so a file that worked before still works.
+func loadPlanFile(e *env, name string, b []byte) (*plan.Config, error) {
+	cfg, warn, err := plan.LoadConfig(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	for _, w := range warn {
+		fmt.Fprintf(e.stderr, "warning: %s: %s\n", name, w)
+	}
+	return cfg, nil
 }

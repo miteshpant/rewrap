@@ -44,8 +44,8 @@ func cmdBoard(e *env, args []string) error {
 		if err != nil {
 			return err
 		}
-		if cfg, err = plan.ParseConfig(b); err != nil {
-			return fmt.Errorf("%s: %w", *cfgPath, err)
+		if cfg, err = loadPlanFile(e, *cfgPath, b); err != nil {
+			return err
 		}
 	}
 	results, err := readPlanScans(e, pos)

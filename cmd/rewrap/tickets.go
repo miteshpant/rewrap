@@ -100,9 +100,9 @@ func cmdTickets(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := plan.ParseConfig(pb)
+	cfg, err := loadPlanFile(e, *planPath, pb)
 	if err != nil {
-		return fmt.Errorf("%s: %w", *planPath, err)
+		return err
 	}
 	results, err := readPlanScans(e, pos)
 	if err != nil {

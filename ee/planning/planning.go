@@ -76,7 +76,10 @@ func (x *Extension) config() (*plan.Config, error) {
 	if err != nil || v == "" {
 		return &plan.Config{Systems: []plan.System{}}, err
 	}
-	return plan.ParseConfig([]byte(v))
+	// Saved by an earlier version: broad patterns now refused are left
+	// out rather than failing every planning page.
+	c, _, err := plan.LoadConfig([]byte(v))
+	return c, err
 }
 
 func (x *Extension) getConfig(w http.ResponseWriter, _ *http.Request, p *api.Principal) {

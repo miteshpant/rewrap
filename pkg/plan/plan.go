@@ -1287,3 +1287,56 @@ func percent(n, d int) int {
 	}
 	return n * 100 / d
 }
+
+// LoadConfig parses a planning file that already exists: a saved one, or
+// one on disk. Patterns this version refuses but earlier ones accepted (an
+// exception covering everything or a whole top folder, a system pattern
+// claiming every finding) are left out, each named in the warnings, so the
+// rest of the file still applies. Leaving out an exception can only show
+// more findings, never fewer. New files and saves use ParseConfig, which
+// refuses them.
+func LoadConfig(b []byte) (*Config, []string, error) {
+	c, err := ParseConfig(b)
+	if err == nil {
+		return c, nil, nil
+	}
+	var loose Config
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&loose) != nil {
+		return nil, nil, err
+	}
+	var warn []string
+	var ex []Exception
+	for _, e := range loose.Exceptions {
+		complete := e.ID != "" && e.Reason != "" && e.Approver != "" && validDate(e.Expires)
+		if blanket(e.Pattern) && complete {
+			warn = append(warn, fmt.Sprintf("exception %s (%q) is left out: it covers everything or a whole top folder; name the specific location", e.ID, e.Pattern))
+			continue
+		}
+		ex = append(ex, e)
+	}
+	loose.Exceptions = ex
+	var sys []System
+	for _, s := range loose.Systems {
+		var ps []string
+		for _, p := range s.Patterns {
+			if everything(p) {
+				warn = append(warn, fmt.Sprintf("system %s: pattern %q is left out: it would claim every finding", s.ID, p))
+				continue
+			}
+			ps = append(ps, p)
+		}
+		if len(ps) == 0 && len(s.Patterns) > 0 {
+			warn = append(warn, fmt.Sprintf("system %s is left out: none of its patterns names a place", s.ID))
+			continue
+		}
+		s.Patterns = ps
+		sys = append(sys, s)
+	}
+	loose.Systems = sys
+	if len(warn) == 0 || loose.Validate() != nil {
+		return nil, nil, err
+	}
+	return &loose, warn, nil
+}
