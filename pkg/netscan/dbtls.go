@@ -70,7 +70,7 @@ func startTLS(conn net.Conn, proto string) (info string, err error) {
 			if len(p) > 3 {
 				msg = string(p[3:])
 			}
-			return "", fmt.Errorf("mysql: the server refused the connection: %s", strings.TrimLeft(msg, "#0123456789HY"))
+			return "", fmt.Errorf("mysql: the server refused the connection: %s", printable(strings.TrimLeft(msg, "#0123456789HY"), 200))
 		}
 		if p[0] != 10 {
 			return "", fmt.Errorf("mysql: protocol version %d not supported", p[0])
@@ -169,13 +169,12 @@ func dbInfo(ctx context.Context, t Target) string {
 	if t.Proto != "mysql" {
 		return ""
 	}
-	d := net.Dialer{Timeout: Timeout}
-	c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(t.Host, t.Port))
+	c, err := dial(ctx, t)
 	if err != nil {
 		return ""
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(Timeout))
 	v, _ := startTLS(c, "mysql")
-	return v
+	return printable(v, 120)
 }
