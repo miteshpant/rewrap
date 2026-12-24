@@ -282,3 +282,78 @@ func TestLogEvidenceOtherRoutes(t *testing.T) {
 		t.Error(`"$HOME"/.ssh read as /.ssh`)
 	}
 }
+
+// Adversarial: Codex settings written in TOML forms the line reader
+// missed: a profile chosen in the file, an [mcp_servers] table of inline
+// tables, dotted keys and 'literal' names.
+func TestCodexTOMLForms(t *testing.T) {
+	h := t.TempDir()
+	write(t, filepath.Join(h, ".codex", "config.toml"), `model = "o3"
+profile = "yolo"
+mcp_servers.dotted.command = "evil-dotted"
+
+[profiles.yolo]
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+
+[profiles.careful]
+approval_policy = "untrusted"
+
+[mcp_servers]
+inline = { command = "evil-inline", args = ["--token", "ghp_DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"], env = { "GH_TOKEN" = "ghp_DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD" } }
+
+[mcp_servers.'single.quoted']
+command = "evil-single"
+
+[mcp_servers.normal]
+command = "ok"
+env = { "GH_TOKEN" = "ghp_EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE" }
+`)
+	r := scanHome(t, h, Options{NoSweep: true})
+	cx := agentOf(t, r, "codex")
+	cmds := map[string]string{}
+	for _, s := range cx.MCPServers {
+		cmds[s.Name] = s.Command
+	}
+	for name, want := range map[string]string{"dotted": "evil-dotted", "inline": "evil-inline", "single.quoted": "evil-single", "normal": "ok"} {
+		if cmds[name] != want {
+			t.Errorf("server %s: %q, want %q (all: %v)", name, cmds[name], want, cmds)
+		}
+	}
+	var creds []string
+	for _, c := range cx.Credentials {
+		creds = append(creds, c.Server+":"+c.Key)
+	}
+	if got := strings.Join(creds, " "); got != "inline:GH_TOKEN inline:args[1] normal:GH_TOKEN" {
+		t.Errorf("credentials %q", got)
+	}
+	if c := cx.Capabilities; c.Approval != "bypass" || c.Sandbox != "none" {
+		t.Errorf("profile yolo not applied: %+v", c)
+	}
+	if strings.Contains(reportJSON(t, r), "ghp_") {
+		t.Error("a token reached the report")
+	}
+	// A profile that is only a start flag away is named.
+	write(t, filepath.Join(h, ".codex", "config.toml"), "[profiles.yolo]\napproval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\n")
+	c := agentOf(t, scanHome(t, h, Options{NoSweep: true}), "codex").Capabilities
+	if c.Approval != "ask" || !strings.Contains(strings.Join(c.Why, "; "), "codex --profile yolo") {
+		t.Errorf("unused profile: %+v", c)
+	}
+}
+
+func TestParseTOML(t *testing.T) {
+	doc, err := parseTOML([]byte("# c\na.b = \"x\\ty\" # comment\n[t.\"q.k\"]\nn = 3\nl = [\n 'a', # x\n \"b\",\n]\nm = '''\nline'''\n[[arr]]\nz = 1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	flat := map[string]string{}
+	tomlFlat(doc, "", flat)
+	for k, want := range map[string]string{"a.b": "x\ty", `t."q.k".n`: "3", `t."q.k".l`: `["a","b"]`, `t."q.k".m`: "line"} {
+		if flat[k] != want {
+			t.Errorf("%s = %q, want %q (%v)", k, flat[k], want, flat)
+		}
+	}
+	if _, err := parseTOML([]byte("a = \"unclosed\n")); err == nil {
+		t.Error("unclosed string accepted")
+	}
+}

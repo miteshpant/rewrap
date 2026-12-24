@@ -92,6 +92,26 @@ type Agent struct {
 	// Violations are the ways it breaks the policy.
 	Violations []Violation `json:"violations,omitempty"`
 	Notes      []string    `json:"notes,omitempty"`
+
+	// claudeDir and codexHome are where a running agent was told to keep
+	// its settings (CLAUDE_CONFIG_DIR, CODEX_HOME), when not in the home.
+	claudeDir, codexHome string
+}
+
+// claudeDir is the folder Claude Code keeps its settings in.
+func claudeDir(a *Agent) string {
+	if a.claudeDir != "" {
+		return a.claudeDir
+	}
+	return filepath.Join(a.Home, ".claude")
+}
+
+// codexHome is the folder Codex keeps its settings in.
+func codexHome(a *Agent) string {
+	if a.codexHome != "" {
+		return a.codexHome
+	}
+	return filepath.Join(a.Home, ".codex")
 }
 
 // Report is what one scan found on one machine.
@@ -639,11 +659,67 @@ var (
 	tomlKey   = regexp.MustCompile(`^([A-Za-z0-9_-]+)\s*=\s*(.*)$`)
 )
 
-// codexTOML reads [mcp_servers.NAME] tables from Codex's config.toml: the
-// command, the url and the names in env (inline, or an [mcp_servers.NAME.env]
-// table). It reads only these keys, as plain strings, not the whole
-// language.
+// codexTOML reads the MCP servers of Codex's config.toml, in every form
+// TOML allows: [mcp_servers.NAME] tables (bare, "quoted" or 'literal'
+// names), an [mcp_servers] table of inline tables, and dotted keys
+// (mcp_servers.NAME.command = ...). For each it reads the command, its
+// arguments, the url, the headers and the env. When the file is not valid
+// TOML, the servers a line-by-line reading finds are listed too.
 func codexTOML(b []byte, source string) ([]MCPServer, error) {
+	doc, err := parseTOML(b)
+	var out []MCPServer
+	seen := map[string]bool{}
+	servers, _ := doc["mcp_servers"].(map[string]any)
+	names := make([]string, 0, len(servers))
+	for name := range servers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		t, ok := servers[name].(map[string]any)
+		if !ok {
+			continue
+		}
+		r := rawServer{Command: tomlStr(t, "command"), URL: tomlStr(t, "url"), Type: tomlStr(t, "type"),
+			Env: tomlStrings(t["env"]), Headers: tomlStrings(t["http_headers"])}
+		for k, v := range tomlStrings(t["headers"]) {
+			r.Headers[k] = v
+		}
+		if list, ok := t["args"].([]any); ok {
+			for _, a := range list {
+				s, _ := a.(string)
+				r.Args = append(r.Args, jsonString(s))
+			}
+		}
+		seen[name] = true
+		out = append(out, server(name, source, "", r))
+	}
+	if err != nil {
+		old, _ := codexTOMLLines(b, source)
+		for _, s := range old {
+			if !seen[s.Name] {
+				out = append(out, s)
+			}
+		}
+	}
+	return out, err
+}
+
+// tomlStrings returns a table's string values as JSON strings.
+func tomlStrings(v any) map[string]json.RawMessage {
+	out := map[string]json.RawMessage{}
+	t, _ := v.(map[string]any)
+	for k, x := range t {
+		if s, ok := x.(string); ok {
+			out[k] = jsonString(s)
+		}
+	}
+	return out
+}
+
+// codexTOMLLines is the line-by-line reading of [mcp_servers.NAME] tables,
+// for a file that is not valid TOML.
+func codexTOMLLines(b []byte, source string) ([]MCPServer, error) {
 	servers := map[string]*rawServer{}
 	var order []string
 	var cur *rawServer

@@ -4,8 +4,8 @@ package agentwatch
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 )
@@ -99,13 +99,45 @@ func capabilities(a *Agent, goos string) Capabilities {
 			return finish(c, a, false)
 		}
 	case "codex":
-		t := tomlKeys(readFile(filepath.Join(h, ".codex", "config.toml")))
-		approval, sandbox := t["approval_policy"], t["sandbox_mode"]
+		cfg := filepath.Join(codexHome(a), "config.toml")
+		b, rerr := readRegular(cfg, maxConfig)
+		doc, err := parseTOML(b)
+		if rerr == nil && err != nil {
+			a.Notes = append(a.Notes, fmt.Sprintf("%s: %v (its approval and sandbox settings may not all be read)", cfg, err))
+		}
+		// A profile chosen in the file (profile = "name") overrides the top
+		// level; a profile can also be chosen when Codex starts.
+		active := tomlStr(doc, "profile")
+		profiles, _ := doc["profiles"].(map[string]any)
+		prof, _ := profiles[active].(map[string]any)
+		setting := func(t map[string]any, k string) string {
+			if t == nil {
+				return ""
+			}
+			if v := tomlStr(t, k); v != "" {
+				return v
+			}
+			sw, _ := t["sandbox_workspace_write"].(map[string]any)
+			if rest, ok := strings.CutPrefix(k, "sandbox_workspace_write."); ok && sw != nil {
+				return tomlStr(sw, rest)
+			}
+			return ""
+		}
+		get := func(k string) string {
+			if v := setting(prof, k); v != "" {
+				return v
+			}
+			return setting(doc, k)
+		}
+		approval, sandbox := get("approval_policy"), get("sandbox_mode")
 		if approval == "" {
 			approval = "on-request"
 		}
 		if sandbox == "" {
 			sandbox = "workspace-write"
+		}
+		if prof != nil {
+			why("profile " + active + " is in use")
 		}
 		why("approval_policy " + approval + ", sandbox_mode " + sandbox)
 		switch approval {
@@ -124,12 +156,47 @@ func capabilities(a *Agent, goos string) Capabilities {
 			c.Sandbox, c.Network = "read-only", "restricted"
 		default:
 			c.Sandbox, c.Network = "workspace-write", "restricted"
-			if t["sandbox_workspace_write.network_access"] == "true" {
+			if get("sandbox_workspace_write.network_access") == "true" {
 				c.Network = "allowed"
 				why("sandbox_workspace_write.network_access true")
 			}
 		}
-		c.ExtraDirs = append(c.ExtraDirs, tomlList(t["sandbox_workspace_write.writable_roots"])...)
+		roots := []any{}
+		for _, t := range []map[string]any{doc, prof} {
+			if sw, ok := t["sandbox_workspace_write"].(map[string]any); ok {
+				if l, ok := sw["writable_roots"].([]any); ok {
+					roots = append(roots, l...)
+				}
+			}
+		}
+		for _, r := range roots {
+			if s, ok := r.(string); ok {
+				c.ExtraDirs = append(c.ExtraDirs, s)
+			}
+		}
+		// Other profiles: one that acts without asking and without a
+		// sandbox is a start flag away (codex --profile NAME).
+		var names []string
+		for name := range profiles {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			p, _ := profiles[name].(map[string]any)
+			if name == active || p == nil {
+				continue
+			}
+			ap, sb := tomlStr(p, "approval_policy"), tomlStr(p, "sandbox_mode")
+			if ap == "" {
+				ap = approval
+			}
+			if sb == "" {
+				sb = sandbox
+			}
+			if (ap == "never" || ap == "on-failure") && sb == "danger-full-access" {
+				why("profile " + name + " acts without asking and without a sandbox when Codex is started with it (codex --profile " + name + ")")
+			}
+		}
 	case "gemini-cli":
 		c.Approval, c.Shell, c.Network, c.Sandbox = "ask", "ask", "allowed", "none"
 		why("Gemini CLI's defaults: asks before commands and edits, no sandbox")
@@ -327,53 +394,6 @@ func readJSON(p string, v any) bool {
 		return false
 	}
 	return json.Unmarshal(jsonc(b), v) == nil
-}
-
-var tomlLine = regexp.MustCompile(`^([A-Za-z0-9_.-]+)\s*=\s*(.*)$`)
-
-// tomlKeys reads top-level keys and keys of plain tables ("table.key")
-// from TOML, as strings, with quotes removed. Enough for Codex's settings.
-func tomlKeys(b []byte) map[string]string {
-	out := map[string]string{}
-	table := ""
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.HasPrefix(line, "[") {
-			table = strings.Trim(line, "[] ")
-			continue
-		}
-		m := tomlLine.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		k := m[1]
-		if table != "" {
-			k = table + "." + k
-		}
-		v := strings.TrimSpace(m[2])
-		if i := strings.Index(v, " #"); i >= 0 && !strings.HasPrefix(v, "[") {
-			v = strings.TrimSpace(v[:i])
-		}
-		if !strings.HasPrefix(v, "[") {
-			v = tomlString(v)
-		}
-		out[k] = v
-	}
-	return out
-}
-
-func tomlList(v string) []string {
-	v = strings.Trim(strings.TrimSpace(v), "[]")
-	var out []string
-	for _, p := range strings.Split(v, ",") {
-		if p = tomlString(strings.TrimSpace(p)); p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 func yamlTrue(b []byte, key string) bool {
