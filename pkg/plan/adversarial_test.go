@@ -172,7 +172,9 @@ func TestUnclassifiedSystemScoresAsUnowned(t *testing.T) {
 }
 
 func TestLatestScansKeepsNewestOnce(t *testing.T) {
-	at := func(loc string) scan.Finding { return scan.Finding{Location: loc, Risk: algo.RiskHigh, QuantumVulnerable: true} }
+	at := func(loc string) scan.Finding {
+		return scan.Finding{Location: loc, Risk: algo.RiskHigh, QuantumVulnerable: true}
+	}
 	t0 := now
 	old := &scan.Result{Source: "/srv", Host: "web01", Finished: t0, Findings: []scan.Finding{at("/srv/pay/a"), at("/srv/hr/b")}}
 	again := &scan.Result{Source: "/srv", Host: "web01", Finished: t0.Add(-time.Hour), Findings: []scan.Finding{at("/srv/pay/a"), at("/srv/old/c")}}

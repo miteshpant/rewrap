@@ -78,3 +78,25 @@ func TestReconcile(t *testing.T) {
 		t.Error(r.String(10))
 	}
 }
+
+// A machine the CMDB lists by host name, FQDN and IP address is one asset,
+// found when discovery finds it by any of them (a short name matching its
+// fully qualified one).
+func TestReconcileCountsAssetsNotNames(t *testing.T) {
+	cmdb := []byte("Application,Host name,FQDN,IP address\nPay,db01,db01.corp.example.com,10.0.0.5\nPay,db02,db02.corp.example.com,10.0.0.6\nHR,hr01,,10.0.0.7\nHR,hr01,,\n")
+	l := &sources.List{Version: 1, Sources: []sources.Source{
+		{Type: "tls", Location: "tls://10.0.0.5:443", FoundBy: "range"},
+		{Type: "tls", Location: "tls://hr01.corp.example.com:443", FoundBy: "traffic"},
+		{Type: "tls", Location: "tls://db0.corp.example.com:443", FoundBy: "traffic"},
+	}}
+	r, err := Reconcile(cmdb, "cmdb.csv", l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.CMDBAssets != 3 || r.Seen != 2 || len(r.NotFound) != 1 || !strings.HasPrefix(r.NotFound[0], "host:db02") {
+		t.Fatalf("%+v", r)
+	}
+	if strings.Join(r.NotInCMDB, ",") != "host:db0.corp.example.com" {
+		t.Fatalf("not in CMDB: %v", r.NotInCMDB)
+	}
+}

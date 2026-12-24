@@ -42,6 +42,10 @@ type Imported struct {
 	Retired  int               `json:"retired"` // rows of retired or decommissioned assets, left out
 	Warnings []string          `json:"warnings,omitempty"`
 	Columns  map[string]string `json:"columns"` // role → column used
+	// RowAssets lists, for each imported row, the patterns of the one
+	// asset it describes (a host's name, FQDN and IP address together), so
+	// assets can be counted as machines, not as identifiers.
+	RowAssets [][]string `json:"-"`
 }
 
 // Column roles and the names exports commonly use for them (lower case,
@@ -209,6 +213,7 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 			res.Skipped++
 			continue
 		}
+		res.RowAssets = append(res.RowAssets, pats)
 		// Rows of one application share its name (as letters and digits
 		// of any script, ignoring case and punctuation); distinct names
 		// never share a system, even when their ids would be the same
