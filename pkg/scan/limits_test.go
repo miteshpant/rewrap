@@ -245,3 +245,30 @@ func TestTarStreamed(t *testing.T) {
 		t.Fatalf("tar: %+v", res.Findings)
 	}
 }
+
+// SCF-7: source code, server configuration and dependency files are
+// analysed in full, not in their first 256 KiB.
+func TestSourceAnalysedInFull(t *testing.T) {
+	filler := strings.Repeat("function f(a){ return a + 1; }\n", HeadSize/31+100)
+	conf := strings.Repeat("# comment line for padding\n", HeadSize/27+100)
+	res := runTree(t, map[string][]byte{
+		"bundle.js":  []byte(filler + "const k = crypto.generateKeyPairSync('rsa', { modulusLength: 1024 });\n"),
+		"nginx.conf": []byte(conf + "server { ssl_ecdh_curve X25519:prime256v1; }\n"),
+	})
+	if len(res.Findings) != 2 {
+		t.Fatalf("want 2 findings past the head, got %+v", res.Findings)
+	}
+	for _, f := range res.Findings {
+		if f.Line < 8000 {
+			t.Errorf("%s: line %d", f.Location, f.Line)
+		}
+	}
+	// Past MaxSourceSize: said so, not silently clean.
+	old := MaxSourceSize
+	MaxSourceSize = HeadSize * 2
+	defer func() { MaxSourceSize = old }()
+	res = runTree(t, map[string][]byte{"big.py": []byte(strings.Repeat("x = 1\n", HeadSize/2))})
+	if res.Assessment != AssessmentPartial || len(res.Skipped) != 1 || !strings.Contains(res.Skipped[0], "first 256 KiB only") {
+		t.Fatalf("source past the limit: %s %q", res.Assessment, res.Skipped)
+	}
+}

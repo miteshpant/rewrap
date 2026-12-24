@@ -97,6 +97,9 @@ Every object's first 256 KiB identify its format. Beyond that, a scan also:
 - reads text files in full (up to 256 MiB) for private keys further in, keys
   embedded in JSON with escaped newlines (cloud service-account files), and
   base64-encoded keys (Kubernetes Secrets, environment files);
+- analyses source code, server configurations and dependency files in
+  full, up to 16 MiB (larger ones in their first 256 KiB, and listed as read
+  in part);
 - searches binary files (databases, executables) up to 64 MiB for PEM
   private keys; larger binary files are searched in their first 256 KiB.
 

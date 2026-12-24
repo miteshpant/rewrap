@@ -236,6 +236,36 @@ func Detect(name string, data []byte, o Options) *Finding {
 	return nil
 }
 
+// MaxSourceSize is the size up to which source code, server configuration
+// and dependency files are analysed in full; larger ones in their first
+// 256 KiB (and listed as read in part).
+var MaxSourceSize int64 = 16 << 20
+
+// wholeDetectors read a file's text in full, not its head: what they look
+// for can be anywhere in it.
+var wholeDetectors = []detector{detectServerConfig, detectManifest, detectCode}
+
+// DetectWhole runs the detectors that read a whole text file (source code,
+// server configuration, dependency manifests) on all of data, for a file
+// larger than HeadSize.
+func DetectWhole(name string, data []byte, o Options) *Finding {
+	for _, d := range wholeDetectors {
+		if f := safe(d, name, data, o); f != nil {
+			applyFormatPolicy(f, o)
+			if IsTestPath(name) {
+				f.label("test_code", "yes")
+			}
+			return f.finalize(o)
+		}
+	}
+	return nil
+}
+
+// wholeFormat reports the formats DetectWhole finds.
+func wholeFormat(f *Finding) bool {
+	return f == nil || f.Format == FormatCode || f.Format == FormatTLSConfig || f.Format == FormatSSHConfig || f.Format == FormatManifest
+}
+
 func decodeBase64(data []byte) []byte {
 	s := strings.TrimSpace(string(data))
 	if len(s) < 24 || strings.ContainsAny(s, " \t-.{}") {

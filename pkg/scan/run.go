@@ -193,9 +193,16 @@ func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 				f := Detect(obj.Key, head, o.Options)
 				var extra []Finding
 				var skipped []string
+				if f2, note := whole(ctx, st, obj, head, f, o.Options); note != "" {
+					skipped = append(skipped, note)
+				} else if f2 != nil {
+					f = f2
+				}
 				if !o.Shallow && wantDeep(obj, head) {
 					var opened bool
-					extra, skipped, opened = deep(ctx, st, obj, head, f, o.Options)
+					var more []string
+					extra, more, opened = deep(ctx, st, obj, head, f, o.Options)
+					skipped = append(skipped, more...)
 					if opened && f != nil && sameAsMember(*f, extra) {
 						// The head of a ZIP or tar shows a stored member's
 						// content: the member's own finding reports it.
@@ -277,6 +284,32 @@ func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 // other content).
 func needsDeep(head []byte) bool {
 	return bytes.Contains(head, []byte("LS0tLS1CRUdJTi")) || bytes.Contains(head, []byte(`-----BEGIN`)) && !bytes.HasPrefix(bytes.TrimSpace(head), []byte("-----BEGIN"))
+}
+
+// whole analyses a text file larger than its head as source code, server
+// configuration or a dependency manifest, in full: a call or a setting
+// past the first 256 KiB counts. It returns the finding, or a note when the
+// file is too large to analyse in full.
+func whole(ctx context.Context, st store.Store, obj store.Object, head []byte, primary *Finding, o Options) (*Finding, string) {
+	if int64(len(head)) >= obj.Size || !isText(head) || !wholeFormat(primary) {
+		return nil, ""
+	}
+	if obj.Size > MaxSourceSize {
+		if primary != nil || isCodeName(obj.Key) || configName(obj.Key) {
+			return nil, fmt.Sprintf(": analysed as source or configuration in its first 256 KiB only (larger than %s)", humanSize(MaxSourceSize))
+		}
+		return nil, ""
+	}
+	rc, err := st.Open(ctx, obj.Key)
+	if err != nil {
+		return nil, ""
+	}
+	defer rc.Close()
+	data, _ := readCapped(rc, MaxSourceSize, obj.Size)
+	if f := DetectWhole(obj.Key, data, o); f != nil {
+		return f, ""
+	}
+	return primary, ""
 }
 
 // wantDeep reports whether an object needs more than its head: archives,

@@ -143,6 +143,24 @@ var codeLang = map[string]string{
 	".php": "php", ".rb": "ruby", ".swift": "swift",
 }
 
+// isCodeName reports a file name the source code detector reads.
+func isCodeName(name string) bool {
+	_, ok := codeLang[strings.ToLower(filepath.Ext(name))]
+	return ok
+}
+
+// configName reports a file name that is likely a server configuration or
+// a dependency manifest.
+func configName(name string) bool {
+	base := strings.ToLower(filepath.Base(name))
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".conf", ".cnf", ".cfg", ".yaml", ".yml", ".toml", ".xml", ".gradle", ".kts", ".json", ".mod":
+		return true
+	}
+	return strings.HasPrefix(base, "sshd_config") || strings.HasPrefix(base, "caddyfile") || strings.HasPrefix(base, "requirements") ||
+		strings.HasPrefix(base, "constraints") || base == "pipfile" || base == ".nvmrc" || base == ".node-version"
+}
+
 func detectCode(name string, data []byte, o Options) *Finding {
 	if o.NoCode {
 		return nil
