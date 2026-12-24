@@ -61,6 +61,7 @@ const (
 	FormatAgeIdentity  = "age identity"
 	FormatPuTTY        = "PuTTY private key"
 	Format7z           = "Encrypted 7z"
+	FormatDHParams     = "Diffie-Hellman parameters"
 )
 
 const adviceReanchor = "Classical signature: countersign it with a hybrid post-quantum signature (`rewrap sign --anchor <this file> <document>`) so evidence survives once RSA/ECDSA can be forged."
@@ -661,6 +662,11 @@ func detectPEM(name string, data []byte, o Options) *Finding {
 				setFormat(FormatPublicKey)
 				f.add(n)
 			}
+		case "DH PARAMETERS", "X9.42 DH PARAMETERS":
+			// Parameters for a server's DHE key exchange (ssl_dhparam).
+			setFormat(FormatDHParams)
+			f.add(dhName(b.Bytes))
+			f.note("Diffie-Hellman parameters for DHE key exchange")
 		case "PKCS7", "CMS":
 			if c := detectCMS(name, b.Bytes, o); c != nil {
 				return c
@@ -769,6 +775,23 @@ var ecCurves = map[string]string{
 	"1.3.36.3.3.2.8.1.1.13": "brainpoolP512r1",
 }
 
+// dhOIDs are finite-field Diffie-Hellman keys: PKCS #3 dhKeyAgreement and
+// X9.42 dhpublicnumber.
+var dhOIDs = map[string]bool{"1.2.840.113549.1.3.1": true, "1.2.840.10046.2.1": true}
+
+// dhName names Diffie-Hellman domain parameters (a SEQUENCE starting with
+// the prime p) by the prime's size: DH-2048.
+func dhName(params []byte) string {
+	var p struct {
+		P    *big.Int
+		Rest []asn1.RawValue `asn1:"optional"`
+	}
+	if _, err := asn1.Unmarshal(params, &p); err != nil || p.P == nil || p.P.Sign() <= 0 {
+		return "DH"
+	}
+	return fmt.Sprintf("DH-%d", p.P.BitLen())
+}
+
 // certSPKI returns the SubjectPublicKeyInfo of a DER certificate without
 // otherwise parsing it, or nil.
 func certSPKI(der []byte) []byte {
@@ -808,6 +831,9 @@ func spkiAlgo(der []byte) string {
 			}
 		}
 		return "ECDSA"
+	}
+	if dhOIDs[oid] {
+		return dhName(spki.Algorithm.Parameters.FullBytes)
 	}
 	if oid == "1.2.840.113549.1.1.10" { // RSASSA-PSS: an RSA key, sized from its modulus
 		if k, err := x509.ParsePKCS1PublicKey(spki.Key.Bytes); err == nil {
@@ -934,6 +960,8 @@ func pkcs8Algo(der []byte) (algo.Info, bool) {
 		return algo.Classify("RSA"), true
 	case "1.2.840.10040.4.1", "1.3.101.111", "1.3.101.113":
 		return algo.Classify(spkiOIDs[oid]), true
+	case "1.2.840.113549.1.3.1", "1.2.840.10046.2.1":
+		return algo.Classify(dhName(pki.Algorithm.Parameters.FullBytes)), true
 	}
 	return algo.Info{}, false
 }

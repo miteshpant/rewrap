@@ -96,6 +96,7 @@ var pathByFormat = map[string]Path{
 	"Kubernetes Ingress without TLS": Config,
 	scan.FormatTLSConfig:             Config,
 	scan.FormatSSHConfig:             Config,
+	scan.FormatDHParams:              Config,
 
 	// Libraries and runtimes.
 	"Cryptographic library": Library,

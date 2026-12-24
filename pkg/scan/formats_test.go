@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
@@ -165,6 +166,53 @@ func TestJWK(t *testing.T) {
 	for _, not := range []string{`{"kty":"oct","k":"abc"}`, `{"kty": 1}`, `{"name":"kty"}`} {
 		if f := Detect("x.json", []byte(not), Options{}); f != nil {
 			t.Errorf("%s: %+v", not, f)
+		}
+	}
+}
+
+// SCF-10: finite-field Diffie-Hellman keys and parameters are named by the
+// prime's size and are quantum-vulnerable; 1024-bit is breakable today.
+func TestDiffieHellman(t *testing.T) {
+	// 1024-bit and 2048-bit primes (RFC 2409 group 2, RFC 3526 group 14).
+	p1024, _ := new(big.Int).SetString("FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7EDEE386BFB5A899FA5AE9F24117C4B1FE649286651ECE65381FFFFFFFFFFFFFFFF", 16)
+	p2048, _ := new(big.Int).SetString("FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7EDEE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3DC2007CB8A163BF0598DA48361C55D39A69163FA8FD24CF5F83655D23DCA3AD961C62F356208552BB9ED529077096966D670C354E4ABC9804F1746C08CA18217C32905E462E36CE3BE39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9DE2BCBF6955817183995497CEA956AE515D2261898FA051015728E5A8AACAA68FFFFFFFFFFFFFFFF", 16)
+	params := func(p *big.Int) []byte {
+		b, _ := asn1.Marshal(struct{ P, G *big.Int }{p, big.NewInt(2)})
+		return b
+	}
+	oid := asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 3, 1}
+	priv := func(p *big.Int) []byte {
+		key, _ := asn1.Marshal(big.NewInt(12345))
+		b, _ := asn1.Marshal(struct {
+			V   int
+			Alg pkix.AlgorithmIdentifier
+			Key []byte
+		}{0, pkix.AlgorithmIdentifier{Algorithm: oid, Parameters: asn1.RawValue{FullBytes: params(p)}}, key})
+		return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: b})
+	}
+	pub := func(p *big.Int) []byte {
+		key, _ := asn1.Marshal(big.NewInt(12345))
+		b, _ := asn1.Marshal(struct {
+			Alg pkix.AlgorithmIdentifier
+			Key asn1.BitString
+		}{pkix.AlgorithmIdentifier{Algorithm: oid, Parameters: asn1.RawValue{FullBytes: params(p)}}, asn1.BitString{Bytes: key, BitLength: 8 * len(key)}})
+		return pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: b})
+	}
+	for _, c := range []struct {
+		name   string
+		data   []byte
+		format string
+		algo   string
+		risk   algo.Risk
+	}{
+		{"dh.pem", priv(p1024), FormatPrivateKey, "DH-1024", algo.RiskCritical},
+		{"dh2048.pem", priv(p2048), FormatPrivateKey, "DH-2048", algo.RiskHigh},
+		{"dhpub.pem", pub(p2048), FormatPublicKey, "DH-2048", algo.RiskHigh},
+		{"dhparam.pem", pem.EncodeToMemory(&pem.Block{Type: "DH PARAMETERS", Bytes: params(p1024)}), FormatDHParams, "DH-1024", algo.RiskCritical},
+	} {
+		f := Detect(c.name, c.data, Options{SecrecyYears: 0})
+		if f == nil || f.Format != c.format || !hasAlgo(f, c.algo) || !f.QuantumVulnerable || f.Risk < c.risk {
+			t.Errorf("%s: %+v", c.name, f)
 		}
 	}
 }

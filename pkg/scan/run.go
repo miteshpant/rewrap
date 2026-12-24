@@ -138,6 +138,25 @@ func (r *Result) Gaps() string {
 	return strings.Join(parts, ", ")
 }
 
+// NonNil makes the lists JSON writes as arrays empty rather than nil, so
+// a result with no findings says [] (not null), and so does a finding with
+// no algorithm.
+func (r *Result) NonNil() {
+	if r.Findings == nil {
+		r.Findings = []Finding{}
+	}
+	for i := range r.Findings {
+		if r.Findings[i].Algorithms == nil {
+			r.Findings[i].Algorithms = []algo.Info{}
+		}
+	}
+	for _, m := range []*map[string]int{&r.Summary.ByRisk, &r.Summary.ByFormat, &r.Summary.ByMigrate} {
+		if *m == nil {
+			*m = map[string]int{}
+		}
+	}
+}
+
 // Finish sorts findings and computes the score.
 func (r *Result) Finish() {
 	sort.SliceStable(r.Findings, func(i, j int) bool {
@@ -150,6 +169,7 @@ func (r *Result) Finish() {
 	if len(r.Summary.ByStorageSSE) == 0 {
 		r.Summary.ByStorageSSE = nil
 	}
+	r.NonNil()
 	r.Assessment = Assess(r.Summary, r.Truncated)
 	r.Score = Score(r.Summary)
 	if r.Assessment == AssessmentNone {

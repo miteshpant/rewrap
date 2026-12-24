@@ -57,6 +57,7 @@ func FormatForPath(p string) string {
 
 // JSON writes the result as indented JSON.
 func JSON(w io.Writer, r *scan.Result) error {
+	r.NonNil()
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(r)

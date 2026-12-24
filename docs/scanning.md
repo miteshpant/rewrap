@@ -25,7 +25,9 @@ and public keys, OpenSSH keys; UTF-8 or UTF-16), OpenSSH public keys,
 detached `multipart/signed` signatures), `openssl enc`, ZIP, 7z with AES,
 Java keystores, DER certificates, public and private keys (post-quantum
 ones included), PKCS#12, JWE, and JSON Web Keys and key sets (JWK, JWKS:
-a private key is reported as an unencrypted private key). Detection is by content, so misnamed files
+a private key is reported as an unencrypted private key). Finite-field Diffie-Hellman keys and `DH PARAMETERS`
+files are named by their prime's size (`DH-2048`); below 2048 bits they are
+critical, as they can be broken today. Detection is by content, so misnamed files
 are found too. Directories named `.git`, `node_modules`, `vendor`, `.venv`,
 `__pycache__`, `.hg` and `.svn` are skipped; the summary says how many
 were skipped, the JSON report lists them (`excluded_dirs`), and
