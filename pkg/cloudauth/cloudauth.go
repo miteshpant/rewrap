@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -49,9 +50,50 @@ func GCPDefaultToken(ctx context.Context) (string, error) {
 }
 
 var (
-	tokenMu    sync.Mutex
+	tokenMu    sync.Mutex // guards tokenCache and urlLocks
 	tokenCache = map[string]cachedToken{}
+	urlLocks   = map[string]*sync.Mutex{}
 )
+
+// metadataTimeout bounds one token request: a metadata endpoint that does
+// not answer (off-cloud, or blocked) must not hang a scan.
+var metadataTimeout = 15 * time.Second
+
+// metadataClient talks to the link-local metadata endpoints directly: never
+// through an HTTP proxy (the proxy would see the token), and without
+// following redirects.
+var metadataClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy:                 nil,
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		ResponseHeaderTimeout: 15 * time.Second,
+		MaxIdleConns:          2,
+		IdleConnTimeout:       30 * time.Second,
+	},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// urlLock serializes fetches of one URL (so concurrent callers share one
+// token) without making other URLs wait.
+func urlLock(url string) *sync.Mutex {
+	tokenMu.Lock()
+	defer tokenMu.Unlock()
+	l := urlLocks[url]
+	if l == nil {
+		l = &sync.Mutex{}
+		urlLocks[url] = l
+	}
+	return l
+}
+
+func cached(url string) (string, bool) {
+	tokenMu.Lock()
+	defer tokenMu.Unlock()
+	if c, ok := tokenCache[url]; ok && time.Now().Before(c.expires) {
+		return c.token, true
+	}
+	return "", false
+}
 
 type cachedToken struct {
 	token   string
@@ -62,16 +104,25 @@ type cachedToken struct {
 // caches it until five minutes before it expires. The endpoints rate-limit:
 // fetching a token for every KMS call throttles large migrations.
 func MetadataToken(ctx context.Context, url string, headers map[string]string) (string, error) {
-	tokenMu.Lock()
-	defer tokenMu.Unlock()
-	if c, ok := tokenCache[url]; ok && time.Now().Before(c.expires) {
-		return c.token, nil
+	if t, ok := cached(url); ok {
+		return t, nil
 	}
-	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
+	l := urlLock(url)
+	l.Lock()
+	defer l.Unlock()
+	if t, ok := cached(url); ok { // fetched while this caller waited
+		return t, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, metadataTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return "", err
+	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := metadataClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("no access token: set the token environment variable or run on the cloud with an identity (%w)", err)
 	}
@@ -92,7 +143,9 @@ func MetadataToken(ctx context.Context, url string, headers map[string]string) (
 	if ttl < 30*time.Second {
 		ttl = time.Duration(secs) * time.Second / 2
 	}
+	tokenMu.Lock()
 	tokenCache[url] = cachedToken{v.AccessToken, time.Now().Add(ttl)}
+	tokenMu.Unlock()
 	return v.AccessToken, nil
 }
 
