@@ -445,16 +445,25 @@ func zipCrypto(g *gen, name string, data []byte, password string) []byte {
 
 // zipAES writes a one-entry ZIP in the WinZip AE-2 format (AES-256).
 func zipAES(g *gen, name string, data []byte, password string) []byte {
-	salt := make([]byte, 16)
+	return zipAESBits(g, name, data, password, 256)
+}
+
+// zipAESBits writes WinZip AE-2 with a 128- or 256-bit AES key.
+func zipAESBits(g *gen, name string, data []byte, password string, bits int) []byte {
+	kl, strength := 32, byte(3)
+	if bits == 128 {
+		kl, strength = 16, 1
+	}
+	salt := make([]byte, kl/2)
 	rand.Read(salt)
 	// WinZip AE-2 fixes PBKDF2-HMAC-SHA1 with 1000 iterations; this writes
 	// that format, it does not protect anything.
-	km, err := pbkdf2.Key(sha1.New, password, salt, 1000, 66) //rewrap:ignore go-weak-kdf the WinZip AES format requires it
+	km, err := pbkdf2.Key(sha1.New, password, salt, 1000, 2*kl+2) //rewrap:ignore go-weak-kdf the WinZip AES format requires it
 	g.check(err)
 	if err != nil {
 		return nil
 	}
-	block, _ := aes.NewCipher(km[:32])
+	block, _ := aes.NewCipher(km[:kl])
 	enc := make([]byte, len(data))
 	var ctr [16]byte
 	for i := 0; i < len(data); i += 16 {
@@ -465,10 +474,10 @@ func zipAES(g *gen, name string, data []byte, password string) []byte {
 			enc[i+j] = data[i+j] ^ ks[j]
 		}
 	}
-	mac := hmac.New(sha1.New, km[32:64])
+	mac := hmac.New(sha1.New, km[kl:2*kl])
 	mac.Write(enc)
-	body := append(append(append(salt, km[64:66]...), enc...), mac.Sum(nil)[:10]...)
-	extra := []byte{0x01, 0x99, 7, 0, 2, 0, 'A', 'E', 3, 0, 0} // AE-2, AES-256, stored
+	body := append(append(append(salt, km[2*kl:2*kl+2]...), enc...), mac.Sum(nil)[:10]...)
+	extra := []byte{0x01, 0x99, 7, 0, 2, 0, 'A', 'E', strength, 0, 0} // AE-2, AES-128 or 256, stored
 	return rawZip(g, &zip.FileHeader{Name: name, Method: 99, Flags: 1, Extra: extra,
 		CompressedSize64: uint64(len(body)), UncompressedSize64: uint64(len(data))}, body)
 }
