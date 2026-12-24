@@ -92,7 +92,7 @@ func Rules(path string, data []byte) (*Edit, error) {
 				reps = append(reps, replacement{s.Start, s.End, "-" + strings.Join(keep, ",")})
 			}
 			notes = append(notes, fmt.Sprintf("line %d: KexAlgorithms no longer removes the post-quantum methods", s.Line))
-		case s.Removes || s.PostQuantum:
+		case s.Removes || s.PostQuantum, len(s.Groups) == 1 && strings.EqualFold(s.Groups[0], "auto"):
 			continue
 		case s.ItemAt >= 0: // a YAML list: a new first item
 			reps = append(reps, replacement{s.ItemAt, s.ItemAt, s.ItemIndent + "- " + pq + "\n"})

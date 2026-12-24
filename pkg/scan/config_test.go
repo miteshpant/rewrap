@@ -37,6 +37,7 @@ func TestServerConfigAndManifests(t *testing.T) {
 		// Must not be reported.
 		{"nginx.conf", "ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;\n", "", 0, ""},
 		{"nginx.conf", "server { listen 443 ssl; }\n", "", 0, ""},                    // no list: the library's default
+		{"nginx.conf", "ssl_ecdh_curve auto;\n", "", 0, ""},                          // "auto" is the default too
 		{"nginx.conf", "# ssl_ecdh_curve X25519:prime256v1;\n", "", 0, ""},           // commented out
 		{"README.md", "Set:\n\nssl_ecdh_curve X25519:prime256v1;\n", "", 0, ""},      // documentation
 		{"sshd_config", "KexAlgorithms +diffie-hellman-group14-sha256\n", "", 0, ""}, // added to the defaults

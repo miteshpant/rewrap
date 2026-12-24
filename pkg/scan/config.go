@@ -222,6 +222,9 @@ func detectServerConfig(name string, data []byte, _ Options) *Finding {
 	src := string(data)
 	var bad []directive
 	for _, d := range configDirectives(name, src) {
+		if len(d.groups) == 1 && strings.EqualFold(d.groups[0], "auto") {
+			continue // nginx "auto": the library's default list, like none
+		}
 		var pq []string
 		for _, g := range d.groups {
 			if pqGroups[strings.ToLower(g)] {
