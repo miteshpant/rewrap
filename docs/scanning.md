@@ -51,10 +51,10 @@ already includes X25519MLKEM768, so no list is not a finding. OpenSSH
 `KexAlgorithms +…` and `^…` keep the defaults, which include the
 post-quantum methods. Examples in documentation (`.md`, `.txt`, `.html`)
 are not configurations and are not reported, nor is source code that
-writes a configuration (a Python string holding `KexAlgorithms`). The minimum versions come
-from the capability matrix (`rewrap libs --matrix`); Node.js and Python
-dependencies are not checked yet, as the matrix has no verified version for
-them.
+writes a configuration (a Python string holding `KexAlgorithms`). The
+minimum versions (Go 1.24, Bouncy Castle 1.79, Python `cryptography`
+47.0.0, Node.js 22.20.0 on the 22 line and 24.5.0) come from the capability
+matrix (`rewrap libs --matrix`).
 
 ### Hybrid key exchange in code
 
