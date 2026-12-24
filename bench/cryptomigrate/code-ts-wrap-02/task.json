@@ -1,0 +1,30 @@
+{
+  "id": "code-ts-wrap-02",
+  "type": "code",
+  "platform": "node",
+  "title": "TypeScript: secrets sealed with RSA-3072 OAEP (module sealer)",
+  "finding": {
+    "path": "sealer.ts",
+    "line": 6,
+    "format": "Source code",
+    "detail": "line 6: crypto.generateKeyPairSync(…) → RSA-3072; line 16: crypto.privateDecrypt(…) → RSA; line 22: crypto.publicEncrypt(…) → RSA"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "node_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

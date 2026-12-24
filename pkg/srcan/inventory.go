@@ -492,6 +492,10 @@ func (f *File) javaHits() []Hit {
 			out = append(out, hit(c, "DSA"))
 		case "new X25519KeyPairGenerator", "new X25519Agreement":
 			out = append(out, hit(c, "X25519"))
+		case "new MLKEMKeyPairGenerator", "new MLKEMGenerator", "new MLKEMExtractor": // Bouncy Castle 1.79
+			out = append(out, hit(c, bcParam(f, "ML-KEM", "ml_kem_", "768")))
+		case "new MLDSAKeyPairGenerator", "new MLDSASigner":
+			out = append(out, hit(c, bcParam(f, "ML-DSA", "ml_dsa_", "65")))
 		case "Cipher.getInstance":
 			if s, ok := f.Str(c.Arg(0, "")); ok {
 				out = append(out, hit(c, JavaCipher(s)...))
@@ -546,8 +550,9 @@ func (f *File) javaHits() []Hit {
 		if i := strings.LastIndex(c.Name, "."); i >= 0 {
 			recv, name = c.Name[:i], c.Name[i+1:]
 		}
-		if vc, ok := f.Vars[recv]; ok && strings.HasSuffix(vc.Name, "KeyPairGenerator.getInstance") {
-			continue // reported at its getInstance, with the algorithm
+		if vc, ok := f.Vars[recv]; ok && (strings.HasSuffix(vc.Name, "KeyPairGenerator.getInstance") ||
+			strings.HasPrefix(vc.Name, "new ") && strings.HasSuffix(vc.Name, "KeyPairGenerator")) {
+			continue // reported where it was made, with the algorithm
 		}
 		if name == "generateKeyPair" || name == "genKeyPair" {
 			out = append(out, hit(c, GenericKeyPair))
@@ -772,3 +777,14 @@ const keyDecides = "\x00signature by key type"
 // pyPQ are cryptography's post-quantum key classes (47 and later).
 var pyPQ = map[string]string{"MLKEM768PrivateKey": "ML-KEM-768", "MLKEM1024PrivateKey": "ML-KEM-1024",
 	"MLDSA44PrivateKey": "ML-DSA-44", "MLDSA65PrivateKey": "ML-DSA-65", "MLDSA87PrivateKey": "ML-DSA-87"}
+
+// bcParam reads a Bouncy Castle parameter set (MLKEMParameters.ml_kem_1024)
+// from the file, defaulting to the common size.
+func bcParam(f *File, name, field, def string) string {
+	for _, t := range f.Toks {
+		if t.Kind == Ident && strings.HasPrefix(t.Text, field) {
+			return name + "-" + strings.TrimPrefix(t.Text, field)
+		}
+	}
+	return name + "-" + def
+}

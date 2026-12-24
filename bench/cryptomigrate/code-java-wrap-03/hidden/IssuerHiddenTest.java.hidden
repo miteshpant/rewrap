@@ -1,0 +1,23 @@
+import java.util.Arrays;
+
+public class IssuerHiddenTest {
+    public static void main(String[] args) throws Exception {
+        Issuer a = new Issuer(), b = new Issuer();
+        byte[] secret = new byte[32];
+        Arrays.fill(secret, (byte) 7);
+        byte[] s1 = Issuer.encryptToken(a.publicBytes(), secret);
+        check(Arrays.equals(a.decryptToken(s1), secret), "round trip");
+        check(!Arrays.equals(Issuer.encryptToken(a.publicBytes(), secret), s1), "randomized");
+        try { check(!Arrays.equals(b.decryptToken(s1), secret), "another key"); } catch (Exception e) { }
+        s1[s1.length - 1] ^= 1;
+        try { check(!Arrays.equals(a.decryptToken(s1), secret), "tamper"); } catch (Exception e) { }
+        boolean threw = false;
+        try { Issuer.encryptToken("bad".getBytes(), secret); } catch (Exception e) { threw = true; }
+        check(threw, "bad key");
+        System.out.println("ok");
+    }
+
+    static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
+    }
+}

@@ -230,7 +230,7 @@ REWRAP_MODEL=<name> REWRAP_MODEL_URL=http://localhost:11434/v1 \
   go run ./internal/cryptomigrate score -solver agent
 ```
 
-This runs the agent on the 140 tasks of
+This runs the agent on the 148 tasks of
 [CryptoMigrateBench](cryptomigratebench.md). Rules alone solve 90: every
-configuration and library task. The 50 code and signature tasks measure
+configuration and library task. The 58 code and signature tasks measure
 the model.

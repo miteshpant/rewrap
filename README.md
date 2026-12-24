@@ -453,10 +453,10 @@ failover test of two servers ([High availability and backups](docs/high-availabi
 
 There is also a [detection benchmark](docs/benchmark.md) across nine file and
 protocol categories, checked on every change, and
-[CryptoMigrateBench](docs/cryptomigratebench.md), 140 tasks that measure
+[CryptoMigrateBench](docs/cryptomigratebench.md), 148 tasks that measure
 whether a tool can *fix* a finding: Rewrap's rules solve all 50
-configuration and 40 library tasks; the 40 code and 10 signature tasks
-(Go, Python, Node.js) are for the migration agent. These numbers are updated at
+configuration and 40 library tasks; the 48 code and 10 signature tasks
+(Go, Python, Node.js, TypeScript, Java) are for the migration agent. These numbers are updated at
 each [roadmap](docs/roadmap.md) milestone.
 
 > **Status: early, unaudited.** Scanning is read-only and safe to run

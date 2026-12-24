@@ -202,3 +202,16 @@ func TestNodeSignNull(t *testing.T) {
 		t.Errorf("a digest name means RSA, ECDSA or DSA: %+v", f)
 	}
 }
+
+// Bouncy Castle's ML-KEM beside the JDK's X25519 is a hybrid in Java.
+func TestJavaBouncyCastleHybrid(t *testing.T) {
+	src := "import java.security.KeyPairGenerator;\nimport org.bouncycastle.pqc.crypto.mlkem.*;\nclass W {\n  void k() throws Exception {\n    KeyPairGenerator.getInstance(\"X25519\").generateKeyPair();\n    MLKEMKeyPairGenerator g = new MLKEMKeyPairGenerator();\n    g.init(new MLKEMKeyGenerationParameters(null, MLKEMParameters.ml_kem_1024));\n    g.generateKeyPair();\n  }\n}\n"
+	f := Detect("W.java", []byte(src), Options{})
+	if f == nil || f.QuantumVulnerable || !strings.Contains(f.Detail, "ML-KEM-1024") {
+		t.Fatalf("%+v", f)
+	}
+	alone := strings.Replace(strings.Replace(src, "    MLKEMKeyPairGenerator g = new MLKEMKeyPairGenerator();\n", "", 1), "    g.init(new MLKEMKeyGenerationParameters(null, MLKEMParameters.ml_kem_1024));\n    g.generateKeyPair();\n", "", 1)
+	if f := Detect("W.java", []byte(alone), Options{}); f == nil || !f.QuantumVulnerable {
+		t.Errorf("X25519 alone: %+v", f)
+	}
+}

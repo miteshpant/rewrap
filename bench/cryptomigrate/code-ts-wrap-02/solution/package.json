@@ -1,0 +1,6 @@
+{
+  "name": "sealer",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.7.0" }
+}

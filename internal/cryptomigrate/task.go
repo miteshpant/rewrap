@@ -363,7 +363,7 @@ func (t *Task) Verify(ctx context.Context, dir string) []Outcome {
 				return nil
 			})
 			add(c.Kind, err)
-		case "py_test", "node_test":
+		case "py_test", "node_test", "java_test":
 			add(c.Kind, langTest(ctx, c.Kind, t.dir, dir))
 		case "no_new_deps":
 			add(c.Kind, noNewDeps(dir))

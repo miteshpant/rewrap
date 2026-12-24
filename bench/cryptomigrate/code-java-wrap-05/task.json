@@ -1,0 +1,30 @@
+{
+  "id": "code-java-wrap-05",
+  "type": "code",
+  "platform": "java-bc",
+  "title": "Java: secrets sealed with RSA-3072 OAEP (class Custodian)",
+  "finding": {
+    "path": "Custodian.java",
+    "line": 14,
+    "format": "Source code",
+    "detail": "line 14: KeyPairGenerator.getInstance(…) → RSA-3072; line 24: Cipher.getInstance(…) → RSA; line 31: Cipher.getInstance(…) → RSA"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "java_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

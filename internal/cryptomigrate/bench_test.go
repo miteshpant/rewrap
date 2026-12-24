@@ -36,8 +36,8 @@ func TestRulesBaseline(t *testing.T) {
 	for _, x := range by {
 		tasks = append(tasks, x)
 	}
-	if len(tasks) != 140 {
-		t.Fatalf("%d tasks, want 140", len(tasks))
+	if len(tasks) != 148 {
+		t.Fatalf("%d tasks, want 148", len(tasks))
 	}
 	res, err := run(context.Background(), tasks, "rules", "")
 	if err != nil {

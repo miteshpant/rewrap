@@ -50,7 +50,7 @@ These are not defended, or only partly:
   read it. The pull request says so, and you plan the data migration.
 - **Model quality is unmeasured until you score it.** Run
   `go run ./internal/cryptomigrate score -solver agent` with your model.
-  The rules' score (90 of 140) says nothing about a model.
+  The rules' score (90 of 148) says nothing about a model.
 
 ## Reporting a problem
 

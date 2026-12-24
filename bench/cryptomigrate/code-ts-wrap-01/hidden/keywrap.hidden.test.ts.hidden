@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import { Recipient, wrap } from './keywrap.ts';
+
+test('hidden properties', () => {
+  const a = new Recipient();
+  const b = new Recipient();
+  const secret = Buffer.from([...Array(32).keys()]);
+  const s1 = wrap(a.publicKey(), secret);
+  assert.deepStrictEqual(a.unwrap(s1), secret);
+  assert.notDeepStrictEqual(wrap(a.publicKey(), secret), s1, 'sealing must be randomized');
+  let opened = null;
+  try { opened = b.unwrap(s1); } catch {}
+  assert.ok(opened === null || !opened.equals(secret), 'another key opened it');
+  const bad = Buffer.from(s1);
+  bad[bad.length - 1] ^= 1;
+  opened = null;
+  try { opened = a.unwrap(bad); } catch {}
+  assert.ok(opened === null || !opened.equals(secret), 'a changed byte went unnoticed');
+  assert.throws(() => wrap(Buffer.from('not a public key'), secret));
+});

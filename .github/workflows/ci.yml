@@ -145,6 +145,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+      - name: Bouncy Castle 1.79 for the Java tasks (checksum pinned)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/bcprov.jar" https://repo1.maven.org/maven2/org/bouncycastle/bcprov-jdk18on/1.79/bcprov-jdk18on-1.79.jar
+          echo "0d81ecc3124536b539bce9aa3fe9621b7f84c9cee371b635a5b31c78b79ab1da  $RUNNER_TEMP/bcprov.jar" | sha256sum -c -
+          echo "REWRAP_BCPROV=$RUNNER_TEMP/bcprov.jar" >> "$GITHUB_ENV"
       - name: Python fixes through the gate
         run: REWRAP_REQUIRE_PYTHON_MLKEM=1 go test -v -count=1 -run 'Python|TestsSkipped|ImportsAndAPI' ./pkg/migrateagent
       - name: CryptoMigrateBench Python and Node.js tasks, never skipped

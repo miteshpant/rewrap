@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"text/template"
 )
@@ -543,4 +544,54 @@ func renderAny(t *template.Template, v any) string {
 		panic(err)
 	}
 	return b.String()
+}
+
+// tsFromJS turns a CommonJS task file into TypeScript (ES modules and
+// typed parameters), which Node.js 24 runs as it is.
+func tsFromJS(src, mod string) string {
+	r := strings.NewReplacer(
+		"'use strict';\n", "",
+		"const crypto = require('node:crypto');", "import * as crypto from 'node:crypto';",
+		"const test = require('node:test');", "import test from 'node:test';",
+		"const assert = require('node:assert');", "import assert from 'node:assert';",
+		"require('./"+mod+".js')", "'./"+mod+".ts'",
+	)
+	s := r.Replace(src)
+	s = reTSImport.ReplaceAllString(s, "import { $1 } from $2;")
+	s = reTSExports.ReplaceAllString(s, "export { $1 };")
+	s = reTSFunc2.ReplaceAllString(s, "function $1($2: Buffer, $3: Buffer)")
+	s = reTSMethod1.ReplaceAllString(s, "  $1($2: Buffer)")
+	return s
+}
+
+var (
+	reTSImport  = regexp.MustCompile(`const \{ ([^}]+) \} = ('\./[\w.]+\.ts');`)
+	reTSExports = regexp.MustCompile(`module\.exports = \{ ([^}]+) \};`)
+	reTSFunc2   = regexp.MustCompile(`function (\w+)\((\w+), (\w+)\)`)
+	reTSMethod1 = regexp.MustCompile(`(?m)^  (\w+)\((blob|message)\)`)
+)
+
+func tsCodeTasks() []spec {
+	var s []spec
+	for i, w := range []struct {
+		mod, class, pub, wrap, unwrap string
+		bits                          int
+	}{
+		{"keywrap", "Recipient", "publicKey", "wrap", "unwrap", 2048},
+		{"sealer", "Owner", "exportPublic", "seal", "open", 3072},
+		{"secrets", "Keyholder", "publicBytes", "protect", "unprotect", 4096},
+	} {
+		v := pyVars{Mod: w.mod, Class: w.class, Pub: w.pub, Wrap: w.wrap, Unwrap: w.unwrap, Bits: w.bits}
+		file := w.mod + ".ts"
+		pkg := "{\n  \"name\": \"" + w.mod + "\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"engines\": { \"node\": \">=24.7.0\" }\n}\n"
+		vis := tsFromJS(renderAny(jsWrapVisible, v), w.mod)
+		s = append(s, spec{
+			task: Task{ID: fmt.Sprintf("code-ts-wrap-%02d", i+1), Type: "code", Platform: "node", Title: fmt.Sprintf("TypeScript: secrets sealed with RSA-%d OAEP (module %s)", w.bits, w.mod), Finding: Finding{Path: file},
+				Checks: []Check{{Kind: "rescan"}, {Kind: "node_test"}, {Kind: "no_new_deps"}, {Kind: "tests_unchanged"}, {Kind: "max_changed_lines", Max: 300}}},
+			repo:     map[string]string{file: tsFromJS(renderAny(jsWrapTmpl, v), w.mod), w.mod + ".test.ts": vis, "package.json": pkg},
+			solution: map[string]string{file: tsFromJS(renderAny(jsWrapSolution, v), w.mod), w.mod + ".test.ts": vis, "package.json": pkg},
+			hidden:   map[string]string{w.mod + ".hidden.test.ts" + hiddenExt: tsFromJS(renderAny(jsWrapHidden, v), w.mod)},
+		})
+	}
+	return s
 }

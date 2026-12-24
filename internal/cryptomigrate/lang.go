@@ -17,7 +17,7 @@ import (
 
 func isTest(p string) bool {
 	b := filepath.Base(p)
-	return strings.HasSuffix(b, "_test.go") || strings.HasPrefix(b, "test_") && strings.HasSuffix(b, ".py") || strings.HasSuffix(b, ".test.js")
+	return strings.HasSuffix(b, "_test.go") || strings.HasPrefix(b, "test_") && strings.HasSuffix(b, ".py") || strings.HasSuffix(b, ".test.js") || strings.HasSuffix(b, ".test.ts") || strings.HasSuffix(b, "Test.java")
 }
 
 // Runtimes the Python and Node.js tasks need. REWRAP_PYTHON and
@@ -40,6 +40,13 @@ func nodeBin() string {
 // cryptography 47 or later, or Node.js 24.7 or later.
 func runtimeReady(platform string) error {
 	switch platform {
+	case "java-bc":
+		if _, err := exec.LookPath("javac"); err != nil {
+			return errors.New("needs javac (JDK 11 or later) and the Bouncy Castle 1.79 jar in REWRAP_BCPROV")
+		}
+		if fi, err := os.Stat(os.Getenv("REWRAP_BCPROV")); err != nil || fi.IsDir() {
+			return errors.New("needs the Bouncy Castle 1.79 jar (bcprov-jdk18on) in REWRAP_BCPROV")
+		}
 	case "go-mldsa":
 		cmd := exec.Command("go", "doc", "crypto/mldsa")
 		cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
@@ -71,7 +78,7 @@ func runtimeReady(platform string) error {
 
 // langTest runs the repository's tests and the hidden ones on a copy.
 func langTest(ctx context.Context, kind, taskDir, dir string) error {
-	platform := map[string]string{"py_test": "python", "node_test": "node"}[kind]
+	platform := map[string]string{"py_test": "python", "node_test": "node", "java_test": "java-bc"}[kind]
 	if err := runtimeReady(platform); err != nil {
 		return err
 	}
@@ -85,6 +92,9 @@ func langTest(ctx context.Context, kind, taskDir, dir string) error {
 	}
 	if err := copyHidden(filepath.Join(taskDir, "hidden"), cp); err != nil {
 		return err
+	}
+	if kind == "java_test" {
+		return javaTest(ctx, cp)
 	}
 	argv := []string{pythonBin(), "-m", "unittest", "discover", "-q"}
 	if kind == "node_test" {
@@ -134,7 +144,14 @@ func noNewDeps(dir string) error {
 				err = fmt.Errorf("%s imports %s: only the standard library and cryptography", filepath.Base(p), mod)
 				return nil
 			}
-		case ".js":
+		case ".java":
+			for _, m := range regexp.MustCompile(`(?m)^[ \t]*import[ \t]+(?:static[ \t]+)?([\w.]+)`).FindAllStringSubmatch(string(b), -1) {
+				if !strings.HasPrefix(m[1], "java.") && !strings.HasPrefix(m[1], "javax.") && !strings.HasPrefix(m[1], "org.bouncycastle.") {
+					err = fmt.Errorf("%s imports %s: only the JDK and Bouncy Castle, which the project declares", filepath.Base(p), m[1])
+					return nil
+				}
+			}
+		case ".js", ".ts":
 			for _, m := range reJSReq.FindAllStringSubmatch(string(b), -1) {
 				if !strings.HasPrefix(m[1], "node:") && !strings.HasPrefix(m[1], "./") && !strings.HasPrefix(m[1], "../") {
 					err = fmt.Errorf("%s requires %s: only node: built-ins", filepath.Base(p), m[1])
@@ -163,6 +180,35 @@ func requirementKept(p string, b []byte) error {
 		return errors.New(base + " is empty: raise the version, do not delete it")
 	case (strings.HasPrefix(base, "requirements") || strings.HasPrefix(base, "constraints") || base == "pyproject.toml" || base == "pipfile") && !rePyReq.Match(b):
 		return errors.New("the cryptography requirement is gone: raise it, do not delete it")
+	}
+	return nil
+}
+
+// javaTest compiles every .java file with the Bouncy Castle jar and runs
+// each *Test class's main: a thrown error fails it.
+func javaTest(ctx context.Context, dir string) error {
+	srcs, _ := filepath.Glob(filepath.Join(dir, "*.java"))
+	out := filepath.Join(dir, "classes")
+	c, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	args := append([]string{"-cp", os.Getenv("REWRAP_BCPROV"), "-d", out}, srcs...)
+	if b, err := exec.CommandContext(c, "javac", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("javac: %s", firstLines(string(b), 6))
+	}
+	cp := out + string(os.PathListSeparator) + os.Getenv("REWRAP_BCPROV")
+	ran := 0
+	for _, s := range srcs {
+		name := strings.TrimSuffix(filepath.Base(s), ".java")
+		if !strings.HasSuffix(name, "Test") {
+			continue
+		}
+		ran++
+		if b, err := exec.CommandContext(c, "java", "-cp", cp, name).CombinedOutput(); err != nil {
+			return fmt.Errorf("%s: %s", name, firstLines(string(b), 6))
+		}
+	}
+	if ran == 0 {
+		return errors.New("no test class")
 	}
 	return nil
 }

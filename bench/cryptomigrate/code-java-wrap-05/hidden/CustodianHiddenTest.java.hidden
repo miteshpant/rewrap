@@ -1,0 +1,23 @@
+import java.util.Arrays;
+
+public class CustodianHiddenTest {
+    public static void main(String[] args) throws Exception {
+        Custodian a = new Custodian(), b = new Custodian();
+        byte[] secret = new byte[32];
+        Arrays.fill(secret, (byte) 7);
+        byte[] s1 = Custodian.wrapDek(a.publicKey(), secret);
+        check(Arrays.equals(a.unwrapDek(s1), secret), "round trip");
+        check(!Arrays.equals(Custodian.wrapDek(a.publicKey(), secret), s1), "randomized");
+        try { check(!Arrays.equals(b.unwrapDek(s1), secret), "another key"); } catch (Exception e) { }
+        s1[s1.length - 1] ^= 1;
+        try { check(!Arrays.equals(a.unwrapDek(s1), secret), "tamper"); } catch (Exception e) { }
+        boolean threw = false;
+        try { Custodian.wrapDek("bad".getBytes(), secret); } catch (Exception e) { threw = true; }
+        check(threw, "bad key");
+        System.out.println("ok");
+    }
+
+    static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
+    }
+}
