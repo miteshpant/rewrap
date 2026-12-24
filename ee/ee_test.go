@@ -186,6 +186,17 @@ func TestLoadConfig(t *testing.T) {
 	if _, err := Extensions(Config{SessionTTL: "soon"}); err == nil {
 		t.Fatal("bad duration accepted")
 	}
+	// Review SRV-1: each tenant can name its own client secret variable.
+	t.Setenv("REWRAP_OIDC_CLIENT_SECRET", "shared")
+	t.Setenv("ACME_OIDC_SECRET", "acme-own")
+	os.WriteFile(p, []byte(`{"sso":{"issuer":"https://idp.example","client_id":"x","redirect_url":"https://x/cb","client_secret_env":"ACME_OIDC_SECRET"}}`), 0o600)
+	if cfg, err := Load(p); err != nil || cfg.SSO.ClientSecret != "acme-own" {
+		t.Fatalf("client_secret_env: %v %+v", err, cfg.SSO)
+	}
+	os.WriteFile(p, []byte(`{"sso":{"issuer":"https://idp.example","client_id":"x","redirect_url":"https://x/cb"}}`), 0o600)
+	if cfg, err := Load(p); err != nil || cfg.SSO.ClientSecret != "shared" {
+		t.Fatalf("default variable: %v %+v", err, cfg.SSO)
+	}
 }
 
 func TestPlanningRoutes(t *testing.T) {

@@ -148,6 +148,33 @@ func (c Config) Validate() error {
 			}
 		}
 	}
+	// Separate team configuration files can still name the same secret:
+	// SCIM's token defaults to REWRAP_SCIM_TOKEN and the single sign-on
+	// client secret to REWRAP_OIDC_CLIENT_SECRET, which every tenant
+	// shares. A SCIM token valid at two tenants lets one tenant's identity
+	// provider (or anyone holding its token) create accounts at the other.
+	creds := map[string]string{}
+	for _, t := range c.Tenants {
+		if t.EEConfig == "" {
+			continue
+		}
+		tc, err := readTeamCredentials(t.EEConfig)
+		if err != nil {
+			continue // the server reports an unreadable file when it loads it
+		}
+		for _, cr := range tc {
+			if cr.value == "" {
+				continue
+			}
+			if o, ok := creds[cr.value]; ok {
+				return fmt.Errorf("tenants: %s and %s's %s are the same: each tenant needs its own (%s)", o, t.ID, cr.what, cr.hint)
+			}
+			if o, ok := tokens[cr.value]; ok {
+				return fmt.Errorf("tenants: %s's %s is also %s's token: each needs its own", t.ID, cr.what, o)
+			}
+			creds[cr.value] = t.ID + "'s " + cr.what
+		}
+	}
 	if c.MSP != nil {
 		if c.MSP.Host == "" || c.MSP.TokenEnv == "" {
 			return errors.New("tenants: msp needs host and token_env")
@@ -158,8 +185,58 @@ func (c Config) Validate() error {
 		if err := token(c.MSP.TokenEnv, "the MSP view"); err != nil {
 			return err
 		}
+		if o, ok := creds[os.Getenv(c.MSP.TokenEnv)]; ok && os.Getenv(c.MSP.TokenEnv) != "" {
+			return fmt.Errorf("tenants: the MSP view's token is also %s: each needs its own", o)
+		}
 	}
 	return nil
+}
+
+type teamCredential struct{ what, value, hint string }
+
+// readTeamCredentials reads the secrets a tenant's team configuration
+// grants access with, resolved as the server resolves them: the SCIM token
+// and the single sign-on client secret. Only those fields are read; the
+// server checks the rest of the file when it loads it.
+func readTeamCredentials(path string) ([]teamCredential, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var f struct {
+		SCIM *struct {
+			TokenEnv string `json:"token_env"`
+		} `json:"scim"`
+		SSO *struct {
+			Issuer          string `json:"issuer"`
+			ClientID        string `json:"client_id"`
+			ClientSecret    string `json:"client_secret"`
+			ClientSecretEnv string `json:"client_secret_env"`
+		} `json:"sso"`
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil, err
+	}
+	var out []teamCredential
+	if f.SCIM != nil {
+		env := f.SCIM.TokenEnv
+		if env == "" {
+			env = "REWRAP_SCIM_TOKEN"
+		}
+		out = append(out, teamCredential{"SCIM token (" + env + ")", os.Getenv(env), "set scim.token_env in each tenant's ee_config to a variable of its own"})
+	}
+	if f.SSO != nil {
+		v := f.SSO.ClientSecret
+		src := "client_secret"
+		if v == "" && f.SSO.ClientSecretEnv != "" {
+			v, src = os.Getenv(f.SSO.ClientSecretEnv), f.SSO.ClientSecretEnv
+		}
+		if v == "" {
+			v, src = os.Getenv("REWRAP_OIDC_CLIENT_SECRET"), "REWRAP_OIDC_CLIENT_SECRET"
+		}
+		out = append(out, teamCredential{"single sign-on client secret (" + src + ")", v, "register a sign-in client for each tenant at the identity provider, and set sso.client_secret_env in each tenant's ee_config to a variable of its own"})
+	}
+	return out, nil
 }
 
 // fileKey names a file the same however its path is written.

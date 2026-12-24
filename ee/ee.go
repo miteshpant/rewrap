@@ -48,7 +48,8 @@ type Config struct {
 }
 
 // Load reads a JSON config. The SSO client secret may be left empty and
-// supplied with REWRAP_OIDC_CLIENT_SECRET.
+// supplied with REWRAP_OIDC_CLIENT_SECRET (or the variable client_secret_env
+// names).
 func Load(path string) (Config, error) {
 	var c Config
 	b, err := os.ReadFile(path)
@@ -69,7 +70,11 @@ func Load(path string) (Config, error) {
 		return c, fmt.Errorf("ee config %s: %w", path, err)
 	}
 	if c.SSO != nil && c.SSO.ClientSecret == "" {
-		c.SSO.ClientSecret = os.Getenv("REWRAP_OIDC_CLIENT_SECRET")
+		env := c.SSO.ClientSecretEnv
+		if env == "" {
+			env = "REWRAP_OIDC_CLIENT_SECRET"
+		}
+		c.SSO.ClientSecret = os.Getenv(env)
 	}
 	return c, nil
 }

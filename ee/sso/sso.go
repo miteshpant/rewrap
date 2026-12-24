@@ -31,13 +31,17 @@ import (
 
 // Config configures the OIDC client.
 type Config struct {
-	Issuer       string            `json:"issuer"`
-	ClientID     string            `json:"client_id"`
-	ClientSecret string            `json:"client_secret"`
-	RedirectURL  string            `json:"redirect_url"` // https://rewrap.example.com/auth/oidc/callback
-	Scopes       []string          `json:"scopes,omitempty"`
-	RoleClaim    string            `json:"role_claim,omitempty"` // default "groups"
-	RoleMap      map[string]string `json:"role_map,omitempty"`   // claim value -> viewer|operator|admin
+	Issuer       string `json:"issuer"`
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret"`
+	// ClientSecretEnv names the environment variable holding the client
+	// secret when client_secret is empty (default REWRAP_OIDC_CLIENT_SECRET).
+	// Tenants served by one process each need a variable of their own.
+	ClientSecretEnv string            `json:"client_secret_env,omitempty"`
+	RedirectURL     string            `json:"redirect_url"` // https://rewrap.example.com/auth/oidc/callback
+	Scopes          []string          `json:"scopes,omitempty"`
+	RoleClaim       string            `json:"role_claim,omitempty"` // default "groups"
+	RoleMap         map[string]string `json:"role_map,omitempty"`   // claim value -> viewer|operator|admin
 	// Access grants groups a role limited to some systems or business
 	// units (and, without them, an organization-wide role). The top-level
 	// "access" of the team configuration is added here.

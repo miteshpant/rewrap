@@ -57,7 +57,12 @@ hostname, a database or an audit key, and refuses to start otherwise.
   audit log is its own hash chain.
 - **Each tenant's team features are its own**: `ee_config` is that tenant's
   single sign-on, SCIM, access grants and ticket tracker, as
-  `REWRAP_EE_CONFIG` is for a single server.
+  `REWRAP_EE_CONFIG` is for a single server. Give each tenant its own
+  secrets too: set `scim.token_env` and `sso.client_secret_env` in each
+  tenant's file to variables of its own. Left out, they fall back to
+  `REWRAP_SCIM_TOKEN` and `REWRAP_OIDC_CLIENT_SECRET`, which every tenant
+  would share, so the server refuses to start when two tenants end up with
+  the same SCIM token or sign-in client secret.
 - **Backups are per tenant:** `rewrap-server backup --db <tenant's db>
   --audit-key <tenant's key>`; keep the tenant's audit key with it.
 
