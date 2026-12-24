@@ -79,6 +79,11 @@ and SIEM forwarding.
   tokens.
 - Personal API tokens expire after 90 days by default and after one year at
   most.
+- Without SCIM, nothing tells Rewrap that someone left: their account and
+  API tokens stay until the tokens expire. Set `"token_sign_in_days": 30`
+  (any number of days) to stop a person's API tokens working once they
+  have not signed in for that long; signing in again brings them back.
+  Accounts SCIM manages are not affected (SCIM ends their access at once).
 
 ## Access limited to some applications
 

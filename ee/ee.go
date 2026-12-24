@@ -30,10 +30,15 @@ import (
 
 // Config is the enterprise configuration file.
 type Config struct {
-	SSO          *sso.Config           `json:"sso,omitempty"`
-	SessionTTL   string                `json:"session_ttl,omitempty"`
-	SecureCookie *bool                 `json:"secure_cookie,omitempty"` // default true; false only for local plain HTTP
-	AuditForward *auditx.ForwardConfig `json:"audit_forward,omitempty"`
+	SSO          *sso.Config `json:"sso,omitempty"`
+	SessionTTL   string      `json:"session_ttl,omitempty"`
+	SecureCookie *bool       `json:"secure_cookie,omitempty"` // default true; false only for local plain HTTP
+	// TokenSignInDays, when set, stops personal API tokens working once
+	// their owner has not signed in for that many days (accounts SCIM
+	// manages are exempt). Use it with single sign-on without SCIM, so the
+	// tokens of people who left stop working.
+	TokenSignInDays int                   `json:"token_sign_in_days,omitempty"`
+	AuditForward    *auditx.ForwardConfig `json:"audit_forward,omitempty"`
 	// Tickets connects the migration plan to Jira or ServiceNow.
 	Tickets *planning.TicketsConfig `json:"tickets,omitempty"`
 	// Access grants identity-provider groups a role, for the whole
@@ -98,7 +103,10 @@ func Extensions(c Config) ([]server.Extension, error) {
 		}
 		ttl = d
 	}
-	u := users.New(users.Config{SessionTTL: ttl, InsecureCookie: c.SecureCookie != nil && !*c.SecureCookie})
+	if c.TokenSignInDays < 0 {
+		return nil, fmt.Errorf("token_sign_in_days must be a number of days, or 0 for no limit")
+	}
+	u := users.New(users.Config{SessionTTL: ttl, InsecureCookie: c.SecureCookie != nil && !*c.SecureCookie, TokenSignInDays: c.TokenSignInDays})
 	pl := &planning.Extension{Tickets: c.Tickets}
 	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, pl, &agentwatch.Extension{Tracker: pl.TicketTracker}}
 	var orgRoles map[string]string
