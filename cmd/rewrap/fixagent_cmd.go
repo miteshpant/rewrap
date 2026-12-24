@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/miteshpant/rewrap/pkg/migrateagent"
+	"github.com/miteshpant/rewrap/pkg/prwriter"
 )
 
 func init() { register("fix", cmdFix) }
@@ -27,6 +28,14 @@ func cmdFix(e *env, args []string) error {
 	modelURL := fs.String("model-url", os.Getenv("REWRAP_MODEL_URL"), "the model API's base URL, e.g. http://localhost:11434/v1 for Ollama ($REWRAP_MODEL_URL)")
 	modelAPI := fs.String("model-api", envOr("REWRAP_MODEL_API", "openai"), "openai (vLLM, Ollama, LM Studio, most services) or anthropic ($REWRAP_MODEL_API)")
 	attempts := fs.Int("attempts", 3, "model attempts per finding; each refused attempt is told why")
+	pr := fs.Bool("pr", false, "open the verified changes as pull/merge requests, one per CODEOWNERS owner (token in $REWRAP_GITHUB_TOKEN or $REWRAP_GITLAB_TOKEN); never merges")
+	draft := fs.Bool("draft", false, "with --pr: open drafts")
+	onePR := fs.Bool("one-pr", false, "with --pr: one request for every change, not one per owner")
+	base := fs.String("base", "", "with --pr: the branch to target (default: the remote's default branch)")
+	remote := fs.String("remote", "origin", "with --pr: the git remote to push the new branch to")
+	forgeKind := fs.String("forge", "", "with --pr: github or gitlab (default: from the remote's host)")
+	forgeAPI := fs.String("forge-api", "", "with --pr: the API base, for GitHub Enterprise or self-hosted GitLab (e.g. https://gitlab.example.com/api/v4)")
+	forgeRepo := fs.String("forge-repo", "", "with --pr: owner/name (default: from the remote's URL)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -57,6 +66,29 @@ func cmdFix(e *env, args []string) error {
 		o.Model = m
 	}
 
+	// Check --pr before any work, so a missing token fails fast.
+	var forge prwriter.Forge
+	if *pr {
+		if *write {
+			return exitError{exitUsage, "--pr and --write: choose one (--pr leaves your checkout as it is)"}
+		}
+		ru, err := prwriter.RemoteURL(e.ctx, root, *remote)
+		if err != nil {
+			return exitError{exitUsage, "--pr: " + err.Error()}
+		}
+		fc, err := prwriter.FromRemote(ru, prwriter.ForgeConfig{Kind: *forgeKind, API: *forgeAPI, Repo: *forgeRepo})
+		if err != nil {
+			return exitError{exitUsage, "--pr: " + err.Error()}
+		}
+		fc.Token = os.Getenv("REWRAP_GITHUB_TOKEN")
+		if fc.Kind == "gitlab" {
+			fc.Token = os.Getenv("REWRAP_GITLAB_TOKEN")
+		}
+		if forge, err = prwriter.NewForge(fc); err != nil {
+			return exitError{exitUsage, "--pr: " + err.Error()}
+		}
+	}
+
 	tasks, err := migrateagent.Tasks(e.ctx, root)
 	if err != nil {
 		return err
@@ -85,6 +117,13 @@ func cmdFix(e *env, args []string) error {
 			written++
 		}
 	}
+	var opened []prwriter.Opened
+	if forge != nil {
+		opened, err = prwriter.Write(e.ctx, prwriter.Options{Root: root, Remote: *remote, Base: *base, Draft: *draft, OnePR: *onePR, Forge: forge}, results)
+		if err != nil {
+			return err
+		}
+	}
 	if *patch != "" && diffs.Len() > 0 {
 		if err := os.WriteFile(*patch, diffs.Bytes(), 0o644); err != nil {
 			return err
@@ -93,6 +132,9 @@ func cmdFix(e *env, args []string) error {
 	if *jsonOut {
 		if results == nil {
 			results = []migrateagent.Result{}
+		}
+		if forge != nil {
+			return json.NewEncoder(e.stdout).Encode(map[string]any{"results": results, "requests": opened})
 		}
 		return json.NewEncoder(e.stdout).Encode(results)
 	}
@@ -127,12 +169,26 @@ func cmdFix(e *env, args []string) error {
 		for _, p := range r.Problems {
 			fmt.Fprintf(e.stdout, "  problem: %s\n", p)
 		}
-		if r.Diff != "" && !*write {
+		if r.Diff != "" && !*write && forge == nil {
 			fmt.Fprintf(e.stdout, "\n%s", r.Diff)
+		}
+	}
+	if forge != nil {
+		for _, op := range opened {
+			switch {
+			case op.Error != "":
+				fmt.Fprintf(e.stdout, "\nnot opened (%s): %s\n", strings.Join(op.Files, ", "), op.Error)
+			case op.Existed:
+				fmt.Fprintf(e.stdout, "\nalready open: %s  (%s)\n", op.URL, strings.Join(op.Files, ", "))
+			default:
+				fmt.Fprintf(e.stdout, "\nopened: %s  branch %s  owners %s  (%s)\n", op.URL, op.Branch, strings.Join(op.Owners, " "), strings.Join(op.Files, ", "))
+			}
 		}
 	}
 	fmt.Fprintf(e.stdout, "\n%d fixed, %d need a person, %d failed", count[migrateagent.Fixed], count[migrateagent.NeedPerson], count[migrateagent.Failed])
 	switch {
+	case forge != nil:
+		fmt.Fprintln(e.stdout, "; your checkout was not changed. Rewrap never merges: review each request.")
 	case *write:
 		fmt.Fprintf(e.stdout, "; %d file(s) written. Review them before you commit.\n", written)
 	case count[migrateagent.Fixed] > 0:

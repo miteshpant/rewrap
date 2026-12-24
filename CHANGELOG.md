@@ -37,6 +37,12 @@ All notable changes to Rewrap. Dates are release dates.
 
   A model may add a new test to cover its change, never edit an existing
   one.
+- **`rewrap fix --pr`**: opens the checked changes as GitHub pull requests
+  or GitLab merge requests, one per CODEOWNERS owner, with each change's
+  reasons and gate results in the description. It works in a temporary
+  worktree, so your checkout is not touched. It pushes only new
+  `rewrap/pq-fix-…` branches, never forced, and finds an open request
+  instead of opening another. It never merges.
 - **CryptoMigrateBench v0** ([docs](docs/cryptomigratebench.md)): 100
   migration tasks (50 configuration, 25 library, 25 Go code) with checks
   that prove a fix, a scoring harness for any solver, and the rules as the

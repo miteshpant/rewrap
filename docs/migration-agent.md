@@ -6,8 +6,9 @@
 - dependency files (`go.mod`, Maven, Gradle);
 - Go code that uses RSA or ECDH for key exchange or encryption.
 
-It is in `rewrap` and `rewrap-remediator`. It never commits, pushes or
-merges. Its output is a checked change for a person to review.
+It is in `rewrap` and `rewrap-remediator`. It never merges. Its output is a
+checked change for a person to review: a diff, files written with
+`--write`, or pull requests with `--pr`.
 
 ```bash
 rewrap fix ./my-service                    # show the changes; nothing is written
@@ -53,6 +54,44 @@ rewrap fix --patch fix.diff ./my-service   # save them as one diff
 5. **Write, if asked.** `--write` replaces only files that still match what
    the agent read, and keeps their permissions. It creates new tests only
    where no file exists.
+
+## Pull requests
+
+```bash
+export REWRAP_GITHUB_TOKEN=...      # or REWRAP_GITLAB_TOKEN
+rewrap fix --pr ./my-service        # one request per CODEOWNERS owner
+rewrap fix --pr --draft --one-pr --model <name> --model-url http://localhost:11434/v1 ./my-service
+```
+
+`--pr` opens the checked changes as pull requests (GitHub) or merge
+requests (GitLab):
+
+- **One request per owner.** Changes are grouped by the owners
+  `CODEOWNERS` gives each file. Those owners are asked to review.
+  `--one-pr` puts every change in one request.
+- **Your checkout is not touched.** The change is committed in a
+  temporary git worktree on the base branch, by default the remote's
+  default branch (`--base` to choose another).
+- **The base must match what was read.** A file that differs between your
+  checkout and the base branch is not opened: it would mix other work into
+  the request. The output says which file and why.
+- **Only new `rewrap/pq-fix-…` branches are pushed, never forced.** The
+  branch name comes from the change. Running it again finds the open
+  request instead of opening a second one.
+- **What the description says.** For each finding: what fixed it and why,
+  and every gate check with its result. A check that was skipped is called
+  out to verify by hand. Changes made by a model carry a warning about
+  existing data in the old format.
+- **Never merges.** Rewrap does not merge, approve or change branch
+  protection. The code has no call that could.
+- **The token.** It is read from `REWRAP_GITHUB_TOKEN` or
+  `REWRAP_GITLAB_TOKEN`, never a flag. It is sent only to the forge's API
+  over https, with no redirects followed, and is removed from errors. It
+  needs permission to open requests and nothing more. The push itself uses
+  your own git credentials.
+- **The forge.** It is worked out from the remote: github.com, gitlab.com,
+  or `--forge github|gitlab --forge-api URL` for GitHub Enterprise and
+  self-hosted GitLab.
 
 ## Models
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -84,5 +85,54 @@ func TestFixCommand(t *testing.T) {
 	}
 	if r = cli(t, "", "fix", filepath.Join(dir, "nginx.conf")); r.code != 2 {
 		t.Fatalf("a file accepted: %+v", r)
+	}
+}
+
+func TestFixPR(t *testing.T) {
+	base := t.TempDir()
+	git := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=T", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=T", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	remote, clone := filepath.Join(base, "r.git"), filepath.Join(base, "c")
+	git(base, "init", "-q", "--bare", "-b", "main", remote)
+	git(base, "clone", "-q", remote, clone)
+	os.WriteFile(filepath.Join(clone, "nginx.conf"), []byte("ssl_ecdh_curve X25519;\n"), 0o644)
+	git(clone, "checkout", "-q", "-b", "main")
+	git(clone, "add", ".")
+	git(clone, "commit", "-q", "-m", "init")
+	git(clone, "push", "-q", "origin", "main")
+	git(clone, "remote", "set-head", "origin", "main")
+
+	var posts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			io.WriteString(w, "[]")
+			return
+		}
+		posts++
+		io.WriteString(w, `{"html_url":"https://github.example/acme/svc/pull/7","number":7}`)
+	}))
+	defer srv.Close()
+
+	t.Setenv("REWRAP_GITHUB_TOKEN", "")
+	if r := cli(t, "", "fix", "--pr", "--forge", "github", "--forge-api", srv.URL, "--forge-repo", "acme/svc", clone); r.code != 2 || !strings.Contains(r.stderr, "no token") {
+		t.Fatalf("no token: %+v", r)
+	}
+	t.Setenv("REWRAP_GITHUB_TOKEN", "ghs_test0123456789")
+	if r := cli(t, "", "fix", "--pr", "--write", "--forge", "github", "--forge-api", srv.URL, "--forge-repo", "acme/svc", clone); r.code != 2 {
+		t.Fatalf("--pr with --write: %+v", r)
+	}
+	r := cli(t, "", "fix", "--pr", "--forge", "github", "--forge-api", srv.URL, "--forge-repo", "acme/svc", clone)
+	if r.code != 0 || posts != 1 || !strings.Contains(r.stdout, "opened: https://github.example/acme/svc/pull/7") || !strings.Contains(r.stdout, "never merges") {
+		t.Fatalf("%+v", r)
+	}
+	if b, _ := os.ReadFile(filepath.Join(clone, "nginx.conf")); strings.Contains(string(b), "MLKEM") {
+		t.Fatal("--pr changed the checkout")
 	}
 }

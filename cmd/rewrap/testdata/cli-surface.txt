@@ -123,12 +123,20 @@ rewrap enforce -o
 rewrap enforce -policy
 rewrap fix
 rewrap fix -attempts
+rewrap fix -base
+rewrap fix -draft
+rewrap fix -forge
+rewrap fix -forge-api
+rewrap fix -forge-repo
 rewrap fix -json
 rewrap fix -model
 rewrap fix -model-api
 rewrap fix -model-url
+rewrap fix -one-pr
 rewrap fix -only
 rewrap fix -patch
+rewrap fix -pr
+rewrap fix -remote
 rewrap fix -write
 rewrap gcp
 rewrap gcp -fail-on
