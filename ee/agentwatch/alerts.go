@@ -267,10 +267,7 @@ func (x *Extension) agentEvents(w http.ResponseWriter, r *http.Request, p *api.P
 	if len(evs) > maxEventsPerReq {
 		evs = evs[:maxEventsPerReq]
 	}
-	host := p.Name
-	if rep, err := x.load("agent:" + p.ID); err == nil && rep != nil && rep.Host != "" {
-		host = rep.Host
-	}
+	host := x.enrolledHost(p)
 	pol, _, _ := x.context()
 	var alerts []Alert
 	for _, e := range evs {

@@ -112,11 +112,14 @@ func cmdAgents(e *env, args []string) error {
 	}
 	var w io.Writer = e.stdout
 	if *out != "" {
-		f, err := os.Create(*out)
+		// The report names keys, credential files and who can read them:
+		// only its owner may read it, also when the file already existed.
+		f, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 		if err != nil {
 			return err
 		}
 		defer f.Close()
+		f.Chmod(0o600)
 		w = f
 	}
 	switch *format {

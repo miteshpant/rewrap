@@ -237,8 +237,15 @@ func globRe(g string) string {
 
 var (
 	secretName  = regexp.MustCompile(`(?i)(token|secret|passw|api[_-]?key|apikey|auth|credential|private[_-]?key|access[_-]?key|\bpat\b|_pat$)`)
-	secretValue = regexp.MustCompile(`^(sk-[A-Za-z0-9_-]{16,}|sk-ant-|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|glpat-|xox[abposr]-|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|Bearer\s+\S{12,}|eyJ[A-Za-z0-9_-]{10,}\.)`)
-	reference   = regexp.MustCompile(`^(\$\{?[A-Za-z_][A-Za-z0-9_:.-]*\}?|\$\{env:[^}]+\}|env:|\{\{.*\}\}|<.*>|op://|vault:|keychain:|\*+)`)
+	secretValue = regexp.MustCompile(`(?i)^(sk-[A-Za-z0-9_-]{16,}|sk-ant-|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|glpat-|xox[abposr]-|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|Bearer\s+\S{12,}|eyJ[A-Za-z0-9_-]{10,}\.)`)
+	// reference is a value that names a credential kept elsewhere: the
+	// whole value, not only its start ("<redacted>xyz" is a value).
+	reference = regexp.MustCompile(`^(\$\{[A-Za-z_][A-Za-z0-9_:.-]*\}|\$[A-Z_][A-Z0-9_]*|\$\{env:[^}]+\}|env:[A-Za-z_][A-Za-z0-9_]*|\{\{[^{}]*\}\}|<[^<>]*>|(op|vault|keychain)://?\S*|vault:\S+|keychain:\S+|\*+|x+|X+)$`)
+	// authScheme is an Authorization-style value: "Bearer abc", "token abc".
+	authScheme = regexp.MustCompile(`(?i)^(bearer|basic|token|apikey|api-key|key|sso-key|digest|bot)\s+(\S+)$`)
+	// pathLike is a value that is a file path, not a credential: a path to
+	// a key file is not the key.
+	pathLike = regexp.MustCompile(`^(/|~/|\./|\.\./|[A-Za-z]:[\\/])|[/\\][^/\\]*\.[A-Za-z0-9]{1,5}$`)
 )
 
 // isPlaintext reports whether value is a credential written out, not a
@@ -248,10 +255,37 @@ func isPlaintext(name, value string) bool {
 	if v == "" || reference.MatchString(v) || strings.EqualFold(v, "true") || strings.EqualFold(v, "false") {
 		return false
 	}
-	if secretValue.MatchString(v) || urlSecret.MatchString(v) {
+	if m := authScheme.FindStringSubmatch(v); m != nil {
+		// "Bearer ${TOKEN}" is a reference; "Token sk-live-..." is not.
+		if reference.MatchString(m[2]) {
+			return false
+		}
+		return secretValue.MatchString(m[2]) || (secretName.MatchString(name) && len(m[2]) >= 8)
+	}
+	if secretValue.MatchString(v) || urlSecret.MatchString(v) || urlPathSecret(v) {
 		return true // a known token shape, or a URL with a password or token in it
 	}
-	return secretName.MatchString(name) && len(v) >= 8 && !strings.ContainsAny(v, " /\\")
+	if !secretName.MatchString(name) || len(v) < 8 || strings.ContainsAny(v, " \t\n") || pathLike.MatchString(v) {
+		return false
+	}
+	// A URL without credentials (checked above) is an address, not a secret.
+	return !strings.Contains(v, "://")
+}
+
+// urlPathSecret reports a URL with a token in its path
+// (https://mcp.example.com/sse/ghp_.../x).
+func urlPathSecret(v string) bool {
+	m := hostRe.FindStringSubmatchIndex(v)
+	if m == nil {
+		return false
+	}
+	rest := v[m[1]:]
+	for _, part := range strings.FieldsFunc(rest, func(r rune) bool { return r == '/' || r == '?' || r == '&' || r == '=' || r == '#' }) {
+		if secretValue.MatchString(part) {
+			return true
+		}
+	}
+	return false
 }
 
 // plaintextIn returns the names whose string values are plain-text

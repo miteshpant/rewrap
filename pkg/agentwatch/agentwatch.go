@@ -52,6 +52,10 @@ type MCPServer struct {
 	Host      string   `json:"host,omitempty"`       // the host it connects to (http, sse), without path or query
 	EnvKeys   []string `json:"env_keys,omitempty"`   // names of the environment variables it is given; never values
 	ArgsCount int      `json:"args_count,omitempty"` // how many arguments, not what they are
+	// Package is what a launcher (npx, uvx, docker run, node, python) is
+	// told to run: its first argument that is not an option, the package,
+	// image or script that is the server. Other arguments are not kept.
+	Package string `json:"package,omitempty"`
 	// Dirs are arguments that name existing folders: the folders a file
 	// server is given. Other arguments are not kept.
 	Dirs []string `json:"dirs,omitempty"`
@@ -484,23 +488,45 @@ func server(name, source, scope string, r rawServer) MCPServer {
 		s.Host = urlHost(u)
 	default:
 		s.Transport = "stdio"
-		s.Command = r.Command
+		exe, extra := commandExe(r.Command, true)
+		s.Command = exe
+		// Words written into the command besides the program ("env
+		// GITHUB_TOKEN=ghp_... npx") are not kept; a credential among them
+		// is reported by name.
+		if len(plaintextArgs(rawArgs(extra))) > 0 || plaintextAssign(extra) {
+			s.plaintext = append(s.plaintext, "command")
+		}
+	}
+	if looksSecret(name) {
+		// A server named with a token ("sk-ant-..."): the name is not kept.
+		s.Name = redacted
+		s.plaintext = append(s.plaintext, "name")
 	}
 	for k := range r.Env {
+		if looksSecret(k) {
+			k = redacted
+		}
 		s.EnvKeys = append(s.EnvKeys, k)
 	}
-	s.plaintext = append(plaintextIn(r.Env), plaintextIn(r.Headers)...)
+	s.plaintext = append(append(s.plaintext, plaintextIn(r.Env)...), plaintextIn(r.Headers)...)
 	for k, raw := range r.Headers {
 		var v string
-		if json.Unmarshal(raw, &v) == nil && strings.EqualFold(k, "Authorization") && !contains(s.plaintext, k) &&
-			isPlaintext("auth", strings.TrimPrefix(strings.TrimPrefix(v, "Bearer "), "Basic ")) {
+		if json.Unmarshal(raw, &v) == nil && strings.EqualFold(k, "Authorization") && !contains(s.plaintext, k) && isPlaintext("auth", v) {
 			s.plaintext = append(s.plaintext, k)
 		}
 	}
-	if u != "" && urlSecret.MatchString(u) {
+	if u != "" && (urlSecret.MatchString(u) || urlPathSecret(u)) {
 		s.plaintext = append(s.plaintext, "url")
 	}
 	s.plaintext = append(s.plaintext, plaintextArgs(r.Args)...)
+	if s.Transport == "stdio" {
+		s.Package = launched(s.Command, r.Args)
+	}
+	for i, k := range s.plaintext {
+		if looksSecret(k) {
+			s.plaintext[i] = redacted
+		}
+	}
 	sort.Strings(s.EnvKeys)
 	return s
 }

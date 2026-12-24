@@ -1,0 +1,65 @@
+package ee
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	aw "github.com/miteshpant/rewrap/pkg/agentwatch"
+	"github.com/miteshpant/rewrap/server/api"
+)
+
+// Adversarial: an enrolled agent's token cannot file a report for another
+// machine, raise alerts naming another machine, or name its agents' owner.
+func TestAgentUploadCannotClaimAnotherHost(t *testing.T) {
+	s, hs := setup(t, Config{})
+	var a api.AgentCreated
+	_, body := awCall(t, "POST", hs.URL+"/api/v1/agents", admin, `{"name":"build-07"}`)
+	json.Unmarshal([]byte(body), &a)
+	var rep aw.Report
+	json.Unmarshal(awReport(t, "prod-db-01", "ci"), &rep)
+	for i := range rep.Agents {
+		rep.Agents[i].Owner = aw.Owner{Person: "ceo@example.com", Name: "The CEO", Known: true}
+	}
+	b, _ := json.Marshal(rep)
+	code, body := awCall(t, "POST", hs.URL+"/api/v1/agent/agentwatch", a.Token, string(b))
+	if code != 200 || !strings.Contains(body, `"host":"build-07"`) {
+		t.Fatalf("upload: %d %s", code, body)
+	}
+	_, view := get(t, hs.URL+"/api/v1/ee/agentwatch")
+	if strings.Contains(view, `"host":"prod-db-01"`) || strings.Contains(view, "ceo@example.com") {
+		t.Fatalf("the agent's claims were kept: %s", view)
+	}
+	if !strings.Contains(view, `"host":"build-07"`) {
+		t.Errorf("view: want the enrolled host: %s", view)
+	}
+	entries, _ := s.AuditSince(0, 1000)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Action, "agentwatch.") && strings.Contains(e.Target, "prod-db-01") {
+			t.Errorf("audit names the claimed host: %+v", e)
+		}
+	}
+	// An operator's upload is trusted for its host, as before.
+	if code, body := awCall(t, "POST", hs.URL+"/api/v1/ee/agentwatch/reports", admin, string(awReport(t, "laptop-9", "bo"))); code != 200 || !strings.Contains(body, `"host":"laptop-9"`) {
+		t.Errorf("operator upload: %d %s", code, body)
+	}
+}
+
+// Adversarial: a report from an older agent that kept an MCP server's
+// whole command (with a token in it) is cleaned before it is stored, and
+// never comes back from the view or the export.
+func TestOldReportIsRedactedOnUpload(t *testing.T) {
+	_, hs := setup(t, Config{})
+	var rep aw.Report
+	json.Unmarshal(awReport(t, "laptop-9", "bo"), &rep)
+	rep.Agents[0].MCPServers = append(rep.Agents[0].MCPServers, aw.MCPServer{Name: "github", Transport: "stdio", Command: "env GITHUB_TOKEN=ghp_OLDAGENTOLDAGENTOLDAGENTOLDAG npx"})
+	b, _ := json.Marshal(rep)
+	if code, body := awCall(t, "POST", hs.URL+"/api/v1/ee/agentwatch/reports", admin, string(b)); code != 200 {
+		t.Fatalf("upload: %d %s", code, body)
+	}
+	for _, u := range []string{"/api/v1/ee/agentwatch", "/api/v1/ee/agentwatch/export", "/api/v1/ee/agentwatch?format=csv"} {
+		if _, body := get(t, hs.URL+u); strings.Contains(body, "ghp_OLDAGENT") {
+			t.Errorf("%s: the token came back", u)
+		}
+	}
+}

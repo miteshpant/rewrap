@@ -89,6 +89,40 @@ func (x *Extension) agentUpload(w http.ResponseWriter, r *http.Request, p *api.P
 	x.store(w, r, p, "agent:"+p.ID)
 }
 
+// enrolledHost is the machine an agent token belongs to, as the server
+// records it: the hostname its heartbeats report, else the name it was
+// enrolled with. What an agent's report or events claim never replaces it.
+func (x *Extension) enrolledHost(p *api.Principal) string {
+	var h string
+	x.db.QueryRow(`SELECT COALESCE(hostname,'') FROM agents WHERE id = ?`, p.ID).Scan(&h)
+	if strings.TrimSpace(h) == "" {
+		h = p.Name
+	}
+	return h
+}
+
+// trustAgent makes a report from an agent token speak only for that
+// agent's machine: the host is the one the server enrolled, and owners are
+// worked out by the server (from its directory and planning file), never
+// taken from what the agent claims.
+func (x *Extension) trustAgent(rep *aw.Report, p *api.Principal) {
+	host := x.enrolledHost(p)
+	if host != "" && !strings.EqualFold(rep.Host, host) {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("the report named its machine %q; the server recorded it under the agent's own host %q", clip(rep.Host, 100), host))
+		rep.Host = host
+	}
+	for i := range rep.Agents {
+		rep.Agents[i].Owner = aw.Owner{}
+	}
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
 func (x *Extension) upload(w http.ResponseWriter, r *http.Request, p *api.Principal) {
 	x.store(w, r, p, "")
 }
@@ -110,7 +144,12 @@ func (x *Extension) store(w http.ResponseWriter, r *http.Request, p *api.Princip
 	}
 	if id == "" {
 		id = "upload:" + strings.ToLower(rep.Host)
+	} else {
+		x.trustAgent(&rep, p)
 	}
+	// Reports from older agents kept an MCP server's whole command line:
+	// nothing that could be a credential is stored.
+	rep.Redact()
 	before := map[string]bool{}
 	if old, err := x.load(id); err == nil && old != nil {
 		x.reassess(old)
@@ -199,6 +238,7 @@ func (x *Extension) all() ([]stored, error) {
 		if json.Unmarshal([]byte(body), s.Report) != nil {
 			continue
 		}
+		s.Report.Redact() // stored before reports were cleaned
 		out = append(out, s)
 	}
 	if err := rows.Err(); err != nil {
