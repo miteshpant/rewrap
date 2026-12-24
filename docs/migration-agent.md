@@ -44,9 +44,13 @@ rewrap fix --patch fix.diff ./my-service   # save them as one diff
    | validator | nginx, HAProxy, Apache, Caddy, Envoy, OpenSSH | the platform's own check (`nginx -t`, `haproxy -c`, `sshd -t` and so on) accepts the original but rejects the change; skipped when the tool is not installed or rejects the original too |
    | well-formed | Maven | `pom.xml` no longer parses |
    | imports | Go | an import is not in the standard library, or is `unsafe` or `math/rand` |
+   | imports | Python, JavaScript, TypeScript, Java | an import is new and is neither the standard library, the project's own code, nor a dependency the project already declares (`requirements`, `pyproject.toml`, `package.json`, Bouncy Castle in `pom.xml` or Gradle); Python's `random` is refused |
    | public API | Go | an exported name is removed or its signature changes |
+   | public API | Python, JavaScript, TypeScript, Java | a public function, class or export is removed; in Java, a public method's parameter types change |
    | build, vet, tests | Go | `go build`, `go vet` or `go test` fails in a temporary copy of the module, offline |
-   | coverage | Go | a changed or new function never runs in a test, or tests run less than half of the changed statements |
+   | syntax | Python, JavaScript | Python's parser or `node --check` rejects the file |
+   | tests | Python, JavaScript, TypeScript, Java | the project's tests (`pytest` or `unittest`, `npm test` or `node --test`, `mvn -o test` or `gradle --offline test`) pass on the original but fail with the change, in temporary copies; skipped when they cannot run here or fail on the original too |
+   | coverage | Go | a changed or new function never runs in a test, or tests run less than half of the changed statements; reported as not measured for other languages |
 
    A model may add a new test file to cover its change. It may never edit
    an existing test, and a failing new test fails the gate. A change that
@@ -148,14 +152,33 @@ The same settings can be set as environment variables: `REWRAP_MODEL`,
   model's change in place, on your machine. The run uses a temporary copy,
   no module downloads and a minimal environment. That is not a sandbox
   against hostile code, so run it on code you would build anyway.
-- **What it fixes.** Code fixes are for Go. Other languages are reported
-  as *needs person*. Signatures, stored-data migration and PKI plans come
-  later.
+- **What it fixes.**
+  - **Configuration and dependencies:** rules fix TLS and SSH settings,
+    `go.mod`, Bouncy Castle, Python `cryptography` and Node.js versions.
+  - **Code:** a model fixes Go, Python, JavaScript, TypeScript and Java,
+    using the hybrid APIs listed below.
+  - **Not yet:** signatures, stored-data migration and PKI plans.
+- **Checks by language.** Go gets every check, including coverage.
+  Python and JavaScript also get a syntax check. For the other languages,
+  the tests prove only what the project's own tests cover, and only where
+  they can run.
 - **Files.** Files over 64 KB, symbolic links and files inside archives
   are not edited.
 - **A passing change is not a reviewed change.** The checks prove the
   finding is gone and your tests still pass. They do not prove your tests
   cover everything. Review every change before you commit it.
+
+## The hybrid, by language
+
+The model is told which APIs to use. Each was checked against the
+library's documentation or an installed copy:
+
+| Language | Needs | X25519 | ML-KEM-768 | KDF and AEAD |
+|---|---|---|---|---|
+| Go | Go 1.24 | `crypto/ecdh` | `crypto/mlkem` | `crypto/hkdf`, AES-GCM |
+| Python | `cryptography` 47 | `X25519PrivateKey` | `MLKEM768PrivateKey`; `encapsulate()` returns (secret, ciphertext) | `HKDF`, `AESGCM` |
+| Node.js | 24.7 | `generateKeyPairSync('x25519')` | `generateKeyPairSync('ml-kem-768')`, `encapsulate()` / `decapsulate()` | `hkdfSync`, `aes-256-gcm` |
+| Java | JDK 24, or Bouncy Castle 1.79 | `XDH` | `KEM.getInstance("ML-KEM")` | HKDF (Bouncy Castle or `javax.crypto.KDF`), `AES/GCM/NoPadding` |
 
 ## Scoring it
 

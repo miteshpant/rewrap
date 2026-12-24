@@ -265,7 +265,10 @@ func modelLoop(ctx context.Context, root string, t Task, before []byte, o Option
 
 var fence = regexp.MustCompile("(?s)```[a-zA-Z0-9_+.-]*[ \t]*\n(.*?)\n?```")
 
-var reTestFile = regexp.MustCompile(`^//\s*file:\s*([A-Za-z0-9_.-]+_test\.go)\s*\n`)
+// A new test's first line names it: "// file: x_test.go" (Go, JS, TS,
+// Java) or "# file: tests/test_x.py" (Python), relative to the changed
+// file's folder.
+var reTestFile = regexp.MustCompile(`^(?://|#)\s*file:\s*([A-Za-z0-9_][A-Za-z0-9_./-]*)\s*\n`)
 
 // parseAnswer splits an answer into its explanation, the changed file
 // (the first fenced block) and new test files (further blocks that start
@@ -292,7 +295,10 @@ func parseAnswer(changed, a string) (string, string, map[string]string, error) {
 		b := block(i)
 		fm := reTestFile.FindStringSubmatch(b)
 		if fm == nil {
-			return "", "", nil, fmt.Errorf("code block %d is not a new test: start it with a line \"// file: name_test.go\", or give only the complete file", i+1)
+			return "", "", nil, fmt.Errorf("code block %d is not a new test: start it with a line \"// file: name_test.go\" (\"# file: test_name.py\" in Python), or give only the complete file", i+1)
+		}
+		if strings.Contains(fm[1], "..") {
+			return "", "", nil, fmt.Errorf("code block %d: a new test's name may not leave the folder", i+1)
 		}
 		tests[path.Join(path.Dir(changed), fm[1])] = b
 		expl += a[m[i-1][1]:m[i][0]]
@@ -326,14 +332,23 @@ func sortedKeys(m map[string][]byte) []string {
 // related returns other files that help the model: in Go, the package's
 // other files (tests included, read-only) and go.mod.
 func related(root, rel string) []string {
-	if !strings.HasSuffix(rel, ".go") {
+	lang := language(rel)
+	if lang == "" {
 		return nil
 	}
 	dir := filepath.Dir(filepath.Join(root, filepath.FromSlash(rel)))
 	var out []string
+	if lang != "go" {
+		// The project's dependency file says which libraries it may use.
+		for _, m := range []string{"requirements.txt", "pyproject.toml", "package.json", "pom.xml", "build.gradle", "build.gradle.kts"} {
+			if fi, err := os.Lstat(filepath.Join(root, m)); err == nil && fi.Mode().IsRegular() {
+				out = append(out, m)
+			}
+		}
+	}
 	ents, _ := os.ReadDir(dir)
 	for _, e := range ents {
-		if e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".go") {
+		if e.Type().IsRegular() && language(e.Name()) == lang {
 			r, _ := filepath.Rel(root, filepath.Join(dir, e.Name()))
 			if r = filepath.ToSlash(r); r != rel {
 				out = append(out, r)

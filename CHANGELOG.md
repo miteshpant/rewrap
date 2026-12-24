@@ -44,6 +44,14 @@ All notable changes to Rewrap. Dates are release dates.
 
   A model may add a new test to cover its change, never edit an existing
   one.
+- **`rewrap fix` for Python, JavaScript, TypeScript and Java code.** The
+  gate checks imports: standard library, the project's own code and
+  dependencies it already declares, never a new one. It also checks that
+  public names are kept, runs a syntax check (Python and JavaScript), and
+  runs the project's tests on the original and the change, reporting them
+  as skipped when they cannot run here. The model gets each language's
+  hybrid APIs, checked against the library documentation or an installed
+  copy. A new test can be added in each language's naming convention.
 - **`rewrap fix --pr`**: opens the checked changes as GitHub pull requests
   or GitLab merge requests, one per CODEOWNERS owner, with each change's
   reasons and gate results in the description. It works in a temporary

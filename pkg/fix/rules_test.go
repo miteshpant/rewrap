@@ -66,7 +66,7 @@ func TestRulesLeaveOtherFilesAlone(t *testing.T) {
 		{"go.mod", "module x\n\ngo 1.25\n"},
 		{"main.go", "package main\n\nimport \"crypto/rsa\"\n\nvar _ = rsa.GenerateKey\n"}, // code: a model's job
 		{"README.md", "ssl_ecdh_curve X25519;\n"},
-		{"requirements.txt", "cryptography>=42,<47\n"},              // a range: a person decides
+		{"requirements.txt", "cryptography>=42,<47\n"},                // a range: a person decides
 		{"package.json", "{\"engines\": {\"node\": \"^20 || ^22\"}}"}, // alternatives: a person decides
 		{"requirements.txt", "cryptography>=42\n"},
 	} {

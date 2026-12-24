@@ -74,7 +74,7 @@ func Gate(ctx context.Context, root string, c Change, noBuild bool) []Check {
 		n += len(splitLines(string(b)))
 	}
 	add("size", errIf(n > maxChangedLines, "%d lines changed, more than %d: too large to review as one fix", n, maxChangedLines), fmt.Sprintf("%d lines", n))
-	add("tests untouched", errIf(isTestPath(t.Path), "%s is a test: the agent never changes tests", t.Path), "no existing test was changed")
+	add("tests untouched", errIf(isTestFile(t.Path), "%s is a test: the agent never changes tests", t.Path), "no existing test was changed")
 	add("new files", newFilesOK(root, t.Path, c.NewFiles), newFilesDetail(c.NewFiles))
 
 	// Re-scan: the finding is gone, and neither the file nor a new file
@@ -113,6 +113,14 @@ func Gate(ctx context.Context, root string, c Change, noBuild bool) []Check {
 			return out
 		}
 		goChecks(ctx, root, c, add, skip)
+	case language(t.Path) != "":
+		if noBuild {
+			skip("build and tests", "not run (NoBuild)")
+			add("imports", importsAllowed(root, t.Path, language(t.Path), c.Before, c.After), "")
+			add("public API", apiKept(language(t.Path), c.Before, c.After), "")
+			return out
+		}
+		langChecks(ctx, root, language(t.Path), c, add, skip)
 	}
 	return out
 }
@@ -122,10 +130,6 @@ func errIf(cond bool, f string, a ...any) error {
 		return fmt.Errorf(f, a...)
 	}
 	return nil
-}
-
-func isTestPath(p string) bool {
-	return strings.HasSuffix(p, "_test.go") || strings.Contains("/"+p, "/testdata/")
 }
 
 func mergeFiles(p string, b []byte, more map[string][]byte) map[string][]byte {
@@ -140,11 +144,16 @@ func mergeFiles(p string, b []byte, more map[string][]byte) map[string][]byte {
 // exist yet. Anything else a model proposes is refused.
 func newFilesOK(root, changed string, files map[string][]byte) error {
 	for p := range files {
+		lang := language(changed)
 		switch {
-		case !strings.HasSuffix(p, "_test.go"):
-			return fmt.Errorf("%s: only new _test.go files may be added", p)
-		case path.Dir(p) != path.Dir(changed) || strings.Contains(p, ".."):
-			return fmt.Errorf("%s: a new test must sit next to %s", p, changed)
+		case strings.Contains(p, "..") || path.IsAbs(p):
+			return fmt.Errorf("%s: outside the repository", p)
+		case language(p) != lang:
+			return fmt.Errorf("%s: a new test must be in the same language as %s", p, changed)
+		case lang == "go" && (!strings.HasSuffix(p, "_test.go") || path.Dir(p) != path.Dir(changed)):
+			return fmt.Errorf("%s: only a new _test.go next to %s may be added", p, changed)
+		case !isTestFile(p):
+			return fmt.Errorf("%s: only new test files may be added", p)
 		}
 		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p))); err == nil {
 			return fmt.Errorf("%s exists: existing tests are never changed", p)
