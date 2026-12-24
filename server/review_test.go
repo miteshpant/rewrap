@@ -115,3 +115,25 @@ func TestImportAuditNamesTheImporterByID(t *testing.T) {
 		t.Fatalf("import recorded as %q", actor)
 	}
 }
+
+// Review SRV-11: what an agent says about itself in a heartbeat is kept to
+// sensible sizes.
+func TestHeartbeatFieldsAreBounded(t *testing.T) {
+	h := newHarness(t)
+	_, tok := h.agent("a", []string{"/data"}, false)
+	big := strings.Repeat("h", 300<<10)
+	h.json("POST", "/api/v1/agent/heartbeat", tok, api.Heartbeat{Version: big, Hostname: big, Sources: []string{"/data"}}, nil, 200)
+	var agents []api.Agent
+	h.json("GET", "/api/v1/agents", admin, nil, &agents, 200)
+	if len(agents[0].Hostname) > maxAgentHostname || len(agents[0].Version) > maxAgentVersion {
+		t.Fatalf("stored a %d-byte host name and a %d-byte version", len(agents[0].Hostname), len(agents[0].Version))
+	}
+	if code, _ := h.do("POST", "/api/v1/agent/heartbeat", tok, api.Heartbeat{Version: "t", Sources: []string{"/" + strings.Repeat("s", maxSourceLen)}}); code != 400 {
+		t.Fatalf("an oversized source: %d", code)
+	}
+	running := make([]string, 50000)
+	for i := range running {
+		running[i] = "job_x"
+	}
+	h.json("POST", "/api/v1/agent/heartbeat", tok, api.Heartbeat{Version: "t", Sources: []string{"/data"}, Running: running}, nil, 200)
+}

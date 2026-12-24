@@ -92,6 +92,33 @@ func (x *Extension) agentUpload(w http.ResponseWriter, r *http.Request, p *api.P
 	x.store(w, r, p, "agent:"+p.ID)
 }
 
+// agentHost is the host an agent's report is shown under: the host it
+// names when that is the agent's own (its registered host name or agent
+// name), else the agent's registered host name, or its name. An agent
+// cannot pass its report, and the alerts that follow from it, off as
+// another machine's (review SRV-11).
+func (x *Extension) agentHost(agentID, claimed string) string {
+	var name, hostname string
+	if err := x.db.QueryRow(`SELECT name, COALESCE(hostname,'') FROM agents WHERE id = ?`, agentID).Scan(&name, &hostname); err != nil {
+		return claimed
+	}
+	short := func(h string) string {
+		h = strings.ToLower(strings.TrimSuffix(h, "."))
+		if i := strings.IndexByte(h, '.'); i > 0 {
+			h = h[:i]
+		}
+		return h
+	}
+	c := short(claimed)
+	if c != "" && (c == short(hostname) || c == short(name)) {
+		return claimed
+	}
+	if hostname != "" {
+		return hostname
+	}
+	return name
+}
+
 func (x *Extension) upload(w http.ResponseWriter, r *http.Request, p *api.Principal) {
 	x.store(w, r, p, "")
 }
@@ -113,6 +140,8 @@ func (x *Extension) store(w http.ResponseWriter, r *http.Request, p *api.Princip
 	}
 	if id == "" {
 		id = "upload:" + strings.ToLower(rep.Host)
+	} else if p.Role == api.RoleAgent {
+		rep.Host = x.agentHost(p.ID, rep.Host)
 	}
 	before := map[string]bool{}
 	if old, err := x.load(id); err == nil && old != nil {

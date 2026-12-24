@@ -416,7 +416,9 @@ An administrator lists what must never be touched, in the policy:
   chosen severity (high by default), and send a test alert.
 
 **Hardened against abuse**, and tested that way: the host in an alert is
-always the reporting agent's own, never what an event claims; the same
+always the reporting agent's own, never what an event claims (and a
+report an agent uploads is shown under its own host name, or its name, when
+the report names another machine); the same
 alert is sent once an hour; a flood is capped (500 events a request, 300
 alerts an hour per agent, then one "suppressed" alert); every field is
 stripped of control characters, cut to 300 characters and escaped for Slack

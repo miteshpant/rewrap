@@ -197,6 +197,22 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request, p *api.Princi
 		writeErr(w, 400, "bad heartbeat")
 		return
 	}
+	// Everything here is the agent's own say: keep it to sensible sizes, so
+	// a faulty or hostile agent cannot bloat the agent list (review SRV-11).
+	hb.Version, hb.Hostname = Clip(hb.Version, maxAgentVersion), Clip(hb.Hostname, maxAgentHostname)
+	if len(hb.Sources) > maxAgentSources {
+		writeErr(w, 400, fmt.Sprintf("an agent can report at most %d sources", maxAgentSources))
+		return
+	}
+	for _, src := range hb.Sources {
+		if len(src) > maxSourceLen {
+			writeErr(w, 400, fmt.Sprintf("a source is at most %d bytes long", maxSourceLen))
+			return
+		}
+	}
+	if len(hb.Running) > maxAgentRunning {
+		hb.Running = hb.Running[:maxAgentRunning]
+	}
 	src, _ := json.Marshal(cleanSources(hb.Sources))
 	_, err := s.db.Exec(`UPDATE agents SET last_seen = ?, version = ?, hostname = ?, sources = ?, can_migrate = ? WHERE id = ?`,
 		now(), hb.Version, hb.Hostname, string(src), hb.CanMigrate, p.ID)
@@ -219,6 +235,15 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request, p *api.Princi
 	}
 	writeJSON(w, 200, resp)
 }
+
+// Limits on what an agent reports in a heartbeat.
+const (
+	maxAgentVersion  = 128
+	maxAgentHostname = 255 // the longest DNS name
+	maxAgentSources  = 10000
+	maxSourceLen     = 4096
+	maxAgentRunning  = 1000
+)
 
 func cleanSources(in []string) []string {
 	out := []string{}
