@@ -168,11 +168,17 @@ The same settings can be set as environment variables: `REWRAP_MODEL`,
 - **Not sent: secrets.** Before anything leaves, these are replaced with
   placeholders (`REWRAP_REDACTED_1`):
   - private keys (PEM, OpenSSH, PGP);
-  - API tokens (AWS, GitHub, GitLab, Slack, Google, OpenAI and others);
+  - API tokens (AWS, GitHub, GitLab, Slack, Google, OpenAI, Stripe,
+    SendGrid, Twilio and others) and webhook URLs (Slack, Discord, Teams);
   - JWTs;
-  - passwords in URLs;
-  - values of settings named like secrets;
-  - long hex or base64 literals.
+  - passwords in URLs and connection strings, even short ones;
+  - values of settings named like secrets, including Azure `AccountKey=`;
+  - string values of variables whose name ends in "key" (`signingKey`,
+    `HMAC_KEY`), unless the value is an algorithm name, a path or an
+    environment variable name;
+  - byte arrays of 16 bytes or more (`{0x8f, 0x1a, …}`, `b"\x8f…"`);
+  - base64 key bodies without their PEM header, padded base64 literals,
+    and long hex or base64 literals.
 
   The secrets are put back in the answer. If an answer changes, drops or
   invents a placeholder, it is refused, and a person makes that change.
