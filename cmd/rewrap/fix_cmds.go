@@ -80,7 +80,7 @@ func (c common) client() (*rewrap.Client, error) {
 func cmdKeygen(e *env, args []string) error {
 	fs := newFlags(e, "keygen")
 	c := addCommon(fs)
-	scheme := fs.String("scheme", kem.NameHybrid, "key scheme: X25519MLKEM768 (encryption), Ed25519MLDSA65 (signing) or X25519 (legacy)")
+	scheme := fs.String("scheme", kem.NameHybrid, "key scheme. Encryption: X25519MLKEM768 (pq-hybrid policies), P256MLKEM768 (pq-fips), MLKEM1024 (cnsa2), X25519 (legacy, quantum-vulnerable). Signing: Ed25519MLDSA65, Ed25519 (legacy, quantum-vulnerable)")
 	label := fs.String("label", "", "human-readable label")
 	rotate := fs.Bool("rotate", false, "retire current active keys of this scheme")
 	if _, err := parse(fs, args); err != nil {
@@ -107,6 +107,14 @@ func cmdKeygen(e *env, args []string) error {
 }
 
 func cmdKeys(e *env, args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "export":
+			return keysExport(e, args[1:])
+		case "import":
+			return keysImport(e, args[1:])
+		}
+	}
 	fs := newFlags(e, "keys")
 	c := addCommon(fs)
 	if _, err := parse(fs, args); err != nil {
@@ -122,6 +130,77 @@ func cmdKeys(e *env, args []string) error {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%v\t%s\t%s\n", k.KID, k.Scheme, k.Status, len(k.Private) > 0, k.Created, k.Label)
 	}
 	return tw.Flush()
+}
+
+// keysExport prints a key's public part, to share with someone who
+// encrypts to it or verifies its signatures (REM-11).
+func keysExport(e *env, args []string) error {
+	fs := newFlags(e, "keys export")
+	c := addCommon(fs)
+	out := fs.String("o", "", "output file, which must not exist (default stdout); never holds the private key")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, "usage: rewrap keys export <key ID> [-o file]"}
+	}
+	kr, err := openKeyring(*c.keyring)
+	if err != nil {
+		return err
+	}
+	b, err := kr.ExportPublic(pos[0])
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	if *out == "" {
+		_, err = e.stdout.Write(b)
+		return err
+	}
+	if err := writeKeyFile(*out, b, 0o644, false); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Wrote the public key of %s to %s\n", pos[0], *out)
+	return nil
+}
+
+// keysImport adds a public key exported by `rewrap keys export`. The key
+// ID must match the public key, so a file cannot pass off its key under
+// someone else's ID.
+func keysImport(e *env, args []string) error {
+	fs := newFlags(e, "keys import")
+	c := addCommon(fs)
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, "usage: rewrap keys import <public key file>"}
+	}
+	b, err := os.ReadFile(pos[0])
+	if err != nil {
+		return err
+	}
+	var probe struct {
+		Private []byte `json:"private"`
+	}
+	if json.Unmarshal(b, &probe) == nil && len(probe.Private) > 0 {
+		return exitError{exitUsage, pos[0] + " holds a private key: import only public keys (rewrap keys export writes one)"}
+	}
+	kr, err := openKeyring(*c.keyring)
+	if err != nil {
+		return err
+	}
+	k, err := kr.ImportPublic(b)
+	if err != nil {
+		return err
+	}
+	if err := kr.Save(); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Imported public key %s (%s) into %s\n", k.KID, k.Scheme, kr.Path())
+	return nil
 }
 
 // openOut returns the output writer and a commit function that makes the

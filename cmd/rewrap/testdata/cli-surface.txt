@@ -185,6 +185,13 @@ rewrap keys
 rewrap keys -keyring
 rewrap keys -kms-config
 rewrap keys -policies
+rewrap keys export -keyring
+rewrap keys export -kms-config
+rewrap keys export -o
+rewrap keys export -policies
+rewrap keys import -keyring
+rewrap keys import -kms-config
+rewrap keys import -policies
 rewrap libs
 rewrap libs -fail-on
 rewrap libs -format

@@ -212,7 +212,7 @@ func cmdVerify(e *env, args []string) error {
 			authenticated = false
 		}
 	} else {
-		return fmt.Errorf("signer %s is not in the keyring (import its public key, or pass --embedded-key with --signer <key ID>)", env.KID)
+		return fmt.Errorf("signer %s is not in the keyring (import its public key with `rewrap keys import <file>`, or pass --embedded-key with --signer <key ID>)", env.KID)
 	}
 	doc, err := os.Open(docPath)
 	if err != nil {

@@ -93,8 +93,10 @@ Signatures
   verify [--require-pq] <file.rws> [file]   Verify a signature and its anchors (says if it is classical-only)
 
 Keys and policies
-  keygen [--scheme S] [--label L] [--rotate]   Create a key (X25519MLKEM768, X25519, Ed25519MLDSA65)
-  keys                             List keys
+  keygen [--scheme S] [--label L] [--rotate]   Create a key (X25519MLKEM768, P256MLKEM768, MLKEM1024,
+                                   Ed25519MLDSA65; X25519, Ed25519 legacy)
+  keys                             List keys; keys export <key ID> / keys import <file>
+                                   share public keys
   policies                         List policies
 
 Control plane
