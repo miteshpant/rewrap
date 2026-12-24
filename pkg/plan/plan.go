@@ -226,11 +226,20 @@ func (c *Config) Validate() error {
 // wildcard in its top folder ("/*", "/tmp*", "C:\\*").
 func blanket(p string) bool { return wide(p, false) }
 
-// everything reports whether a pattern would match everything: empty,
-// only wildcards and separators, or a bare scheme or kind ("s3://",
-// "tls:", "host:*"). A system may claim a whole top folder ("/data*"); no
-// system may claim everything.
-func everything(p string) bool { return wide(p, true) }
+// everything reports whether a system pattern would match every finding:
+// empty, or only wildcards and separators ("*", "/", "**"). A system may
+// claim a whole kind of place ("tls://": the team that owns every network
+// endpoint) or a whole top folder ("/data*"); no system may claim
+// everything.
+func everything(p string) bool {
+	rest := strings.TrimSpace(p)
+	if after, ok := strings.CutPrefix(rest, "file://"); ok {
+		rest = after // every local file is everything a folder scan finds
+	} else if i := strings.Index(rest, ":"); i >= 2 && isWord(rest[:i]) {
+		return false // a whole kind of place: tls://, s3://, tls:
+	}
+	return strings.Trim(rest, "*?/\\.- ") == ""
+}
 
 func wide(p string, onlyFolders bool) bool {
 	rest := strings.TrimSpace(p)

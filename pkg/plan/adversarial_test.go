@@ -284,10 +284,18 @@ func TestDiffConfigShowsExceptionEdits(t *testing.T) {
 
 // No system may claim everything, and an owner of "TBD" is no owner.
 func TestCatchAllSystemsAndPlaceholderOwners(t *testing.T) {
-	for _, p := range []string{"*", "/", "/*", "**", "s3://", "tls:", "tls://*", "file:///"} {
+	for _, p := range []string{"*", "/", "/*", "**", "file:///", "file://*"} {
 		c := Config{Systems: []System{{ID: "all", Name: "All", Patterns: []string{p}}}}
 		if err := c.Validate(); err == nil {
 			t.Errorf("system pattern %q accepted", p)
+		}
+	}
+	// A whole kind of place is one team's, not everything: the team that
+	// owns every network endpoint, or every bucket.
+	for _, p := range []string{"tls://", "ssh://", "k8s://", "s3://", "tls:"} {
+		c := Config{Systems: []System{{ID: "edge", Name: "Edge", Patterns: []string{p}}}}
+		if err := c.Validate(); err != nil {
+			t.Errorf("system pattern %q refused: %v", p, err)
 		}
 	}
 	c := Config{Systems: []System{{ID: "data", Name: "Data", Patterns: []string{"/data*", "host:db*"}}}}
