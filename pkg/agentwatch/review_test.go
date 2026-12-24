@@ -599,8 +599,8 @@ func TestUnknownAgentsOtherRoutes(t *testing.T) {
 	procs := []RawProcess{
 		{PID: 100, PPID: 1, User: "ana", Exe: "claude", Cmdline: "claude", EnvNames: []string{"ANTHROPIC_API_KEY"}},
 		{PID: 101, PPID: 100, User: "ana", Exe: "npx", Cmdline: "npx -y @modelcontextprotocol/server-github", EnvNames: []string{"ANTHROPIC_API_KEY"}}, // its MCP server, its key
-		{PID: 102, PPID: 100, User: "ana", Exe: "/usr/local/bin/goose", Cmdline: "goose run"},                                                    // an agent it started
-		{PID: 103, PPID: 100, User: "ana", Exe: "python3", Cmdline: "python3 x.py", EnvNames: []string{"OPENAI_API_KEY"}},                          // a key it does not hold
+		{PID: 102, PPID: 100, User: "ana", Exe: "/usr/local/bin/goose", Cmdline: "goose run"},                                                          // an agent it started
+		{PID: 103, PPID: 100, User: "ana", Exe: "python3", Cmdline: "python3 x.py", EnvNames: []string{"OPENAI_API_KEY"}},                              // a key it does not hold
 		{PID: 200, PPID: 1, User: "ana", Exe: "node", Cmdline: "node bot.js", EnvNames: []string{"CLAUDE_CODE_OAUTH_TOKEN"}},
 		{PID: 201, PPID: 1, User: "ana", Exe: "python3", Cmdline: "python3 y.py", EnvNames: []string{"GROK_API_KEY"}},
 	}
