@@ -94,6 +94,11 @@ All notable changes to Rewrap. Dates are release dates.
   tests no longer catch their own failed assertions.
 - **The code scanner reports Go crypto functions taken as values**
   (`var enc = rsa.EncryptOAEP`), which ran unreported.
+- **The agility score cannot be raised by splitting systems.** The drill
+  ran every system in parallel, so splitting one owner's system into
+  many raised the score (32 to 100 in the review). A team (the plan's
+  `team`, or else the owner) now does its systems one after another,
+  highest priority first; unowned systems share one team.
 - **`--fail-on` never passes a scan without evidence.** A scan that could
   read nothing (a wrong path, an unreachable host, missing credentials)
   now exits 3 with `--fail-on`; it exited 0. The gate also counts every

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -349,4 +350,41 @@ func TestDrillWithFix(t *testing.T) {
 			t.Error("code work was assumed done by rewrap fix")
 		}
 	}
+}
+
+// The score cannot be raised by splitting the same findings into more
+// systems held by the same owner or team: one team does them in turn.
+func TestScoreNotGamedBySplitting(t *testing.T) {
+	var fs []scan.Finding
+	for i := 0; i < 64; i++ {
+		fs = append(fs, at(fmt.Sprintf("/srv/app/part%02d/nginx.conf", i), finding(scan.FormatTLSConfig, "X25519", "ECDH-P256")))
+	}
+	res := &scan.Result{Findings: fs}
+	for i := range res.Findings {
+		res.Findings[i].Finalize(scan.Options{SecrecyYears: 10})
+	}
+	sc, _ := Builtin("quantum")
+	one := &plan.Config{Systems: []plan.System{{ID: "app", Owner: "web@example.com", Patterns: []string{"/srv/app/"}}}}
+	split := &plan.Config{}
+	for i := 0; i < 64; i++ {
+		split.Systems = append(split.Systems, plan.System{ID: fmt.Sprintf("app%02d", i), Owner: "web@example.com", Patterns: []string{fmt.Sprintf("/srv/app/part%02d/", i)}})
+	}
+	a, err := Run(slices.Values([]*scan.Result{res}), one, sc, Options{Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := Run(slices.Values([]*scan.Result{res}), split, sc, Options{Now: now})
+	if b.Score > a.Score {
+		t.Fatalf("splitting one owner's system into 64 raised the score from %d to %d", a.Score, b.Score)
+	}
+	// One team field shared by different owners is one team too.
+	for i := range split.Systems {
+		split.Systems[i].Owner = fmt.Sprintf("dev%d@example.com", i)
+		split.Systems[i].Team = "web"
+	}
+	c, _ := Run(slices.Values([]*scan.Result{res}), split, sc, Options{Now: now})
+	if c.Score > a.Score {
+		t.Fatalf("64 owners in one team raised the score from %d to %d", a.Score, c.Score)
+	}
+	t.Logf("one system %d, split %d, split by owners in one team %d", a.Score, b.Score, c.Score)
 }

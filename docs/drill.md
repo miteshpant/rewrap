@@ -98,7 +98,7 @@ rewrap-scanner drill scan.json
 ```
 
 With the planning file, the drill knows each finding's application, owner,
-deadline and exception, and runs the applications' work in parallel:
+deadline and exception, and runs different owners' work in parallel:
 
 ```bash
 rewrap drill --config plan.json --scenario quantum scan.json other-scan.json
@@ -179,14 +179,24 @@ date; one with no plan or an unknown status has no estimate.
 certificate authorities (certificates that issued other affected
 certificates); certificates, keys, settings and code; stored data, once the
 new keys exist. Items in one stage run side by side. Waiting for a vendor or
-new hardware runs on its own track and holds up only that item. Different
-systems run in parallel, each with its own team.
+new hardware runs on its own track and holds up only that item.
+
+A team is a system's `team` in the planning file, or else its owner. One
+team does its systems one after another, highest priority first, and all
+unowned systems share one team. Different teams work in parallel. So
+splitting a system into several with the same team never raises the
+score: each part needs its own work, and the same people do it.
 
 **4. The results.**
 
 - **Agility score** (0 to 100): the share of affected findings, weighted by
   [priority](planning.md), whose slowest estimate ends within 30 days (the
-  window is a setting). Work with no estimate never counts.
+  window is a setting). Work with no estimate never counts. It measures how
+  fast you could switch, not how exposed you are: the exposure score in
+  `rewrap scan` says how much is at risk today. A high agility score with
+  a low exposure score means a lot is at risk but it is quick to fix.
+  The estimates are for people doing the work; the notes say how much of
+  it `rewrap fix` can take on.
 - **Time to switch:** the days by which half and 90% of the affected findings
   could switch, and the slowest system.
 - **Critical path:** the slowest system's chain of work.
