@@ -42,6 +42,13 @@ var pqGroups = map[string]bool{
 	"sntrup761x25519-sha512": true, "sntrup761x25519-sha512@openssh.com": true,
 }
 
+// draftGroups are the pre-standard Kyber hybrids (before ML-KEM, FIPS
+// 203): post-quantum, but to be replaced.
+var draftGroups = map[string]bool{
+	"x25519kyber768draft00": true, "x25519kyber768": true, "p256kyber768draft00": true, "secp256r1kyber768draft00": true,
+	"x25519kyber512draft00": true, "x25519_kyber768": true, "x25519kyber768-sha256": true,
+}
+
 // groupName gives a configuration's group name in the form algo.Classify
 // knows (P-256 is "prime256v1" to OpenSSL, "P-256" to Envoy, "secp256r1"
 // to Caddy).
@@ -66,6 +73,7 @@ type directive struct {
 	text     string   // the setting as written
 	groups   []string // as written
 	removes  bool     // OpenSSH "-" list: these are taken out of the defaults
+	draft    bool     // the list's only post-quantum groups are the Kyber draft
 	// Where the list is in the file, for a fix: [start, end) of the value,
 	// or for a YAML list the offset of its first item and that item's
 	// indent.
@@ -106,15 +114,20 @@ func IsPostQuantumGroup(g string) bool { return pqGroups[strings.ToLower(g)] }
 
 var (
 	// nginx allows directives after "{" or ";" on one line.
-	reNginx    = regexp.MustCompile(`(?m)(?:^|[{;])[ \t]*ssl_ecdh_curve[ \t]+([^;#\n]+);`)
-	reIngress  = regexp.MustCompile(`(?m)^[ \t]*ssl-ecdh-curve:[ \t]*["']?([^"'#\n]+?)["']?[ \t]*$`)
-	reApache   = regexp.MustCompile(`(?mi)^[ \t]*SSLOpenSSLConfCmd[ \t]+(?:Groups|Curves)[ \t]+"?([^"\s#]+)`)
-	reHAGlobal = regexp.MustCompile(`(?m)^[ \t]*ssl-default-bind-curves[ \t]+(\S+)`)
-	reHABind   = regexp.MustCompile(`(?m)^[ \t]*bind[ \t][^\n#]*?\bcurves[ \t]+(\S+)`)
-	reCaddy    = regexp.MustCompile(`(?m)^[ \t]*curves[ \t]+([^\n#}]+)`)
-	reSSHKex   = regexp.MustCompile(`(?mi)^[ \t]*KexAlgorithms[ \t=]+(\S+)`)
-	reEnvoy    = regexp.MustCompile(`(?m)^([ \t]*)ecdh_curves:[ \t]*(\[[^\]\n]*\])?[ \t]*$`)
-	reYAMLItem = regexp.MustCompile(`^([ \t]*)-[ \t]+["']?([^"'#\s]+)`)
+	// A directive may continue on the next lines, up to its ";".
+	reNginx        = regexp.MustCompile(`(?m)(?:^|[{;])[ \t]*ssl_ecdh_curve\s+([^;#{}]+);`)
+	reNginxConfCmd = regexp.MustCompile(`(?mi)(?:^|[{;])[ \t]*ssl_conf_command\s+(?:Groups|Curves)\s+([^;#{}]+);`)
+	// OpenSSL's configuration file (openssl.cnf): Groups = in a section
+	// that system_default or an application loads.
+	reOpenSSLCnf = regexp.MustCompile(`(?mi)^[ \t]*(?:Groups|Curves)[ \t]*=[ \t]*([^\s#;]+)`)
+	reIngress    = regexp.MustCompile(`(?m)^[ \t]*ssl-ecdh-curve:[ \t]*["']?([^"'#\n]+?)["']?[ \t]*$`)
+	reApache     = regexp.MustCompile(`(?mi)^[ \t]*SSLOpenSSLConfCmd[ \t]+(?:Groups|Curves)[ \t]+"?([^"\s#]+)`)
+	reHAGlobal   = regexp.MustCompile(`(?m)^[ \t]*ssl-default-bind-curves[ \t]+(\S+)`)
+	reHABind     = regexp.MustCompile(`(?m)^[ \t]*bind[ \t][^\n#]*?\bcurves[ \t]+(\S+)`)
+	reCaddy      = regexp.MustCompile(`(?m)^[ \t]*curves[ \t]+([^\n#}]+)`)
+	reSSHKex     = regexp.MustCompile(`(?mi)^[ \t]*KexAlgorithms[ \t=]+(\S+)`)
+	reEnvoy      = regexp.MustCompile(`(?m)^([ \t]*)ecdh_curves:[ \t]*(\[[^\]\n]*\])?[ \t]*$`)
+	reYAMLItem   = regexp.MustCompile(`^([ \t]*)-[ \t]+["']?([^"'#\s]+)`)
 )
 
 func lineAt(src string, off int) int { return 1 + strings.Count(src[:off], "\n") }
@@ -132,18 +145,30 @@ func splitGroups(s string, seps string) []string {
 // configDirectives finds every setting in a configuration file that lists
 // key exchange groups.
 func configDirectives(name, src string) []directive {
-	if docFile[strings.ToLower(filepath.Ext(name))] {
-		return nil // documentation that shows a configuration
+	if docFile[strings.ToLower(filepath.Ext(name))] || isCodeName(name) {
+		// Documentation that shows a configuration, or a program that
+		// writes one (a string in Python is not sshd_config).
+		return nil
 	}
 	var out []directive
 	add := func(re *regexp.Regexp, platform, seps string) {
 		for _, m := range re.FindAllStringSubmatchIndex(src, -1) {
+			// A value may span lines (nginx); its range ends at its last
+			// group, so a fix keeps the layout.
+			start, end := m[2], m[3]
+			for end > start && strings.ContainsRune(" \t\r\n", rune(src[end-1])) {
+				end--
+			}
 			out = append(out, directive{line: lineAt(src, m[0]), platform: platform,
-				text: strings.TrimSpace(src[m[0]:m[1]]), groups: splitGroups(src[m[2]:m[3]], seps),
-				start: m[2], end: m[3], itemAt: -1})
+				text: strings.Join(strings.Fields(src[m[0]:m[1]]), " "), groups: splitGroups(src[start:end], seps+" \t\r\n"),
+				start: start, end: end, itemAt: -1})
 		}
 	}
 	add(reNginx, "nginx", ":")
+	add(reNginxConfCmd, "nginx", ":")
+	if base := strings.ToLower(filepath.Base(name)); strings.HasSuffix(base, ".cnf") || strings.Contains(base, "openssl") && strings.HasSuffix(base, ".conf") {
+		add(reOpenSSLCnf, "openssl", ":,")
+	}
 	add(reIngress, "ingress-nginx", ":")
 	add(reApache, "apache", ":,")
 	add(reHAGlobal, "haproxy", ":")
@@ -210,6 +235,7 @@ var configAdvice = map[string]string{
 	"haproxy":       "Put X25519MLKEM768 first: curves X25519MLKEM768:X25519:P-256 (HAProxy built with OpenSSL 3.5 or later or AWS-LC; rewrap remediate haproxy).",
 	"caddy":         "Put x25519mlkem768 first in curves, or remove the line: Caddy's default already includes it (rewrap remediate caddy).",
 	"envoy":         "Put X25519MLKEM768 first in ecdh_curves, keeping X25519 as the fallback (rewrap remediate envoy).",
+	"openssl":       "Put X25519MLKEM768 first in Groups (OpenSSL 3.5 or later): Groups = X25519MLKEM768:X25519:P-256.",
 	"openssh":       "Put mlkem768x25519-sha256 first in KexAlgorithms (OpenSSH 9.9 or later), or use KexAlgorithms +... to keep the defaults, which include it.",
 }
 
@@ -225,11 +251,21 @@ func detectServerConfig(name string, data []byte, _ Options) *Finding {
 		if len(d.groups) == 1 && strings.EqualFold(d.groups[0], "auto") {
 			continue // nginx "auto": the library's default list, like none
 		}
-		var pq []string
+		var pq, draft []string
 		for _, g := range d.groups {
 			if pqGroups[strings.ToLower(g)] {
 				pq = append(pq, g)
 			}
+			if draftGroups[strings.ToLower(g)] {
+				draft = append(draft, g)
+			}
+		}
+		if len(pq) == 0 && len(draft) > 0 && !d.removes {
+			// Post-quantum, but the pre-standard Kyber draft: reported
+			// for it alone, not as classical key exchange.
+			d.groups, d.draft = draft, true
+			bad = append(bad, d)
+			continue
 		}
 		if d.removes {
 			if len(pq) > 0 {
@@ -269,7 +305,9 @@ func detectServerConfig(name string, data []byte, _ Options) *Finding {
 			}
 			continue
 		}
-		if i < 10 {
+		if i < 10 && d.draft {
+			details = append(details, fmt.Sprintf("line %d: %s (only the pre-standard Kyber draft, no ML-KEM group)", d.line, d.text))
+		} else if i < 10 {
 			details = append(details, fmt.Sprintf("line %d: %s (no post-quantum group)", d.line, d.text))
 		}
 		for _, g := range d.groups {

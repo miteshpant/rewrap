@@ -198,3 +198,37 @@ func TestManifestRiskCapped(t *testing.T) {
 		t.Errorf("recorded TLS traffic is still raised: %+v", f)
 	}
 }
+
+// SCF-13: nginx ssl_conf_command Groups, OpenSSL's Groups =, a directive
+// over several lines; the pre-standard Kyber draft is not classical; and a
+// program that writes a configuration is not one.
+func TestServerConfigForms(t *testing.T) {
+	for name, src := range map[string]string{
+		"confcmd.conf":   "server {\n  ssl_conf_command Groups X25519:prime256v1;\n}\n",
+		"openssl.cnf":    "[system_default_sect]\nGroups = X25519:P-256\n",
+		"multiline.conf": "server {\n  ssl_ecdh_curve\n     X25519:prime256v1;\n}\n",
+	} {
+		f := Detect(name, []byte(src), Options{SecrecyYears: 10})
+		if f == nil || f.Format != FormatTLSConfig || !hasAlgo(f, "X25519") || !f.QuantumVulnerable || f.Line != 2 {
+			t.Errorf("%s: %+v", name, f)
+		}
+		if ks := KexSettings(name, []byte(src)); len(ks) != 1 || src[ks[0].Start:ks[0].End] != map[string]string{"confcmd.conf": "X25519:prime256v1", "openssl.cnf": "X25519:P-256", "multiline.conf": "X25519:prime256v1"}[name] {
+			t.Errorf("%s: setting %+v", name, ks)
+		}
+	}
+	for name, src := range map[string]string{
+		"ok.conf":      "server {\n  ssl_conf_command Groups X25519MLKEM768:X25519;\n}\n",
+		"ok.cnf":       "[s]\nGroups = X25519MLKEM768:X25519\n",
+		"settings.ini": "[users]\nGroups = admins:staff\n", // not OpenSSL's file
+		"gen_conf.py":  "CONF = \"\"\"\nKexAlgorithms curve25519-sha256\n\"\"\"\n",
+		"gen.js":       "const c = `\nssl_ecdh_curve X25519;\n`;\n",
+	} {
+		if f := detectServerConfig(name, []byte(src), Options{}); f != nil {
+			t.Errorf("%s: %+v", name, f)
+		}
+	}
+	f := Detect("kyber.conf", []byte("server {\n  ssl_ecdh_curve X25519Kyber768Draft00:X25519;\n}\n"), Options{SecrecyYears: 10})
+	if f == nil || f.Risk != algo.RiskMedium || f.QuantumVulnerable || hasAlgo(f, "X25519,") || len(f.Algorithms) != 1 || !strings.Contains(f.Detail, "pre-standard Kyber") {
+		t.Errorf("Kyber draft: %+v", f)
+	}
+}

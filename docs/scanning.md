@@ -41,7 +41,7 @@ server's disk before it is deployed, with the file and line:
 
 | Format | What is reported |
 | --- | --- |
-| TLS server configuration | nginx `ssl_ecdh_curve`, ingress-nginx `ssl-ecdh-curve`, Apache `SSLOpenSSLConfCmd Groups`/`Curves`, HAProxy `ssl-default-bind-curves` and `bind ... curves`, Envoy `ecdh_curves`, Caddy `curves`: a list with no post-quantum group (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024) |
+| TLS server configuration | nginx `ssl_ecdh_curve` and `ssl_conf_command Groups` (also over several lines), OpenSSL's `openssl.cnf` `Groups =`, ingress-nginx `ssl-ecdh-curve`, Apache `SSLOpenSSLConfCmd Groups`/`Curves`, HAProxy `ssl-default-bind-curves` and `bind ... curves`, Envoy `ecdh_curves`, Caddy `curves`: a list with no post-quantum group (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024). A list whose only post-quantum group is the pre-standard Kyber draft (X25519Kyber768Draft00) is reported at medium risk, to move to ML-KEM |
 | SSH server configuration | OpenSSH `KexAlgorithms` with no post-quantum method (mlkem768x25519-sha256, sntrup761x25519-sha512), or `-` removing them |
 | Dependency manifest | `go.mod` below Go 1.24 (crypto/tls without X25519MLKEM768 by default; 1.23 has the pre-standard Kyber draft), Bouncy Castle below 1.79 in `pom.xml`, `build.gradle(.kts)` and `libs.versions.toml`; Python `cryptography` pinned below 47.0.0 (no ML-KEM or ML-DSA) in `requirements*.txt`, `constraints*.txt`, `pyproject.toml` and `Pipfile`; a Node.js version whose lowest allowed release bundles an OpenSSL without ML-KEM (before 22.20.0 on the 22 line, any 23, before 24.5.0) in `package.json` `engines.node`, `.nvmrc` and `.node-version`. These are medium at most: they say what a build can use, not what data is exposed |
 
@@ -50,7 +50,8 @@ groups uses its TLS library's default, which on OpenSSL 3.5 and later
 already includes X25519MLKEM768, so no list is not a finding. OpenSSH
 `KexAlgorithms +…` and `^…` keep the defaults, which include the
 post-quantum methods. Examples in documentation (`.md`, `.txt`, `.html`)
-are not configurations and are not reported. The minimum versions come
+are not configurations and are not reported, nor is source code that
+writes a configuration (a Python string holding `KexAlgorithms`). The minimum versions come
 from the capability matrix (`rewrap libs --matrix`); Node.js and Python
 dependencies are not checked yet, as the matrix has no verified version for
 them.

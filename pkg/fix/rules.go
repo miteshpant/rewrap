@@ -47,7 +47,7 @@ func apply(src string, reps []replacement) string {
 var pqName = map[string]string{
 	"nginx": "X25519MLKEM768", "ingress-nginx": "X25519MLKEM768", "apache": "X25519MLKEM768",
 	"haproxy": "X25519MLKEM768", "envoy": "X25519MLKEM768", "caddy": "x25519mlkem768",
-	"openssh": "mlkem768x25519-sha256",
+	"openssh": "mlkem768x25519-sha256", "openssl": "X25519MLKEM768",
 }
 
 // separator returns the separator a list uses, defaulting per platform.
