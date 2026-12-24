@@ -256,8 +256,10 @@ code. Deterministic rules go first; a model you choose goes second, and it
 can be one on your own machine. Secrets are withheld from the model. Every
 change is re-scanned, built and tested before it is shown, and nothing is
 written without `--write`. `--pr` opens the changes as pull requests for
-each file's owners, and Rewrap never merges them
-([migration agent](docs/migration-agent.md)).
+each file's owners, and Rewrap never merges them. `--runbook` writes the
+plan for stored data and certificates, which are never changed in place
+([migration agent](docs/migration-agent.md),
+[its safety](docs/agent-safety.md)).
 
 **Step 5 · Check the result** (`rewrap-scanner` again). The score rose
 from 19 to 23, and what is left is listed: certificates and keys to

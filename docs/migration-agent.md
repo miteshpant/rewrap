@@ -218,6 +218,11 @@ only if both do. ML-DSA comes from `crypto/mldsa` (Go 1.27),
 scanner treats Ed25519 or ECDSA beside ML-DSA in the same file as that
 hybrid; RSA never, since RSA may be encryption.
 
+## Safety
+
+[Migration agent safety](agent-safety.md) lists each threat, what stops
+it and the test that proves it, and what is not defended.
+
 ## Scoring it
 
 ```bash

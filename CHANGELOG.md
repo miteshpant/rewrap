@@ -52,6 +52,9 @@ All notable changes to Rewrap. Dates are release dates.
   as skipped when they cannot run here. The model gets each language's
   hybrid APIs, checked against the library documentation or an installed
   copy. A new test can be added in each language's naming convention.
+- **[Migration agent safety](docs/agent-safety.md)**: each threat, its
+  defence and the test that proves it, and the limits. CryptoMigrateBench
+  documents its results format and how to publish a score.
 - **Drill with `rewrap fix`**: the drill counts the affected findings
   `rewrap fix` takes on (rules, model, runbook), and `rewrap drill
   --with-fix` estimates work its rules fully cover as review, merge and
