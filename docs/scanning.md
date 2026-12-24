@@ -24,7 +24,8 @@ and public keys, OpenSSH keys; UTF-8 or UTF-16), OpenSSH public keys,
 `authorized_keys` and SSH certificates, PuTTY `.ppk` keys, CMS/S-MIME (including
 detached `multipart/signed` signatures), `openssl enc`, ZIP, 7z with AES,
 Java keystores, DER certificates, public and private keys (post-quantum
-ones included), PKCS#12 and JWE. Detection is by content, so misnamed files
+ones included), PKCS#12, JWE, and JSON Web Keys and key sets (JWK, JWKS:
+a private key is reported as an unencrypted private key). Detection is by content, so misnamed files
 are found too. Directories named `.git`, `node_modules`, `vendor`, `.venv`,
 `__pycache__`, `.hg` and `.svn` are skipped; the summary says how many
 were skipped, the JSON report lists them (`excluded_dirs`), and

@@ -5,10 +5,12 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -18,7 +20,9 @@ import (
 	"unicode/utf16"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
+
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
+	"github.com/miteshpant/rewrap/pkg/algo"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -126,6 +130,41 @@ func TestLegacyEncryptedPEMKeyFamily(t *testing.T) {
 		}
 		if !strings.Contains(strings.Join(names, ","), want) || !strings.Contains(strings.Join(names, ","), "AES-256-CBC") {
 			t.Errorf("%s: algorithms %v, want %q and the PEM cipher", typ, names, want)
+		}
+	}
+}
+
+// SCF-9: JSON Web Keys and key sets are found: a private key as an
+// unencrypted private key, public keys by algorithm.
+func TestJWK(t *testing.T) {
+	rk, _ := rsa.GenerateKey(rand.Reader, 2048)
+	b64 := func(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
+	rsaPriv := fmt.Sprintf(`{"kty":"RSA","kid":"k1","n":%q,"e":"AQAB","d":%q}`, b64(rk.N.Bytes()), b64(rk.D.Bytes()))
+	cases := []struct {
+		name, data, format, algo string
+	}{
+		{"key.jwk", rsaPriv, FormatPrivateKey, "RSA-2048"},
+		{"jwks.json", `{"keys":[` + rsaPriv + `]}`, FormatPrivateKey, "RSA-2048"},
+		{"ec.json", `{"kty":"EC","crv":"P-256","x":"a","y":"b","d":"c"}`, FormatPrivateKey, "EC P-256 private key (ECDH or ECDSA)"},
+		{"pub.json", fmt.Sprintf(`{"keys":[{"kty":"RSA","n":%q,"e":"AQAB"},{"kty":"OKP","crv":"Ed25519","x":"a"}]}`, b64(rk.N.Bytes())), FormatPublicKey, "RSA-2048"},
+		{"pq.json", `{"kty":"AKP","alg":"ML-DSA-65","pub":"a"}`, FormatPublicKey, "ML-DSA-65"},
+	}
+	for _, c := range cases {
+		f := Detect(c.name, []byte(c.data), Options{SecrecyYears: 10})
+		if f == nil || f.Format != c.format || !hasAlgo(f, c.algo) {
+			t.Errorf("%s: %+v", c.name, f)
+			continue
+		}
+		if c.format == FormatPrivateKey && (f.Risk < algo.RiskHigh || f.Labels["key_unencrypted"] != "yes") {
+			t.Errorf("%s: private key at %s", c.name, f.Risk)
+		}
+	}
+	if f := Detect("pq.json", []byte(cases[4].data), Options{}); f.QuantumVulnerable {
+		t.Errorf("ML-DSA JWK is quantum-vulnerable: %+v", f)
+	}
+	for _, not := range []string{`{"kty":"oct","k":"abc"}`, `{"kty": 1}`, `{"name":"kty"}`} {
+		if f := Detect("x.json", []byte(not), Options{}); f != nil {
+			t.Errorf("%s: %+v", not, f)
 		}
 	}
 }

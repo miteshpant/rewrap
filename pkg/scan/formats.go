@@ -5,6 +5,9 @@ import (
 	"crypto/x509"
 	"encoding/asn1"
 	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"math/big"
 	"strings"
 	"unicode/utf16"
 
@@ -251,4 +254,101 @@ func sigAlgoName(a x509.SignatureAlgorithm) string {
 		return "unknown signature algorithm"
 	}
 	return a.String()
+}
+
+// ---------------------------------------------------------------- JWK
+
+type jwk struct {
+	Kty  string `json:"kty"`
+	Crv  string `json:"crv"`
+	Alg  string `json:"alg"`
+	Kid  string `json:"kid"`
+	N    string `json:"n"`
+	D    string `json:"d"`
+	Priv string `json:"priv"` // AKP (ML-DSA) private key
+}
+
+// detectJWK reports JSON Web Keys and key sets (RFC 7517): a private key
+// (RSA "d", EC and OKP "d", ML-DSA "priv") as an unencrypted private key,
+// public keys as public keys, labelled jwk.
+func detectJWK(_ string, data []byte, _ Options) *Finding {
+	t := bytes.TrimSpace(data)
+	if len(t) == 0 || t[0] != '{' || !bytes.Contains(t, []byte(`"kty"`)) {
+		return nil
+	}
+	var set struct {
+		Keys []jwk `json:"keys"`
+		jwk
+	}
+	if json.Unmarshal(t, &set) != nil {
+		return nil
+	}
+	keys := set.Keys
+	if set.Kty != "" {
+		keys = append(keys, set.jwk)
+	}
+	var f *Finding
+	private := false
+	for _, k := range keys {
+		name := jwkAlgo(k)
+		if name == "" {
+			continue // a symmetric ("oct") or unknown key
+		}
+		if f == nil {
+			f = &Finding{Format: FormatPublicKey, Migrate: MigrateManual}
+			f.label("jwk", "yes")
+		}
+		isPriv := k.D != "" || k.Priv != ""
+		if isPriv && k.Kty == "EC" {
+			f.addInfo(ecPrivateKey(k.Crv))
+		} else {
+			f.add(name)
+		}
+		if isPriv {
+			private = true
+		}
+		if k.Kid != "" && len(f.KIDs) < 20 {
+			f.KIDs = append(f.KIDs, k.Kid)
+		}
+	}
+	if f == nil {
+		return nil
+	}
+	if private {
+		f.Format = FormatPrivateKey
+		f.note("unencrypted private key at rest (JSON Web Key)")
+		f.label("key_unencrypted", "yes")
+		f.minRisk = max(f.minRisk, algo.RiskHigh)
+		f.Advice = "Unencrypted private key on disk: move it into a KMS/HSM or encrypt it, then rotate it."
+	}
+	if len(keys) > 1 {
+		f.label("keys", fmt.Sprint(len(keys)))
+	}
+	return f
+}
+
+// jwkAlgo names a JWK's algorithm as Rewrap classifies it.
+func jwkAlgo(k jwk) string {
+	switch k.Kty {
+	case "RSA":
+		if n, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(k.N, "=")); err == nil && len(n) > 0 {
+			return fmt.Sprintf("RSA-%d", new(big.Int).SetBytes(n).BitLen())
+		}
+		return "RSA"
+	case "EC":
+		if k.Crv == "" {
+			return "ECDSA"
+		}
+		return "ECDSA-" + k.Crv
+	case "OKP":
+		switch k.Crv {
+		case "Ed25519", "Ed448", "X25519", "X448":
+			return k.Crv
+		}
+	case "AKP": // post-quantum keys (ML-DSA) in JOSE
+		if k.Alg != "" {
+			return k.Alg
+		}
+	}
+	return ""
 }

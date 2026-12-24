@@ -188,7 +188,7 @@ type detector func(name string, data []byte, o Options) *Finding
 
 var detectors = []detector{
 	detectRWP, detectRWS, detectAge, detectPGP, detectPEM, detectCMS,
-	detectOpenSSL, detectZip, detectJKS, detectDERCert, detectDERKey, detectPKCS12, detectJWE,
+	detectOpenSSL, detectZip, detectJKS, detectDERCert, detectDERKey, detectPKCS12, detectJWE, detectJWK,
 	detectAgeIdentity, detectPuTTY, detectSSHPublic, detect7z, detectUTF16,
 	detectServerConfig, detectManifest,
 	detectCode,
