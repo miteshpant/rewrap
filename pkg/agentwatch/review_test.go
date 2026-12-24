@@ -3,13 +3,17 @@
 package agentwatch
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // scanHome scans one fake home with no process list.
@@ -488,5 +492,43 @@ func TestLargeClaudeJSON(t *testing.T) {
 	cc = agentOf(t, scanHome(t, h, Options{NoSweep: true}), "claude-code")
 	if len(cc.MCPServers) != 1 || len(cc.Notes) != 1 {
 		t.Errorf("broken file: %+v %v", cc.MCPServers, cc.Notes)
+	}
+}
+
+// The built-in policy forbids an agent reaching an unencrypted key: with
+// no scan given (rewrap-agent passes none), the well-known files must be
+// able to count, or the rule never fires.
+func TestSecretsInReachDefaultFires(t *testing.T) {
+	h := t.TempDir()
+	write(t, filepath.Join(h, ".claude", "settings.json"), `{}`)
+	_, priv, _ := ed25519.GenerateKey(nil)
+	plain, err := ssh.MarshalPrivateKey(priv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked, err := ssh.MarshalPrivateKeyWithPassphrase(priv, "", []byte("correct horse"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(h, ".ssh", "id_ed25519"), string(pem.EncodeToMemory(plain)))
+	write(t, filepath.Join(h, ".ssh", "id_rsa"), string(pem.EncodeToMemory(locked)))
+	write(t, filepath.Join(h, ".aws", "credentials"), "[default]\n")
+	write(t, filepath.Join(h, ".kube", "config"), "apiVersion: v1\n")
+	cc := agentOf(t, scanHome(t, h, Options{NoSweep: true}), "claude-code")
+	got := map[string]bool{}
+	for _, r := range cc.Reach {
+		got[strings.TrimPrefix(filepath.ToSlash(r.Path), filepath.ToSlash(h))] = r.Unencrypted
+	}
+	want := map[string]bool{"/.ssh/id_ed25519": true, "/.ssh/id_rsa": false, "/.aws/credentials": true, "/.kube/config": false}
+	for p, w := range want {
+		if v, ok := got[p]; !ok || v != w {
+			t.Errorf("%s: unencrypted %v (in reach %v), want %v", p, v, ok, w)
+		}
+	}
+	if v := rules(cc.Violations); !strings.Contains(v, "secrets-in-reach:high") {
+		t.Errorf("violations %s: the default rule did not fire", v)
+	}
+	if strings.Contains(reportJSON(t, scanHome(t, h, Options{NoSweep: true})), "BEGIN") {
+		t.Error("key content in the report")
 	}
 }

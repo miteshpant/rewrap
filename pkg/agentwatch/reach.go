@@ -3,6 +3,8 @@
 package agentwatch
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -105,25 +107,30 @@ func LoadScan(path, host string) ([]Secret, error) {
 }
 
 // knownLocations are credential files found by name in each home. Their
-// content is never read.
-var knownLocations = []struct{ path, kind string }{
-	{".ssh/id_rsa", "SSH private key"},
-	{".ssh/id_ecdsa", "SSH private key"},
-	{".ssh/id_ed25519", "SSH private key"},
-	{".ssh/id_dsa", "SSH private key"},
-	{".aws/credentials", "cloud credentials"},
-	{".config/gcloud/application_default_credentials.json", "cloud credentials"},
-	{".config/gcloud/credentials.db", "cloud credentials"},
-	{".azure/msal_token_cache.json", "cloud credentials"},
-	{".kube/config", "Kubernetes credentials"},
-	{".docker/config.json", "registry credentials"},
-	{".netrc", "password file"},
-	{".git-credentials", "password file"},
-	{".npmrc", "registry credentials"},
-	{".pypirc", "registry credentials"},
-	{".config/gh/hosts.yml", "GitHub token"},
-	{".gnupg/private-keys-v1.d", "OpenPGP private keys"},
-	{".rewrap/keyring.json", "Rewrap keyring"},
+// content is not kept. plain marks files that hold credentials in clear
+// text by design (they count as unencrypted); SSH keys are opened only to
+// see whether they have a passphrase.
+var knownLocations = []struct {
+	path, kind string
+	plain      bool
+}{
+	{".ssh/id_rsa", "SSH private key", false},
+	{".ssh/id_ecdsa", "SSH private key", false},
+	{".ssh/id_ed25519", "SSH private key", false},
+	{".ssh/id_dsa", "SSH private key", false},
+	{".aws/credentials", "cloud credentials", true},
+	{".config/gcloud/application_default_credentials.json", "cloud credentials", true},
+	{".config/gcloud/credentials.db", "cloud credentials", true},
+	{".azure/msal_token_cache.json", "cloud credentials", true},
+	{".kube/config", "Kubernetes credentials", false},
+	{".docker/config.json", "registry credentials", false},
+	{".netrc", "password file", true},
+	{".git-credentials", "password file", true},
+	{".npmrc", "registry credentials", false},
+	{".pypirc", "registry credentials", false},
+	{".config/gh/hosts.yml", "GitHub token", false},
+	{".gnupg/private-keys-v1.d", "OpenPGP private keys", false},
+	{".rewrap/keyring.json", "Rewrap keyring", false},
 }
 
 func knownSecrets(home string) []Secret {
@@ -131,10 +138,46 @@ func knownSecrets(home string) []Secret {
 	for _, k := range knownLocations {
 		p := filepath.Join(home, filepath.FromSlash(k.path))
 		if _, err := os.Lstat(p); err == nil {
-			out = append(out, Secret{Path: p, Kind: k.kind, Source: "known-location"})
+			plain := k.plain
+			if k.kind == "SSH private key" {
+				plain = sshKeyUnencrypted(p)
+			}
+			out = append(out, Secret{Path: p, Kind: k.kind, Unencrypted: plain, Source: "known-location"})
 		}
 	}
 	return out
+}
+
+// sshKeyUnencrypted reports whether an SSH private key file has no
+// passphrase. Only its header is looked at; nothing of it is kept.
+func sshKeyUnencrypted(p string) bool {
+	b, err := readRegular(p, 64<<10)
+	if err != nil {
+		return false
+	}
+	s := string(b)
+	switch {
+	case strings.Contains(s, "-----BEGIN OPENSSH PRIVATE KEY-----"):
+		body := s[strings.Index(s, "-----BEGIN OPENSSH PRIVATE KEY-----")+len("-----BEGIN OPENSSH PRIVATE KEY-----"):]
+		if i := strings.Index(body, "-----END"); i >= 0 {
+			body = body[:i]
+		}
+		raw, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(body), ""))
+		magic := "openssh-key-v1\x00"
+		if err != nil || len(raw) < len(magic)+4 || string(raw[:len(magic)]) != magic {
+			return false
+		}
+		raw = raw[len(magic):]
+		n := int(binary.BigEndian.Uint32(raw))
+		return n == 4 && len(raw) >= 8 && string(raw[4:8]) == "none"
+	case strings.Contains(s, "ENCRYPTED"):
+		return false // PKCS#8 ENCRYPTED PRIVATE KEY, or Proc-Type: 4,ENCRYPTED
+	case strings.Contains(s, "PRIVATE KEY-----"):
+		return true // PEM without a passphrase
+	case strings.HasPrefix(s, "PuTTY-User-Key-File"):
+		return strings.Contains(s, "Encryption: none")
+	}
+	return false
 }
 
 // reach lists the secrets an agent can read.

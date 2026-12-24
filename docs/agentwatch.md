@@ -182,11 +182,15 @@ Agentwatch crosses each agent's capabilities with where the keys are:
   Private keys, SSH and PuTTY keys, age identities, unencrypted OpenPGP
   keys and keystores count; certificates and public keys do not. A scan of
   another machine is refused.
-- **Well-known credential files**, found by name in each home, without
-  reading them: SSH keys, AWS, Google Cloud and Azure CLI credentials,
-  kubeconfig, Docker and npm/PyPI registry credentials, `.netrc`,
-  `.git-credentials`, the GitHub CLI's token, GnuPG private keys and
-  Rewrap's own keyring.
+- **Well-known credential files**, found by name in each home: SSH keys,
+  AWS, Google Cloud and Azure CLI credentials, kubeconfig, Docker and
+  npm/PyPI registry credentials, `.netrc`, `.git-credentials`, the GitHub
+  CLI's token, GnuPG private keys and Rewrap's own keyring. Files that hold
+  credentials in clear text by design (AWS and Google Cloud credentials,
+  the Azure token cache, `.netrc`, `.git-credentials`) count as
+  unencrypted; an SSH key counts as unencrypted when it has no passphrase
+  (its header is looked at, nothing of it is kept). So the built-in
+  `secrets_in_reach` rule applies without a scan, as on `rewrap-agent`.
 
 ```bash
 rewrap-scanner scan ~ --format json -o scan.json
