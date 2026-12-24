@@ -1290,8 +1290,11 @@ async function maybeSetup() {
     const st = await api('GET', '/api/v1/setup');
     document.querySelector('.side a[data-route="setup"]').hidden = st.completed;
     // Until it is finished or skipped, open it on the first visit of each
-    // browser session (rewrap up has already run a scan by then).
-    if (!st.completed && !sessionStorage.getItem('rewrap-setup-shown') && (location.hash === '' || location.hash === '#/')) {
+    // browser session (rewrap up has already run a scan by then). Not when
+    // results were imported and no agent is enrolled: that team is using
+    // uploads, and the guide stays one click away on the Overview page.
+    const importedOnly = st.scans > 0 && st.agents === 0;
+    if (!st.completed && !importedOnly && !sessionStorage.getItem('rewrap-setup-shown') && (location.hash === '' || location.hash === '#/')) {
       sessionStorage.setItem('rewrap-setup-shown', '1');
       location.hash = '#/setup';
     }

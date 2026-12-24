@@ -94,6 +94,9 @@ All notable changes to Rewrap. Dates are release dates.
   tests no longer catch their own failed assertions.
 - **The code scanner reports Go crypto functions taken as values**
   (`var enc = rsa.EncryptOAEP`), which ran unreported.
+- **The setup guide no longer opens by itself after an import.** When
+  scans were uploaded and no agent is enrolled, the web UI opens the
+  Overview; the guide is still a click away.
 - **A shorter README.** Its first screen says who Rewrap is for, what
   you get and why now; each program's options moved to
   [Binaries](docs/binaries.md#each-programs-options). The every-command
