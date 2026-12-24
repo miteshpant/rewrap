@@ -579,11 +579,25 @@ func (s *Server) ensureAuditHead(entries int) error {
 		s.log.Warn("the audit log and its sealed head are missing, but the database holds data: the log may have been erased. It is sealed again from now on; compare with an external copy (SIEM) of the log")
 		return s.appendAudit("rewrap-server", ActionAuditResealed, "", "the audit log and its sealed head were missing while the database held data: earlier entries, if there were any, are not here; compare with an external copy of the log")
 	}
+	// Only versions before sealing wrote unsealed logs, and they wrote
+	// format-1 hashes only. Format 2 came with sealing: a log holding a
+	// format-2 entry had a sealed head, and the head is gone because
+	// someone deleted it, most likely with the newest entries (review
+	// SRV-3). Adopting that log silently would hide the deletion.
+	var sealedEra int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM audit WHERE hv >= 2`).Scan(&sealedEra); err != nil {
+		return err
+	}
+	if sealedEra > 0 {
+		s.log.Warn("the audit log's sealed head is missing, but the log was written while sealed: its newest entries may have been deleted. It is sealed again from now on; compare with an external copy (SIEM) of the log")
+		return s.appendAudit("rewrap-server", ActionAuditResealed, "", fmt.Sprintf("the sealed head of the audit log was missing while the log held %d entries written after sealing began: the newest entries before this one may have been deleted; compare with an external copy of the log", entries))
+	}
 	return s.appendAudit("rewrap-server", "audit.sealed", "", fmt.Sprintf("sealing started; %d earlier entries adopted", entries))
 }
 
 // ActionAuditResealed is the audit action recorded when the log had to be
-// sealed again because it and its head were missing (see ensureAuditHead).
+// sealed again because its head was missing, with all of the log or with
+// entries written while it was sealed (see ensureAuditHead).
 const ActionAuditResealed = "audit.resealed"
 
 // AuditResealed returns when the audit log was last sealed again after it

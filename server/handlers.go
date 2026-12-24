@@ -81,7 +81,7 @@ func (s *Server) routes() {
 		}
 		if ts != "" {
 			out["resealed"], out["resealed_at"] = true, ts
-			out["note"] = "the audit log was found missing with its sealed head and sealed again at resealed_at: entries before then may have been erased; compare with an external copy of the log"
+			out["note"] = "the audit log's sealed head was found missing (with the whole log, or with entries written while it was sealed) and the log was sealed again at resealed_at: entries before then may have been erased; compare with an external copy of the log"
 		}
 		writeJSON(w, 200, out)
 	})

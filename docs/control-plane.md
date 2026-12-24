@@ -256,7 +256,10 @@ database that never logged anything; when the server starts and finds the
 log and its head missing in a database that already holds data, it logs a
 warning, seals the log again with a first entry `audit.resealed`, and
 `GET /api/v1/audit/verify` returns `"resealed": true` with `resealed_at`
-and a `note`: entries before that time may have been erased. Entries name the actor by display
+and a `note`: entries before that time may have been erased. The same
+happens when the head is missing but the log still holds entries written
+while it was sealed (the newest entries and the head were deleted while the
+server was stopped). Entries name the actor by display
 name and immutable ID (`alice <usr_…>`). If audit writes fail, `/healthz`
 reports `503 degraded`. Repeated reads of reports and exports are recorded
 once per minute per person.

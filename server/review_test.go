@@ -3,10 +3,12 @@
 package server
 
 import (
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/miteshpant/rewrap/server/api"
+	"github.com/miteshpant/rewrap/server/servertest"
 )
 
 // Review SRV-2: an agent's error text is free text; a rogue agent sending
@@ -60,5 +62,43 @@ func TestClip(t *testing.T) {
 		if got := Clip(c.in, c.n); got != c.want || len(got) > c.n {
 			t.Errorf("Clip(%q, %d) = %q", c.in, c.n, got)
 		}
+	}
+}
+
+// Review SRV-3: deleting the newest entries and the sealed head, then
+// restarting, must not be adopted as a log from before sealing: the log is
+// sealed again with an entry saying so, which the verify endpoint reports.
+func TestDeletedNewestEntriesAndHeadAreReported(t *testing.T) {
+	db, key := servertest.DB(t)
+	s, err := New(Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Audit("alice", "policies.update", "", "")
+	s.Audit("mallory", "agent.create", "ag_x", "evidence")
+	s.DB().Exec(`DELETE FROM audit WHERE actor = 'mallory'`)
+	s.DB().Exec(`DELETE FROM settings WHERE key = 'audit_head'`)
+	s.Close()
+
+	re, err := New(Config{DBPath: db, AuditKeyFile: key, AdminToken: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(re.Handler())
+	t.Cleanup(func() { srv.Close(); re.Close() })
+	h := &harness{t, re, srv}
+	var v struct {
+		Valid    bool   `json:"valid"`
+		Resealed bool   `json:"resealed"`
+		Note     string `json:"note"`
+	}
+	h.json("GET", "/api/v1/audit/verify", admin, nil, &v, 200)
+	if !v.Resealed || v.Note == "" {
+		t.Fatalf("deletion of the newest entries and the head went unreported: %+v", v)
+	}
+	var action string
+	re.DB().QueryRow(`SELECT action FROM audit ORDER BY seq DESC LIMIT 1`).Scan(&action)
+	if action != ActionAuditResealed {
+		t.Fatalf("newest entry %q, want %s", action, ActionAuditResealed)
 	}
 }

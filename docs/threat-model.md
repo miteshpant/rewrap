@@ -135,7 +135,9 @@ The agent assumes the server may be compromised.
   the server is stopped cannot be detected from the database alone; the
   server then seals the log again with an `audit.resealed` entry and the
   verify endpoint reports `resealed` and when, instead of a plain valid
-  chain. Removing that entry later breaks the chain.
+  chain. Deleting the newest entries and the head while the server is
+  stopped is reported the same way. Removing that entry later breaks the
+  chain.
 - Backups carry an HMAC under the audit key, and a restore checks it and the
   restored audit log before it commits anything; restores are audited.
 - Policy and planning files are validated strictly; uploads are size-limited.
