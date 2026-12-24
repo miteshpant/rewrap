@@ -263,6 +263,7 @@ json scan.Summary.findings
 json scan.Summary.objects
 json scan.Summary.quantum_vulnerable
 route DELETE /api/v1/agents/{id}
+route DELETE /api/v1/ee/agentwatch/reports/{id}
 route DELETE /api/v1/ee/tickets/settings
 route DELETE /api/v1/ee/tokens/{id}
 route DELETE /scim/v2/Groups/{id}
@@ -271,6 +272,9 @@ route GET /api/v1/agent/policies
 route GET /api/v1/agents
 route GET /api/v1/audit
 route GET /api/v1/audit/verify
+route GET /api/v1/ee/agentwatch
+route GET /api/v1/ee/agentwatch/export
+route GET /api/v1/ee/agentwatch/policy
 route GET /api/v1/ee/audit/export
 route GET /api/v1/ee/cbom
 route GET /api/v1/ee/compliance
@@ -305,10 +309,13 @@ route GET /scim/v2/Users/{id}
 route PATCH /api/v1/ee/users/{id}
 route PATCH /scim/v2/Groups/{id}
 route PATCH /scim/v2/Users/{id}
+route POST /api/v1/agent/agentwatch
 route POST /api/v1/agent/heartbeat
 route POST /api/v1/agent/jobs/claim
 route POST /api/v1/agent/jobs/{id}/complete
 route POST /api/v1/agents
+route POST /api/v1/ee/agentwatch/reports
+route POST /api/v1/ee/agentwatch/tickets
 route POST /api/v1/ee/drill/runs
 route POST /api/v1/ee/drill/tickets
 route POST /api/v1/ee/plan/cbom
@@ -322,6 +329,7 @@ route POST /api/v1/scans/import
 route POST /auth/logout
 route POST /scim/v2/Groups
 route POST /scim/v2/Users
+route PUT /api/v1/ee/agentwatch/policy
 route PUT /api/v1/ee/drill/settings
 route PUT /api/v1/ee/plan/config
 route PUT /api/v1/ee/tickets/settings

@@ -4,6 +4,45 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+## v0.8.6
+
+AI agents and your keys: a new read-only binary, `rewrap-agentwatch`, finds
+the AI coding agents on a machine, what they may do, which keys and
+credentials they can reach, who owns them and whether policy allows it,
+and the control plane shows them all on one page.
+
+### Added
+
+- **New binary, `rewrap-agentwatch`:** finds the AI agents on a machine
+  (Claude Code, Claude Desktop, Cursor, VS Code with Copilot, Codex, Gemini
+  CLI, Windsurf, Aider, Continue): for which user, which are running, their
+  version, and the MCP servers they start. Read-only, and it keeps metadata
+  only: no command-line arguments, environment values or prompts. Also
+  `rewrap agents`. See [docs/agentwatch.md](docs/agentwatch.md).
+  It also shows what each agent may do (approval and bypass modes, shell,
+  sandbox, extra folders), which keys and credential files it can reach
+  (with `--with scan.json`), credentials in plain text in agent configs (by
+  name only), who owns it (`--people`, `--config plan.json`), and checks it
+  against a policy (`--policy`, `--fail-on`). With `--logs` (opt-in) it
+  reads Claude Code's and Codex's own logs for keys they touched.
+- **AI agents in the control plane:** `rewrap-agent` reports them when
+  `agentwatch` is enabled in `agent.json`; the new AI agents page shows
+  them by owner under one organization-wide policy, every new violation is
+  an audit event for the SIEM, tickets are filed per owner, and
+  `/api/v1/ee/agentwatch/export` exports the inventory.
+
+### Testing and packaging
+
+- The local lab has fake AI agents, and `scripts/local-lab.sh check` a
+  seventh step for them; the local testing guide walks through the AI
+  agents page.
+- Release archives, a Homebrew formula (`rewrap-agentwatch`, also installed
+  by `rewrap`), the install script and a container image for
+  `rewrap-agentwatch`. CI runs it on macOS, Linux and Windows and runs the
+  README's commands as written.
+- `scripts/check-images.sh` no longer fails at random with exit 141 when
+  reading an image's version.
+
 ## v0.8.5
 
 The crypto-agility drill: "if this algorithm were broken or banned

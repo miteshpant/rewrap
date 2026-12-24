@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # A complete Rewrap lab on one computer (macOS or Linux), for testing,
 # demos and recordings: the control plane, an agent, sample data, owners
-# and suppliers, a test Jira, and optionally SCIM. Nothing leaves the
+# and suppliers, a test Jira, fake AI coding agents for the AI agents page,
+# and optionally SCIM. Nothing leaves the
 # machine; everything listens on 127.0.0.1. docs/local-testing.md walks
 # through it step by step.
 #
 #   scripts/local-lab.sh up       start the lab (and print the address and token)
 #   scripts/local-lab.sh status   what is running
-#   scripts/local-lab.sh check    end-to-end test: scan, drill, fix, tickets, SCIM
+#   scripts/local-lab.sh check    end-to-end test: scan, drill, fix, tickets, SCIM, AI agents
 #   scripts/local-lab.sh down     stop the lab, keep its data
 #   scripts/local-lab.sh reset    stop the lab and delete it
 #
@@ -127,6 +128,7 @@ up() {
     -token "$(sed -n 's/^JIRA_TOKEN=//p' "$LAB/lab.env")"
   wait_http "$jira/board" "the test Jira"
 
+  fake_agents
   if [ ! -f "$LAB/agent.json" ]; then
     say "Registering the agent \"laptop-lab\""
     local reg
@@ -143,6 +145,12 @@ up() {
  "secrecy_years": 10,
  "poll_interval": "3s"}
 J
+  fi
+  # The agent also reports the lab's fake AI agents (labs made before this
+  # get the setting added).
+  if ! jq -e .agentwatch "$LAB/agent.json" >/dev/null; then
+    jq --arg d "$LAB/ai-agents" '.agentwatch = {enabled: true, interval: "1m", homes: ["dana=\($d)/dana", "lee=\($d)/lee"]}' \
+      "$LAB/agent.json" >"$LAB/agent.json.new" && mv "$LAB/agent.json.new" "$LAB/agent.json"
   fi
   say "Starting the agent"
   start agent env REWRAP_AGENT_TOKEN="$(cat "$LAB/agent.token")" "$agent" --config "$LAB/agent.json"
@@ -179,6 +187,24 @@ T
   echo "Stop it with: scripts/local-lab.sh down"
 }
 
+# fake_agents makes two home folders with AI coding agents configured the
+# way a security team would worry about: dana runs Claude Code in bypass
+# mode with an unencrypted key in reach and an API key written in its
+# settings; lee runs Cursor and Codex, asking first. Nothing here is a real
+# credential. The lab's agent reports them to the AI agents page.
+fake_agents() {
+  local d="$LAB/ai-agents"
+  [ -d "$d" ] && return
+  say "Fake AI agents in $d"
+  mkdir -p "$d/dana/.claude" "$d/dana/deploy" "$d/dana/.ssh" "$d/lee/.cursor" "$d/lee/.codex"
+  printf '{"permissions":{"defaultMode":"bypassPermissions"},"env":{"OPENAI_API_KEY":"sk-lab-fake-%s"}}\n' "$(openssl rand -hex 12)" >"$d/dana/.claude/settings.json"
+  printf '{"mcpServers":{"github":{"command":"npx","args":["-y","@modelcontextprotocol/server-github"],"env":{"GITHUB_TOKEN":"${GITHUB_TOKEN}"}}}}\n' >"$d/dana/.claude.json"
+  openssl genrsa -out "$d/dana/deploy/site.key" 2048 2>/dev/null
+  echo "not a real key" >"$d/dana/.ssh/id_ed25519"
+  printf '{"mcpServers":{"linear":{"url":"https://mcp.linear.app/sse","type":"sse"}}}\n' >"$d/lee/.cursor/mcp.json"
+  printf 'approval_policy = "on-request"\n' >"$d/lee/.codex/config.toml"
+}
+
 seed() {
   local d="$LAB/demo/data"
   # Name the organization and finish the first-run setup, so the web UI
@@ -202,7 +228,8 @@ J
  "systems": [
   {"id":"finance-backups","name":"Finance backups","owner":"finance-platform@example.com","classification":"restricted","secrecy_years":25,"exposure":"backup","hva":"yes","patterns":["$d/backups/","$d/archive/","$d/exports/"],"target_date":"2027-03-31"},
   {"id":"identity","name":"Identity and tokens","owner":"iam-team@example.com","classification":"confidential","exposure":"internet","patterns":["$d/tokens/","$d/keys/"],"target_date":"2027-06-30"},
-  {"id":"edge","name":"Edge and certificates","owner":"netops@example.com","classification":"internal","exposure":"internet","patterns":["$d/certs/"],"target_date":"2027-09-30"}],
+  {"id":"edge","name":"Edge and certificates","owner":"netops@example.com","classification":"internal","exposure":"internet","patterns":["$d/certs/"],"target_date":"2027-09-30"},
+  {"id":"dev-tools","name":"Developer tools","owner":"devex@example.com","team":"Developer Experience","patterns":["$LAB/ai-agents/lee"]}],
  "exceptions": [
   {"id":"EX-12","pattern":"$d/exports/customers-2016.zip","reason":"Vendor export format; replaced by the new CRM next quarter","approver":"ciso@example.com","expires":"2027-06-30","ticket":"SEC-4411"}],
  "vendors": [
@@ -226,14 +253,14 @@ check() {
   [ -f "$LAB/lab.env" ] || die "no lab in $LAB: run scripts/local-lab.sh up first"
   running server && running agent && running jira || die "the lab is not running: scripts/local-lab.sh up"
   local before after s1 s2 c u x
-  say "1/6 The web UI answers"
+  say "1/7 The web UI answers"
   curl -sf "$url/" | grep -qi '<html' || die "no web UI at $url"
-  say "2/6 A fresh scan finds quantum-vulnerable data"
+  say "2/7 A fresh scan finds quantum-vulnerable data"
   job scan ',"secrecy_years":10'
   read -r before s1 <<<"$(at_risk)"
   echo "    quantum-vulnerable: $before, exposure score $s1"
   [ "$before" -gt 0 ] || die "the scan found nothing at risk"
-  say "3/6 Crypto-agility drill: a scenario on the inventory, saved for the trend, then rehearsed in a sandbox"
+  say "3/7 Crypto-agility drill: a scenario on the inventory, saved for the trend, then rehearsed in a sandbox"
   local dr
   dr=$(call -X POST "$api/ee/drill/runs?scenario=quantum")
   echo "    quantum: agility score $(echo "$dr" | jq -r .score)/100, $(echo "$dr" | jq -r .affected) affected findings in $(echo "$dr" | jq -r '[.systems[] | select(.id != "")] | length') applications"
@@ -248,7 +275,7 @@ check() {
   echo "    rehearsal in a sandbox: $(echo "$reh" | jq -r '.counts.pass // 0') passed, $(echo "$reh" | jq -r '.counts.break // 0') broke; originals unchanged: $(echo "$reh" | jq -r .originals_unchanged)"
   [ "$(echo "$reh" | jq -r '.counts.pass // 0')" -gt 0 ] || die "the rehearsal passed nothing"
   [ "$(echo "$reh" | jq -r .originals_unchanged)" = true ] && [ "$(echo "$reh" | jq -r .sandbox_removed)" = true ] || die "the rehearsal touched the originals or left its sandbox"
-  say "4/6 Tickets: one per application in the test Jira, a second sync changes nothing, and drill tickets"
+  say "4/7 Tickets: one per application in the test Jira, a second sync changes nothing, and drill tickets"
   connect_jira
   read -r c u x <<<"$(sync_tickets)"
   echo "    first sync:  $c created, $u updated, $x closed"
@@ -260,7 +287,7 @@ check() {
   dt=$(call -X POST "$api/ee/drill/tickets?scenario=quantum&apply=true" | jq '[.actions[] | select(.kind == "create")] | length')
   echo "    drill tickets: $dt opened (one per application with work), apart from the plan's"
   [ "$dt" -gt 0 ] || die "the drill opened no tickets"
-  say "5/6 Fix: upgrade the sample data to post-quantum, then rescan"
+  say "5/7 Fix: upgrade the sample data to post-quantum, then rescan"
   job migrate ',"policy":"pq-hybrid"'
   job scan ',"secrecy_years":10'
   read -r after s2 <<<"$(at_risk)"
@@ -271,7 +298,7 @@ check() {
   read -r c u x <<<"$(sync_tickets)"
   echo "    sync after the fix: $c created, $u updated, $x closed"
   [ $((u + x)) -gt 0 ] || die "the tickets did not follow the fix"
-  say "6/6 SCIM"
+  say "6/7 SCIM"
   if [ -f "$LAB/server.json" ] && grep -q scim "$LAB/server.json"; then
     local st
     st=$(sed -n 's/^REWRAP_SCIM_TOKEN=//p' "$LAB/lab.env")
@@ -281,6 +308,26 @@ check() {
   else
     echo "    skipped (start the lab with LAB_SCIM=1 to include it)"
   fi
+  say "7/7 AI agents: the agent reports the lab's fake agents, the policy flags them, tickets per owner"
+  local aw i secret
+  for i in $(seq 60); do
+    aw=$(call "$api/ee/agentwatch")
+    [ "$(echo "$aw" | jq '.totals.machines // 0')" -ge 1 ] && break
+    [ "$i" = 60 ] && die "no AI agent report from the lab's agent; see $LAB/agent.log"
+    sleep 1
+  done
+  echo "    $(echo "$aw" | jq -r '"\(.totals.agents) agents, \(.totals.bypass // 0) in bypass mode, \(.totals.reach_secrets // 0) can read keys, \((.totals.violations_critical // 0) + (.totals.violations_high // 0)) critical or high violations"')"
+  [ "$(echo "$aw" | jq '.totals.bypass // 0')" -ge 1 ] || die "the bypass agent was not flagged"
+  [ "$(echo "$aw" | jq '.totals.violations_critical // 0')" -ge 1 ] || die "no critical violation"
+  secret=$(jq -r .env.OPENAI_API_KEY "$LAB/ai-agents/dana/.claude/settings.json")
+  if call "$api/ee/agentwatch/export" | grep -qF "$secret" || echo "$aw" | grep -qF "$secret"; then
+    die "a credential's value left the machine"
+  fi
+  echo "    the API key in dana's settings is reported by name only"
+  connect_jira
+  read -r c u <<<"$(call -X POST "$api/ee/agentwatch/tickets?apply=true" -d '{}' | jq -r '[([.actions[] | select(.kind == "create" or .kind == "update")] | length), ([.actions[] | select(.kind == "unchanged")] | length)] | @tsv')"
+  echo "    tickets: $c created or updated, $u unchanged"
+  [ $((c + u)) -ge 1 ] || die "no AI agent ticket in the test Jira"
   echo
   echo "All checks passed. The fix changed the sample data: scripts/local-lab.sh reset starts over."
 }

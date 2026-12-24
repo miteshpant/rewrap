@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/miteshpant/rewrap/ee/access"
+	"github.com/miteshpant/rewrap/ee/agentwatch"
 	"github.com/miteshpant/rewrap/ee/auditx"
 	"github.com/miteshpant/rewrap/ee/compliance"
 	"github.com/miteshpant/rewrap/ee/planning"
@@ -93,7 +94,8 @@ func Extensions(c Config) ([]server.Extension, error) {
 		ttl = d
 	}
 	u := users.New(users.Config{SessionTTL: ttl, InsecureCookie: c.SecureCookie != nil && !*c.SecureCookie})
-	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, &planning.Extension{Tickets: c.Tickets}}
+	pl := &planning.Extension{Tickets: c.Tickets}
+	exts := []server.Extension{u, &compliance.Extension{}, &auditx.Export{}, pl, &agentwatch.Extension{Tracker: pl.TicketTracker}}
 	var orgRoles map[string]string
 	grants := append([]access.Grant(nil), c.Access...)
 	if c.SSO != nil {

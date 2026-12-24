@@ -1,0 +1,147 @@
+//go:build !rewrap_agentwatch
+
+package main
+
+// Helpers shared by the binaries that read or fix cryptography: common
+// flags, scan output and Kubernetes access. rewrap-agentwatch has none of
+// them, so it links no scanner code (scripts/check-split.sh).
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
+	"github.com/miteshpant/rewrap/pkg/k8sscan"
+	"github.com/miteshpant/rewrap/pkg/keyring"
+	"github.com/miteshpant/rewrap/pkg/misuse"
+	"github.com/miteshpant/rewrap/pkg/policy"
+	"github.com/miteshpant/rewrap/pkg/report"
+	"github.com/miteshpant/rewrap/pkg/scan"
+)
+
+type common struct{ keyring, policies, kms *string }
+
+func addCommon(fs *flag.FlagSet) common {
+	return common{
+		keyring:  fs.String("keyring", keyring.DefaultPath(), "keyring file"),
+		policies: fs.String("policies", "", "JSON policy file merged over the built-in policies"),
+		kms:      fs.String("kms-config", os.Getenv("REWRAP_KMS_CONFIG"), "JSON file configuring KMS providers (vault, aws, gcp, azure)"),
+	}
+}
+
+func (c common) policySet() (*policy.Set, error) {
+	if *c.policies == "" {
+		return policy.Builtin(), nil
+	}
+	return policy.Load(*c.policies)
+}
+
+func emit(e *env, res *scan.Result, format, out string) error {
+	if format == "" && out != "" {
+		format = report.FormatForPath(out)
+	}
+	if format == "" {
+		summary(e.stdout, res)
+		return nil
+	}
+	w, commit, err := openOut(e, out)
+	if err != nil {
+		return err
+	}
+	err = report.Write(w, format, res)
+	if cerr := commit(err == nil); err == nil {
+		err = cerr
+	}
+	if err == nil && out != "" {
+		fmt.Fprintf(e.stderr, "Scanned %s: %d with cryptography, %d quantum-vulnerable, score %d/100. Report: %s\n",
+			plural(res.Summary.Objects, "object"), res.Summary.Findings, res.Summary.QuantumVulnerable, res.Score, out)
+	}
+	return err
+}
+
+func summary(w io.Writer, res *scan.Result) {
+	s := res.Summary
+	if len(res.Findings) > 0 && s.ByFormat[misuse.FormatMisuse]+s.ByFormat[misuse.FormatMisusePython]+s.ByFormat[misuse.FormatMisuseJava] == len(res.Findings) || (len(res.Findings) == 0 && strings.HasSuffix(res.Tool, "misuse")) {
+		fmt.Fprintf(w, "Checked %s: %d source files (Go, Python, Java), %d findings (critical %d, high %d, medium %d)\n\n", res.Source, s.Objects, s.Findings,
+			s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"])
+		summaryTable(w, res)
+		return
+	}
+	fmt.Fprintf(w, "Scanned %s: %s, %d with cryptography, %d quantum-vulnerable\n", res.Source, plural(s.Objects, "object"), s.Findings, s.QuantumVulnerable)
+	switch res.Assessment {
+	case scan.AssessmentNone:
+		fmt.Fprintf(w, "Not assessed: nothing could be read (%d errors). This is not a clean result.\n\n", s.Errors)
+	case scan.AssessmentPartial:
+		fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\nIncomplete evidence: %d of %d objects could not be read%s.\n\n",
+			res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"], s.Errors, s.Objects, map[bool]string{true: ", and the scan was truncated"}[res.Truncated])
+	default:
+		fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\n\n",
+			res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"])
+	}
+	if res.Assessment != scan.AssessmentNone {
+		if why := scan.ScoreReason(s); why != "" {
+			fmt.Fprintf(w, "%s\n\n", why)
+		}
+	}
+	summaryTable(w, res)
+}
+
+func summaryTable(w io.Writer, res *scan.Result) {
+	if len(res.Findings) == 0 {
+		fmt.Fprintln(w, "No findings.")
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "RISK\tFORMAT\tALGORITHMS\tLOCATION")
+	for _, f := range res.Findings {
+		var names []string
+		for _, a := range f.Algorithms {
+			names = append(names, a.Name)
+		}
+		loc := f.Location
+		if f.Line > 0 {
+			loc = fmt.Sprintf("%s:%d", loc, f.Line)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.Risk, f.Format, strings.Join(names, ", "), loc)
+	}
+	tw.Flush()
+	fmt.Fprintln(w, "\nAdd -o report.html for a shareable report (or -o report.sarif for code scanning).")
+}
+
+// emitCloud writes a cloud inventory and applies the --fail-on gate.
+func emitCloud(e *env, res *scan.Result, format, out, failOn string) error {
+	if err := emit(e, res, format, out); err != nil {
+		return err
+	}
+	if failOn != "" {
+		gate, err := algo.ParseRisk(failOn)
+		if err != nil {
+			return err
+		}
+		for _, f := range res.Findings {
+			if f.Risk >= gate {
+				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
+			}
+		}
+	}
+	return nil
+}
+
+// loadK8s finds a cluster's settings: the pod's service account, a JSON
+// kubeconfig read directly, or kubectl's view of a YAML one.
+func loadK8s(ctx context.Context, inCluster bool, kubeconfig, kctx string) (*k8sscan.Config, error) {
+	if inCluster {
+		return k8sscan.LoadInCluster()
+	}
+	if kubeconfig != "" {
+		if b, err := os.ReadFile(kubeconfig); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "{") {
+			return k8sscan.ParseKubeconfig(b, kctx)
+		}
+	}
+	return k8sscan.LoadKubectl(ctx, kubeconfig, kctx)
+}

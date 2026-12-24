@@ -11,8 +11,9 @@
 #   REWRAP_INSTALL_DIR=DIR     install here (default ~/.local/bin, or
 #                              /usr/local/bin when run as root)
 #   REWRAP_BINARY=NAME         rewrap (default, every command), or one of
-#                              rewrap-finder, rewrap-scanner (read-only) and
-#                              rewrap-remediator (docs/binaries.md)
+#                              rewrap-finder, rewrap-scanner (read-only),
+#                              rewrap-remediator and rewrap-agentwatch
+#                              (docs/binaries.md)
 #
 # How the download is checked, strongest first:
 #   1. cosign installed: the Sigstore signature on SHA256SUMS must name this
@@ -45,8 +46,8 @@ need uname
 
 bin="${REWRAP_BINARY:-rewrap}"
 case "$bin" in
-  rewrap | rewrap-finder | rewrap-scanner | rewrap-remediator) ;;
-  *) die "REWRAP_BINARY must be rewrap, rewrap-finder, rewrap-scanner or rewrap-remediator" ;;
+  rewrap | rewrap-finder | rewrap-scanner | rewrap-remediator | rewrap-agentwatch) ;;
+  *) die "REWRAP_BINARY must be rewrap, rewrap-finder, rewrap-scanner, rewrap-remediator or rewrap-agentwatch" ;;
 esac
 
 case "$(uname -s)" in
@@ -225,5 +226,6 @@ say ""
 case "$bin" in
   rewrap-finder) say "Try it:  rewrap-finder discover --path ~/Documents -o sources.json" ;;
   rewrap-remediator) say "Try it:  rewrap-remediator plan ~/Documents" ;;
+  rewrap-agentwatch) say "Try it:  rewrap-agentwatch agents" ;;
   *) say "Try it:  $bin scan ~/Documents -o report.html" ;;
 esac

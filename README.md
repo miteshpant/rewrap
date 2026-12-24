@@ -159,6 +159,7 @@ part that holds keys runs on fewer machines ([details](docs/binaries.md)):
 | `rewrap-finder` | Lists what should be scanned, as a [source list](spec/SOURCES-v1.md) | Reads inventories and cloud APIs; connects to nothing it lists, except IP ranges you ask it to probe |
 | `rewrap-scanner` | Finds and rates cryptography | Reads only; holds no keys; cannot change anything (checked in CI) |
 | `rewrap-remediator` | Upgrades data, reissues certificates, prints server settings, signs | The keys you give it, and write access to what it upgrades |
+| `rewrap-agentwatch` | Finds the AI agents on a machine (Claude Code, Cursor, Copilot, Codex and others), who has them, which run, and which MCP servers they start ([details](docs/agentwatch.md)) | Reads agent configs and the process list; keeps no arguments, secret values or prompts; changes nothing |
 
 **Install** only the ones you need. With Homebrew (macOS, Linux), each is
 its own formula; `brew install miteshpant/tap/rewrap` installs all of them
@@ -196,7 +197,13 @@ Or as a container image with that one program inside, for example
 `docker run --rm -v "$PWD:/data" ghcr.io/miteshpant/rewrap-scanner scan /data`
 (also `rewrap-finder` and `rewrap-remediator`).
 
-From source: `make build` puts all four in `bin/`.
+From source: `make build` puts all five in `bin/`. `rewrap-agentwatch` is
+new in v0.8.6 and installs like the others:
+`brew install miteshpant/tap/rewrap-agentwatch`,
+`REWRAP_BINARY=rewrap-agentwatch` with the install script, a release
+archive, or the `ghcr.io/miteshpant/rewrap-agentwatch` image. With an older
+release, build it from source
+(`go build -tags rewrap_agentwatch -o rewrap-agentwatch ./cmd/rewrap`).
 
 ### Step by step: finder → scanner → remediator
 
@@ -316,6 +323,57 @@ counts as done, and journaled. `rehearsal` tries a drill for real on staging
 only: post-quantum-only handshakes to staging endpoints, and staging data
 migrated as copies in a sandbox that is deleted afterwards; the originals are
 hashed before and after to show they were not touched.
+
+**rewrap-agentwatch**
+
+```bash
+rewrap-agentwatch agents
+rewrap-agentwatch agents --format json -o agents.json
+rewrap-agentwatch agents --with scan.json
+rewrap-agentwatch agents --people people.csv --config plan.json
+rewrap-agentwatch agents --policy policy.json --fail-on high
+rewrap-agentwatch agents --logs --logs-since 30d
+rewrap-agentwatch agents --home ana=/Users/ana --no-processes
+rewrap-agentwatch agents --families
+```
+
+| Option | Does |
+| --- | --- |
+| (none) | your agents; every user's when run as an administrator |
+| `--home USER=PATH` | read one home folder (repeatable) |
+| `--with scan.json` | a Rewrap scan of this machine: the keys it found count as secrets agents may reach |
+| `--policy FILE`, `--fail-on SEVERITY` | check agents against your policy (default: the built-in baseline) and exit 3 on violations at or above `low`, `medium`, `high` or `critical` ([details](docs/agentwatch.md#are-they-allowed)) |
+| `--logs`, `--logs-since 30d` | opt-in: read Claude Code's and Codex's own session logs for keys and credential files they touched; keeps tool, path and time only ([details](docs/agentwatch.md#what-they-touched-from-their-own-logs-opt-in)) |
+| `--people FILE`, `--config plan.json` | who owns each agent: OS accounts to people, and the planning file's systems and owners ([details](docs/agentwatch.md#who-owns-them)) |
+| `--format json`, `-o FILE` | save the report |
+| `--no-processes` | installed agents only, without the process list |
+| `--families` | list the agents it recognizes |
+
+It lists each agent with its user, whether it runs, its version and the MCP
+servers it starts (with the names of the environment variables they get,
+never the values), and what it may do: whether it asks before acting or
+runs in a bypass mode, whether it can run shell commands, its sandbox, and
+the extra folders it is given ([details](docs/agentwatch.md#what-each-agent-may-do)).
+It then shows which keys and credential files each agent can read (from a
+scan given with `--with`, and well-known files such as `~/.ssh/id_*` and
+`~/.aws/credentials`), and credentials written in plain text into agent and
+MCP configs, by name only ([details](docs/agentwatch.md#which-secrets-they-can-reach)).
+Each agent gets an owner, or is reported as unowned. Finally, every agent
+is checked against a policy: by default no bypass mode, no agent that can
+read an unencrypted key, no plain-text credentials and an owner for each;
+your own policy can limit agent families and versions, MCP servers, folders
+and shell use on build servers. With `--logs` (opt-in), it also reads
+Claude Code's and Codex's own session logs and reports each key or
+credential file they actually touched, without keeping commands or content.
+The same command is `rewrap agents`.
+
+In the control plane, `rewrap-agent` reports every machine's agents
+(`"agentwatch": {"enabled": true}` in `agent.json`) to an **AI agents**
+page: agents by owner, one organization-wide policy, an audit event for
+every new violation (so your SIEM sees it), one ticket per owner in Jira or
+ServiceNow, and a JSON export ([details](docs/agentwatch.md#in-the-control-plane)).
+
+![The AI agents page in the control plane](docs/assets/ai-agents.png)
 
 ### In the web UI
 

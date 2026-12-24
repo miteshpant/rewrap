@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: FSL-1.1-ALv2
+
+package agentwatch
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// Secret is a key, keystore or credential file on this machine.
+type Secret struct {
+	Path        string `json:"path"`
+	Kind        string `json:"kind"`
+	Unencrypted bool   `json:"unencrypted,omitempty"`
+	// Source: "scan" (a Rewrap scan found it) or "known-location" (a
+	// well-known credential file, found by its name; its content is not
+	// read).
+	Source string `json:"source"`
+}
+
+// Reach is a secret an agent can read.
+type Reach struct {
+	Secret
+	// Via: home (its user's home, which it can read), extra-folder (a
+	// folder it is given), mcp (a folder its MCP file server is given) or
+	// admin (it runs as an administrator).
+	Via string `json:"via"`
+}
+
+// Credential is a credential written in plain text into an agent's or an
+// MCP server's configuration. Only where it is and its name are kept,
+// never the value.
+type Credential struct {
+	Config string `json:"config"`
+	Server string `json:"server,omitempty"` // the MCP server it is given to
+	Key    string `json:"key"`              // the variable, header or setting name
+}
+
+// scanFile is the part of a Rewrap scan result agentwatch reads
+// (spec/RESULT-v1.md). It is read here, not through the scanner, so
+// rewrap-agentwatch links no scanning code.
+type scanFile struct {
+	Host     string `json:"host"`
+	Findings []struct {
+		Location string            `json:"location"`
+		Format   string            `json:"format"`
+		Labels   map[string]string `json:"labels"`
+	} `json:"findings"`
+}
+
+// secretFormats are the scan formats that hold a private key or a
+// keystore, with the kind reported.
+var secretFormats = map[string]string{
+	"Private key":         "private key",
+	"OpenSSH private key": "SSH private key",
+	"PuTTY private key":   "SSH private key",
+	"age identity":        "age identity",
+	"OpenPGP key":         "OpenPGP private key",
+	"Java keystore":       "keystore",
+	"PKCS#12 keystore":    "keystore",
+}
+
+// LoadScan reads the secrets a Rewrap scan found on host (all of them
+// when the scan names no host).
+func LoadScan(path, host string) ([]Secret, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var s scanFile
+	if err := json.Unmarshal(b, &s); err != nil {
+		return nil, fmt.Errorf("%s: not a Rewrap scan result: %v", path, err)
+	}
+	if s.Host != "" && host != "" && !strings.EqualFold(s.Host, host) {
+		return nil, fmt.Errorf("%s is a scan of %s, not of this machine (%s)", path, s.Host, host)
+	}
+	var out []Secret
+	for _, f := range s.Findings {
+		kind, ok := secretFormats[f.Format]
+		if !ok {
+			continue
+		}
+		if f.Format == "OpenPGP key" && f.Labels["key_unencrypted"] != "yes" {
+			continue // a public key, or a protected one
+		}
+		loc := f.Location
+		if i := strings.Index(loc, "!"); i > 0 {
+			loc = loc[:i] // a member of an archive: the archive is the file
+		}
+		if !filepath.IsAbs(loc) {
+			continue // not a local file (s3://, a host:port, a relative path)
+		}
+		out = append(out, Secret{Path: filepath.Clean(loc), Kind: kind, Unencrypted: f.Labels["key_unencrypted"] == "yes", Source: "scan"})
+	}
+	return out, nil
+}
+
+// knownLocations are credential files found by name in each home. Their
+// content is never read.
+var knownLocations = []struct{ path, kind string }{
+	{".ssh/id_rsa", "SSH private key"},
+	{".ssh/id_ecdsa", "SSH private key"},
+	{".ssh/id_ed25519", "SSH private key"},
+	{".ssh/id_dsa", "SSH private key"},
+	{".aws/credentials", "cloud credentials"},
+	{".config/gcloud/application_default_credentials.json", "cloud credentials"},
+	{".config/gcloud/credentials.db", "cloud credentials"},
+	{".azure/msal_token_cache.json", "cloud credentials"},
+	{".kube/config", "Kubernetes credentials"},
+	{".docker/config.json", "registry credentials"},
+	{".netrc", "password file"},
+	{".git-credentials", "password file"},
+	{".npmrc", "registry credentials"},
+	{".pypirc", "registry credentials"},
+	{".config/gh/hosts.yml", "GitHub token"},
+	{".gnupg/private-keys-v1.d", "OpenPGP private keys"},
+	{".rewrap/keyring.json", "Rewrap keyring"},
+}
+
+func knownSecrets(home string) []Secret {
+	var out []Secret
+	for _, k := range knownLocations {
+		p := filepath.Join(home, filepath.FromSlash(k.path))
+		if _, err := os.Lstat(p); err == nil {
+			out = append(out, Secret{Path: p, Kind: k.kind, Source: "known-location"})
+		}
+	}
+	return out
+}
+
+// reach lists the secrets an agent can read.
+func reach(a *Agent, secrets []Secret) []Reach {
+	c := a.Capabilities
+	admin := a.User == "root" || strings.EqualFold(a.User, "Administrator") || strings.EqualFold(a.User, "SYSTEM")
+	var out []Reach
+	for _, s := range secrets {
+		via := ""
+		switch {
+		case c.Reads == "mcp":
+			if under(s.Path, c.ExtraDirs) {
+				via = "mcp"
+			}
+		case a.Home != "" && under(s.Path, []string{a.Home}):
+			via = "home"
+		case under(s.Path, c.ExtraDirs):
+			via = "extra-folder"
+		case admin:
+			via = "admin"
+		}
+		if via == "" || denied(s.Path, c.DenyRead, a.Home) {
+			continue
+		}
+		out = append(out, Reach{Secret: s, Via: via})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out
+}
+
+func under(p string, dirs []string) bool {
+	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
+		d = filepath.Clean(d)
+		if p == d || strings.HasPrefix(p, d+string(filepath.Separator)) || strings.HasPrefix(filepath.ToSlash(p), filepath.ToSlash(d)+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// denied reports whether a path matches one of an agent's deny-read
+// patterns: ~ is its home, // and / start an absolute path, anything else
+// matches the end of the path; ** is any number of folders.
+func denied(p string, patterns []string, home string) bool {
+	p = filepath.ToSlash(p)
+	for _, pat := range patterns {
+		pat = filepath.ToSlash(pat)
+		anchored := false
+		switch {
+		case strings.HasPrefix(pat, "~/"):
+			pat, anchored = filepath.ToSlash(home)+pat[1:], true
+		case strings.HasPrefix(pat, "//"):
+			pat, anchored = pat[1:], true
+		case strings.HasPrefix(pat, "/") || filepath.IsAbs(pat):
+			anchored = true
+		default:
+			pat = strings.TrimPrefix(pat, "./")
+		}
+		re := globRe(pat)
+		if anchored {
+			re = "^" + re
+		} else {
+			re = "(^|/)" + re
+		}
+		if m, err := regexp.MatchString(re+"$", p); err == nil && m {
+			return true
+		}
+		// A folder pattern also covers what is inside it.
+		if m, err := regexp.MatchString(re+"/", p); err == nil && m && !strings.HasSuffix(pat, "*") {
+			return true
+		}
+	}
+	return false
+}
+
+func globRe(g string) string {
+	var b strings.Builder
+	for i := 0; i < len(g); i++ {
+		switch c := g[i]; {
+		case c == '*' && i+1 < len(g) && g[i+1] == '*':
+			b.WriteString(".*")
+			i++
+			if i+1 < len(g) && g[i+1] == '/' {
+				i++
+				b.WriteString("/?")
+			}
+		case c == '*':
+			b.WriteString("[^/]*")
+		case c == '?':
+			b.WriteString("[^/]")
+		default:
+			b.WriteString(regexp.QuoteMeta(string(c)))
+		}
+	}
+	return b.String()
+}
+
+// Plain-text credentials.
+
+var (
+	secretName  = regexp.MustCompile(`(?i)(token|secret|passw|api[_-]?key|apikey|auth|credential|private[_-]?key|access[_-]?key|\bpat\b|_pat$)`)
+	secretValue = regexp.MustCompile(`^(sk-[A-Za-z0-9_-]{16,}|sk-ant-|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|glpat-|xox[abposr]-|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|Bearer\s+\S{12,}|eyJ[A-Za-z0-9_-]{10,}\.)`)
+	reference   = regexp.MustCompile(`^(\$\{?[A-Za-z_][A-Za-z0-9_:.-]*\}?|\$\{env:[^}]+\}|env:|\{\{.*\}\}|<.*>|op://|vault:|keychain:|\*+)`)
+)
+
+// isPlaintext reports whether value is a credential written out, not a
+// reference to one (${VAR}, env:VAR, op://, a placeholder).
+func isPlaintext(name, value string) bool {
+	v := strings.TrimSpace(value)
+	if v == "" || reference.MatchString(v) || strings.EqualFold(v, "true") || strings.EqualFold(v, "false") {
+		return false
+	}
+	if secretValue.MatchString(v) {
+		return true
+	}
+	return secretName.MatchString(name) && len(v) >= 8 && !strings.ContainsAny(v, " /\\")
+}
+
+// plaintextIn returns the names whose string values are plain-text
+// credentials. The values are not kept.
+func plaintextIn(m map[string]json.RawMessage) []string {
+	var keys []string
+	for k, raw := range m {
+		var v string
+		if json.Unmarshal(raw, &v) == nil && isPlaintext(k, v) {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+var urlSecret = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*://[^/@]+:[^/@]+@|[?&](token|key|apikey|api_key|access_token|secret|password|auth)=`)
+
+// credentials finds plain-text credentials in an agent's configuration.
+func credentials(a *Agent, goos string) []Credential {
+	var out []Credential
+	for _, s := range a.MCPServers {
+		for _, k := range s.plaintext {
+			out = append(out, Credential{Config: s.Source, Server: s.Name, Key: k})
+		}
+	}
+	h := a.Home
+	switch a.Family {
+	case "claude-code":
+		for _, p := range []string{filepath.Join(h, ".claude", "settings.json"), filepath.Join(h, ".claude", "settings.local.json")} {
+			var s struct {
+				Env map[string]json.RawMessage `json:"env"`
+			}
+			if readJSON(p, &s) {
+				for _, k := range plaintextIn(s.Env) {
+					out = append(out, Credential{Config: p, Key: k})
+				}
+			}
+		}
+	case "aider":
+		p := filepath.Join(h, ".aider.conf.yml")
+		for _, line := range strings.Split(string(readFile(p)), "\n") {
+			k, v, ok := strings.Cut(line, ":")
+			k = strings.TrimSpace(k)
+			if ok && strings.Contains(k, "api-key") && isPlaintext(k, strings.Trim(strings.TrimSpace(v), `"'`)) {
+				out = append(out, Credential{Config: p, Key: k})
+			}
+		}
+	case "gemini-cli", "codex", "cursor", "windsurf", "claude-desktop", "vscode-copilot", "continue":
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Config != out[j].Config {
+			return out[i].Config < out[j].Config
+		}
+		if out[i].Server != out[j].Server {
+			return out[i].Server < out[j].Server
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out
+}

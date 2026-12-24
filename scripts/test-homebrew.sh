@@ -17,7 +17,7 @@ tap=local/rewrap-test
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1
 cleanup() {
   brew services stop rewrap >/dev/null 2>&1 || true
-  brew uninstall --force rewrap rewrap-finder rewrap-scanner rewrap-remediator >/dev/null 2>&1 || true
+  brew uninstall --force rewrap rewrap-finder rewrap-scanner rewrap-remediator rewrap-agentwatch >/dev/null 2>&1 || true
   brew untap "$tap" >/dev/null 2>&1 || true
   [ -n "${srv:-}" ] && kill "$srv" 2>/dev/null
   rm -rf "$work"
@@ -26,7 +26,7 @@ trap cleanup EXIT
 
 case "$(uname -m)" in arm64) arch=arm64 ;; *) arch=amd64 ;; esac
 cd "$src"
-for f in rewrap rewrap-finder rewrap-scanner rewrap-remediator; do
+for f in rewrap rewrap-finder rewrap-scanner rewrap-remediator rewrap-agentwatch; do
   name="${f}_${v}_darwin_${arch}"
   mkdir -p "$work/dist/$name"
   case "$f" in
@@ -47,7 +47,7 @@ done
 
 brew tap-new --no-git "$tap" >/dev/null
 formula_dir="$(brew --repository)/Library/Taps/${tap%/*}/homebrew-${tap#*/}/Formula"
-for f in rewrap rewrap-finder rewrap-scanner rewrap-remediator; do
+for f in rewrap rewrap-finder rewrap-scanner rewrap-remediator rewrap-agentwatch; do
   scripts/homebrew-formula.sh "$version" "$work/SHA256SUMS" "$f" |
     sed "s|https://github.com/miteshpant/rewrap/releases/download/$version/|file://$work/dist/|" > "$formula_dir/$f.rb"
 done
@@ -59,13 +59,13 @@ grep -q "rewrap $version" <<<"$(rewrap-scanner version)"
 ! command -v rewrap >/dev/null || { echo "rewrap-scanner also installed rewrap"; exit 1; }
 echo "rewrap-scanner formula installed alone"
 
-# Everything: rewrap carries the other three, and conflicts with them.
+# Everything: rewrap carries the other four, and conflicts with them.
 brew uninstall rewrap-scanner >/dev/null
 brew install "$tap/rewrap"
-for b in rewrap rewrap-finder rewrap-scanner rewrap-remediator; do
+for b in rewrap rewrap-finder rewrap-scanner rewrap-remediator rewrap-agentwatch; do
   grep -q "rewrap $version" <<<"$("$b" version)" || { echo "$b: wrong version"; exit 1; }
 done
-echo "rewrap formula installed all four"
+echo "rewrap formula installed all five"
 
 go build -o "$work/rewrap-server" ./cmd/rewrap-server
 REWRAP_ADMIN_TOKEN=$admin "$work/rewrap-server" --addr "127.0.0.1:$port" --db "$work/server.db" >"$work/server.log" 2>&1 &

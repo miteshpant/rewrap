@@ -32,6 +32,7 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - "Binaries: finder, scanner, remediator": binaries.md
+  - "AI agents (rewrap-agentwatch)": agentwatch.md
   - Run Rewrap for your team: team-guide.md
   - Everything Rewrap does: features.md
   - U.S. government guidance: guidance.md

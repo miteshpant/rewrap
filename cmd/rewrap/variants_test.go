@@ -17,6 +17,7 @@ var (
 	scannerCommands    = []string{"aws", "azure", "drill", "gcp", "import-cbom", "k8s", "libs", "misuse", "report", "scan", "traffic", "windows"}
 	remediatorCommands = []string{"age", "cert", "cms", "decrypt", "demo", "encrypt", "keygen", "keys", "migrate", "pgp", "plan", "rehearsal", "remediate", "sign"}
 	allOnlyCommands    = []string{"board", "index", "owners", "tickets", "up"}
+	agentwatchCommands = []string{"agents"} // also in rewrap
 )
 
 func commandNames() []string {

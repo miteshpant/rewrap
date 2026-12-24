@@ -1,0 +1,675 @@
+// Package agentwatch adds the AI agents view to rewrap-server: reports from
+// rewrap-agentwatch and rewrap-agent (which agents run on which machine,
+// what they may do, which secrets they can reach, who owns them), checked
+// against one central policy, with an audit event for every new violation,
+// tickets per owner, and an export for AI-security platforms.
+//
+// SPDX-License-Identifier: FSL-1.1-ALv2
+package agentwatch
+
+import (
+	"context"
+	"database/sql"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	aw "github.com/miteshpant/rewrap/pkg/agentwatch"
+	"github.com/miteshpant/rewrap/pkg/tickets"
+	"github.com/miteshpant/rewrap/server"
+	"github.com/miteshpant/rewrap/server/api"
+)
+
+const (
+	policyKey      = "agentwatch_policy"
+	ticketStateKey = "agentwatch_ticket_state"
+	planKey        = "plan_config" // the planning extension's systems
+	maxReport      = 8 << 20
+)
+
+// Extension implements server.Extension.
+type Extension struct {
+	// Tracker returns the ticket system (the plan's); nil disables tickets.
+	Tracker func() (tickets.Tracker, error)
+	Now     func() time.Time
+
+	s  *server.Server
+	db *server.DB
+}
+
+// Name implements server.Extension.
+func (*Extension) Name() string { return "agentwatch" }
+
+const schema = `
+CREATE TABLE IF NOT EXISTS ee_agentwatch_reports (
+  id TEXT PRIMARY KEY, host TEXT NOT NULL, source TEXT NOT NULL, received TEXT NOT NULL, report TEXT NOT NULL);
+`
+
+// Register implements server.Extension.
+func (x *Extension) Register(s *server.Server) error {
+	x.s, x.db = s, s.DB()
+	if x.Now == nil {
+		x.Now = time.Now
+	}
+	if err := x.db.ExecSchema(schema); err != nil {
+		return err
+	}
+	s.Route("POST /api/v1/agent/agentwatch", api.RoleAgent, x.agentUpload)
+	s.Route("POST /api/v1/ee/agentwatch/reports", api.RoleOperator, x.upload)
+	s.Route("DELETE /api/v1/ee/agentwatch/reports/{id}", api.RoleAdmin, x.deleteReport)
+	s.Route("GET /api/v1/ee/agentwatch", api.RoleViewer, x.view)
+	s.Route("GET /api/v1/ee/agentwatch/export", api.RoleViewer, x.export)
+	s.Route("GET /api/v1/ee/agentwatch/policy", api.RoleViewer, x.getPolicy)
+	s.Route("PUT /api/v1/ee/agentwatch/policy", api.RoleAdmin, x.putPolicy)
+	s.Route("POST /api/v1/ee/agentwatch/tickets", api.RoleOperator, x.ticketsSync)
+	return nil
+}
+
+// ---------------------------------------------------------------- reports
+
+func (x *Extension) agentUpload(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	x.store(w, r, p, "agent:"+p.ID)
+}
+
+func (x *Extension) upload(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	x.store(w, r, p, "")
+}
+
+func (x *Extension) store(w http.ResponseWriter, r *http.Request, p *api.Principal, id string) {
+	b, err := io.ReadAll(io.LimitReader(r.Body, maxReport+1))
+	if err != nil {
+		server.WriteError(w, 400, err.Error())
+		return
+	}
+	if len(b) > maxReport {
+		server.WriteError(w, 413, "report larger than 8 MB")
+		return
+	}
+	var rep aw.Report
+	if err := json.Unmarshal(b, &rep); err != nil || rep.Tool != "rewrap-agentwatch" || rep.Host == "" {
+		server.WriteError(w, 400, "not a rewrap-agentwatch report (rewrap-agentwatch agents --format json)")
+		return
+	}
+	if id == "" {
+		id = "upload:" + strings.ToLower(rep.Host)
+	}
+	before := map[string]bool{}
+	if old, err := x.load(id); err == nil && old != nil {
+		x.reassess(old)
+		for _, k := range violationKeys(old) {
+			before[k] = true
+		}
+	}
+	norm, _ := json.Marshal(rep)
+	now := x.Now().UTC().Format(time.RFC3339)
+	if _, err := x.db.Exec(`INSERT INTO ee_agentwatch_reports(id, host, source, received, report) VALUES(?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET host = excluded.host, source = excluded.source, received = excluded.received, report = excluded.report`,
+		id, rep.Host, api.Actor(p), now, string(norm)); err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	x.reassess(&rep)
+	nv, newOnes := 0, 0
+	for _, a := range rep.Agents {
+		for _, v := range a.Violations {
+			nv++
+			k := violationKey(rep.Host, a, v)
+			if before[k] || !aw.SeverityAtLeast(v.Severity, "medium") {
+				continue
+			}
+			newOnes++
+			x.s.Audit(api.Actor(p), "agentwatch.violation", rep.Host+"/"+a.User+"/"+a.Family, v.Severity+" "+v.Rule+": "+v.Message)
+		}
+	}
+	x.s.Audit(api.Actor(p), "agentwatch.report", rep.Host, fmt.Sprintf("%d agents, %d violations (%d new)", len(rep.Agents), nv, newOnes))
+	server.WriteJSON(w, 200, map[string]any{"id": id, "host": rep.Host, "agents": len(rep.Agents), "violations": nv, "new_violations": newOnes})
+}
+
+func violationKey(host string, a aw.Agent, v aw.Violation) string {
+	return strings.Join([]string{host, a.User, a.Family, v.Rule, v.Message}, "|")
+}
+
+func violationKeys(r *aw.Report) []string {
+	var out []string
+	for _, a := range r.Agents {
+		for _, v := range a.Violations {
+			out = append(out, violationKey(r.Host, a, v))
+		}
+	}
+	return out
+}
+
+func (x *Extension) load(id string) (*aw.Report, error) {
+	var s string
+	err := x.db.QueryRow(`SELECT report FROM ee_agentwatch_reports WHERE id = ?`, id).Scan(&s)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var r aw.Report
+	return &r, json.Unmarshal([]byte(s), &r)
+}
+
+// stored is one machine's latest report, as received.
+type stored struct {
+	ID       string     `json:"id"`
+	Host     string     `json:"host"`
+	Source   string     `json:"source"`
+	Received string     `json:"received"`
+	Report   *aw.Report `json:"-"`
+}
+
+func (x *Extension) all() ([]stored, error) {
+	rows, err := x.db.Query(`SELECT id, host, source, received, report FROM ee_agentwatch_reports ORDER BY host, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []stored
+	for rows.Next() {
+		var s stored
+		var body string
+		if err := rows.Scan(&s.ID, &s.Host, &s.Source, &s.Received, &body); err != nil {
+			return nil, err
+		}
+		s.Report = &aw.Report{}
+		if json.Unmarshal([]byte(body), s.Report) != nil {
+			continue
+		}
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	pol, people, systems := x.context()
+	for _, s := range out {
+		s.Report.Reassess(pol, people, systems)
+	}
+	return out, nil
+}
+
+func (x *Extension) deleteReport(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	id := r.PathValue("id")
+	res, err := x.db.Exec(`DELETE FROM ee_agentwatch_reports WHERE id = ?`, id)
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		server.WriteError(w, 404, "no such report")
+		return
+	}
+	x.s.Audit(api.Actor(p), "agentwatch.report.delete", id, "")
+	w.WriteHeader(204)
+}
+
+// ---------------------------------------------------------------- policy, people, systems
+
+func (x *Extension) policy() (aw.Policy, error) {
+	v, err := x.s.Setting(policyKey)
+	if err != nil || v == "" {
+		return aw.Baseline(), err
+	}
+	return aw.ParsePolicy([]byte(v), "organization")
+}
+
+// context returns the central policy, people from the user directory
+// (single sign-on and SCIM accounts: an OS account matches the part of a
+// person's email before the @) and the planning file's systems.
+func (x *Extension) context() (aw.Policy, []aw.Person, []aw.System) {
+	pol, err := x.policy()
+	if err != nil {
+		pol = aw.Baseline()
+	}
+	var people []aw.Person
+	if rows, err := x.db.Query(`SELECT COALESCE(email,''), COALESCE(name,'') FROM ee_users WHERE disabled = 0`); err == nil {
+		for rows.Next() {
+			var email, name string
+			if rows.Scan(&email, &name) == nil && strings.Contains(email, "@") {
+				people = append(people, aw.Person{User: strings.SplitN(email, "@", 2)[0], Email: email, Name: name})
+			}
+		}
+		rows.Close()
+	}
+	var systems []aw.System
+	if v, _ := x.s.Setting(planKey); v != "" {
+		var c struct {
+			Systems []aw.System `json:"systems"`
+		}
+		if json.Unmarshal([]byte(v), &c) == nil {
+			systems = c.Systems
+		}
+	}
+	return pol, people, systems
+}
+
+func (x *Extension) reassess(r *aw.Report) {
+	pol, people, systems := x.context()
+	r.Reassess(pol, people, systems)
+}
+
+func (x *Extension) getPolicy(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+	p, err := x.policy()
+	if err != nil {
+		server.WriteError(w, 500, "the stored policy cannot be read: "+err.Error())
+		return
+	}
+	server.WriteJSON(w, 200, p)
+}
+
+func (x *Extension) putPolicy(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		server.WriteError(w, 400, err.Error())
+		return
+	}
+	pol, err := aw.ParsePolicy(b, "organization")
+	if err != nil {
+		server.WriteError(w, 400, "policy: "+err.Error())
+		return
+	}
+	norm, _ := json.Marshal(pol)
+	if err := x.s.SetSetting(policyKey, string(norm)); err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	x.s.Audit(api.Actor(p), "agentwatch.policy.update", pol.Name, string(norm))
+	server.WriteJSON(w, 200, pol)
+}
+
+// ---------------------------------------------------------------- view
+
+// Row is one agent on one machine, as the view and the CSV list it.
+type Row struct {
+	Host       string         `json:"host"`
+	ReportID   string         `json:"report_id"`
+	Received   string         `json:"received"`
+	Agent      aw.Agent       `json:"agent"`
+	Worst      string         `json:"worst,omitempty"` // the most severe violation
+	OwnerLabel string         `json:"owner_label"`
+	Counts     map[string]int `json:"counts"`
+}
+
+// View is what the AI agents page shows.
+type View struct {
+	Policy   string         `json:"policy"`
+	Machines []stored       `json:"machines"`
+	Agents   []Row          `json:"agents"`
+	Totals   map[string]int `json:"totals"`
+	ByOwner  []OwnerCount   `json:"by_owner"`
+}
+
+// OwnerCount sums one owner's agents and violations.
+type OwnerCount struct {
+	Owner      string `json:"owner"`
+	Agents     int    `json:"agents"`
+	Violations int    `json:"violations"`
+	Worst      string `json:"worst,omitempty"`
+}
+
+func ownerLabel(o aw.Owner) string {
+	switch {
+	case o.Person != "":
+		return o.Person
+	case o.SystemOwner != "":
+		return o.SystemOwner
+	case o.Team != "":
+		return o.Team
+	}
+	return "unowned"
+}
+
+func (x *Extension) build() (*View, error) {
+	ms, err := x.all()
+	if err != nil {
+		return nil, err
+	}
+	v := &View{Policy: aw.Baseline().Name, Machines: ms, Agents: []Row{}, Totals: map[string]int{}, ByOwner: []OwnerCount{}}
+	if v.Machines == nil {
+		v.Machines = []stored{}
+	}
+	owners := map[string]*OwnerCount{}
+	for _, m := range ms {
+		v.Policy = m.Report.Policy
+		for _, a := range m.Report.Agents {
+			row := Row{Host: m.Report.Host, ReportID: m.ID, Received: m.Received, Agent: a, OwnerLabel: ownerLabel(a.Owner), Counts: map[string]int{}}
+			for _, vi := range a.Violations {
+				row.Counts[vi.Severity]++
+				v.Totals["violations_"+vi.Severity]++
+				if row.Worst == "" || aw.SeverityAtLeast(vi.Severity, row.Worst) && vi.Severity != row.Worst {
+					row.Worst = vi.Severity
+				}
+			}
+			v.Totals["agents"]++
+			if a.Running {
+				v.Totals["running"]++
+			}
+			if a.Capabilities.Bypass() {
+				v.Totals["bypass"]++
+			}
+			if len(a.Reach) > 0 {
+				v.Totals["reach_secrets"]++
+			}
+			if !a.Owner.Known {
+				v.Totals["unowned"]++
+			}
+			v.Totals["mcp_servers"] += len(a.MCPServers)
+			v.Totals["plaintext_credentials"] += len(a.Credentials)
+			oc := owners[row.OwnerLabel]
+			if oc == nil {
+				oc = &OwnerCount{Owner: row.OwnerLabel}
+				owners[row.OwnerLabel] = oc
+			}
+			oc.Agents++
+			oc.Violations += len(a.Violations)
+			if row.Worst != "" && (oc.Worst == "" || aw.SeverityAtLeast(row.Worst, oc.Worst)) {
+				oc.Worst = row.Worst
+			}
+			v.Agents = append(v.Agents, row)
+		}
+	}
+	v.Totals["machines"] = len(ms)
+	sev := func(s string) int {
+		for i, x := range aw.Severities {
+			if x == s {
+				return i + 1
+			}
+		}
+		return 0
+	}
+	sort.SliceStable(v.Agents, func(i, j int) bool { return sev(v.Agents[i].Worst) > sev(v.Agents[j].Worst) })
+	for _, oc := range owners {
+		v.ByOwner = append(v.ByOwner, *oc)
+	}
+	sort.Slice(v.ByOwner, func(i, j int) bool {
+		if sev(v.ByOwner[i].Worst) != sev(v.ByOwner[j].Worst) {
+			return sev(v.ByOwner[i].Worst) > sev(v.ByOwner[j].Worst)
+		}
+		if v.ByOwner[i].Violations != v.ByOwner[j].Violations {
+			return v.ByOwner[i].Violations > v.ByOwner[j].Violations
+		}
+		return v.ByOwner[i].Owner < v.ByOwner[j].Owner
+	})
+	return v, nil
+}
+
+func (x *Extension) view(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	v, err := x.build()
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	if r.URL.Query().Get("format") == "csv" {
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="ai-agents.csv"`)
+		cw := csv.NewWriter(w)
+		cw.Write([]string{"host", "agent", "user", "owner", "system", "running", "version", "approval", "shell", "sandbox", "mcp_servers", "secrets_in_reach", "plaintext_credentials", "worst", "violations"})
+		for _, row := range v.Agents {
+			a := row.Agent
+			var vs []string
+			for _, vi := range a.Violations {
+				vs = append(vs, vi.Severity+": "+vi.Message)
+			}
+			cw.Write([]string{row.Host, a.Name, a.User, row.OwnerLabel, a.Owner.SystemName, fmt.Sprint(a.Running), a.Version,
+				a.Capabilities.Approval, a.Capabilities.Shell, a.Capabilities.Sandbox, fmt.Sprint(len(a.MCPServers)),
+				fmt.Sprint(len(a.Reach)), fmt.Sprint(len(a.Credentials)), row.Worst, strings.Join(vs, "; ")})
+		}
+		cw.Flush()
+		return
+	}
+	server.WriteJSON(w, 200, v)
+}
+
+// ---------------------------------------------------------------- export
+
+// ExportSchema names the export format (docs/agentwatch.md).
+const ExportSchema = "rewrap.agentwatch.export/v1"
+
+// Export is the inventory of AI agents for AI-security platforms and
+// SIEMs: one record per agent per machine, metadata only.
+type Export struct {
+	Schema    string        `json:"schema"`
+	Generated time.Time     `json:"generated"`
+	Policy    string        `json:"policy"`
+	Agents    []ExportAgent `json:"agents"`
+}
+
+// ExportAgent is one agent in the export.
+type ExportAgent struct {
+	Host         string          `json:"host"`
+	OS           string          `json:"os"`
+	Seen         string          `json:"seen"`
+	Family       string          `json:"family"`
+	Name         string          `json:"name"`
+	Vendor       string          `json:"vendor"`
+	Version      string          `json:"version,omitempty"`
+	User         string          `json:"user"`
+	Owner        aw.Owner        `json:"owner"`
+	Running      bool            `json:"running"`
+	Capabilities aw.Capabilities `json:"capabilities"`
+	MCPServers   []ExportMCP     `json:"mcp_servers"`
+	Reach        []aw.Reach      `json:"secrets_in_reach"`
+	Credentials  []aw.Credential `json:"plaintext_credentials"`
+	Touched      int             `json:"secrets_touched"`
+	Violations   []aw.Violation  `json:"violations"`
+}
+
+// ExportMCP is one MCP server in the export.
+type ExportMCP struct {
+	Name      string `json:"name"`
+	Transport string `json:"transport"`
+	Command   string `json:"command,omitempty"`
+	Host      string `json:"host,omitempty"`
+	Scope     string `json:"scope,omitempty"`
+}
+
+func (x *Extension) export(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
+	v, err := x.build()
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	e := Export{Schema: ExportSchema, Generated: x.Now().UTC(), Policy: v.Policy, Agents: []ExportAgent{}}
+	osOf := map[string]string{}
+	for _, m := range v.Machines {
+		osOf[m.ID] = m.Report.OS
+	}
+	for _, row := range v.Agents {
+		a := row.Agent
+		ea := ExportAgent{Host: row.Host, OS: osOf[row.ReportID], Seen: row.Received, Family: a.Family, Name: a.Name, Vendor: a.Vendor,
+			Version: a.Version, User: a.User, Owner: a.Owner, Running: a.Running, Capabilities: a.Capabilities,
+			MCPServers: []ExportMCP{}, Reach: a.Reach, Credentials: a.Credentials, Touched: len(a.Evidence), Violations: a.Violations}
+		for _, s := range a.MCPServers {
+			ea.MCPServers = append(ea.MCPServers, ExportMCP{Name: s.Name, Transport: s.Transport, Command: s.Command, Host: s.Host, Scope: s.Scope})
+		}
+		if ea.Reach == nil {
+			ea.Reach = []aw.Reach{}
+		}
+		if ea.Credentials == nil {
+			ea.Credentials = []aw.Credential{}
+		}
+		if ea.Violations == nil {
+			ea.Violations = []aw.Violation{}
+		}
+		e.Agents = append(e.Agents, ea)
+	}
+	x.s.AuditRead(p, "agentwatch.export", fmt.Sprintf("%d agents", len(e.Agents)))
+	w.Header().Set("Content-Disposition", `attachment; filename="ai-agents.json"`)
+	server.WriteJSON(w, 200, e)
+}
+
+// ---------------------------------------------------------------- tickets
+
+// TicketRun is what a ticket sync did.
+type TicketRun struct {
+	DryRun  bool             `json:"dry_run"`
+	Actions []tickets.Action `json:"actions"`
+	Error   string           `json:"error,omitempty"`
+}
+
+// ticketMin is the least severe violation a ticket lists.
+const ticketMin = "medium"
+
+func (x *Extension) ticketsSync(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	apply := r.URL.Query().Get("apply") == "true"
+	if apply && api.RoleRank(p.Role) < api.RoleRank(api.RoleAdmin) {
+		server.WriteError(w, 403, "filing tickets requires role admin; operators can preview")
+		return
+	}
+	if x.Tracker == nil {
+		server.WriteError(w, 409, "no ticket system configured")
+		return
+	}
+	tr, err := x.Tracker()
+	if err != nil {
+		server.WriteError(w, 409, err.Error())
+		return
+	}
+	unlock, ok := x.s.ClusterLock("agentwatch-tickets", 2*time.Minute)
+	if !ok {
+		server.WriteError(w, 409, "another server is filing AI agent tickets; try again in a few minutes")
+		return
+	}
+	defer unlock()
+	v, err := x.build()
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	st := map[string]string{} // key: digest last written
+	if s, _ := x.s.Setting(ticketStateKey); s != "" {
+		json.Unmarshal([]byte(s), &st)
+	}
+	run := TicketRun{DryRun: !apply, Actions: []tickets.Action{}}
+	run.Actions, err = x.sync(r.Context(), tr, v, st, !apply)
+	if err != nil {
+		run.Error = err.Error()
+	}
+	if apply {
+		b, _ := json.Marshal(st)
+		x.s.SetSetting(ticketStateKey, string(b))
+		counts := map[string]int{}
+		for _, a := range run.Actions {
+			counts[a.Kind]++
+		}
+		cb, _ := json.Marshal(counts)
+		x.s.Audit(api.Actor(p), "agentwatch.tickets", tr.Name(), string(cb))
+	}
+	server.WriteJSON(w, 200, run)
+}
+
+// sync keeps one ticket per owner listing their agents' violations at
+// medium or above, and closes it when none remain.
+func (x *Extension) sync(ctx context.Context, tr tickets.Tracker, v *View, st map[string]string, dry bool) ([]tickets.Action, error) {
+	type group struct {
+		owner, team string
+		lines       []string
+		worst       string
+	}
+	groups := map[string]*group{}
+	for _, row := range v.Agents {
+		for _, vi := range row.Agent.Violations {
+			if !aw.SeverityAtLeast(vi.Severity, ticketMin) {
+				continue
+			}
+			g := groups[row.OwnerLabel]
+			if g == nil {
+				g = &group{owner: row.OwnerLabel, team: row.Agent.Owner.Team}
+				groups[row.OwnerLabel] = g
+			}
+			g.lines = append(g.lines, fmt.Sprintf("[%s] %s on %s (account %s): %s", strings.ToUpper(vi.Severity), row.Agent.Name, row.Host, row.Agent.User, vi.Message))
+			if g.worst == "" || aw.SeverityAtLeast(vi.Severity, g.worst) {
+				g.worst = vi.Severity
+			}
+		}
+	}
+	keys := make([]string, 0, len(groups))
+	for k := range groups {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var actions []tickets.Action
+	seen := map[string]bool{}
+	for _, k := range keys {
+		g := groups[k]
+		sort.Strings(g.lines)
+		key := "rewrap-agentwatch:" + strings.ToLower(g.owner)
+		seen[key] = true
+		digest := fmt.Sprintf("%x", hash(strings.Join(g.lines, "\n")))
+		prio := map[string]int{"critical": 1, "high": 2, "medium": 3}[g.worst]
+		owner := g.owner
+		if owner == "unowned" {
+			owner = ""
+		}
+		c := tickets.Content{Key: key, Owner: owner, Team: g.team, Priority: prio, Digest: digest,
+			Summary: fmt.Sprintf("AI agents: %d policy violation(s) for %s", len(g.lines), g.owner),
+			Body: "Rewrap found AI agents that break the organization's policy (" + v.Policy + "). " +
+				"Change the agent's settings or remove it; this ticket closes itself when the next report shows none.\n\n" + strings.Join(g.lines, "\n")}
+		a := tickets.Action{Key: key, System: g.owner, Summary: c.Summary}
+		t, err := tr.Find(ctx, key)
+		if err != nil {
+			return actions, err
+		}
+		switch {
+		case t != nil && t.Open && (st[key] == digest || t.Digest == digest):
+			a.Kind, a.Reason, a.Ticket, a.URL = "unchanged", "same violations as last time", t.Ref, t.URL
+		case t != nil && t.Open:
+			a.Kind, a.Reason, a.Ticket, a.URL = "update", fmt.Sprintf("violations changed: now %d", len(g.lines)), t.Ref, t.URL
+			if !dry {
+				err = tr.Update(ctx, t, c, fmt.Sprintf("Rewrap: AI agent violations changed: %d now.", len(g.lines)))
+			}
+		default:
+			a.Kind, a.Reason = "create", fmt.Sprintf("%d violation(s)", len(g.lines))
+			if !dry {
+				var nt *tickets.Ticket
+				if nt, err = tr.Create(ctx, c); err == nil {
+					a.Ticket, a.URL = nt.Ref, nt.URL
+				}
+			}
+		}
+		if err != nil {
+			a.Error = err.Error()
+		} else if !dry {
+			st[key] = digest
+		}
+		actions = append(actions, a)
+	}
+	// Owners with a ticket but no violations left: close it.
+	for key := range st {
+		if seen[key] {
+			continue
+		}
+		a := tickets.Action{Key: key, System: strings.TrimPrefix(key, "rewrap-agentwatch:"), Kind: "close", Reason: "no violations left"}
+		t, err := tr.Find(ctx, key)
+		if err == nil && t != nil && t.Open {
+			a.Ticket, a.URL = t.Ref, t.URL
+			if !dry {
+				err = tr.Close(ctx, t, "Rewrap: resolved automatically. The latest AI agent reports show no violations for this owner.")
+			}
+		}
+		if err != nil {
+			a.Error = err.Error()
+		} else if !dry {
+			delete(st, key)
+		}
+		actions = append(actions, a)
+	}
+	return actions, nil
+}
+
+func hash(s string) uint64 {
+	var h uint64 = 14695981039346656037
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= 1099511628211
+	}
+	return h
+}

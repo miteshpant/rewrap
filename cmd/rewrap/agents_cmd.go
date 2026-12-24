@@ -1,0 +1,304 @@
+//go:build !rewrap_scanner && !rewrap_remediator && !rewrap_finder
+
+package main
+
+// The agents command: in rewrap-agentwatch and the all-in-one rewrap. It
+// reads agent configuration files and the process list, and keeps metadata
+// only (no arguments, environment values or prompts).
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/miteshpant/rewrap/pkg/agentwatch"
+)
+
+func init() { register("agents", cmdAgents) }
+
+func cmdAgents(e *env, args []string) error {
+	fs := newFlags(e, "agents")
+	var homes multiFlag
+	fs.Var(&homes, "home", "a home folder to read, as USER=PATH or PATH (repeatable; default: yours, or every user's when run as an administrator)")
+	var with multiFlag
+	fs.Var(&with, "with", "a Rewrap scan result (JSON) of this machine: the keys it found count as secrets agents may reach (repeatable)")
+	people := fs.String("people", "", "a people file: CSV with user,email[,name] columns, or JSON, mapping OS accounts to people")
+	planFile := fs.String("config", "", "a planning file (plan.json): its systems' host: and folder patterns give each agent a system and an owner")
+	policyFile := fs.String("policy", "", "a policy file (JSON; default: the built-in baseline)")
+	failOn := fs.String("fail-on", "", "exit with code 3 if any violation is at or above this severity: low, medium, high or critical (for CI)")
+	logs := fs.Bool("logs", false, "also read the agents' own session logs (Claude Code, Codex) for keys and credential files they touched; keeps tool, path and time only")
+	logsSince := fs.String("logs-since", "30d", "how far back to read logs: days (30d) or a duration (12h)")
+	format := fs.String("format", "text", "text or json")
+	out := fs.String("o", "", "output file (default stdout)")
+	noProcs := fs.Bool("no-processes", false, "do not read the process list (installed agents only)")
+	list := fs.Bool("families", false, "list the agent families it recognizes and exit")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	if *list {
+		tw := tabwriter.NewWriter(e.stdout, 2, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tAGENT\tVENDOR\t")
+		for _, f := range agentwatch.Families {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t\n", f.ID, f.Name, f.Vendor)
+		}
+		return tw.Flush()
+	}
+	o := agentwatch.Options{NoProcesses: *noProcs}
+	for _, h := range homes {
+		usr, path, ok := strings.Cut(h, "=")
+		if !ok {
+			path, usr = h, filepath.Base(filepath.Clean(h))
+		}
+		o.Homes = append(o.Homes, agentwatch.Home{User: usr, Path: path})
+	}
+	host, _ := os.Hostname()
+	for _, p := range with {
+		s, err := agentwatch.LoadScan(p, host)
+		if err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+		o.Secrets = append(o.Secrets, s...)
+	}
+	if *people != "" {
+		ps, err := agentwatch.LoadPeople(*people)
+		if err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+		o.People = ps
+	}
+	if *planFile != "" {
+		ss, err := agentwatch.LoadPlan(*planFile)
+		if err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+		o.Systems = ss
+	}
+	if *failOn != "" && !slices.Contains(agentwatch.Severities, *failOn) {
+		return exitError{exitUsage, "--fail-on must be low, medium, high or critical"}
+	}
+	if *policyFile != "" {
+		p, err := agentwatch.LoadPolicy(*policyFile)
+		if err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+		o.Policy = &p
+	}
+	if *logs {
+		d, err := parseAge(*logsSince)
+		if err != nil {
+			return exitError{exitUsage, "--logs-since: " + err.Error()}
+		}
+		o.Logs, o.LogsSince = true, time.Now().Add(-d)
+	}
+	rep, err := agentwatch.Scan(o)
+	if err != nil {
+		return err
+	}
+	var w io.Writer = e.stdout
+	if *out != "" {
+		f, err := os.Create(*out)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		w = f
+	}
+	switch *format {
+	case "json":
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(rep); err != nil {
+			return err
+		}
+	case "text":
+		writeAgents(w, rep)
+	default:
+		return exitError{exitUsage, "unknown format " + *format + " (text or json)"}
+	}
+	if *failOn != "" {
+		for _, a := range rep.Agents {
+			for _, v := range a.Violations {
+				if agentwatch.SeverityAtLeast(v.Severity, *failOn) {
+					return exitError{exitGate, fmt.Sprintf("policy violations at or above %q (exit %d)", *failOn, exitGate)}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func writeAgents(w io.Writer, r *agentwatch.Report) {
+	running := 0
+	mcp := 0
+	for _, a := range r.Agents {
+		if a.Running {
+			running++
+		}
+		mcp += len(a.MCPServers)
+	}
+	reaching, creds, violations := 0, 0, 0
+	for _, a := range r.Agents {
+		violations += len(a.Violations)
+		if len(a.Reach) > 0 {
+			reaching++
+		}
+		creds += len(a.Credentials)
+	}
+	fmt.Fprintf(w, "AI agents on %s: %d found (%d running), %d MCP servers. Read: %s.\n", r.Host, len(r.Agents), running, mcp, strings.Join(r.Homes, ", "))
+	fmt.Fprintf(w, "Policy %s: %s.\n", r.Policy, plural(violations, "violation"))
+	if r.LogsSince != nil {
+		ev := 0
+		for _, a := range r.Agents {
+			ev += len(a.Evidence)
+		}
+		fmt.Fprintf(w, "Logs: read since %s; %s of an agent touching a key or credential file.\n", r.LogsSince.Format("2006-01-02"), plural(ev, "record"))
+	}
+	fmt.Fprintf(w, "Secrets: %d checked; %s can reach at least one; %s written in plain text in agent configs.\n", r.Secrets, plural(reaching, "agent"), plural(creds, "credential"))
+	for _, n := range r.Notes {
+		fmt.Fprintf(w, "Note: %s\n", n)
+	}
+	if len(r.Agents) == 0 {
+		return
+	}
+	tw := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "\nAGENT\tUSER\tOWNER\tSTATE\tVERSION\tAPPROVAL\tSHELL\tSANDBOX\tMCP SERVERS\t")
+	for _, a := range r.Agents {
+		state := "installed"
+		switch {
+		case a.Running && a.Installed:
+			state = "running"
+		case a.Running:
+			state = "running (no config)"
+		}
+		c := a.Capabilities
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t\n", a.Name, a.User, ownerText(a.Owner), state, orDash(a.Version), c.Approval, c.Shell, c.Sandbox, len(a.MCPServers))
+	}
+	tw.Flush()
+	for _, a := range r.Agents {
+		c := a.Capabilities
+		if len(a.MCPServers) == 0 && len(a.Notes) == 0 && !c.Bypass() && len(c.ExtraDirs)+len(c.DenyRead)+len(c.Commands)+len(a.Reach)+len(a.Credentials)+len(a.Violations)+len(a.Evidence) == 0 {
+			continue
+		}
+		fmt.Fprintf(w, "\n%s (%s):\n", a.Name, a.User)
+		for _, v := range a.Violations {
+			fmt.Fprintf(w, "  [%s] %s (%s)\n", strings.ToUpper(v.Severity), v.Message, v.Rule)
+		}
+		if c.Bypass() {
+			fmt.Fprintln(w, "  Acts without asking and without a sandbox (bypass)")
+		}
+		if len(c.ExtraDirs) > 0 {
+			fmt.Fprintf(w, "  Extra folders: %s\n", strings.Join(c.ExtraDirs, ", "))
+		}
+		if len(c.DenyRead) > 0 {
+			fmt.Fprintf(w, "  Told not to read: %s\n", strings.Join(c.DenyRead, ", "))
+		}
+		if len(c.Commands) > 0 {
+			fmt.Fprintf(w, "  Runs without asking: %s\n", strings.Join(c.Commands, ", "))
+		}
+		for _, s := range a.MCPServers {
+			target := s.Command
+			if s.Transport != "stdio" {
+				target = s.Host
+			}
+			where := ""
+			if s.Scope != "" {
+				where = " in " + s.Scope
+			}
+			env := ""
+			if len(s.EnvKeys) > 0 {
+				env = ", env: " + strings.Join(s.EnvKeys, " ")
+			}
+			fmt.Fprintf(w, "  MCP %s%s: %s %s%s\n", s.Name, where, s.Transport, orDash(target), env)
+		}
+		for _, x := range a.Reach {
+			enc := ""
+			if x.Unencrypted {
+				enc = ", unencrypted"
+			}
+			fmt.Fprintf(w, "  Can read %s (%s%s, via %s)\n", x.Path, x.Kind, enc, x.Via)
+		}
+		type touched struct {
+			kind, tools string
+			n           int
+			last        time.Time
+		}
+		seen := map[string]*touched{}
+		var order []string
+		for _, e := range a.Evidence {
+			t := seen[e.Path]
+			if t == nil {
+				t = &touched{kind: e.Kind}
+				seen[e.Path] = t
+				order = append(order, e.Path)
+			}
+			t.n++
+			if !strings.Contains(" "+t.tools+",", " "+e.Tool+",") {
+				t.tools = strings.TrimPrefix(t.tools+", "+e.Tool, ", ")
+			}
+			if e.Time.After(t.last) {
+				t.last = e.Time
+			}
+		}
+		for _, p := range order {
+			t := seen[p]
+			fmt.Fprintf(w, "  Touched %s (%s): %s with %s, last %s\n", p, t.kind, plural(t.n, "time"), t.tools, t.last.Format("2006-01-02 15:04 MST"))
+		}
+		for _, x := range a.Credentials {
+			where := x.Config
+			if x.Server != "" {
+				where += ", MCP " + x.Server
+			}
+			fmt.Fprintf(w, "  Plain-text credential %s in %s (value not shown)\n", x.Key, where)
+		}
+		for _, n := range a.Notes {
+			fmt.Fprintf(w, "  Note: %s\n", n)
+		}
+	}
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+func ownerText(o agentwatch.Owner) string {
+	parts := []string{}
+	if o.Person != "" {
+		parts = append(parts, o.Person)
+	}
+	if o.System != "" {
+		sys := o.SystemName
+		if sys == "" {
+			sys = o.System
+		}
+		parts = append(parts, sys)
+	}
+	if !o.Known {
+		return strings.Join(append(parts, "unowned"), ", ")
+	}
+	return strings.Join(parts, ", ")
+}
+
+// parseAge reads "30d" or a Go duration ("12h").
+func parseAge(s string) (time.Duration, error) {
+	if d, ok := strings.CutSuffix(s, "d"); ok {
+		var n int
+		if _, err := fmt.Sscanf(d, "%d", &n); err != nil || n <= 0 || fmt.Sprint(n) != d {
+			return 0, fmt.Errorf("%q is not a number of days", s)
+		}
+		return time.Duration(n) * 24 * time.Hour, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%q is not 30d or a duration like 12h", s)
+	}
+	return d, nil
+}

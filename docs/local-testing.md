@@ -309,8 +309,45 @@ scripts/local-lab.sh check
 It runs a scan, runs and saves a crypto-agility drill (and its board
 report) and rehearses it in a sandbox, connects the test Jira and syncs twice (three tickets, then no
 change), opens drill tickets, migrates and rescans (fewer findings at risk, the drill again, a
-ticket updated), and checks SCIM. It ends with `All checks passed.` It changes the
+ticket updated), checks SCIM, and checks the AI agents page (the lab's fake
+agents are reported and flagged, no credential value leaves the machine, a
+ticket is filed). It ends with `All checks passed.` It changes the
 sample data, so run it after a demo, or reset first.
+
+### 2.7a AI agents
+
+The lab makes two fake home folders in `~/rewrap-lab/ai-agents`, with AI
+coding agents set up the way a security team would worry about: **dana**
+runs Claude Code in bypass mode, with an unencrypted key in reach and an
+API key written into its settings; **lee** runs Cursor and Codex, which ask
+first, and belongs to the "Developer tools" application. The lab's agent
+reports them (its `agent.json` has `"agentwatch": {"enabled": true}`).
+
+1. Open **AI agents** in the web UI. The tiles show 3 agents, 1 in bypass
+   mode and 1 that can read keys. dana's agents are **unowned**; lee's
+   belong to `devex@example.com`.
+2. Read Claude Code's row: a **critical** violation (it acts without
+   asking and without a sandbox, and can reach a key), and a **high** one
+   for `OPENAI_API_KEY` in plain text. The key's value is nowhere on the
+   page, in the CSV or in the export.
+3. Click **Preview tickets**, then **File tickets**, and open the Jira
+   board: one ticket for the unowned agents.
+4. Change the policy at the bottom of the page, for example
+   `"bypass": "allow"`, and save: the critical violation goes, on every
+   report at once.
+5. On the **Audit log** page, `agentwatch.violation` entries are what your
+   SIEM would receive.
+
+**On your own Mac**, see your real agents (read-only; nothing is sent
+anywhere):
+
+```bash
+rewrap agents
+```
+
+Add `--logs` to also see which key or credential files Claude Code or
+Codex touched in the last 30 days, from their own logs (paths and times
+only).
 
 ### 2.9 Stop, start again, start over
 
@@ -446,6 +483,8 @@ Every change to Rewrap must pass, among the rest of its tests:
 | `ui-e2e` | The web UI in a browser, including the Agility drill page |
 | `self-hosting` | Part 3: `rewrap up` with Docker |
 | `load` | Part 4, quick size |
+| `ui-e2e` | the AI agents page in a browser, with a real agent and a fake Jira |
+| `agentwatch`, on macOS, Linux and Windows | `rewrap-agentwatch` on each operating system; the README's commands as written |
 
 New features add their own steps to this guide and to these checks, and
 the existing steps must keep passing unchanged.

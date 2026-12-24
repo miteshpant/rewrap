@@ -1,0 +1,365 @@
+# AI agents: rewrap-agentwatch
+
+AI coding agents (Claude Code, Cursor, Copilot's agent mode, Codex and
+others) run with their user's access: they can read files, run commands and
+start MCP servers that reach other systems. `rewrap-agentwatch` answers the
+first question a security team asks about them: **which agents are on this
+machine, for which user, which are running, and what do they start?**
+
+Later steps cross this with Rewrap's inventory of keys and secrets: which
+agents can reach a private key or a token, who owns them, and whether a
+policy allows it.
+
+## What it finds
+
+```bash
+rewrap-agentwatch agents
+```
+
+```
+AI agents on dev-laptop-12: 3 found (2 running), 4 MCP servers. Read: /Users/ana.
+
+AGENT        USER  STATE      VERSION  APPROVAL  SHELL  SANDBOX          MCP SERVERS
+Claude Code  ana   running    -        bypass    any    none             2
+Cursor       ana   running    1.4.2    unknown   ask    none             1
+Codex        ana   installed  -        ask       ask    workspace-write  1
+
+Claude Code (ana):
+  Acts without asking and without a sandbox (bypass)
+  Told not to read: ~/.ssh/**
+  MCP github: stdio npx, env: GITHUB_TOKEN
+  MCP db in /work/payments: http mcp.internal.example:8443
+...
+```
+
+For each agent: its family and vendor, the user, whether it is installed
+(its configuration is there), whether it is running, its version where the
+install shows it, the configuration files it read, and every MCP server it
+is configured to start or reach: name, the project it belongs to, transport,
+the executable or host, and the **names** of the environment variables it is
+given.
+
+| Agent | Recognized by |
+| --- | --- |
+| Claude Code | `~/.claude/`, `~/.claude.json` (user and per-project MCP servers), the `claude` process |
+| Claude Desktop | `claude_desktop_config.json`, the app's process and version |
+| Cursor | `~/.cursor/mcp.json`, the app's process and version |
+| VS Code with GitHub Copilot | the Copilot Chat extension (its version), VS Code's `mcp.json` and `settings.json` |
+| OpenAI Codex CLI | `~/.codex/config.toml` (`[mcp_servers.*]`), the `codex` process |
+| Gemini CLI | `~/.gemini/settings.json`, the `gemini` process |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json`, the app's process |
+| Aider | `~/.aider.conf.yml`, the `aider` process |
+| Continue | `~/.continue/`, its VS Code extension |
+
+`rewrap-agentwatch agents --families` prints this list. Paths follow each
+operating system's layout (macOS, Linux and Windows).
+
+## What each agent may do
+
+Every agent family keeps its permissions in its own format. Agentwatch reads
+them into one set of **capabilities**, so agents can be compared and
+checked by policy:
+
+| Capability | Values |
+| --- | --- |
+| `approval` | `ask` (asks before acting), `auto-edit` (edits without asking), `auto` (acts without asking, inside a sandbox), `bypass` (acts without asking and without a sandbox), `unknown` |
+| `shell` | `none`, `ask`, `some` (some commands without asking), `any`, `unknown` |
+| `network` | `allowed`, `restricted` (blocked by its sandbox), `unknown` |
+| `sandbox` | `none`, `read-only`, `workspace-write`, `unknown` |
+| `reads` | `user` (whatever its user can read), `mcp` (only through its MCP servers) |
+| `extra_dirs` | folders it is given beyond its project: Claude Code's `additionalDirectories`, Codex's `writable_roots`, the folders an MCP file server is given |
+| `deny_read` | paths it is told not to read |
+| `commands` | commands it may run without asking (the command's name only) |
+
+Each agent's `why` list says how every value was decided. What is read:
+
+| Agent | Settings |
+| --- | --- |
+| Claude Code | `~/.claude/settings.json` and `settings.local.json` (`permissions.defaultMode`, `allow`, `deny`, `additionalDirectories`); the organization's managed settings, which can turn bypass mode off |
+| Codex | `~/.codex/config.toml` (`approval_policy`, `sandbox_mode`, `[sandbox_workspace_write]`) |
+| Gemini CLI | `~/.gemini/settings.json` (sandbox, excluded and core tools) |
+| Cursor | `~/.cursor/cli-config.json` (`permissions`); the editor's auto-run setting is kept in its own database and shows as `unknown` |
+| VS Code with Copilot | `chat.tools.autoApprove` and `chat.tools.terminal.autoApprove` in settings |
+| Aider | `yes-always` in `~/.aider.conf.yml` |
+| Claude Desktop | reaches files and commands only through its MCP servers |
+| Windsurf, Continue | approval settings live in the app: `unknown` |
+
+A **running** agent started in a bypass mode (`claude
+--dangerously-skip-permissions`, `codex --yolo`, `gemini --yolo`,
+`cursor-agent --force`, `aider --yes-always`) shows as `bypass` even when
+its settings say otherwise. The flag is recognized and the command line is
+then dropped.
+
+## Which secrets they can reach
+
+Agentwatch crosses each agent's capabilities with where the keys are:
+
+- **Keys a Rewrap scan found:** pass the scan with `--with` (repeatable).
+  Private keys, SSH and PuTTY keys, age identities, unencrypted OpenPGP
+  keys and keystores count; certificates and public keys do not. A scan of
+  another machine is refused.
+- **Well-known credential files**, found by name in each home, without
+  reading them: SSH keys, AWS, Google Cloud and Azure CLI credentials,
+  kubeconfig, Docker and npm/PyPI registry credentials, `.netrc`,
+  `.git-credentials`, the GitHub CLI's token, GnuPG private keys and
+  Rewrap's own keyring.
+
+```bash
+rewrap-scanner scan ~ --format json -o scan.json
+rewrap-agentwatch agents --with scan.json
+```
+
+```
+Secrets: 14 checked; 2 agents can reach at least one; 1 credential written in plain text in agent configs.
+...
+Claude Code (ana):
+  Acts without asking and without a sandbox (bypass)
+  Can read /Users/ana/deploy/site.key (private key, unencrypted, via home)
+  Plain-text credential OPENAI_API_KEY in /Users/ana/.claude/settings.json (value not shown)
+```
+
+An agent can reach a secret **via** its user's `home`, an `extra-folder` it
+is given, a folder its `mcp` file server is given (the only way for Claude
+Desktop), or as `admin` when it runs as root or Administrator. A secret
+that matches one of its deny-read rules (`~/.ssh/**`, `**/*.pem`) does not
+count.
+
+**Plain-text credentials:** a token, password or API key written out in an
+agent's configuration (an MCP server's `env` or `headers`, a URL with a
+password or `?token=`, Claude Code's `env` settings, Aider's `*-api-key`).
+References such as `${GITHUB_TOKEN}`, `env:NAME` or `op://` do not count.
+Only the file, the MCP server and the setting's name are reported, never the
+value.
+
+## Who owns them
+
+Every agent gets an **owner**: the person who runs it and the system
+(application) its machine or folders belong to, with that system's owner
+and team.
+
+- **The person:** a people file maps OS accounts to people, as CSV with
+  `user,email,name` columns or a JSON list. A `user` of `HOST/ACCOUNT`
+  applies to one machine only (shared build accounts).
+- **The system:** the planning file you already keep for `rewrap board`
+  (`--config plan.json`, [docs/planning.md](planning.md)). A system's
+  `host:NAME` pattern (globs allowed) claims the whole machine; a folder
+  pattern claims agents whose home or extra folders fall under it.
+
+```bash
+rewrap-agentwatch agents --people people.csv --config plan.json
+```
+
+```csv
+user,email,name
+ana,ana@example.com,Ana Lima
+build-07/ci,platform@example.com,CI account
+```
+
+An agent with neither a person nor a system owner or team is **unowned**:
+the text report says so, and the JSON has `"known": false`. In the control
+plane, people come from single sign-on and SCIM instead.
+
+## Are they allowed?
+
+Every agent is checked against a policy, and each way it breaks it is a
+**violation** with a severity (low, medium, high, critical). Without
+`--policy`, the built-in **baseline** applies:
+
+| Rule | Severity | Baseline |
+| --- | --- | --- |
+| `bypass` | high; critical when it can also reach a secret | no agent acts without asking and without a sandbox |
+| `secrets-in-reach` | high | no agent can read an unencrypted key |
+| `plaintext-credentials` | high | no credential written in plain text in an agent's or MCP server's configuration |
+| `require-owner` | low | every agent has a known owner |
+
+A policy file adds your own rules (every field is optional; an unknown
+field or value is refused, so a typo cannot silently turn a rule off):
+
+```json
+{
+  "name": "engineering",
+  "allowed_families": ["claude-code", "vscode-copilot", "cursor"],
+  "min_versions": {"vscode-copilot": "0.30.0"},
+  "bypass": "forbid",
+  "secrets_in_reach": "unencrypted",
+  "forbidden_paths": ["/srv/keys/**", "~/.ssh/**"],
+  "allowed_mcp": {"names": ["github"], "commands": ["npx"], "hosts": ["mcp.linear.app"]},
+  "no_shell_hosts": ["build-*", "jump-*"],
+  "plaintext_credentials": "forbid",
+  "require_owner": true
+}
+```
+
+| Field | Violation when |
+| --- | --- |
+| `allowed_families` | an agent of another family is installed or running (medium) |
+| `min_versions` | an agent is older than this version (medium) |
+| `bypass` | `forbid` (default): an agent runs in a bypass mode |
+| `secrets_in_reach` | `unencrypted` (default): it can read an unencrypted key; `any`: any key or credential file; `off` |
+| `forbidden_paths` | it can read a secret, or is given a folder, under one of these (high) |
+| `allowed_mcp` | it starts an MCP server not listed by name, command or host (medium) |
+| `no_shell_hosts` | on a matching machine, it runs shell commands without asking (high) |
+| `plaintext_credentials` | `forbid` (default): a credential is written out in its configuration |
+| `secrets_touched` | `forbid` (default): with `--logs`, its own log shows it touching a key or credential file (high) |
+| `require_owner` | `true` (default): it has no known owner (low) |
+
+In CI or a login script, `--fail-on` exits with code 3 when any violation
+is at or above a severity:
+
+```bash
+rewrap-agentwatch agents --policy policy.json --fail-on high
+```
+
+## What they touched (from their own logs, opt-in)
+
+Configuration says what an agent *may* do. Some agents also keep a log of
+what they *did*: Claude Code (`~/.claude/projects/*/*.jsonl`) and Codex
+(`~/.codex/sessions/`) record every tool call. With `--logs`, agentwatch
+reads them and reports each time an agent read, wrote, or named in a
+command a key or credential file:
+
+```bash
+rewrap-agentwatch agents --logs --logs-since 30d
+```
+
+```
+Logs: read since 2026-11-23; 7 records of an agent touching a key or credential file.
+...
+Claude Code (ana):
+  [HIGH] Claude Code's log shows it touching 3 keys or credential files (secrets-touched)
+  Touched /Users/ana/deploy/site.key (private key): 2 times with Read, Bash, last 2026-12-20 10:04 UTC
+  Touched /Users/ana/work/app/.env (environment file): 1 time with Bash, last 2026-12-19 16:22 UTC
+```
+
+A file counts when a scan (`--with`) listed it, or by its name: `.env`
+files, `*.key`, `*.p12`, `*.jks`, `id_rsa` and friends, `.netrc`,
+`~/.aws/credentials`. PEM files named as certificates or public keys
+(`cert.pem`, `pub.pem`, `chain.pem`) do not count, and a bare word in a
+command counts only if it is a strong name such as `.env` or the file
+exists, so code like `w.Content.Key` is not mistaken for a key.
+
+**What is kept:** the path, the kind of file, the tool (`Read`, `Edit`,
+`Bash`, `shell`, `apply_patch`), whether it read, wrote or named it in a
+command, the time, and the log file's name. **Never** the command, the
+file's content, or what the agent was asked or answered. Tests plant
+secrets in prompts, commands, file contents and tool results and fail if
+any reaches the output.
+
+**Opt-in:** logs are read only with `--logs`. They can describe a
+person's work in detail, so decide with your privacy officer and works
+council before turning this on across an organization, and tell people it
+is on. The policy rule `secrets_touched` (default `forbid`) turns each
+agent with such records into a high violation.
+
+## In the control plane
+
+![The AI agents page: tiles, owners and every agent with its violations](assets/ai-agents.png)
+
+`rewrap-server` collects reports from every machine and shows them on the
+**AI agents** page: totals, agents by owner (worst first), and each agent
+with what it may do, the keys in its reach and its violations.
+
+**Getting reports in**, either way:
+
+- `rewrap-agent` with agentwatch turned on in its `agent.json` reports every
+  6 hours (turning it on is the consent; logs stay off unless `logs` is
+  set too):
+
+  ```json
+  "agentwatch": {"enabled": true, "interval": "6h", "logs": false}
+  ```
+
+- Or run `rewrap-agentwatch` and upload its report with an operator token:
+
+  ```bash
+  rewrap-agentwatch agents --format json -o agents.json
+  curl -H "Authorization: Bearer $REWRAP_TOKEN" --data-binary @agents.json https://rewrap.example.com/api/v1/ee/agentwatch/reports
+  ```
+
+**One policy for everyone:** an administrator sets the organization's
+policy on the page (or `PUT /api/v1/ee/agentwatch/policy`). It applies to
+every report, including those already received. Owners the machine did not
+know come from the planning file's systems (`host:` patterns) and from the
+single sign-on and SCIM directory (an OS account matches the part of a
+person's email before the @).
+
+**Alerts, tickets and export:**
+
+| What | How |
+| --- | --- |
+| SIEM | every new violation of medium or above is an audit event (`agentwatch.violation`), forwarded with the rest of the audit log |
+| Tickets | **File tickets** opens one ticket per owner in the plan's Jira or ServiceNow, updates it when violations change and closes it when none remain (**Preview tickets** shows what would happen) |
+| CSV | one row per agent per machine |
+| Export | `GET /api/v1/ee/agentwatch/export`: the inventory as JSON (`rewrap.agentwatch.export/v1`) for AI-security platforms and data lakes, metadata only |
+
+| Route | Role |
+| --- | --- |
+| `POST /api/v1/agent/agentwatch` | agent token |
+| `POST /api/v1/ee/agentwatch/reports` | operator |
+| `GET /api/v1/ee/agentwatch` (`?format=csv`), `GET /api/v1/ee/agentwatch/export` | viewer |
+| `GET /api/v1/ee/agentwatch/policy` / `PUT` | viewer / admin |
+| `POST /api/v1/ee/agentwatch/tickets` (`?apply=true` files them) | operator to preview, admin to file |
+| `DELETE /api/v1/ee/agentwatch/reports/{id}` | admin |
+
+## What it reads, and what it never keeps
+
+It reads the configuration files above and the process list (`ps`, or
+`tasklist` on Windows). It keeps metadata only:
+
+- **never** a process's command-line arguments (they can hold tokens or a
+  prompt): only the executable;
+- **never** an environment variable's value: only its name
+  (`GITHUB_TOKEN`, not the token);
+- **never** a URL's path, query or credentials: only its host;
+- **never** anything an agent was asked or answered.
+
+Tests plant secrets in every one of these places and fail if any reaches the
+output. A configuration file it cannot parse is reported as a note on that
+agent; the scan goes on.
+
+It changes nothing, starts nothing and connects to nothing. Its build links
+no code that changes data, holds keys, files tickets or scans
+(`scripts/check-split.sh`, run in CI).
+
+## Whose agents
+
+Run as yourself, it reads your home folder. Run as an administrator (root,
+or an elevated prompt on Windows), it reads every user's home and every
+process, so one run covers a shared build server or a developer machine
+with several accounts. Agents running for a user whose home it does not
+read are not reported. To read particular homes:
+
+```bash
+rewrap-agentwatch agents --home ana=/Users/ana --home build=/var/lib/build
+```
+
+## Save the report
+
+```bash
+rewrap-agentwatch agents --format json -o agents.json
+```
+
+The JSON has one entry per agent and user, with the fields above. Use
+`--no-processes` to report installed agents only.
+
+## Install
+
+`rewrap-agentwatch` is its own binary, so it can be approved and deployed on
+its own, and the all-in-one `rewrap` has the same command (`rewrap agents`).
+From source:
+
+```bash
+go build -tags rewrap_agentwatch -o rewrap-agentwatch ./cmd/rewrap
+```
+
+From v0.8.6, each release has `rewrap-agentwatch_…` archives, the install
+script takes `REWRAP_BINARY=rewrap-agentwatch`, and Homebrew has its own
+formula (`brew install miteshpant/tap/rewrap-agentwatch`).
+
+## Limits
+
+It reports what agents are configured to do and which are running at the
+moment it runs. It is not real-time monitoring and does not see an agent's
+individual file reads; an agent it does not know is not listed. A custom
+agent built on an SDK shows up only if it uses one of the configurations
+above.
