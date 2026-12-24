@@ -77,7 +77,13 @@ if (recs.length !== 1 || recs[0].active !== 'true') fail('ServiceNow records: ' 
 await card.getByRole('button', { name: 'Sync now' }).click();
 await card.getByText('nothing to change').waitFor().catch(() => fail('second sync changed something'));
 if ((await snRecords()).length !== 1) fail('duplicate ticket');
+// The ticket stays listed after a sync that changed nothing, and after a
+// reload (it disappeared from the page before, while still in the tracker).
+await card.getByRole('link', { name: 'INC0000001' }).waitFor({ timeout: 5000 }).catch(() => fail('the ticket vanished from the page after a sync with nothing to change'));
+await card.getByText('unchanged', { exact: true }).waitFor({ timeout: 5000 }).catch(() => fail('the ticket is not marked unchanged'));
+await page.reload();
+await page.locator('.card', { hasText: 'One ServiceNow ticket per application' }).getByRole('link', { name: 'INC0000001' }).waitFor({ timeout: 10000 }).catch(() => fail('the ticket is not listed after a reload'));
 if (errors.length) fail('console errors: ' + errors.join(' | '));
 await browser.close();
-console.log('ticket sync OK: preview wrote nothing, sync opened INC0000001 for File Server, second sync changed nothing');
+console.log('ticket sync OK: preview wrote nothing, sync opened INC0000001 for File Server, second sync changed nothing and still lists it');
 cleanup();

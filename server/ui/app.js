@@ -429,16 +429,21 @@ const views = {
       const runOut = h('div', { role: 'status', 'aria-live': 'polite' });
       const showRun = run => {
         if (!run) { runOut.replaceChildren(); return; }
+        // Every ticket Rewrap manages is listed; only real changes count.
+        const changes = run.actions.filter(a => a.kind !== 'unchanged');
+        const order = { create: 0, reopen: 1, update: 2, close: 3, skip: 4, unchanged: 5 };
+        const rows = [...(run.tickets || run.actions)].sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
         const head = h('p', { class: 'muted' }, `${run.dry_run ? 'Preview' : 'Sync'} by ${(run.by || '').split(' <')[0]}, ${ago(run.time)}: `,
-          run.actions.length ? plural(run.actions.length, 'change') : run.error ? 'it could not finish' : 'nothing to change, every ticket matches the latest scans',
-          run.dry_run && run.actions.length ? '. Nothing was changed yet.' : '.');
+          changes.length ? plural(changes.length, 'change') : run.error ? 'it could not finish' : 'nothing to change, every ticket matches the latest scans',
+          run.dry_run && changes.length ? '. Nothing was changed yet' : '',
+          rows.length ? `. ${plural(rows.length, 'ticket')} below.` : '.');
         runOut.replaceChildren(head, ...(run.error ? [h('p', { class: 'error' }, run.error)] : []),
-          ...(run.actions.length ? [table([
-            { label: 'Action', render: a => pill(a.kind, { create: 'c-low', reopen: 'c-high', update: 'c-medium', close: 'c-none', skip: 'c-high' }[a.kind] || '') },
+          ...(rows.length ? [table([
+            { label: 'Action', render: a => pill(a.kind, { create: 'c-low', reopen: 'c-high', update: 'c-medium', close: 'c-none', skip: 'c-high', unchanged: 'st-queued' }[a.kind] || '') },
             { label: 'Application', render: a => a.system },
             { label: 'Ticket', render: a => a.url ? h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.ticket) : (a.ticket || '') },
             { label: 'Why', cls: 'wrap', render: a => a.error ? h('span', { class: 'error' }, a.error) : a.reason },
-          ], run.actions)] : []));
+          ], rows)] : []));
       };
       const go = async apply => {
         try { showRun(await api('POST', '/api/v1/ee/tickets/sync' + (apply ? '?apply=true' : ''))); } catch (e) { runOut.replaceChildren(h('p', { class: 'error' }, e.message)); }
