@@ -14,6 +14,9 @@ import (
 // FormatCode is reported for source files that call cryptographic APIs.
 const FormatCode = "Source code"
 
+// classicalKeyAgreement are the key agreements a hybrid pairs with ML-KEM.
+var classicalKeyAgreement = map[string]bool{"X25519": true, "X448": true, "ECDH": true, "ECDH-P256": true, "ECDH-P384": true, "ECDH-P521": true}
+
 var (
 	goCurvePrefs = regexp.MustCompile(`CurvePreferences:\s*\[\]tls\.CurveID\{([^}]*)\}`)
 	goCurveNames = regexp.MustCompile(`tls\.(\w+)`)
@@ -221,14 +224,31 @@ func detectCode(name string, data []byte, o Options) *Finding {
 		}
 	}
 	f := &Finding{Format: FormatCode, Migrate: MigrateManual, Line: hits[0].line}
+	// A file that uses ML-KEM and classical key agreement together builds a
+	// hybrid (X25519 + ML-KEM-768, as every post-quantum guide recommends):
+	// its classical half is not a quantum exposure. Decided per file, so a
+	// file using the two for unrelated things is under-reported (a limit,
+	// docs/scanning.md). RSA and signatures are judged as before.
+	hybrid := false
+	for _, h := range hits {
+		for _, n := range h.names {
+			hybrid = hybrid || strings.HasPrefix(n, "ML-KEM")
+		}
+	}
 	seen := map[string]bool{}
 	var lines []string
 	for _, h := range hits {
 		for _, n := range h.names {
-			if n != "" && !seen[n] {
-				seen[n] = true
-				f.add(n)
+			if n == "" || seen[n] {
+				continue
 			}
+			seen[n] = true
+			if hybrid && classicalKeyAgreement[n] {
+				f.addInfo(algo.Info{Name: n + " (hybrid with ML-KEM)", Kind: algo.Asymmetric, Risk: algo.RiskNone})
+				f.label("hybrid", "yes")
+				continue
+			}
+			f.add(n)
 		}
 		if len(lines) < 10 {
 			lines = append(lines, fmt.Sprintf("line %d: %s → %s", h.line, h.match, strings.Join(h.names, ", ")))

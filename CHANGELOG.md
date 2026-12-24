@@ -17,6 +17,10 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- Hybrid key exchange in source code (X25519 or ECDH beside ML-KEM in the
+  same file) is no longer reported as a critical quantum exposure: the
+  classical half is shown as part of the hybrid. RSA and signatures in the
+  file are still reported.
 - OpenSSL's name for P-256, `prime256v1`, is classified as the
   quantum-vulnerable elliptic curve it is (it was medium and not
   quantum-vulnerable).

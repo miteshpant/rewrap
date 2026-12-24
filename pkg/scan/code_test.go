@@ -123,3 +123,27 @@ func TestHardcodedKeyNeedsABody(t *testing.T) {
 		t.Error("an embedded key was missed")
 	}
 }
+
+// A hybrid (classical key agreement and ML-KEM in one file) is not a
+// quantum exposure; RSA, signatures, or X25519 alone still are.
+func TestHybridKeyAgreementInCode(t *testing.T) {
+	head := "package x\n\nimport (\n\t\"crypto/ecdh\"\n\t\"crypto/mlkem\"\n\t\"crypto/rsa\"\n\t\"crypto/ecdsa\"\n\t\"crypto/elliptic\"\n\t\"crypto/rand\"\n)\n\n"
+	x := "func a() { k, _ := ecdh.X25519().GenerateKey(rand.Reader); _ = k }\n"
+	m := "func b() { d, _ := mlkem.GenerateKey768(); _ = d }\n"
+	r := "func c() { k, _ := rsa.GenerateKey(rand.Reader, 2048); _ = k }\n"
+	s := "func d() { k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader); _ = k }\n"
+	for _, c := range []struct {
+		src string
+		qv  bool
+	}{
+		{head + x + m, false},    // hybrid
+		{head + x, true},         // X25519 alone
+		{head + x + m + r, true}, // RSA beside the hybrid
+		{head + x + m + s, true}, // an ECDSA signature beside it
+	} {
+		f := Detect("k.go", []byte(c.src), Options{})
+		if f == nil || f.QuantumVulnerable != c.qv {
+			t.Errorf("qv=%v wanted %v:\n%s\n%+v", f != nil && f.QuantumVulnerable, c.qv, c.src, f)
+		}
+	}
+}

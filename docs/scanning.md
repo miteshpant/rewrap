@@ -49,6 +49,16 @@ from the capability matrix (`rewrap libs --matrix`); Node.js and Python
 dependencies are not checked yet, as the matrix has no verified version for
 them.
 
+### Hybrid key exchange in code
+
+A source file that uses ML-KEM together with classical key agreement
+(X25519, X448, ECDH) is building a hybrid, as post-quantum guidance
+recommends: its classical half is reported as "X25519 (hybrid with
+ML-KEM)", risk none, not as a quantum exposure. RSA and signature
+algorithms in the same file are judged as before. This is decided per
+file: a file that uses ML-KEM for one thing and bare X25519 for something
+unrelated is under-reported.
+
 Not detected: `openssl enc -nosalt` output (it has no header, so it cannot be
 told from random data), and 7z archives whose compressed header hides the
 AES coder (large archives made without `-mhe=on`).
