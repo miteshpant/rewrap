@@ -19,3 +19,16 @@ func TestFinderCommands(t *testing.T) {
 		}
 	}
 }
+
+// The help lists each flag under the command that has it.
+func TestFinderHelpMatchesFlags(t *testing.T) {
+	assign := usage[strings.Index(usage, "  assign"):]
+	assign = assign[:strings.Index(assign, "  version")]
+	if strings.Contains(assign, "-o sources.json") || !strings.Contains(assign, "--all") {
+		t.Fatalf("assign help: %s", assign)
+	}
+	discover := usage[strings.Index(usage, "  discover"):strings.Index(usage, "  reconcile")]
+	if !strings.Contains(discover, "-o sources.json") {
+		t.Fatalf("discover help: %s", discover)
+	}
+}

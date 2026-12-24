@@ -78,3 +78,77 @@ func TestReconcile(t *testing.T) {
 		t.Error(r.String(10))
 	}
 }
+
+// A machine the CMDB lists by host name, FQDN and IP address is one asset,
+// found when discovery finds it by any of them (a short name matching its
+// fully qualified one).
+func TestReconcileCountsAssetsNotNames(t *testing.T) {
+	cmdb := []byte("Application,Host name,FQDN,IP address\nPay,db01,db01.corp.example.com,10.0.0.5\nPay,db02,db02.corp.example.com,10.0.0.6\nHR,hr01,,10.0.0.7\nHR,hr01,,\n")
+	l := &sources.List{Version: 1, Sources: []sources.Source{
+		{Type: "tls", Location: "tls://10.0.0.5:443", FoundBy: "range"},
+		{Type: "tls", Location: "tls://hr01.corp.example.com:443", FoundBy: "traffic"},
+		{Type: "tls", Location: "tls://db0.corp.example.com:443", FoundBy: "traffic"},
+	}}
+	r, err := Reconcile(cmdb, "cmdb.csv", l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.CMDBAssets != 3 || r.Seen != 2 || len(r.NotFound) != 1 || !strings.HasPrefix(r.NotFound[0], "host:db02") {
+		t.Fatalf("%+v", r)
+	}
+	if strings.Join(r.NotInCMDB, ",") != "host:db0.corp.example.com" {
+		t.Fatalf("not in CMDB: %v", r.NotInCMDB)
+	}
+}
+
+// No agent may be called "unassigned" (its list would be overwritten by the
+// sources no agent reaches), and names that differ only in case would be
+// one file on macOS and Windows.
+func TestReadAgentsRefusesNamesThatCollide(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"unassigned": `{"agents": [{"name": "unassigned", "types": ["path"]}]}`,
+		"Unassigned": `{"agents": [{"name": "UNASSIGNED", "types": ["path"]}]}`,
+		"case":       `{"agents": [{"name": "dc-east", "types": ["path"]}, {"name": "DC-East", "types": ["tls"]}]}`,
+	} {
+		p := filepath.Join(dir, name+".json")
+		os.WriteFile(p, []byte(body), 0o644)
+		if _, err := ReadAgents(p); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// Discovery never repeats a password, and says when two records name
+// different owners for one place instead of silently keeping the first.
+func TestDiscoverRedactsAndReportsConflicts(t *testing.T) {
+	f := New()
+	f.Add(sources.Source{Type: "mysql", Location: "postgres://admin:hunter2@db01/pay?sslpassword=s3cret", FoundBy: "cmdb"})
+	f.Add(sources.Source{Type: "postgres", Location: "postgres://admin:hunter2@db01:bad/pay", FoundBy: "cmdb"})
+	for _, m := range append(f.Skipped(), f.Notes()...) {
+		if strings.Contains(m, "hunter2") || strings.Contains(m, "s3cret") {
+			t.Fatalf("password repeated: %s", m)
+		}
+	}
+	if len(f.Skipped()) != 2 {
+		t.Fatalf("skipped: %v", f.Skipped())
+	}
+	cmdb := []byte("Application,Owner,Host name,Database\nPayments,Priya,db01,postgres://app:hunter2@db01/pay\nBilling,Tom,db01,\n")
+	if err := f.CMDB(cmdb, "cmdb.csv", []HostPort{{"tls", 443}}); err != nil {
+		t.Fatal(err)
+	}
+	notes := strings.Join(f.Notes(), "\n")
+	if !strings.Contains(notes, "Payments") || !strings.Contains(notes, "Billing") {
+		t.Fatalf("conflicting owners not reported: %q", notes)
+	}
+	for _, s := range f.List("t").Sources {
+		if strings.Contains(s.Location, "hunter2") {
+			t.Fatalf("password kept: %s", s.Location)
+		}
+	}
+	for _, m := range append(f.Skipped(), f.Notes()...) {
+		if strings.Contains(m, "hunter2") {
+			t.Fatalf("password repeated: %s", m)
+		}
+	}
+}

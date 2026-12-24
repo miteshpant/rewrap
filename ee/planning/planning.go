@@ -100,12 +100,15 @@ func (x *Extension) putConfig(w http.ResponseWriter, r *http.Request, p *api.Pri
 		server.WriteError(w, 400, err.Error())
 		return
 	}
+	before, _ := x.config()
 	norm, _ := json.Marshal(c)
 	if err := x.s.SetSetting(settingKey, string(norm)); err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
 	}
-	x.s.Audit(api.Actor(p), "plan.config.update", "", summary(c))
+	// The audit entry says what changed, not only how many there are now:
+	// an exception added or extended hides findings.
+	x.s.Audit(api.Actor(p), "plan.config.update", "", summaryWithChanges(c, plan.DiffConfig(before, c)))
 	server.WriteJSON(w, 200, c)
 }
 
@@ -115,6 +118,23 @@ func (x *Extension) importCBOM(w http.ResponseWriter, r *http.Request, p *api.Pr
 	vendor := r.URL.Query().Get("vendor")
 	if vendor == "" {
 		server.WriteError(w, 400, "vendor is required (?vendor=<id from the planning file>)")
+		return
+	}
+	// Only a vendor the planning file knows: an unknown id would attribute
+	// the findings to nobody, silently.
+	c, err := x.config()
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	known := false
+	var ids []string
+	for _, v := range c.Vendors {
+		known = known || v.ID == vendor
+		ids = append(ids, v.ID)
+	}
+	if !known {
+		server.WriteError(w, 400, fmt.Sprintf("vendor %q is not in the planning file (vendors: %s); add it first", vendor, strings.Join(ids, ", ")))
 		return
 	}
 	res, err := cbom.Read(http.MaxBytesReader(w, r.Body, 64<<20), cbom.ReadOptions{Vendor: vendor})
@@ -164,7 +184,9 @@ func (x *Extension) importOwners(w http.ResponseWriter, r *http.Request, p *api.
 		server.WriteError(w, 500, err.Error())
 		return
 	}
-	merged, added, updated, removed := plan.Merge(c, im.Systems, o.Source)
+	merged, mr := plan.MergeReport(c, im.Systems, o.Source)
+	added, updated, removed := mr.Added, mr.Updated, mr.Removed
+	im.Warnings = append(im.Warnings, mr.Warnings...)
 	if err := merged.Validate(); err != nil {
 		server.WriteError(w, 400, err.Error())
 		return
@@ -197,8 +219,15 @@ func (x *Extension) importOwners(w http.ResponseWriter, r *http.Request, p *api.
 	})
 }
 
-func summary(c *plan.Config) string {
-	b, _ := json.Marshal(map[string]int{"systems": len(c.Systems), "exceptions": len(c.Exceptions), "vendors": len(c.Vendors)})
+// summaryWithChanges counts what the configuration holds and lists what
+// changed.
+func summaryWithChanges(c *plan.Config, changes []string) string {
+	b, _ := json.Marshal(struct {
+		Systems    int      `json:"systems"`
+		Exceptions int      `json:"exceptions"`
+		Vendors    int      `json:"vendors"`
+		Changes    []string `json:"changes"`
+	}{len(c.Systems), len(c.Exceptions), len(c.Vendors), changes})
 	return string(b)
 }
 

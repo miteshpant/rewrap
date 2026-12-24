@@ -25,7 +25,7 @@ Inventory
   scan <path|s3://bucket/prefix>   Find cryptographic material and score its exposure
   scan tls://host[:port] ssh://host   Check endpoints for post-quantum key exchange (or --targets file)
   report <scan.json> -o <file>     Convert a saved scan to html, json, sarif or csv
-  import-cbom --vendor V <cbom.json> -o scan.json   Import a supplier's CycloneDX CBOM as a scan
+  import-cbom --vendor V [--config plan.json] <cbom.json> -o scan.json   Import a supplier's CycloneDX CBOM as a scan
   owners import <cmdb.csv|json> --plan plan.json   Import applications and owners (CSV, ServiceNow JSON)
   owners check --plan plan.json <scan.json>...      Share of findings with an owner, and the gaps
   tickets sync --plan plan.json --jira URL --project KEY | --servicenow URL [--apply] <scan.json>...

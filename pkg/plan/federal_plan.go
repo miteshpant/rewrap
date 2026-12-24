@@ -300,14 +300,14 @@ func WriteMigrationCSV(w io.Writer, rows []MigrationRow) error {
 	cw := csv.NewWriter(w)
 	cw.Write(MigrationCSVHeader)
 	for i, r := range rows {
-		cw.Write([]string{
+		cw.Write(safeRow([]string{
 			strconv.Itoa(i + 1), cell(r.FISMAID), cell(r.System), r.FIPS199, r.HVA,
 			strconv.Itoa(r.Instances), strconv.Itoa(r.KeyEst), strconv.Itoa(r.Signatures),
 			r.Disposition, cell(r.Why), r.RequiredKE, r.RequiredSig,
 			r.TargetDate, r.TargetPhase, r.Schedule,
 			strconv.Itoa(r.TLSServices), strconv.Itoa(r.TLS13), r.TLSVerdict, cell(strings.Join(r.TLSLacking, "; ")),
 			cell(strings.Join(r.Vendors, "; ")), cell(r.Owner), cell(r.Team),
-		})
+		}))
 	}
 	cw.Flush()
 	return cw.Error()

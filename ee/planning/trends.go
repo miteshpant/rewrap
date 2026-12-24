@@ -315,7 +315,7 @@ func (x *Extension) tally(key, scanID string, c *plan.Config, active []plan.Exce
 	for _, st := range pl.Systems {
 		if st.Findings > 0 || !st.NoEvidence {
 			owned := 0
-			if st.System.Owner != "" {
+			if plan.RealOwner(st.System.Owner) {
 				owned = st.AtRisk
 			}
 			tl.sys[st.System.ID] = &sysTally{findings: st.Findings, atRisk: st.AtRisk, critical: st.Critical, sharedSeen: !st.NoEvidence && st.Findings == 0,

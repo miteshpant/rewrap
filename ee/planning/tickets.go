@@ -186,7 +186,7 @@ func (x *Extension) SyncTickets(ctx context.Context, by string, dryRun bool) (*T
 	if v, _ := x.s.Setting(ticketStateKey); v != "" {
 		json.Unmarshal([]byte(v), &st)
 	}
-	run.Actions, err = tickets.SyncGroups(ctx, tr, col.Groups(pl), st, tickets.Options{DryRun: dryRun, MaxNew: tc.MaxNew, Unassigned: tc.Unassigned, ReportURL: tc.ReportURL, Now: x.Now(), KeepUnchanged: true})
+	run.Actions, err = tickets.SyncGroups(ctx, tr, col.Groups(pl), st, tickets.Options{DryRun: dryRun, MaxNew: tc.MaxNew, Unassigned: tc.Unassigned, ReportURL: tc.ReportURL, Now: x.Now(), KeepUnchanged: true, PlaceRescanned: pl.PlaceRescanned})
 	if err != nil {
 		run.Error = err.Error()
 	}

@@ -76,6 +76,10 @@ Rewrap does not recognize are rated from the CBOM's declared NIST quantum
 security level. In the control plane, use **Plan → Import a
 supplier's CycloneDX CBOM** or `POST /api/v1/ee/plan/cbom?vendor=acme`.
 
+The vendor must be the `id` of a vendor in the planning file, or its
+findings belong to no vendor. The control plane refuses an id it does not
+know; on the command line, add `--config plan.json` to have it checked.
+
 ## Vendor register
 
 List suppliers in the planning file (see [Migration planning](planning.md)):

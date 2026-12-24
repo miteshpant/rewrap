@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -107,6 +108,19 @@ func classify(c inComponent) algo.Info {
 	return a
 }
 
+// validVendor reports whether a vendor id can be part of a location.
+func validVendor(v string) bool {
+	if len(v) > 64 || strings.ContainsAny(v, "/\\") {
+		return false
+	}
+	for _, r := range v {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
 // Read imports a CycloneDX CBOM (for example from a supplier) as scan
 // findings. Each component that depends on cryptographic assets becomes a
 // finding listing them; assets nothing depends on become findings of their
@@ -118,6 +132,9 @@ func Read(r io.Reader, o ReadOptions) (*scan.Result, error) {
 	}
 	if b.BOMFormat != "CycloneDX" {
 		return nil, errors.New("cbom: not a CycloneDX document")
+	}
+	if !validVendor(o.Vendor) {
+		return nil, fmt.Errorf("cbom: vendor %q: at most 64 printable characters, without / or \\", o.Vendor)
 	}
 	base := "cbom://" + o.Vendor
 	if b.Metadata.Component != nil && b.Metadata.Component.Name != "" {

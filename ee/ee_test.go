@@ -306,6 +306,15 @@ func TestPlanningRoutes(t *testing.T) {
 	if code, body := put(`{"systems":[],"vendors":[{"id":"acme","name":"Acme","status":"unknown"}]}`); code != 200 {
 		t.Fatalf("vendors: %d %s", code, body)
 	}
+	// A vendor the planning file does not know is refused: its findings
+	// would belong to nobody.
+	req, _ = http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/cbom?vendor=Acme", strings.NewReader(`{"bomFormat":"CycloneDX","specVersion":"1.6"}`))
+	req.Header.Set("Authorization", "Bearer "+admin)
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 400 {
+		t.Fatalf("unknown vendor accepted: %v %v", resp.StatusCode, err)
+	} else {
+		resp.Body.Close()
+	}
 	req, _ = http.NewRequest("POST", hs.URL+"/api/v1/ee/plan/cbom?vendor=acme", strings.NewReader(`{"bomFormat":"CycloneDX","specVersion":"1.6",
 		"components":[{"type":"application","bom-ref":"app","name":"Gateway"},{"type":"cryptographic-asset","bom-ref":"a","name":"RSA-2048",
 		"cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"pke","nistQuantumSecurityLevel":0}}}],
@@ -323,6 +332,10 @@ func TestPlanningRoutes(t *testing.T) {
 	code, body = get(t, hs.URL+"/api/v1/audit")
 	if code != 200 || !strings.Contains(body, "plan.config.update") || !strings.Contains(body, "scan.import") {
 		t.Fatalf("config change not audited: %d", code)
+	}
+	// The entry says what changed, not only the counts.
+	if !strings.Contains(body, `changes`) || !strings.Contains(body, `vendor \\\"acme\\\" added`) {
+		t.Fatalf("config change audited without the change: %s", body)
 	}
 }
 

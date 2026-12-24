@@ -87,7 +87,7 @@ func FederalInventorySeq(results iter.Seq[*scan.Result], systems []System, excep
 			}
 			excepted := false
 			for _, e := range exceptions {
-				if ok, _ := matches(e.Pattern, f.Location); ok {
+				if ok, _ := matchesOn(e.Pattern, f.Location, r.Host); ok {
 					excepted = true
 					break
 				}
@@ -247,13 +247,13 @@ func WriteFederalCSV(w io.Writer, rows []FederalRow) error {
 		if r.Unassigned {
 			note = "No system in the CMDB claims these; assign them before submitting."
 		}
-		cw.Write([]string{
+		cw.Write(safeRow([]string{
 			strconv.Itoa(i + 1), cell(r.FISMAID), cell(r.System), r.FIPS199, r.HVA,
 			cell(r.Algorithm), r.KeyLength, r.Function, cell(strings.Join(r.Formats, "; ")),
 			strconv.Itoa(r.Instances), cell(strings.Join(r.Examples, "; ")), strconv.Itoa(r.ProtectYrs),
 			cell(r.Hosting), cell(r.OS), cell(r.Vendor), cell(r.Owner), cell(r.Team),
 			r.TargetDate, strconv.Itoa(r.Accepted), note,
-		})
+		}))
 	}
 	cw.Flush()
 	return cw.Error()

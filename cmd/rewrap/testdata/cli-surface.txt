@@ -152,6 +152,7 @@ rewrap gcp -o
 rewrap gcp -project
 rewrap gcp -secrecy-years
 rewrap import-cbom
+rewrap import-cbom -config
 rewrap import-cbom -format
 rewrap import-cbom -o
 rewrap import-cbom -vendor

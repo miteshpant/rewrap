@@ -59,13 +59,13 @@ The board report:
 
 | Field | Meaning |
 | --- | --- |
-| `patterns` | Location prefixes (a prefix ends at a separator: `/srv/payroll` claims `/srv/payroll/…` but not `/srv/payroll-archive`; use a glob such as `/srv/payroll*` to claim both), globs with `*` and `?`, `host:NAME` or `bucket:NAME`. The most specific pattern wins when systems overlap. `host:db01` claims network findings on that machine (`tls://db01.corp:443`, `ssh://db01`, `postgres://…@db01/…`; a short name also matches the full one) and files an agent scanned on it. `bucket:logs` claims `s3://logs/…`. |
-| `owner`, `team` | Who is accountable, and the support group that does the work. |
-| `classification` | `public`, `internal`, `confidential` or `restricted`. Sets the default secrecy horizon (0, 5, 10, 25 years). |
+| `patterns` | Location prefixes (a prefix ends at a separator: `/srv/payroll` claims `/srv/payroll/…` but not `/srv/payroll-archive`; use a glob such as `/srv/payroll*` to claim both), globs with `*` and `?`, `host:NAME` or `bucket:NAME`. The most specific pattern wins when systems overlap. `host:db01` claims network findings on that machine (`tls://db01.corp:443`, `ssh://db01`, `postgres://…@db01/…`; a short name also matches the full one) and files an agent scanned on it. `bucket:logs` claims `s3://logs/…`. A pattern that would claim every finding (`*`, `/`, `tls:`) is refused. |
+| `owner`, `team` | Who is accountable, and the support group that does the work. A placeholder such as `TBD`, `n/a` or `unknown` is not an owner: it does not count towards owner coverage, and an import leaves it empty. |
+| `classification` | `public`, `internal`, `confidential` or `restricted`. Sets the default secrecy horizon (0, 5, 10, 25 years). A system with neither a classification nor `secrecy_years` is assumed to need 10 years, as a finding outside every system is. |
 | `secrecy_years` | How long the data must stay confidential; overrides the classification default. |
 | `exposure` | `internet`, `third-party`, `backup` or `internal`. |
-| `target_date` | The system's migration milestone. A system with work left after this date is **overdue**. |
-| Exceptions | Documented risk acceptances. An approver and an expiry date at most one year away are required, and the pattern must name a specific location (`*`, `/` or a bare `s3://` are refused). Expired exceptions are listed and their findings return to the plan. |
+| `target_date` | The system's migration milestone. A system with work left after this date is **overdue**, and so is one with no evidence it is done (never scanned, or a place not rescanned completely). |
+| Exceptions | Documented risk acceptances. An approver and an expiry date at most one year away are required, and the pattern must name a specific location (`*`, `/`, a bare `s3://` or `tls:`, `host:*`, and a wildcard in a top folder such as `/tmp*` are refused). Patterns work as system patterns do, so `host:NAME` and `bucket:NAME` exceptions match. Expired exceptions are listed and their findings return to the plan. |
 
 Suppliers go in a `vendors` list; see
 [The cryptography you don't own](supply-chain.md#vendor-register).
@@ -100,7 +100,17 @@ In the control plane, use **Import owners** on the Plan page (administrators).
   name). Importing the same name again replaces what it added before, so
   applications removed from the CMDB leave the plan. Systems written by hand
   stay, and a system's target date and notes are kept when the import has
-  none.
+  none. A system written by hand (or by another import) is never
+  overwritten: if the export has an application of the same name, the
+  import only fills in what the system lacks and adds its hosts; anything
+  that differs is reported. An application whose name gives an id already
+  used by another system gets an id of its own. A file that shares no
+  application with the earlier import of the same name is treated as a
+  different export and removes nothing: give each export its own
+  `--source` name.
+- **Names in any script work.** Applications are told apart by their full
+  name: `Платежи` and `Кадры`, or `Café` and `Caf`, become separate systems
+  (with plain ASCII ids).
 - **Retired assets are left out**: rows whose status (`install_status`,
   `operational_status`, `Status`, …) says retired or decommissioned are not
   imported, so a reused host name does not inherit the old owner.
@@ -150,7 +160,10 @@ owner and team, listing what to fix with advice, highest priority first.
   ticket is rewritten and a comment (Jira) or work note (ServiceNow) says so.
 - **Closed when fixed.** When a rescan shows an application has nothing left
   at risk, its ticket is resolved with a note saying when that was verified.
-  A ticket stays open if the application's places have not been scanned.
+  A ticket stays open until **every** place of the application (each host,
+  bucket and folder in its patterns) was rescanned by a scan that read
+  everything: a host left out of the scans, or one that could not be
+  reached, is no evidence that it was fixed.
 - **Closed too early?** If someone closes a ticket while findings remain, the
   next sync opens a new one that refers to it.
 - **Safe to try.** The CLI only shows what it would do until you add
@@ -158,7 +171,9 @@ owner and team, listing what to fix with advice, highest priority first.
   with `max_new`) are opened in one sync, so a mistake cannot flood a queue.
 - `--unassigned` / `"unassigned": true` also opens one ticket per place no
   application claims (a host or bucket missing from the CMDB), so those reach
-  someone too.
+  someone too. Such a ticket is closed only when its place was rescanned
+  completely and has nothing left at risk. A sync without `--unassigned`
+  leaves these tickets as they are.
 
 From the command line, with the planning file from `rewrap owners import`:
 
@@ -173,7 +188,11 @@ For ServiceNow use `--servicenow https://acme.service-now.com` with
 `REWRAP_SERVICENOW_PASSWORD`. Tickets go to the `incident` table by default
 (`--table` to change it), with `assignment_group` set to the application's
 team and `assigned_to` to its owner, both by name, so ServiceNow resolves
-them. `--default-group` catches tickets whose application names no team.
+them. `--default-group` catches tickets whose application names no team. The
+tracker address must start with `https://` (plain `http://` is accepted only
+for `localhost`), so credentials are never sent in the clear. If the state
+file (`--state`) cannot be written, the command fails after making its
+changes; the next run finds the tickets again by their key.
 
 In the control plane, an administrator connects the tracker on the Plan
 page: **Connect Jira or ServiceNow** asks for the address, the project or
@@ -248,7 +267,10 @@ Progress is ready items out of all items, *including accepted risks*:
 accepting a risk is not migrating it, so a system whose only remaining items
 are accepted risks is shown as such, not "done", and is still overdue after
 its target date. A system that no finding matched shows **no evidence** (its
-patterns may be wrong, or it was never scanned), never 100%. Findings
+patterns may be wrong, or it was never scanned), never 100%. A system with
+a place that no complete scan covered (a host left out of the scans, or a
+scan with read errors) lists it under `unscanned` and stays below 100%;
+the totals also stay below 100% while any scan was incomplete. Findings
 outside every system are scored with an assumed 10-year horizon and counted as
 **at risk without an owner**, so gaps in ownership are visible rather than
 hidden.
@@ -269,6 +291,14 @@ rewrap board --config plan.json backups.json endpoints.json -o worklist.csv
 The CSV lists every finding with its score, system, owner, migration path,
 exception and reasons, ready to import into a ticketing tool or spreadsheet.
 Values that a spreadsheet would treat as formulas are escaped.
+
+`board`, `owners check` and `tickets sync` count what the scans say now, as
+the control plane does: of several scans of the same place (source and
+host) only the newest counts, a finding is counted once even if
+overlapping scans both report it, and a finding an older scan reported
+where a newer complete scan looked is left out. What was left out is said
+on standard error. A file that is not a Rewrap scan (one with neither a
+source nor findings, such as `{}`) is refused.
 
 ## Control plane
 

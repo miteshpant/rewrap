@@ -156,3 +156,15 @@ func TestAssignCommand(t *testing.T) {
 		t.Fatalf("%v %+v", err, l)
 	}
 }
+
+// Finding nothing is reported as a failure, so a script does not take a
+// mistake for an empty estate.
+func TestDiscoverNothingFoundFails(t *testing.T) {
+	dir := t.TempDir()
+	cmdb := filepath.Join(dir, "cmdb.csv")
+	os.WriteFile(cmdb, []byte("Application,Owner,Path\nPayments,Priya,/srv/pay\n"), 0o644)
+	code, msg := runCLI("discover", "--cmdb", cmdb, "-o", filepath.Join(dir, "sources.json"))
+	if code == exitOK || !strings.Contains(msg, "found no sources") || !strings.Contains(msg, "local paths") {
+		t.Fatalf("exit %d\n%s", code, msg)
+	}
+}

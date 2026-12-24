@@ -272,7 +272,10 @@ rewrap-finder reconcile --cmdb cmdb.csv -o reconcile.json sources.json
 It reports how many of the hosts and buckets the CMDB names were found by a
 discovery other than the CMDB itself (its coverage), what discovery found
 that the CMDB does not name (shadow IT), and what the CMDB names that
-nothing found (stale records or blind spots). A coverage figure is the
+nothing found (stale records or blind spots). Assets are machines and
+buckets, not names: a row's host name, FQDN and IP address count as one
+machine, found if discovery found it by any of them (`db01` matches
+`db01.corp.example.com`). A coverage figure is the
 honest answer to "did you find everything": no tool does, and the figure
 shows the gap closing.
 
@@ -300,7 +303,9 @@ source's labels and whose `types`, if given, include the source's type;
 `--all` gives it to every agent that matches. An agent must name labels or
 types, so none silently takes everything. Agents scan paths, repositories,
 S3, PostgreSQL, MySQL, TLS and SSH; accounts, clusters, logs and images, and
-sources no agent reaches, go to `unassigned.json` for `rewrap-scanner`.
+sources no agent reaches, go to `unassigned.json` for `rewrap-scanner`, so
+no agent may be named `unassigned`, and two agent names may not differ only
+in upper and lower case.
 
 Install each list on its agent, `"source_lists": ["dc-east.json"]` in
 `agent.json` ([control plane](control-plane.md)). Discovery labels sources

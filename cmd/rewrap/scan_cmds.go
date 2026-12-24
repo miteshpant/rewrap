@@ -25,6 +25,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/libscan"
 	"github.com/miteshpant/rewrap/pkg/misuse"
 	"github.com/miteshpant/rewrap/pkg/netscan"
+	"github.com/miteshpant/rewrap/pkg/plan"
 	"github.com/miteshpant/rewrap/pkg/report"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/store"
@@ -170,6 +171,7 @@ func cmdReport(e *env, args []string) error {
 func cmdImportCBOM(e *env, args []string) error {
 	fs := newFlags(e, "import-cbom")
 	vendor := fs.String("vendor", "", "supplier name (used in locations and to match vendors in the planning file)")
+	cfgPath := fs.String("config", "", "planning file: the vendor must be one of its vendors (checked when given)")
 	format := fs.String("format", "", "json (default with -o), html, sarif, csv or cyclonedx")
 	out := fs.String("o", "", "output file (default: summary on stdout)")
 	pos, err := parse(fs, args)
@@ -178,6 +180,27 @@ func cmdImportCBOM(e *env, args []string) error {
 	}
 	if len(pos) != 1 {
 		return exitError{exitUsage, "import-cbom needs one CycloneDX file"}
+	}
+	if *cfgPath != "" {
+		b, err := os.ReadFile(*cfgPath)
+		if err != nil {
+			return err
+		}
+		cfg, err := plan.ParseConfig(b)
+		if err != nil {
+			return fmt.Errorf("%s: %w", *cfgPath, err)
+		}
+		var ids []string
+		known := false
+		for _, v := range cfg.Vendors {
+			known = known || v.ID == *vendor
+			ids = append(ids, v.ID)
+		}
+		if !known {
+			return exitError{exitUsage, fmt.Sprintf("vendor %q is not in %s (vendors: %s): the findings would belong to no vendor", *vendor, *cfgPath, strings.Join(ids, ", "))}
+		}
+	} else if *vendor == "" {
+		fmt.Fprintln(e.stderr, "note: no --vendor given; the findings will belong to no vendor in the plan")
 	}
 	f, err := os.Open(pos[0])
 	if err != nil {
