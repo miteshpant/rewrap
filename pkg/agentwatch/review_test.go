@@ -679,3 +679,24 @@ func TestProtectedPathsRefuseEverything(t *testing.T) {
 		t.Errorf("Codex limits overclaim: %s", en.Limits)
 	}
 }
+
+// Adversarial: a log line longer than agentwatch holds in memory is
+// skipped and said, not read whole; the lines around it are still read.
+func TestHugeLogLineIsSkipped(t *testing.T) {
+	old := maxLogLine
+	maxLogLine = 4 << 10
+	defer func() { maxLogLine = old }()
+	h := t.TempDir()
+	write(t, filepath.Join(h, ".claude", "settings.json"), `{}`)
+	now := time.Now().UTC()
+	write(t, filepath.Join(h, ".claude", "projects", "p", "s.jsonl"),
+		claudeLine(t, now, h, "Write", map[string]any{"file_path": filepath.Join(h, "a", ".env"), "content": strings.Repeat("x", 3*maxLogLine)})+
+			claudeLine(t, now, h, "Read", map[string]any{"file_path": filepath.Join(h, ".netrc")}))
+	cc := agentOf(t, scanHome(t, h, Options{NoSweep: true, Logs: true, LogsSince: now.Add(-time.Hour)}), "claude-code")
+	if len(cc.Evidence) != 1 || filepath.Base(cc.Evidence[0].Path) != ".netrc" {
+		t.Errorf("evidence %+v", cc.Evidence)
+	}
+	if !strings.Contains(strings.Join(cc.Notes, " "), "1 line longer than") {
+		t.Errorf("the skipped line is not said: %v", cc.Notes)
+	}
+}

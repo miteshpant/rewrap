@@ -4,7 +4,9 @@ package agentwatch
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -419,7 +421,7 @@ func claudeLogs(m logMatcher, dir string, since time.Time) ([]Evidence, []string
 		if fi, err := os.Stat(f); err != nil || fi.ModTime().Before(since) {
 			continue
 		}
-		err := eachLine(f, func(b []byte) {
+		skipped, err := eachLine(f, func(b []byte) {
 			var e struct {
 				Type      string    `json:"type"`
 				Timestamp time.Time `json:"timestamp"`
@@ -482,9 +484,7 @@ func claudeLogs(m logMatcher, dir string, since time.Time) ([]Evidence, []string
 				}
 			}
 		})
-		if err != nil {
-			notes = append(notes, f+": "+err.Error())
-		}
+		notes = append(notes, lineNotes(f, skipped, err)...)
 	}
 	return out, notes
 }
@@ -502,7 +502,7 @@ func codexLogs(m logMatcher, dir string, since time.Time) ([]Evidence, []string)
 			return nil
 		}
 		cwd := ""
-		err = eachLine(f, func(b []byte) {
+		skipped, err := eachLine(f, func(b []byte) {
 			var e struct {
 				Timestamp time.Time `json:"timestamp"`
 				Type      string    `json:"type"`
@@ -577,34 +577,73 @@ func codexLogs(m logMatcher, dir string, since time.Time) ([]Evidence, []string)
 				out = append(out, Evidence{Path: pk[0], Kind: pk[1], Tool: tool, Action: "command", Time: e.Timestamp.UTC(), Session: filepath.Base(f)})
 			}
 		})
-		if err != nil {
-			notes = append(notes, f+": "+err.Error())
-		}
+		notes = append(notes, lineNotes(f, skipped, err)...)
 		return nil
 	})
 	return out, notes
 }
 
-// eachLine calls fn for each line of a JSON Lines file, however long.
-func eachLine(path string, fn func([]byte)) error {
+// maxLogLine caps one line of a log: an agent writing a huge file puts its
+// content in one line, and a line is held in memory whole. Longer lines
+// are skipped and counted.
+var maxLogLine = 64 << 20
+
+// eachLine calls fn for each line of a JSON Lines file, up to maxLogLine
+// long, and returns how many longer lines it skipped.
+func eachLine(path string, fn func([]byte)) (int, error) {
 	f, err := openRegular(path)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer f.Close()
 	r := bufio.NewReaderSize(f, 1<<20)
+	var line []byte
+	skipped, over, first := 0, false, true
 	for {
-		line, err := r.ReadBytes('\n')
-		if len(line) > 0 {
+		chunk, err := r.ReadSlice('\n')
+		if !over {
+			if len(line)+len(chunk) > maxLogLine {
+				over, line = true, line[:0]
+			} else {
+				line = append(line, chunk...)
+			}
+		}
+		if err == bufio.ErrBufferFull {
+			continue // the same line goes on
+		}
+		switch {
+		case over:
+			skipped++
+		case len(line) > 0:
+			if first {
+				line = bytes.TrimPrefix(line, utf8BOM)
+			}
 			fn(line)
 		}
+		first, over, line = false, false, line[:0]
 		if err == io.EOF {
-			return nil
+			return skipped, nil
 		}
 		if err != nil {
-			return err
+			return skipped, err
 		}
 	}
+}
+
+// lineNotes says what eachLine could not read in a log.
+func lineNotes(f string, skipped int, err error) []string {
+	var out []string
+	if err != nil {
+		out = append(out, f+": "+err.Error())
+	}
+	if skipped > 0 {
+		what := fmt.Sprintf("%d lines longer than %d MB were", skipped, maxLogLine>>20)
+		if skipped == 1 {
+			what = fmt.Sprintf("1 line longer than %d MB was", maxLogLine>>20)
+		}
+		out = append(out, f+": "+what+" not read (what the agent did there is not known)")
+	}
+	return out
 }
 
 // evidence reads an agent's logs, when its family keeps them.
