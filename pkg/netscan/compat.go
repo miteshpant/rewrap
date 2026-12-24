@@ -21,6 +21,7 @@ type Attempt struct {
 	OK               bool   `json:"ok"`
 	Error            string `json:"error,omitempty"`
 	Group            string `json:"group,omitempty"`
+	Version          string `json:"version,omitempty"` // negotiated TLS version, e.g. "TLS 1.3"
 	ClientHelloBytes int    `json:"client_hello_bytes"`
 	Millis           int64  `json:"millis"`
 }
@@ -109,6 +110,7 @@ func attemptSuites(ctx context.Context, t Target, groups []tls.CurveID, minVersi
 	}
 	a.OK = true
 	a.Group = groupName(c.ConnectionState().CurveID)
+	a.Version = tls.VersionName(c.ConnectionState().Version)
 	return a
 }
 
@@ -162,7 +164,12 @@ func Compat(ctx context.Context, t Target) CompatResult {
 		r.Verdict = CompatOK
 		pq := attempt(ctx, t, pqGroups, tls.VersionTLS13)
 		r.PQOnly = &pq
-		if pq.OK {
+		if !pq.OK && r.Large.Version != "" && r.Large.Version != tls.VersionName(tls.VersionTLS13) {
+			// Post-quantum key exchange exists only in TLS 1.3: enabling
+			// the group alone changes nothing (REM-13).
+			r.Summary = fmt.Sprintf("the path carries a %d-byte post-quantum ClientHello, but the server negotiated %s: post-quantum key exchange needs TLS 1.3. Enable TLS 1.3 on the server first, then X25519MLKEM768, and check again",
+				r.Large.ClientHelloBytes, r.Large.Version)
+		} else if pq.OK {
 			r.Summary = fmt.Sprintf("the path carries a %d-byte post-quantum ClientHello; the server supports %s but prefers %s, "+
 				"so clients get post-quantum key exchange only if they offer nothing else: put %s first in the server's group order",
 				r.Large.ClientHelloBytes, pq.Group, r.Large.Group, pq.Group)
