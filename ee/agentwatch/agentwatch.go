@@ -28,6 +28,7 @@ import (
 
 const (
 	policyKey      = "agentwatch_policy"
+	familiesKey    = "agentwatch_families"
 	ticketStateKey = "agentwatch_ticket_state"
 	planKey        = "plan_config" // the planning extension's systems
 	maxReport      = 8 << 20
@@ -68,6 +69,9 @@ func (x *Extension) Register(s *server.Server) error {
 	s.Route("GET /api/v1/ee/agentwatch/policy", api.RoleViewer, x.getPolicy)
 	s.Route("PUT /api/v1/ee/agentwatch/policy", api.RoleAdmin, x.putPolicy)
 	s.Route("POST /api/v1/ee/agentwatch/tickets", api.RoleOperator, x.ticketsSync)
+	s.Route("GET /api/v1/ee/agentwatch/families", api.RoleViewer, x.getFamilies)
+	s.Route("PUT /api/v1/ee/agentwatch/families", api.RoleAdmin, x.putFamilies)
+	s.Route("GET /api/v1/agent/agentwatch/families", api.RoleAgent, x.getFamilies)
 	return nil
 }
 
@@ -672,4 +676,47 @@ func hash(s string) uint64 {
 		h *= 1099511628211
 	}
 	return h
+}
+
+// ---------------------------------------------------------------- custom families
+
+// getFamilies returns the custom agent families every rewrap-agent adds to
+// the built-in ones (a families file, docs/agentwatch.md).
+func (x *Extension) getFamilies(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
+	v, err := x.s.Setting(familiesKey)
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	if v == "" {
+		v = `{"families":[]}`
+	}
+	w.Header().Set("Content-Type", "application/json")
+	io.WriteString(w, v)
+}
+
+func (x *Extension) putFamilies(w http.ResponseWriter, r *http.Request, p *api.Principal) {
+	b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		server.WriteError(w, 400, err.Error())
+		return
+	}
+	fams, err := aw.ParseFamilies(b)
+	if err != nil {
+		server.WriteError(w, 400, "families: "+err.Error())
+		return
+	}
+	var ff aw.FamilyFile
+	json.Unmarshal(b, &ff)
+	norm, _ := json.Marshal(ff)
+	if err := x.s.SetSetting(familiesKey, string(norm)); err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	ids := make([]string, 0, len(fams))
+	for _, f := range fams {
+		ids = append(ids, f.ID)
+	}
+	x.s.Audit(api.Actor(p), "agentwatch.families.update", "", strings.Join(ids, ", "))
+	server.WriteJSON(w, 200, ff)
 }

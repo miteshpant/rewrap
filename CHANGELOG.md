@@ -4,6 +4,12 @@ All notable changes to Rewrap. Dates are release dates.
 
 ## Unreleased
 
+- **Custom agent families:** `rewrap-agentwatch agents --families-file`
+  adds in-house or new agents by executable, command-line marker and config
+  path; the control plane pushes the same file to every `rewrap-agent`
+  (`/api/v1/ee/agentwatch/families`), and policies can name them
+  (`custom-…` ids).
+
 ## v0.8.6
 
 AI agents and your keys: a new read-only binary, `rewrap-agentwatch`, finds

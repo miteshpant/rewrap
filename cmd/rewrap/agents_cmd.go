@@ -38,18 +38,27 @@ func cmdAgents(e *env, args []string) error {
 	out := fs.String("o", "", "output file (default stdout)")
 	noProcs := fs.Bool("no-processes", false, "do not read the process list (installed agents only)")
 	list := fs.Bool("families", false, "list the agent families it recognizes and exit")
+	familiesFile := fs.String("families-file", "", "a JSON file of custom agent families to recognize too (docs/agentwatch.md)")
 	if _, err := parse(fs, args); err != nil {
 		return err
+	}
+	var custom []agentwatch.Family
+	if *familiesFile != "" {
+		fs, err := agentwatch.LoadFamilies(*familiesFile)
+		if err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
+		custom = fs
 	}
 	if *list {
 		tw := tabwriter.NewWriter(e.stdout, 2, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "ID\tAGENT\tVENDOR\t")
-		for _, f := range agentwatch.Families {
+		for _, f := range append(append([]agentwatch.Family(nil), agentwatch.Families...), custom...) {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t\n", f.ID, f.Name, f.Vendor)
 		}
 		return tw.Flush()
 	}
-	o := agentwatch.Options{NoProcesses: *noProcs}
+	o := agentwatch.Options{NoProcesses: *noProcs, Families: custom}
 	for _, h := range homes {
 		usr, path, ok := strings.Cut(h, "=")
 		if !ok {

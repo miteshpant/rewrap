@@ -243,3 +243,36 @@ func TestAgentReportsAgents(t *testing.T) {
 		}
 	}
 }
+
+// Custom families set on the control plane reach every rewrap-agent.
+func TestAgentwatchCustomFamiliesPushed(t *testing.T) {
+	_, hs := setup(t, Config{})
+	if code, _ := awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/families", admin, `{"families":[{"id":"acme","name":"A","executables":["a"]}]}`); code != 400 {
+		t.Fatalf("an id without custom- accepted: %d", code)
+	}
+	fam := `{"families":[{"id":"custom-acme-assist","name":"Acme Assist","executables":["acme-assist"],"configs":[{"path":"~/.acme-assist/config.json","mcp":true}]}]}`
+	if code, body := awCall(t, "PUT", hs.URL+"/api/v1/ee/agentwatch/families", admin, fam); code != 200 {
+		t.Fatalf("families: %d %s", code, body)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/ee/agentwatch/families"); code != 200 || !strings.Contains(body, "custom-acme-assist") {
+		t.Fatalf("get families: %d %s", code, body)
+	}
+	var a api.AgentCreated
+	_, body := awCall(t, "POST", hs.URL+"/api/v1/agents", admin, `{"name":"dev-9"}`)
+	json.Unmarshal([]byte(body), &a)
+	h := t.TempDir()
+	os.MkdirAll(filepath.Join(h, ".acme-assist"), 0o700)
+	os.WriteFile(filepath.Join(h, ".acme-assist", "config.json"), []byte(`{"mcpServers":{"wiki":{"command":"wiki-mcp"}}}`), 0o600)
+	t.Setenv("REWRAP_AGENT_TOKEN", a.Token)
+	ag, err := agent.New(agent.Config{Server: hs.URL, Sources: []string{t.TempDir()}, StateDir: t.TempDir(),
+		AgentWatch: &agent.AgentWatchConfig{Enabled: true, Homes: []string{"ana=" + h}}}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ag.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := get(t, hs.URL+"/api/v1/ee/agentwatch"); code != 200 || !strings.Contains(body, `"family":"custom-acme-assist"`) || !strings.Contains(body, `"name":"wiki"`) {
+		t.Fatalf("view: %d %s", code, body)
+	}
+}

@@ -54,6 +54,44 @@ given.
 `rewrap-agentwatch agents --families` prints this list. Paths follow each
 operating system's layout (macOS, Linux and Windows).
 
+## Agents it does not know yet: custom families
+
+Agentwatch recognizes the agents above by their processes and config files.
+An in-house agent, or a new tool before a Rewrap release knows it, is added
+with a **families file**:
+
+```json
+{"families": [
+  {"id": "custom-acme-assist", "name": "Acme Assist", "vendor": "Acme (internal)",
+   "executables": ["acme-assist"],
+   "command_markers": ["acme_assist/main.py"],
+   "configs": [{"path": "~/.acme-assist/config.json", "mcp": true},
+               {"path": "{appdata}/AcmeAssist"}]}]}
+```
+
+```bash
+rewrap-agentwatch agents --families-file families.json
+```
+
+- **id** starts with `custom-`, so a policy can name it
+  (`"allowed_families": ["custom-acme-assist"]`) and a typo in a built-in
+  family is still refused.
+- An agent is **installed** when one of its `configs` exists in a user's
+  home (`~` is the home; `{appdata}` is Application Support on macOS,
+  AppData\Roaming on Windows, `~/.config` on Linux), and **running** when a
+  process's executable is one of its `executables` or its command line holds
+  one of its `command_markers` (6 characters at least, so it cannot match
+  everything).
+- `"mcp": true` reads the file's `mcpServers` like Claude Desktop's, with
+  plain-text credentials reported by name only.
+- A custom agent's approval mode is `unknown`, and it reads what its user
+  can read.
+
+**From the control plane:** an administrator sets the families once
+(`PUT /api/v1/ee/agentwatch/families`), and every `rewrap-agent` with
+agentwatch on uses them, along with any local `families_file` in its
+`agent.json` (a local family with the same id wins).
+
 ## What each agent may do
 
 Every agent family keeps its permissions in its own format. Agentwatch reads

@@ -101,8 +101,13 @@ func ParsePolicy(b []byte, name string) (Policy, error) {
 		}
 	}
 	for _, f := range p.AllowedFamilies {
-		if _, ok := FamilyByID(f); !ok {
-			return Policy{}, fmt.Errorf("unknown agent family %q (rewrap-agentwatch agents --families lists them)", f)
+		if !knownFamily(f) {
+			return Policy{}, fmt.Errorf("unknown agent family %q (rewrap-agentwatch agents --families lists them; custom ones start with %q)", f, CustomPrefix)
+		}
+	}
+	for f := range p.MinVersions {
+		if !knownFamily(f) {
+			return Policy{}, fmt.Errorf("min_versions: unknown agent family %q", f)
 		}
 	}
 	return p, nil

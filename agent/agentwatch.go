@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -27,6 +28,9 @@ type AgentWatchConfig struct {
 	// Homes limits the home folders read, as USER=PATH (default: every
 	// user's when the agent runs as an administrator, else its own).
 	Homes []string `json:"homes,omitempty"`
+	// FamiliesFile is a JSON file of custom agent families. The control
+	// plane's families (set by an administrator) are added to them.
+	FamiliesFile string `json:"families_file,omitempty"`
 }
 
 type watchState struct {
@@ -74,6 +78,22 @@ func (a *Agent) watch(ctx context.Context, now time.Time) error {
 		u, p, _ := strings.Cut(h, "=")
 		o.Homes = append(o.Homes, agentwatch.Home{User: u, Path: p})
 	}
+	if f := a.cfg.AgentWatch.FamiliesFile; f != "" {
+		fams, err := agentwatch.LoadFamilies(f)
+		if err != nil {
+			return fmt.Errorf("agentwatch: %w", err)
+		}
+		o.Families = fams
+	}
+	// Families the control plane pushes; a server without them answers 404.
+	var pushed json.RawMessage
+	if err := a.call(ctx, "GET", "/api/v1/agent/agentwatch/families", nil, &pushed); err == nil && len(pushed) > 0 {
+		if fams, err := agentwatch.ParseFamilies(pushed); err == nil {
+			o.Families = mergeFamilies(o.Families, fams)
+		} else {
+			a.Log.Warn("agentwatch: the control plane's families are not valid", "err", err)
+		}
+	}
 	rep, err := agentwatch.Scan(o)
 	if err != nil {
 		return fmt.Errorf("agentwatch: %w", err)
@@ -87,4 +107,20 @@ func (a *Agent) watch(ctx context.Context, now time.Time) error {
 	}
 	a.Log.Info("agentwatch report", "agents", len(rep.Agents), "violations", out.Violations)
 	return nil
+}
+
+// mergeFamilies adds the control plane's families to the local file's; a
+// local family with the same id wins (it is the more specific).
+func mergeFamilies(local, pushed []agentwatch.Family) []agentwatch.Family {
+	seen := map[string]bool{}
+	for _, f := range local {
+		seen[f.ID] = true
+	}
+	out := append([]agentwatch.Family(nil), local...)
+	for _, f := range pushed {
+		if !seen[f.ID] {
+			out = append(out, f)
+		}
+	}
+	return out
 }

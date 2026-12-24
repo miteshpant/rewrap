@@ -13,6 +13,8 @@ type Family struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Vendor string `json:"vendor"`
+	// Custom families come from a families file (LoadFamilies).
+	Custom bool `json:"custom,omitempty"`
 	// exes are executable base names (without .exe), compared without
 	// case; args are substrings of a process's command line that identify
 	// it when the executable is generic (node, python).
@@ -160,9 +162,11 @@ var Families = []Family{
 	},
 }
 
-// FamilyByID returns a family.
-func FamilyByID(id string) (Family, bool) {
-	for _, f := range Families {
+// FamilyByID returns a built-in family.
+func FamilyByID(id string) (Family, bool) { return familyIn(Families, id) }
+
+func familyIn(fams []Family, id string) (Family, bool) {
+	for _, f := range fams {
 		if f.ID == id {
 			return f, true
 		}
@@ -172,18 +176,20 @@ func FamilyByID(id string) (Family, bool) {
 
 // matchProcess returns the family a process belongs to, or "". The
 // command line is used here and never kept.
-func matchProcess(exe, cmdline string) string {
+func matchProcess(exe, cmdline string) string { return matchIn(Families, exe, cmdline) }
+
+func matchIn(fams []Family, exe, cmdline string) string {
 	base := strings.ToLower(strings.TrimSuffix(filepath.Base(strings.ReplaceAll(exe, `\`, "/")), ".exe"))
 	// Specific command-line markers first: Claude Desktop and Claude Code
 	// share the name "claude".
-	for _, f := range Families {
+	for _, f := range fams {
 		for _, a := range f.args {
 			if strings.Contains(cmdline, a) {
 				return f.ID
 			}
 		}
 	}
-	for _, f := range Families {
+	for _, f := range fams {
 		for _, e := range f.exes {
 			if base == e && e != "electron" {
 				return f.ID

@@ -268,12 +268,14 @@ route DELETE /api/v1/ee/tickets/settings
 route DELETE /api/v1/ee/tokens/{id}
 route DELETE /scim/v2/Groups/{id}
 route DELETE /scim/v2/Users/{id}
+route GET /api/v1/agent/agentwatch/families
 route GET /api/v1/agent/policies
 route GET /api/v1/agents
 route GET /api/v1/audit
 route GET /api/v1/audit/verify
 route GET /api/v1/ee/agentwatch
 route GET /api/v1/ee/agentwatch/export
+route GET /api/v1/ee/agentwatch/families
 route GET /api/v1/ee/agentwatch/policy
 route GET /api/v1/ee/audit/export
 route GET /api/v1/ee/cbom
@@ -329,6 +331,7 @@ route POST /api/v1/scans/import
 route POST /auth/logout
 route POST /scim/v2/Groups
 route POST /scim/v2/Users
+route PUT /api/v1/ee/agentwatch/families
 route PUT /api/v1/ee/agentwatch/policy
 route PUT /api/v1/ee/drill/settings
 route PUT /api/v1/ee/plan/config

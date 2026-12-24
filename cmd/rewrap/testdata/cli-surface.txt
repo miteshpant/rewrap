@@ -5,6 +5,7 @@ rewrap agents
 rewrap agents -config
 rewrap agents -fail-on
 rewrap agents -families
+rewrap agents -families-file
 rewrap agents -format
 rewrap agents -home
 rewrap agents -logs

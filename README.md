@@ -335,6 +335,7 @@ rewrap-agentwatch agents --policy policy.json --fail-on high
 rewrap-agentwatch agents --logs --logs-since 30d
 rewrap-agentwatch agents --home ana=/Users/ana --no-processes
 rewrap-agentwatch agents --families
+rewrap-agentwatch agents --families-file families.json
 ```
 
 | Option | Does |
@@ -348,6 +349,7 @@ rewrap-agentwatch agents --families
 | `--format json`, `-o FILE` | save the report |
 | `--no-processes` | installed agents only, without the process list |
 | `--families` | list the agents it recognizes |
+| `--families-file FILE` | add your own agents (in-house or new tools) by executable, command-line marker and config path ([details](docs/agentwatch.md#agents-it-does-not-know-yet-custom-families)) |
 
 It lists each agent with its user, whether it runs, its version and the MCP
 servers it starts (with the names of the environment variables they get,

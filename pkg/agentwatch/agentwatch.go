@@ -135,6 +135,9 @@ type Options struct {
 	Systems []System
 	// Policy to check agents against (default Baseline).
 	Policy *Policy
+	// Families are custom agent families to recognize besides the built-in
+	// ones (LoadFamilies).
+	Families []Family
 	// Logs reads the agents' own session logs (Claude Code, Codex) from
 	// LogsSince on, for evidence of secrets they touched. Opt-in: off by
 	// default. Only tool, path and time are kept.
@@ -189,9 +192,10 @@ func Scan(o Options) (*Report, error) {
 		agents[k] = a
 		return a
 	}
+	fams := append(append([]Family(nil), Families...), o.Families...)
 	for _, h := range homes {
 		rep.Homes = append(rep.Homes, h.Path)
-		for _, f := range Families {
+		for _, f := range fams {
 			a := &Agent{Family: f.ID, Name: f.Name, Vendor: f.Vendor, User: h.User, Home: h.Path}
 			need := f.needs == ""
 			for _, c := range f.configs(goos, h.Path) {
@@ -215,11 +219,11 @@ func Scan(o Options) (*Report, error) {
 			rep.Notes = append(rep.Notes, "the process list could not be read, so running agents are not shown: "+err.Error())
 		}
 		for _, p := range procs {
-			id := matchProcess(p.Exe, p.Cmdline)
+			id := matchIn(fams, p.Exe, p.Cmdline)
 			if id == "" {
 				continue
 			}
-			f, _ := FamilyByID(id)
+			f, _ := familyIn(fams, id)
 			if f.needs != "" && agents[f.ID+"|"+p.User] == nil {
 				continue // VS Code without Copilot's agent extension is not an agent
 			}
