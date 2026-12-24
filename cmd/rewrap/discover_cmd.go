@@ -274,7 +274,7 @@ func cmdAssign(e *env, args []string) error {
 		}
 		fmt.Fprintf(e.stderr, "%s: %s\n", a.Name, plural(len(lists[a.Name].Sources), "source"))
 	}
-	if err := write("unassigned", unassigned); err != nil {
+	if err := write(finder.Unassigned, unassigned); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stderr, "unassigned: %s (no agent reaches them, or rewrap-scanner scans their type)\n", plural(len(unassigned.Sources), "source"))

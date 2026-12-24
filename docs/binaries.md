@@ -297,7 +297,9 @@ source's labels and whose `types`, if given, include the source's type;
 `--all` gives it to every agent that matches. An agent must name labels or
 types, so none silently takes everything. Agents scan paths, repositories,
 S3, PostgreSQL, MySQL, TLS and SSH; accounts, clusters, logs and images, and
-sources no agent reaches, go to `unassigned.json` for `rewrap-scanner`.
+sources no agent reaches, go to `unassigned.json` for `rewrap-scanner`, so
+no agent may be named `unassigned`, and two agent names may not differ only
+in upper and lower case.
 
 Install each list on its agent, `"source_lists": ["dc-east.json"]` in
 `agent.json` ([control plane](control-plane.md)). Discovery labels sources

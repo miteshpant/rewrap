@@ -100,3 +100,21 @@ func TestReconcileCountsAssetsNotNames(t *testing.T) {
 		t.Fatalf("not in CMDB: %v", r.NotInCMDB)
 	}
 }
+
+// No agent may be called "unassigned" (its list would be overwritten by the
+// sources no agent reaches), and names that differ only in case would be
+// one file on macOS and Windows.
+func TestReadAgentsRefusesNamesThatCollide(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"unassigned": `{"agents": [{"name": "unassigned", "types": ["path"]}]}`,
+		"Unassigned": `{"agents": [{"name": "UNASSIGNED", "types": ["path"]}]}`,
+		"case":       `{"agents": [{"name": "dc-east", "types": ["path"]}, {"name": "DC-East", "types": ["tls"]}]}`,
+	} {
+		p := filepath.Join(dir, name+".json")
+		os.WriteFile(p, []byte(body), 0o644)
+		if _, err := ReadAgents(p); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
