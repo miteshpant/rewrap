@@ -423,7 +423,8 @@ stripped of control characters, cut to 300 characters and escaped for Slack
 (no `<!channel>`); alert URLs must use https (plain http only to this
 machine), may not point at cloud metadata or link-local addresses, also
 after DNS resolution, and redirects are not followed; the URLs are
-credentials and are never shown again, nor written to the audit log.
+credentials and are never shown again, nor written to the audit log, and
+they are stored encrypted, as a ticket tracker's token is.
 Alerts are sent directly, not through an HTTP proxy, so that the address
 checked is the one connected to.
 

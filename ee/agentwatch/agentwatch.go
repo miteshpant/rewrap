@@ -63,6 +63,9 @@ func (x *Extension) Register(s *server.Server) error {
 		return err
 	}
 	x.alerts = newAlerter(x.Now)
+	if err := x.sealStoredURLs(); err != nil {
+		return fmt.Errorf("agentwatch: sealing the stored alert URLs: %w", err)
+	}
 	s.Route("POST /api/v1/agent/agentwatch", api.RoleAgent, x.agentUpload)
 	s.Route("POST /api/v1/ee/agentwatch/reports", api.RoleOperator, x.upload)
 	s.Route("DELETE /api/v1/ee/agentwatch/reports/{id}", api.RoleAdmin, x.deleteReport)

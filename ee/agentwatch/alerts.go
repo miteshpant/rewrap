@@ -170,15 +170,59 @@ func slackEscape(s string) string {
 
 // ---------------------------------------------------------------- settings
 
+// storedAlerts is the stored form of the settings: the URLs sealed with
+// the server's secret key (server.SealSecret), as a tracker's token is, so
+// a copy of the database alone does not reveal them. Versions before this
+// stored them in WebhookURL and SlackURL; those are read and sealed on the
+// next start.
+type storedAlerts struct {
+	AlertSettings
+	Sealed string `json:"sealed,omitempty"`
+}
+
+const alertsSecretUse = "agentwatch alert urls"
+
 func (x *Extension) alertSettings() AlertSettings {
-	var s AlertSettings
+	var st storedAlerts
 	if v, _ := x.s.Setting(alertsKey); v != "" {
-		json.Unmarshal([]byte(v), &s)
+		json.Unmarshal([]byte(v), &st)
+	}
+	s := st.AlertSettings
+	if st.Sealed != "" {
+		var urls AlertSettings
+		if b, err := x.s.OpenSecret(alertsSecretUse, st.Sealed); err == nil && json.Unmarshal(b, &urls) == nil {
+			s.WebhookURL, s.SlackURL = urls.WebhookURL, urls.SlackURL
+		}
 	}
 	if s.MinSeverity == "" {
 		s.MinSeverity = "high"
 	}
 	return s
+}
+
+// saveAlertSettings stores the settings with the URLs sealed.
+func (x *Extension) saveAlertSettings(s AlertSettings) error {
+	st := storedAlerts{AlertSettings: AlertSettings{MinSeverity: s.MinSeverity}}
+	if s.WebhookURL != "" || s.SlackURL != "" {
+		b, _ := json.Marshal(AlertSettings{WebhookURL: s.WebhookURL, SlackURL: s.SlackURL})
+		sealed, err := x.s.SealSecret(alertsSecretUse, b)
+		if err != nil {
+			return err
+		}
+		st.Sealed = sealed
+	}
+	b, _ := json.Marshal(st)
+	return x.s.SetSetting(alertsKey, string(b))
+}
+
+// sealStoredURLs seals URLs an earlier version stored in the clear.
+func (x *Extension) sealStoredURLs() error {
+	var st storedAlerts
+	v, _ := x.s.Setting(alertsKey)
+	if v == "" || json.Unmarshal([]byte(v), &st) != nil || (st.WebhookURL == "" && st.SlackURL == "") {
+		return nil
+	}
+	return x.saveAlertSettings(x.alertSettings())
 }
 
 // getAlerts returns where alerts go, without the URLs (credentials).
@@ -221,8 +265,7 @@ func (x *Extension) putAlerts(w http.ResponseWriter, r *http.Request, p *api.Pri
 			return
 		}
 	}
-	b, _ := json.Marshal(in)
-	if err := x.s.SetSetting(alertsKey, string(b)); err != nil {
+	if err := x.saveAlertSettings(in); err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
 	}
