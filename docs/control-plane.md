@@ -72,8 +72,12 @@ docker run -p 8080:8080 -v rewrap:/data -e REWRAP_ADMIN_TOKEN \
 
 Open `http://localhost:8080` and sign in with the admin token. If
 `REWRAP_ADMIN_TOKEN` is not set on the first start, a token is generated and
-printed once. Serve HTTPS with `--tls-cert` and `--tls-key`, or put the
-server behind a TLS-terminating proxy.
+printed once. An admin token shorter than 32 characters still works but is
+reported as a warning when the server starts: use a random one. Once 50
+different tokens have been refused from one address within 10 minutes,
+every request with a token from that address is refused (HTTP 429) until
+the 10 minutes are up. Serve HTTPS with `--tls-cert` and `--tls-key`, or
+put the server behind a TLS-terminating proxy.
 
 ### PostgreSQL and several servers
 

@@ -3,9 +3,12 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/server/api"
@@ -136,4 +139,57 @@ func TestHeartbeatFieldsAreBounded(t *testing.T) {
 		running[i] = "job_x"
 	}
 	h.json("POST", "/api/v1/agent/heartbeat", tok, api.Heartbeat{Version: "t", Sources: []string{"/data"}, Running: running}, nil, 200)
+}
+
+// Review SRV-10: guessing tokens is limited per address. Once many
+// different tokens were refused, every request with a token from that
+// address is refused for a while, a correct guess included; one token
+// repeated (a deleted agent still running) locks nobody out.
+func TestTokenGuessingIsLimited(t *testing.T) {
+	defer func(n int, w time.Duration) { AuthFailLimit, AuthFailWindow = n, w }(AuthFailLimit, AuthFailWindow)
+	AuthFailLimit, AuthFailWindow = 5, time.Minute
+	h := newHarness(t)
+	for range 20 {
+		if code, _ := h.do("GET", "/api/v1/overview", "rwa_deleted-agent-token", nil); code != 401 {
+			t.Fatalf("a repeated stale token: %d, want 401", code)
+		}
+	}
+	h.json("GET", "/api/v1/overview", admin, nil, nil, 200)
+	for i := range 4 { // with the stale token: 5 different tokens refused
+		if code, _ := h.do("GET", "/api/v1/overview", fmt.Sprintf("guess-%d", i), nil); code != 401 {
+			t.Fatalf("guess %d: %d", i, code)
+		}
+	}
+	if code, _ := h.do("GET", "/api/v1/overview", "guess-5", nil); code != 429 {
+		t.Fatalf("guessing went on: %d, want 429", code)
+	}
+	if code, _ := h.do("GET", "/api/v1/overview", admin, nil); code != 429 {
+		t.Fatalf("a correct guess during the lockout: %d, want 429", code)
+	}
+	// Requests without a token are answered as before.
+	if code, _ := h.do("GET", "/api/v1/overview", "", nil); code != 401 {
+		t.Fatalf("no token: %d", code)
+	}
+	// The window ends.
+	h.s.authFails.mu.Lock()
+	for _, c := range h.s.authFails.m {
+		c.start = c.start.Add(-2 * time.Minute)
+	}
+	h.s.authFails.mu.Unlock()
+	h.json("GET", "/api/v1/overview", admin, nil, nil, 200)
+}
+
+// Review SRV-10: a short admin token still works (existing installations
+// keep starting) but is reported.
+func TestShortAdminTokenIsReported(t *testing.T) {
+	var logs strings.Builder
+	db, key := servertest.DB(t)
+	s, err := New(Config{DBPath: db, AuditKeyFile: key, AdminToken: "admin", Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if !strings.Contains(logs.String(), "could be guessed") {
+		t.Fatalf("no warning for a 5-character admin token: %s", logs.String())
+	}
 }

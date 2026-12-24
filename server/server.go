@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -95,6 +96,7 @@ type Server struct {
 	refreshPending atomic.Bool // a refresh of slow views is scheduled
 	warmers        []func()    // keep views fresh (OnRefresh)
 	closed         atomic.Bool
+	authFails      failLimiter // failed authentication per client address
 }
 
 // Authenticator turns a request into a principal. It returns (nil, nil) when
@@ -354,12 +356,21 @@ func (s *Server) setSetting(key, value string) error {
 	return err
 }
 
+// MinAdminToken is the shortest admin token the server accepts without a
+// warning.
+const MinAdminToken = 32
+
 func (s *Server) bootstrapAdmin() error {
 	if s.cfg.DisableAdminToken {
 		_, err := s.db.Exec(`DELETE FROM settings WHERE key = 'admin_token_hash'`)
 		return err
 	}
 	if s.cfg.AdminToken != "" {
+		if len(s.cfg.AdminToken) < MinAdminToken {
+			// Not refused, so existing installations keep starting; but a
+			// short token can be guessed (review SRV-10).
+			s.log.Warn(fmt.Sprintf("the admin token is shorter than %d characters and could be guessed: set a random one (for example: openssl rand -hex 32)", MinAdminToken))
+		}
 		return s.setSetting("admin_token_hash", HashToken(s.cfg.AdminToken))
 	}
 	h, err := s.setting("admin_token_hash")
@@ -423,7 +434,16 @@ func (s *Server) Route(pattern, minRole string, h ctxHandler) {
 func (s *Server) route(pattern, minRole string, scoped bool, h ctxHandler) {
 	s.patterns = append(s.patterns, pattern)
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		ip, tok := clientIP(r), r.Header.Get("Authorization")
+		if tok != "" && s.authFails.blocked(ip, time.Now()) {
+			w.Header().Set("Retry-After", strconv.Itoa(int(AuthFailWindow.Seconds())))
+			writeErr(w, http.StatusTooManyRequests, "too many different tokens refused from this address; try again later")
+			return
+		}
 		p, err := s.authenticate(r)
+		if p == nil && tok != "" && err == nil {
+			s.authFails.fail(ip, HashToken(tok), time.Now())
+		}
 		if errors.Is(err, ErrForbidden) {
 			writeErr(w, 403, err.Error())
 			return
@@ -462,6 +482,66 @@ func (s *Server) route(pattern, minRole string, scoped bool, h ctxHandler) {
 		}
 		h(w, r, p)
 	})
+}
+
+// Guessing tokens is limited per client address: once AuthFailLimit
+// different tokens were refused from an address within AuthFailWindow,
+// every request with a token from it is refused (429) until the window
+// ends, valid ones too, so guessing learns nothing meanwhile (review
+// SRV-10). Different tokens are counted, not attempts: an agent that was
+// deleted but keeps running repeats one token, and must not lock out the
+// people and agents sharing its address.
+var (
+	AuthFailLimit  = 50
+	AuthFailWindow = 10 * time.Minute
+)
+
+type failLimiter struct {
+	mu sync.Mutex
+	m  map[string]*failCount
+}
+
+type failCount struct {
+	tokens map[string]bool
+	start  time.Time
+}
+
+func (l *failLimiter) blocked(ip string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	c := l.m[ip]
+	return c != nil && now.Sub(c.start) < AuthFailWindow && len(c.tokens) >= AuthFailLimit
+}
+
+func (l *failLimiter) fail(ip, tokenHash string, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.m == nil {
+		l.m = map[string]*failCount{}
+	}
+	c := l.m[ip]
+	if c == nil || now.Sub(c.start) >= AuthFailWindow {
+		if len(l.m) >= 10000 {
+			for k, v := range l.m {
+				if now.Sub(v.start) >= AuthFailWindow {
+					delete(l.m, k)
+				}
+			}
+		}
+		c = &failCount{tokens: map[string]bool{}, start: now}
+		l.m[ip] = c
+	}
+	if len(c.tokens) < AuthFailLimit {
+		c.tokens[tokenHash] = true
+	}
+}
+
+// clientIP is the address the request came from (the proxy's, behind one).
+func clientIP(r *http.Request) string {
+	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return h
+	}
+	return r.RemoteAddr
 }
 
 // Handle registers an unauthenticated route (used by login flows).
