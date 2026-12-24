@@ -368,6 +368,14 @@ func detectCode(name string, data []byte, o Options) *Finding {
 		}
 	}
 	f.Detail = strings.Join(lines, "; ")
+	for _, h := range hits {
+		if len(f.Lines) == 0 || f.Lines[len(f.Lines)-1] != h.line {
+			f.Lines = append(f.Lines, h.line)
+		}
+	}
+	if len(f.Lines) < 2 {
+		f.Lines = nil
+	}
 	f.label("language", lang)
 	if hardcoded > 0 {
 		f.label("key_unencrypted", "yes")

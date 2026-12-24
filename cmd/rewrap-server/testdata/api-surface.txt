@@ -234,6 +234,7 @@ json scan.Finding.format
 json scan.Finding.kids
 json scan.Finding.labels
 json scan.Finding.line
+json scan.Finding.lines
 json scan.Finding.location
 json scan.Finding.migrate
 json scan.Finding.policy

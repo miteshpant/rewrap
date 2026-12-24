@@ -318,6 +318,11 @@ func detectServerConfig(name string, data []byte, _ Options) *Finding {
 		}
 	}
 	f.Detail = strings.Join(details, "; ")
+	if len(bad) > 1 {
+		for _, d := range bad {
+			f.Lines = append(f.Lines, d.line)
+		}
+	}
 	f.label("platform", bad[0].platform)
 	f.Advice = configAdvice[bad[0].platform]
 	return f
