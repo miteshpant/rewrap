@@ -268,7 +268,7 @@ func TestLogEvidenceOtherRoutes(t *testing.T) {
 	r := scanHome(t, h, Options{NoSweep: true, Logs: true, LogsSince: now.Add(-time.Hour), Policy: &pol})
 	got := map[string]bool{}
 	for _, e := range agentOf(t, r, "claude-code").Evidence {
-		got[e.Tool+" "+strings.TrimPrefix(e.Path, root)+" "+e.Action] = true
+		got[e.Tool+" "+filepath.ToSlash(strings.TrimPrefix(e.Path, root))+" "+e.Action] = true
 	}
 	for _, want := range []string{
 		"Read /srv/keys/notes.txt read", // through the linked folder, reported where it leads

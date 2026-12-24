@@ -129,6 +129,11 @@ func (m logMatcher) match(p, cwd string) (string, string) {
 // realPath resolves the links in p, or in its folder when p itself does
 // not exist (an agent may have written or removed it).
 func realPath(p string) string {
+	if !throughLink(p) {
+		// No link on the way: keep the path as the agent wrote it. (On
+		// Windows, resolving would also turn RUNNER~1 into its long name.)
+		return p
+	}
 	real := p
 	if r, err := filepath.EvalSymlinks(p); err == nil {
 		real = r
@@ -689,3 +694,18 @@ func evidence(a *Agent, secrets []Secret, protected []string, since time.Time) (
 
 // LogFamilies are the agents whose own logs agentwatch reads.
 var LogFamilies = []string{"claude-code", "codex"}
+
+// throughLink reports whether p, or a folder on the way to it, is a
+// symbolic link.
+func throughLink(p string) bool {
+	for q := filepath.Clean(p); ; {
+		if fi, err := os.Lstat(q); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+		parent := filepath.Dir(q)
+		if parent == q {
+			return false
+		}
+		q = parent
+	}
+}

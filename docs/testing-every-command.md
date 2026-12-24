@@ -30,7 +30,7 @@ You need:
 ```bash
 rewrap version
 ```
-<!-- expect: rewrap v?0\.8\.([7-9]|[1-9][0-9]) -->
+<!-- expect: rewrap v?(0\.(8\.([7-9]|[1-9][0-9])|9\.[0-9]+|[1-9][0-9]+\.[0-9]+)|[1-9][0-9]*\.[0-9]+\.[0-9]+) -->
 
 You should see `rewrap v0.9.5` (or later) and the FIPS mode line.
 
