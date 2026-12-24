@@ -340,3 +340,99 @@ func TestMatrixEdges(t *testing.T) {
 		}
 	}
 }
+
+type tarEntry struct {
+	name string
+	data []byte
+}
+
+func orderedTar(gz bool, entries ...tarEntry) []byte {
+	var buf bytes.Buffer
+	var zw *gzip.Writer
+	var tw *tar.Writer
+	if gz {
+		zw = gzip.NewWriter(&buf)
+		tw = tar.NewWriter(zw)
+	} else {
+		tw = tar.NewWriter(&buf)
+	}
+	for _, e := range entries {
+		tw.WriteHeader(&tar.Header{Name: e.name, Mode: 0o755, Size: int64(len(e.data)), Typeflag: tar.TypeReg})
+		tw.Write(e.data)
+	}
+	tw.Close()
+	if zw != nil {
+		zw.Close()
+	}
+	return buf.Bytes()
+}
+
+func scanImage(t *testing.T, image []byte, o Options) *scan.Result {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "image.tar")
+	os.WriteFile(p, image, 0o600)
+	res, err := Scan(context.Background(), p, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func libraries(res *scan.Result) string {
+	var l []string
+	for _, f := range res.Findings {
+		l = append(l, f.Labels["library"])
+	}
+	return strings.Join(l, " | ")
+}
+
+// A file deleted (whiteout) or replaced in a later layer is not in the
+// image and must not be reported; the manifest, which says the layer
+// order, may come after the layers.
+func TestImageWhiteoutsAndOverwrites(t *testing.T) {
+	l1 := orderedTar(false,
+		tarEntry{"usr/lib/libcrypto.so.1.1", libcrypto("1.1.1w 11 Sep 2023")},
+		tarEntry{"usr/lib/libssl.so.3", libcrypto("3.0.2 15 Mar 2022")},
+		tarEntry{"opt/old/libcrypto.so.3", libcrypto("3.0.2 15 Mar 2022")},
+		tarEntry{"srv/keep/libcrypto.so.3", libcrypto("3.4.1 11 Feb 2025")})
+	l2 := orderedTar(true,
+		tarEntry{"usr/lib/.wh.libcrypto.so.1.1", nil},
+		tarEntry{"./usr/lib/libssl.so.3", libcrypto("3.5.4 30 Sep 2025")},
+		tarEntry{"opt/old/.wh..wh..opq", nil})
+	manifest := []byte(`[{"Config":"c.json","RepoTags":["demo:1"],"Layers":["layer1.tar","layer2.tar"]}]`)
+	res := scanImage(t, orderedTar(false, tarEntry{"layer2.tar", l2}, tarEntry{"layer1.tar", l1}, tarEntry{"manifest.json", manifest}), Options{})
+	libs := libraries(res)
+	if len(res.Findings) != 2 || !strings.Contains(libs, "3.5.4") || !strings.Contains(libs, "3.4.1") || strings.Contains(libs, "1.1.1") || strings.Contains(libs, "3.0.2") {
+		t.Fatalf("visible libraries: %s", libs)
+	}
+	for _, f := range res.Findings {
+		if f.Labels["path"] != "" || f.Labels["image"] != "demo:1" || f.Labels["layer"] == "" {
+			t.Fatalf("labels %+v", f.Labels)
+		}
+	}
+	// Without a manifest the order is unknown: nothing is hidden on a guess.
+	res = scanImage(t, orderedTar(false, tarEntry{"layer1.tar", l1}, tarEntry{"layer2.tar", l2}), Options{})
+	if len(res.Findings) != 5 {
+		t.Fatalf("no manifest: %s", libraries(res))
+	}
+}
+
+// Layers larger than the per-file limit are streamed, not skipped; a
+// zstd-compressed layer is reported as not scanned, not skipped silently.
+func TestImageLargeAndZstdLayers(t *testing.T) {
+	big := orderedTar(true, tarEntry{"usr/lib/libcrypto.so.3", libcrypto("3.0.2 15 Mar 2022")}, tarEntry{"usr/share/filler.bin", bytes.Repeat([]byte("z"), 1<<20)})
+	plain := orderedTar(false, tarEntry{"usr/lib/libcrypto.so.3", libcrypto("3.0.2 15 Mar 2022")}, tarEntry{"usr/share/filler.txt", bytes.Repeat([]byte("z"), 64<<10)})
+	zstd := append([]byte{0x28, 0xb5, 0x2f, 0xfd}, bytes.Repeat([]byte{0}, 600)...)
+	manifest := []byte(`[{"Config":"c.json","RepoTags":["demo:2"],"Layers":["l1.tar","blobs/sha256/zz"]}]`)
+	res := scanImage(t, orderedTar(false, tarEntry{"manifest.json", manifest}, tarEntry{"l1.tar", plain}, tarEntry{"blobs/sha256/zz", zstd}), Options{MaxFileSize: 16 << 10})
+	if len(res.Findings) != 1 || !strings.Contains(libraries(res), "3.0.2") {
+		t.Fatalf("large layer skipped: %s errors %v", libraries(res), res.ErrorList)
+	}
+	if !strings.Contains(strings.Join(res.ErrorList, "\n"), "zstd") || res.Assessment == scan.AssessmentComplete {
+		t.Fatalf("zstd layer not reported: %v (%s)", res.ErrorList, res.Assessment)
+	}
+	res = scanImage(t, orderedTar(false, tarEntry{"layer.tar", big}), Options{MaxFileSize: 16 << 10})
+	if len(res.Findings) != 1 {
+		t.Fatalf("large gzip layer skipped: %s %v", libraries(res), res.ErrorList)
+	}
+}
