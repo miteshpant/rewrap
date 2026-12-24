@@ -361,6 +361,10 @@ It then shows which keys and credential files each agent can read (from a
 scan given with `--with`, and well-known files such as `~/.ssh/id_*` and
 `~/.aws/credentials`), and credentials written in plain text into agent and
 MCP configs, by name only ([details](docs/agentwatch.md#which-secrets-they-can-reach)).
+It also reports **possible AI agents it does not recognize** (an MCP server
+no known agent started, a new agent tool, a program holding an AI provider's
+API key) so they can be classified with a families file
+([details](docs/agentwatch.md#possible-ai-agents-it-does-not-recognize)).
 Each agent gets an owner, or is reported as unowned. Finally, every agent
 is checked against a policy: by default no bypass mode, no agent that can
 read an unencrypted key, no plain-text credentials and an owner for each;

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -46,6 +47,11 @@ type Policy struct {
 	// showing it reading, writing or naming in a command a key or
 	// credential file (only checked when logs are read).
 	SecretsTouched string `json:"secrets_touched,omitempty"`
+	// UnknownAgents: "report" (default) or "off" processes that look like
+	// AI agents agentwatch does not recognize; IgnoreUnknown lists
+	// executables (bare names) not to report.
+	UnknownAgents string   `json:"unknown_agents,omitempty"`
+	IgnoreUnknown []string `json:"ignore_unknown,omitempty"`
 	// RequireOwner: true (default) reports unowned agents.
 	RequireOwner *bool `json:"require_owner,omitempty"`
 }
@@ -95,6 +101,7 @@ func ParsePolicy(b []byte, name string) (Policy, error) {
 		"secrets_in_reach":      {p.SecretsInReach, "", "unencrypted", "any", "off"},
 		"plaintext_credentials": {p.PlaintextCredentials, "", "forbid", "allow"},
 		"secrets_touched":       {p.SecretsTouched, "", "forbid", "allow"},
+		"unknown_agents":        {p.UnknownAgents, "", "report", "off"},
 	} {
 		if !contains(v[1:], v[0]) {
 			return Policy{}, fmt.Errorf("%s must be one of %s", k, strings.Join(v[2:], ", "))
@@ -257,4 +264,19 @@ func (p Policy) CheckMCP(c MCPConfig) []Violation {
 	}
 	sort.SliceStable(v, func(i, j int) bool { return sevRank(v[i].Severity) > sevRank(v[j].Severity) })
 	return v
+}
+
+// CheckUnknown returns the violations of a process that looks like an AI
+// agent agentwatch does not recognize.
+func (p Policy) CheckUnknown(u UnknownAgent) []Violation {
+	if p.UnknownAgents == "off" {
+		return nil
+	}
+	base := strings.ToLower(strings.TrimSuffix(filepath.Base(strings.ReplaceAll(u.Exe, `\`, "/")), ".exe"))
+	for _, x := range p.IgnoreUnknown {
+		if strings.EqualFold(x, base) {
+			return nil
+		}
+	}
+	return []Violation{{Rule: "unknown-agents", Severity: "low", Message: fmt.Sprintf("%s (pid %d, account %s) looks like an AI agent agentwatch does not recognize (%s): describe it in a families file, or ignore it in the policy", base, u.PID, u.User, strings.Join(u.Signals, ", "))}}
 }

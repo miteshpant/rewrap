@@ -312,6 +312,15 @@ type View struct {
 	// MCPConfigs are MCP configurations found outside known agents'
 	// folders, with the machine they are on.
 	MCPConfigs []MachineMCP `json:"mcp_configs"`
+	// Unknown are processes that look like AI agents Rewrap does not
+	// recognize.
+	Unknown []MachineUnknown `json:"unknown_agents"`
+}
+
+// MachineUnknown is a possible AI agent on a machine.
+type MachineUnknown struct {
+	Host string `json:"host"`
+	aw.UnknownAgent
 }
 
 // MachineMCP is an MCP configuration found on a machine.
@@ -345,13 +354,20 @@ func (x *Extension) build() (*View, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &View{Policy: aw.Baseline().Name, Machines: ms, Agents: []Row{}, Totals: map[string]int{}, ByOwner: []OwnerCount{}, MCPConfigs: []MachineMCP{}}
+	v := &View{Policy: aw.Baseline().Name, Machines: ms, Agents: []Row{}, Totals: map[string]int{}, ByOwner: []OwnerCount{}, MCPConfigs: []MachineMCP{}, Unknown: []MachineUnknown{}}
 	if v.Machines == nil {
 		v.Machines = []stored{}
 	}
 	owners := map[string]*OwnerCount{}
 	for _, m := range ms {
 		v.Policy = m.Report.Policy
+		v.Totals["unknown_agents"] += len(m.Report.Unknown)
+		for _, u := range m.Report.Unknown {
+			v.Unknown = append(v.Unknown, MachineUnknown{Host: m.Report.Host, UnknownAgent: u})
+			for _, vi := range u.Violations {
+				v.Totals["violations_"+vi.Severity]++
+			}
+		}
 		for _, c := range m.Report.MCPConfigs {
 			v.MCPConfigs = append(v.MCPConfigs, MachineMCP{Host: m.Report.Host, MCPConfig: c})
 			v.Totals["mcp_configs"]++

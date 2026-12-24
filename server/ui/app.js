@@ -816,6 +816,10 @@ views['ai-agents'] = async function aiAgents(v) {
     };
     q.oninput = draw; draw();
     v.append(h('h2', {}, 'Agents'), q, box);
+    if ((d.unknown_agents || []).length) v.append(h('h2', {}, 'Possible AI agents Rewrap does not recognize'), h('p', { class: 'muted' }, 'Describe them in a families file (PUT /api/v1/ee/agentwatch/families), or ignore them with ignore_unknown in the policy.'), table([
+      { label: 'Program', render: u => [h('strong', { class: 'mono' }, u.exe.split('/').pop()), h('div', { class: 'muted' }, u.host + ' · account ' + u.user + ' · pid ' + u.pid)] },
+      { label: 'Why', render: u => (u.signals || []).join(', ') },
+    ], d.unknown_agents, ''));
     if ((d.mcp_configs || []).length) v.append(h('h2', {}, 'MCP configurations outside known agents'), table([
       { label: 'Worst', render: c => sevPill(((c.violations || [])[0] || {}).severity) },
       { label: 'File', render: c => [h('span', { class: 'mono' }, c.path), h('div', { class: 'muted' }, c.host + ' · account ' + c.user)] },

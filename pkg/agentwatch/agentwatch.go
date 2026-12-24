@@ -107,6 +107,11 @@ type Report struct {
 	// MCPConfigs are MCP configurations found outside known agents'
 	// folders (the sweep).
 	MCPConfigs []MCPConfig `json:"mcp_configs,omitempty"`
+	// Unknown are running processes that look like AI agents agentwatch
+	// does not recognize; AmbientKeys are AI provider keys exported in a
+	// user's shell.
+	Unknown     []UnknownAgent `json:"unknown_agents,omitempty"`
+	AmbientKeys []AmbientKey   `json:"ambient_ai_keys,omitempty"`
 	// LogsSince is set when agents' own logs were read, from this time.
 	LogsSince *time.Time `json:"logs_since,omitempty"`
 	Notes     []string   `json:"notes,omitempty"`
@@ -161,9 +166,13 @@ type Home struct {
 // to recognize the agent and then dropped.
 type RawProcess struct {
 	PID     int
+	PPID    int
 	User    string
 	Exe     string
 	Cmdline string
+	// EnvNames are the names of AI provider keys in its environment
+	// (Linux), never their values.
+	EnvNames []string
 }
 
 // Scan finds the agents.
@@ -247,6 +256,17 @@ func Scan(o Options) (*Report, error) {
 			a.Running = true
 			a.Processes = append(a.Processes, Process{PID: p.PID, User: p.User, Exe: p.Exe, Modes: processModes(f.ID, p.Cmdline)})
 		}
+		known := map[int]bool{}
+		for _, a := range agents {
+			for _, p := range a.Processes {
+				known[p.PID] = true
+			}
+		}
+		users := map[string]bool{}
+		for _, h := range homes {
+			users[h.User] = true
+		}
+		rep.Unknown, rep.AmbientKeys = unknownAgents(procs, known, users)
 	}
 	if !o.NoSweep {
 		now := time.Now
@@ -261,6 +281,9 @@ func Scan(o Options) (*Report, error) {
 	rep.Policy = pol.Name
 	for i := range rep.MCPConfigs {
 		rep.MCPConfigs[i].Violations = pol.CheckMCP(rep.MCPConfigs[i])
+	}
+	for i := range rep.Unknown {
+		rep.Unknown[i].Violations = pol.CheckUnknown(rep.Unknown[i])
 	}
 	if o.Logs {
 		t := o.LogsSince.UTC()
@@ -716,11 +739,15 @@ func listProcesses(goos string) ([]RawProcess, error) {
 		}
 		return parseTasklist(out), nil
 	}
-	out, err := exec.Command("ps", "-axww", "-o", "pid=,user=,args=").Output()
+	out, err := exec.Command("ps", "-axww", "-o", "pid=,ppid=,user=,args=").Output()
 	if err != nil {
 		return nil, err
 	}
-	return parsePS(out), nil
+	ps := parsePS(out)
+	for i := range ps {
+		ps[i].EnvNames = envNames(ps[i].PID)
+	}
+	return ps, nil
 }
 
 func parsePS(out []byte) []RawProcess {
@@ -728,16 +755,18 @@ func parsePS(out []byte) []RawProcess {
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
 	for sc.Scan() {
+		// pid ppid user args...
 		f := strings.Fields(sc.Text())
-		if len(f) < 3 {
+		if len(f) < 4 {
 			continue
 		}
 		pid, err := strconv.Atoi(f[0])
 		if err != nil {
 			continue
 		}
-		cmdline := strings.Join(f[2:], " ")
-		ps = append(ps, RawProcess{PID: pid, User: f[1], Exe: exeOf(cmdline), Cmdline: cmdline})
+		ppid, _ := strconv.Atoi(f[1])
+		cmdline := strings.Join(f[3:], " ")
+		ps = append(ps, RawProcess{PID: pid, PPID: ppid, User: f[2], Exe: exeOf(cmdline), Cmdline: cmdline})
 	}
 	return ps
 }
@@ -837,5 +866,8 @@ func (r *Report) Reassess(p Policy, people []Person, systems []System) {
 	}
 	for i := range r.MCPConfigs {
 		r.MCPConfigs[i].Violations = p.CheckMCP(r.MCPConfigs[i])
+	}
+	for i := range r.Unknown {
+		r.Unknown[i].Violations = p.CheckUnknown(r.Unknown[i])
 	}
 }

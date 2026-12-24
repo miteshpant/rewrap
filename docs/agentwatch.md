@@ -73,6 +73,28 @@ home) and:
 
 `--no-sweep` (or `"no_sweep": true` in `agent.json`) turns it off.
 
+## Possible AI agents it does not recognize
+
+Beyond the families it knows, agentwatch reports running processes that
+**look like** AI agents, so new tools and in-house agents surface even before
+anyone describes them:
+
+| Signal | Means |
+| --- | --- |
+| `mcp-server` | an MCP server that no known agent started (a server a known agent starts belongs to it and is not reported) |
+| `agent-tool:<name>` | an AI coding agent whose settings agentwatch does not read yet: Goose, OpenCode, OpenHands, gpt-engineer, Plandex, Qwen Code, Cline CLI, Amp, Crush, Kiro, Augment CLI |
+| `ai-api-key:<NAME>` | a program holding an AI provider's API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and others) in its environment; read on Linux, names only, never values |
+
+Shells, terminals, editors and system programs are never reported. A key
+held by most of a user's programs was exported in their shell: it marks no
+program on its own, and is reported once instead ("every program they start
+can read it"), which is worth fixing in itself.
+
+Each is a low violation (`unknown-agents`) asking to classify it: describe it
+in a families file to get its full picture, or list its executable under
+`ignore_unknown` in the policy. `"unknown_agents": "off"` turns the rule
+off.
+
 ## Agents it does not know yet: custom families
 
 Agentwatch recognizes the agents above by their processes and config files.
@@ -258,6 +280,7 @@ field or value is refused, so a typo cannot silently turn a rule off):
 | `no_shell_hosts` | on a matching machine, it runs shell commands without asking (high) |
 | `plaintext_credentials` | `forbid` (default): a credential is written out in its configuration |
 | `secrets_touched` | `forbid` (default): with `--logs`, its own log shows it touching a key or credential file (high) |
+| `unknown_agents`, `ignore_unknown` | `report` (default): a process looks like an AI agent agentwatch does not recognize (low), unless its executable is in `ignore_unknown`; `off` |
 | `require_owner` | `true` (default): it has no known owner (low) |
 
 In CI or a login script, `--fail-on` exits with code 3 when any violation

@@ -15,6 +15,13 @@ All notable changes to Rewrap. Dates are release dates.
   agent they belong to, and lists the rest with their servers, plain-text
   credentials and violations, also on the AI agents page. `--no-sweep`
   turns it off.
+- **Possible AI agents it does not recognize:** running processes that
+  look like agents are reported with why: an MCP server no known agent
+  started, an agent tool not yet modelled (Goose, OpenCode, OpenHands and
+  others), or a program holding an AI provider's API key (Linux, names
+  only). Keys exported in a user's shell are reported once instead of on
+  every program. Policy: `unknown_agents`, `ignore_unknown`. Shown in the
+  text report, the API and the AI agents page.
 - A URL with a password or token in it (a database URL in an MCP server's
   environment) now counts as a plain-text credential.
 

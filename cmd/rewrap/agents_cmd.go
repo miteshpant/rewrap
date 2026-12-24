@@ -173,6 +173,7 @@ func writeAgents(w io.Writer, r *agentwatch.Report) {
 	for _, n := range r.Notes {
 		fmt.Fprintf(w, "Note: %s\n", n)
 	}
+	defer writeUnknown(w, r)
 	defer writeMCPConfigs(w, r)
 	if len(r.Agents) == 0 {
 		return
@@ -333,5 +334,19 @@ func writeMCPConfigs(w io.Writer, r *agentwatch.Report) {
 			}
 			fmt.Fprintf(w, "    MCP %s: %s %s\n", s.Name, s.Transport, orDash(target))
 		}
+	}
+}
+
+// writeUnknown lists processes that look like AI agents agentwatch does not
+// recognize, and AI keys exported in a user's shell.
+func writeUnknown(w io.Writer, r *agentwatch.Report) {
+	if len(r.Unknown) > 0 {
+		fmt.Fprintf(w, "\nPossible AI agents it does not recognize (%d): describe them in a families file, or ignore them in the policy\n", len(r.Unknown))
+		for _, u := range r.Unknown {
+			fmt.Fprintf(w, "  %s (pid %d, account %s): %s\n", u.Exe, u.PID, u.User, strings.Join(u.Signals, ", "))
+		}
+	}
+	for _, k := range r.AmbientKeys {
+		fmt.Fprintf(w, "\nNote: %s is in the environment of %d of %s's programs (exported in the shell?): every program and agent they start can read it\n", k.Name, k.Processes, k.User)
 	}
 }
