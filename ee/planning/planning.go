@@ -161,7 +161,9 @@ func (x *Extension) importOwners(w http.ResponseWriter, r *http.Request, p *api.
 		server.WriteError(w, 500, err.Error())
 		return
 	}
-	merged, added, updated, removed := plan.Merge(c, im.Systems, o.Source)
+	merged, mr := plan.MergeReport(c, im.Systems, o.Source)
+	added, updated, removed := mr.Added, mr.Updated, mr.Removed
+	im.Warnings = append(im.Warnings, mr.Warnings...)
 	if err := merged.Validate(); err != nil {
 		server.WriteError(w, 400, err.Error())
 		return

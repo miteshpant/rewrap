@@ -50,3 +50,105 @@ func TestIncompleteScanIsNoEvidence(t *testing.T) {
 		t.Fatalf("a complete scan of the parent folder: %+v", p.Systems[0])
 	}
 }
+
+// An import never overwrites a system written by hand: same name, the
+// hand-written values stay and the import fills gaps; another name with
+// the same id, the import gets its own id.
+func TestImportKeepsHandWrittenSystems(t *testing.T) {
+	c := &Config{Systems: []System{
+		{ID: "payments", Name: "Payments", Owner: "Hand Owner", Team: "Hand Team", FISMAID: "F-1", Patterns: []string{"/srv/pay"}, TargetDate: "2027-01-01"},
+		{ID: "hr", Name: "Human Resources (legacy)", Owner: "Ann", Patterns: []string{"host:hr-old"}},
+	}}
+	im, err := Import([]byte("application,owner,team,host\nPayments,CMDB Owner,,pay01\nHR,Bob,People,hr01\n"), ImportOptions{Source: "import: cmdb.csv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, r := MergeReport(c, im.Systems, "import: cmdb.csv")
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	pay := system(t, m.Systems, "payments")
+	if pay.Owner != "Hand Owner" || pay.Team != "Hand Team" || pay.FISMAID != "F-1" || pay.TargetDate != "2027-01-01" || !contains(pay.Patterns, "/srv/pay") || !contains(pay.Patterns, "host:pay01") {
+		t.Fatalf("hand-written payments overwritten: %+v", pay)
+	}
+	hr := system(t, m.Systems, "hr")
+	if hr.Name != "Human Resources (legacy)" || hr.Owner != "Ann" || contains(hr.Patterns, "host:hr01") {
+		t.Fatalf("hand-written hr overwritten: %+v", hr)
+	}
+	var other *System
+	for i := range m.Systems {
+		if m.Systems[i].Name == "HR" {
+			other = &m.Systems[i]
+		}
+	}
+	if other == nil || other.ID == "hr" || other.Owner != "Bob" {
+		t.Fatalf("imported HR: %+v", other)
+	}
+	if len(r.Warnings) < 2 {
+		t.Fatalf("no warnings: %v", r.Warnings)
+	}
+	// Importing again changes nothing and loses nothing.
+	m2, _ := MergeReport(m, im.Systems, "import: cmdb.csv")
+	if len(m2.Systems) != len(m.Systems) || system(t, m2.Systems, "payments").Owner != "Hand Owner" {
+		t.Fatalf("second import: %+v", m2.Systems)
+	}
+}
+
+// Names in other scripts, or that differ only in letters an ASCII id
+// drops, stay distinct applications.
+func TestImportNonLatinNamesStayDistinct(t *testing.T) {
+	csv := "application,owner,host\nПлатежи,Иван,pay01\nКадры,Ольга,hr01\n支付系统,王伟,cn01\nCafé,Zoé,cafe01\nCaf,Max,caf01\nплатежи,Иван,pay02\n=cmd|' /C calc'!A0,Eve,evil01\n"
+	im, err := Import([]byte(csv), ImportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(im.Systems) != 6 {
+		t.Fatalf("%d systems: %+v", len(im.Systems), im.Systems)
+	}
+	ids := map[string]bool{}
+	for _, s := range im.Systems {
+		if ids[s.ID] || s.ID == "" || s.ID == "app" {
+			t.Fatalf("id %q reused or empty: %+v", s.ID, im.Systems)
+		}
+		ids[s.ID] = true
+		for _, r := range s.ID {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+				t.Fatalf("id %q is not plain ASCII", s.ID)
+			}
+		}
+		if s.Name == "Платежи" && len(s.Patterns) != 2 {
+			t.Fatalf("rows of one application split: %+v", s)
+		}
+	}
+	// The same export gives the same ids.
+	again, _ := Import([]byte(csv), ImportOptions{})
+	for i := range im.Systems {
+		if again.Systems[i].ID != im.Systems[i].ID {
+			t.Fatalf("ids change between imports: %s %s", again.Systems[i].ID, im.Systems[i].ID)
+		}
+	}
+	c := &Config{}
+	c, _, _, _ = Merge(c, im.Systems, "import: x")
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A second, different export imported under the same name (two files
+// called cmdb.csv, or the server's default name) does not remove the
+// first one's applications.
+func TestImportUnderSameNameKeepsOtherExport(t *testing.T) {
+	a, _ := Import([]byte("application,owner,host\nPayments,Priya,pay01\nHR,Tom,hr01\n"), ImportOptions{})
+	b, _ := Import([]byte("application,owner,host\nWarehouse,Lee,wh01\n"), ImportOptions{})
+	c, _, _, _ := Merge(&Config{}, a.Systems, "import: cmdb.csv")
+	c, r := MergeReport(c, b.Systems, "import: cmdb.csv")
+	if r.Removed != 0 || r.Kept != 2 || len(c.Systems) != 3 || len(r.Warnings) == 0 {
+		t.Fatalf("other export removed: %+v %+v", r, c.Systems)
+	}
+	// A newer copy of the first export still removes what is gone from it.
+	a2, _ := Import([]byte("application,owner,host\nPayments,Priya,pay01\n"), ImportOptions{})
+	c, r = MergeReport(c, a2.Systems, "import: cmdb.csv")
+	if r.Removed == 0 {
+		t.Fatalf("newer export did not replace: %+v %+v", r, c.Systems)
+	}
+}

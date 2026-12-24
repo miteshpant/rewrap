@@ -72,7 +72,8 @@ func ownersImport(e *env, args []string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	merged, added, updated, removed := plan.Merge(cfg, im.Systems, o.Source)
+	merged, mr := plan.MergeReport(cfg, im.Systems, o.Source)
+	added, updated, removed := mr.Added, mr.Updated, mr.Removed
 	if err := merged.Validate(); err != nil {
 		return err
 	}
@@ -84,7 +85,7 @@ func ownersImport(e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Read %d rows (%d retired or decommissioned left out, %d without an application or asset skipped): %d applications, %d assets.\nColumns: %s\n",
 		im.Rows, im.Retired, im.Skipped, len(im.Systems), im.Assets, strings.Join(cols, ", "))
-	for _, w := range im.Warnings {
+	for _, w := range append(im.Warnings, mr.Warnings...) {
 		fmt.Fprintf(e.stdout, "  warning: %s\n", w)
 	}
 	verb := "Updated"

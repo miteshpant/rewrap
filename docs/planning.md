@@ -100,7 +100,17 @@ In the control plane, use **Import owners** on the Plan page (administrators).
   name). Importing the same name again replaces what it added before, so
   applications removed from the CMDB leave the plan. Systems written by hand
   stay, and a system's target date and notes are kept when the import has
-  none.
+  none. A system written by hand (or by another import) is never
+  overwritten: if the export has an application of the same name, the
+  import only fills in what the system lacks and adds its hosts; anything
+  that differs is reported. An application whose name gives an id already
+  used by another system gets an id of its own. A file that shares no
+  application with the earlier import of the same name is treated as a
+  different export and removes nothing: give each export its own
+  `--source` name.
+- **Names in any script work.** Applications are told apart by their full
+  name: `Платежи` and `Кадры`, or `Café` and `Caf`, become separate systems
+  (with plain ASCII ids).
 - **Retired assets are left out**: rows whose status (`install_status`,
   `operational_status`, `Status`, …) says retired or decommissioned are not
   imported, so a reused host name does not inherit the old owner.

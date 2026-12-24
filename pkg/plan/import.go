@@ -4,7 +4,9 @@ package plan
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -174,6 +177,7 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 		return strings.TrimSpace(row[i])
 	}
 	byID := map[string]*System{}
+	byKey := map[string]string{} // application name key → system id
 	var order []string
 	warned := map[string]bool{}
 	warn := func(key, msg string) {
@@ -205,7 +209,29 @@ func Import(data []byte, o ImportOptions) (*Imported, error) {
 			res.Skipped++
 			continue
 		}
-		id := slug(app)
+		// Rows of one application share its name (as letters and digits
+		// of any script, ignoring case and punctuation); distinct names
+		// never share a system, even when their ids would be the same
+		// ("Платежи" and "Кадры", "Café" and "Caf").
+		key := nameKey(app)
+		id, known := byKey[key]
+		if !known {
+			id = slug(app)
+			if id == "" {
+				id = "app-" + shortHash(key, 8)
+			}
+			for n := 0; byID[id] != nil; n++ {
+				id = slug(app)
+				if id == "" {
+					id = "app"
+				}
+				id = fmt.Sprintf("%s-%s", id, shortHash(fmt.Sprint(key, n), 6))
+			}
+			byKey[key] = id
+			if slug(app) != "" && id != slug(app) {
+				warn("idclash:"+id, fmt.Sprintf("%s: another application has a name that gives the same id %q; this one is %q", app, slug(app), id))
+			}
+		}
 		s := byID[id]
 		if s == nil {
 			s = &System{ID: id, Name: app, Source: o.Source}
@@ -454,6 +480,32 @@ func rawPattern(v, kind string) string {
 	return v
 }
 
+// nameKey identifies an application by its name: lower-case letters and
+// digits of any script, other characters as single dashes.
+func nameKey(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.Is(unicode.Mn, r) {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	return strings.TrimRight(b.String(), "-")
+}
+
+// shortHash is the first n hex digits of the SHA-256 of s.
+func shortHash(s string, n int) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])[:n]
+}
+
+// slug is an application's id: lower-case ASCII letters, digits and
+// dashes, or "" for a name with none (an id is then made from a hash of
+// the name, so names in other scripts stay distinct).
 func slug(s string) string {
 	var b strings.Builder
 	dash := false
@@ -467,9 +519,6 @@ func slug(s string) string {
 		}
 	}
 	out := strings.TrimRight(b.String(), "-")
-	if out == "" {
-		out = "app"
-	}
 	if len(out) > 64 {
 		out = strings.TrimRight(out[:64], "-")
 	}
@@ -615,22 +664,83 @@ func jsonCell(v any) string {
 	}
 }
 
+// MergeResult says what a merge did.
+type MergeResult struct {
+	Added, Updated, Removed int
+	// Kept counts systems of an earlier import of the same source that
+	// were kept although the new file lacks them, because it shares no
+	// application with that import (it looks like a different export).
+	Kept int
+	// Warnings explain what was kept or renamed rather than overwritten.
+	Warnings []string
+}
+
 // Merge adds imported systems to a plan configuration. Systems from an
 // earlier import of the same source are replaced (so re-importing a newer
-// export removes what is gone from it); a system with the same id that was
-// written by hand keeps its target date, notes and secrecy where the import
-// has none. Exceptions and vendors are untouched.
+// export removes what is gone from it). A system written by hand, or by
+// another import, is never overwritten: if the import has an application
+// of the same name, the import only fills in what that system lacks and
+// adds its places; if the name differs, the imported one gets its own id.
+// Exceptions and vendors are untouched.
 func Merge(c *Config, imported []System, source string) (merged *Config, added, updated, removed int) {
+	m, r := MergeReport(c, imported, source)
+	return m, r.Added, r.Updated, r.Removed
+}
+
+// MergeReport is Merge, with warnings about what was kept or renamed.
+func MergeReport(c *Config, imported []System, source string) (*Config, MergeResult) {
+	var res MergeResult
 	out := *c
 	byID := map[string]System{}
+	fromSource := 0
 	for _, s := range c.Systems {
 		byID[s.ID] = s
+		if source != "" && s.Source == source {
+			fromSource++
+		}
 	}
+	// A re-import that shares no application with the previous import of
+	// this source is most likely a different export given the same name
+	// (two files called cmdb.csv): it must not remove the other's systems.
+	overlap := false
+	for _, s := range imported {
+		if old, ok := byID[s.ID]; ok && old.Source == source {
+			overlap = true
+		}
+	}
+	keepOld := fromSource > 0 && !overlap
 	seen := map[string]bool{}
 	var systems []System
 	for _, s := range imported {
 		s.Source = source
-		if old, ok := byID[s.ID]; ok {
+		old, ok := byID[s.ID]
+		if ok && old.Source != source && nameKey(old.Name) != nameKey(s.Name) {
+			// Another application that happens to have the same id: the
+			// imported one gets an id of its own, the same on every import.
+			base := s.ID
+			for n := 0; ; n++ {
+				s.ID = fmt.Sprintf("%s-%s", base, shortHash(fmt.Sprint(nameKey(s.Name), "\x00", n), 6))
+				if prev, used := byID[s.ID]; used {
+					if prev.Source == source && nameKey(prev.Name) == nameKey(s.Name) {
+						break // imported before under this id
+					}
+					continue
+				}
+				if !seen[s.ID] {
+					break
+				}
+			}
+			if _, before := byID[s.ID]; !before {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("%s: id %q is already used by %q (%s), which was kept; imported as %q", s.Name, base, old.Name, describeSource(old.Source), s.ID))
+			}
+			old, ok = byID[s.ID]
+		}
+		switch {
+		case !ok:
+			res.Added++
+		case old.Source == source && source != "":
+			// The previous import of this source: replaced, keeping what
+			// people added to it.
 			if s.TargetDate == "" {
 				s.TargetDate = old.TargetDate
 			}
@@ -652,9 +762,19 @@ func Merge(c *Config, imported []System, source string) (merged *Config, added, 
 			if s.BusinessUnit == "" {
 				s.BusinessUnit = old.BusinessUnit // access set by hand stays
 			}
-			updated++
-		} else {
-			added++
+			res.Updated++
+		case nameKey(old.Name) == nameKey(s.Name) && !seen[s.ID]:
+			// The same application, written by hand or by another import:
+			// what is there stays; the import fills gaps and adds places.
+			k := fillSystem(old, s, &res.Warnings)
+			seen[s.ID] = true
+			systems = append(systems, k)
+			res.Updated++
+			continue
+		default:
+			// The same id and name used twice in the import itself.
+			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: listed twice with id %q; the first was kept", s.Name, s.ID))
+			continue
 		}
 		seen[s.ID] = true
 		systems = append(systems, s)
@@ -663,13 +783,69 @@ func Merge(c *Config, imported []System, source string) (merged *Config, added, 
 		if seen[s.ID] {
 			continue
 		}
-		if source != "" && s.Source == source {
-			removed++ // gone from the newer export
+		if source != "" && s.Source == source && !keepOld {
+			res.Removed++ // gone from the newer export
 			continue
+		}
+		if source != "" && s.Source == source {
+			res.Kept++
 		}
 		systems = append(systems, s)
 	}
+	if res.Kept > 0 {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("this file shares no application with the earlier import %q, so it looks like a different export: its %d application(s) were kept. Give each export its own source name so a re-import replaces only its own", source, res.Kept))
+	}
 	sort.SliceStable(systems, func(i, j int) bool { return systems[i].Name < systems[j].Name })
 	out.Systems = systems
-	return &out, added, updated, removed
+	return &out, res
+}
+
+func describeSource(src string) string {
+	if src == "" {
+		return "written by hand"
+	}
+	return src
+}
+
+// fillSystem adds an import's data to a system that was written by hand
+// or by another import: fields it lacks are filled, its places are added,
+// and where both have a value its own stays (with a warning if they
+// differ).
+func fillSystem(have, im System, warnings *[]string) System {
+	conflict := func(field, a, b string) {
+		if a != "" && b != "" && !strings.EqualFold(a, b) && len(*warnings) < 50 {
+			*warnings = append(*warnings, fmt.Sprintf("%s: %s is %q in the planning file and %q in the import; kept %q", have.Name, field, a, b, a))
+		}
+	}
+	fill := func(field string, dst *string, v string) {
+		conflict(field, *dst, v)
+		if *dst == "" {
+			*dst = v
+		}
+	}
+	fill("owner", &have.Owner, im.Owner)
+	fill("team", &have.Team, im.Team)
+	fill("business unit", &have.BusinessUnit, im.BusinessUnit)
+	fill("classification", &have.Classification, im.Classification)
+	fill("exposure", &have.Exposure, im.Exposure)
+	fill("target date", &have.TargetDate, im.TargetDate)
+	fill("FISMA id", &have.FISMAID, im.FISMAID)
+	fill("FIPS 199 level", &have.FIPS199, im.FIPS199)
+	fill("high value asset", &have.HVA, im.HVA)
+	fill("hosting", &have.Hosting, im.Hosting)
+	fill("operating system", &have.OS, im.OS)
+	fill("post-quantum support", &have.PQCSupport, im.PQCSupport)
+	if have.Notes == "" {
+		have.Notes = im.Notes
+	}
+	if have.SecrecyYears == 0 {
+		have.SecrecyYears = im.SecrecyYears
+	}
+	have.Platform = have.Platform || im.Platform
+	for _, p := range im.Patterns {
+		if !contains(have.Patterns, p) {
+			have.Patterns = append(have.Patterns, p)
+		}
+	}
+	return have
 }
