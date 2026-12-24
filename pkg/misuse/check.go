@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
 )
 
 // Finding is one misuse in a source file.
@@ -19,6 +21,9 @@ type Finding struct {
 	Line    int    `json:"line"`
 	Column  int    `json:"column"`
 	Message string `json:"message"`
+	// Risk, when set, overrides the rule's: a fixed nonce for an AEAD
+	// (GCM) is critical in every language, a fixed CBC IV high.
+	Risk algo.Risk `json:"risk,omitempty"`
 }
 
 type file struct {

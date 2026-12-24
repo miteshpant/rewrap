@@ -20,7 +20,12 @@ type FS struct {
 	shown    string // the directory as the user named it, for reported locations
 	single   string // set when the location is a single file
 	Excludes []string
+	excluded []string // directories the last Walk left out by name
 }
+
+// Excluded returns the directories (as keys) the last Walk left out
+// because their name is in Excludes.
+func (s *FS) Excluded() []string { return s.excluded }
 
 // OpenFS opens a directory or a single file.
 func OpenFS(path string) (*FS, error) {
@@ -81,6 +86,7 @@ func (s *FS) Walk(ctx context.Context, fn func(Object) error) error {
 		}
 		return fn(Object{Key: s.single, Size: st.Size()})
 	}
+	s.excluded = nil
 	return filepath.WalkDir(s.root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return s.walkError(p, d, err, fn)
@@ -92,6 +98,8 @@ func (s *FS) Walk(ctx context.Context, fn func(Object) error) error {
 			if p != s.root {
 				for _, ex := range s.Excludes {
 					if d.Name() == ex {
+						rel, _ := filepath.Rel(s.root, p)
+						s.excluded = append(s.excluded, filepath.ToSlash(rel))
 						return filepath.SkipDir
 					}
 				}

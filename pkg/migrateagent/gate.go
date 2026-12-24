@@ -232,7 +232,7 @@ func kexCompatible(p string, before, after []byte) error {
 	return nil
 }
 
-var reCurvePrefsAny = regexp.MustCompile(`CurvePreferences:\s*\[\]tls\.CurveID\{([^}]*)\}`)
+var reCurvePrefsAny = regexp.MustCompile(`CurvePreferences\s*(?::|=)\s*\[\]tls\.CurveID\{([^}]*)\}`)
 
 func curvesCompatible(src []byte) error {
 	for _, m := range reCurvePrefsAny.FindAllSubmatch(src, -1) {

@@ -301,6 +301,7 @@ rewrap report
 rewrap report -format
 rewrap report -o
 rewrap scan
+rewrap scan -all-dirs
 rewrap scan -fail-on
 rewrap scan -format
 rewrap scan -host

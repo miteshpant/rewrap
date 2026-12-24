@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -251,5 +252,21 @@ func TestUnreadableDirectoryMakesScanPartial(t *testing.T) {
 	}
 	if res.Summary.Errors == 0 || res.Assessment != AssessmentPartial {
 		t.Fatalf("unreadable directory hidden: errors %d assessment %q", res.Summary.Errors, res.Assessment)
+	}
+}
+
+// SCF-23: lists are written as [] in JSON, never null.
+func TestJSONListsNotNull(t *testing.T) {
+	res := NewResult("x", Options{})
+	res.Add(Finding{Format: FormatPrivateKey}, 0)
+	res.Finish()
+	b, _ := json.Marshal(res)
+	if strings.Contains(string(b), "null") {
+		t.Errorf("null in %s", b)
+	}
+	empty := NewResult("y", Options{})
+	empty.Finish()
+	if b, _ := json.Marshal(empty); !strings.Contains(string(b), `"findings":[]`) {
+		t.Errorf("no findings: %s", b)
 	}
 }

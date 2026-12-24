@@ -9,9 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	iofs "io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
@@ -65,6 +63,7 @@ func cmdScan(e *env, args []string) error {
 	sourceList := fs.String("sources", "", "scan every source in this source list (JSON, spec/SOURCES-v1.md) instead of one location")
 	netTimeout := fs.Duration("timeout", netscan.DefaultTimeout, "per-connection timeout for network endpoints (tls://, ssh://)")
 	sni := fs.String("sni", "", "server name to send to TLS endpoints (for probing a virtual host by IP address); a target's own ?sni= wins")
+	allDirs := fs.Bool("all-dirs", false, "also scan directories skipped by default (.git, node_modules, vendor, .venv, __pycache__, .hg, .svn)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -120,6 +119,9 @@ func cmdScan(e *env, args []string) error {
 		st, err := store.Open(e.ctx, pos[0])
 		if err != nil {
 			return err
+		}
+		if fsys, ok := st.(*store.FS); ok && *allDirs {
+			fsys.Excludes = nil
 		}
 		res, err = scan.Run(e.ctx, st, scan.RunOptions{Options: opts, Workers: *workers, MaxObjects: *maxObjects, MinRisk: mr})
 		if err != nil {
@@ -440,25 +442,11 @@ func cmdMisuse(e *env, args []string) error {
 	}
 	scan.ToolVersion = rewrap.Version
 	if *fix {
-		n := 0
-		err := filepath.WalkDir(pos[0], func(p string, d iofs.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") {
-				return err
-			}
-			src, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			out, fixed, err := misuse.Fix(p, src)
-			if err != nil || len(fixed) == 0 {
-				return nil // unparsable files are reported by the check below
-			}
-			n += len(fixed)
-			for _, f := range fixed {
-				fmt.Fprintf(e.stderr, "fixed %s:%d %s\n", f.File, f.Line, f.Rule)
-			}
-			info, _ := d.Info()
-			return os.WriteFile(p, out, info.Mode().Perm())
+		// Only the files the check reads: the project's own Go files, not
+		// vendored, hidden or generated ones, not test code unless
+		// --include-tests, and never through a symbolic link.
+		n, err := misuse.FixDir(e.ctx, pos[0], misuse.Options{IncludeTests: *tests}, func(f misuse.Finding) {
+			fmt.Fprintf(e.stderr, "fixed %s:%d %s\n", printable(f.File), f.Line, f.Rule)
 		})
 		if err != nil {
 			return err

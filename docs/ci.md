@@ -63,5 +63,11 @@ rewrap scan . --format sarif -o rewrap.sarif --fail-on critical
 rewrap scan . --format markdown -o rewrap.md   # human-readable summary
 ```
 
+SARIF paths are relative to the root of the git repository the scanned
+folder is in (scanning `./services/api` still gives
+`services/api/main.go`), so code scanning places every result on the right
+file; outside a repository they are relative to the scanned folder. A source
+file with several findings gives one SARIF result per line.
+
 Exit codes: `0` success, `1` error, `2` usage error, `3` the `--fail-on`
 threshold was reached.

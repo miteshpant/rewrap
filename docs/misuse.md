@@ -46,14 +46,14 @@ type-check or follow values across functions.
 | Rule | Risk | Finds |
 | --- | --- | --- |
 | `py-ecb-mode` | high | `modes.ECB()`, `AES.new(…, MODE_ECB)` |
-| `py-static-iv` | high | `modes.CBC/CTR/GCM(…)` or `AES.new(…, iv=/nonce=)` with literal or constant bytes |
+| `py-static-iv` | high (critical for a GCM, CCM, EAX, OCB or SIV nonce, as `go-static-nonce`) | `modes.CBC/CTR/GCM(…)` or `AES.new(…, iv=/nonce=)` with literal or constant bytes |
 | `py-hardcoded-key` | high | `AESGCM`, `Fernet`, `algorithms.AES`, `AES.new` with a key written in the source |
 | `py-weak-rsa` | high | RSA or DSA keys below 2048 bits (cryptography, PyCryptodome, python-rsa) |
 | `py-tls-insecure` | high | `verify=False`, `ssl._create_unverified_context()`, `check_hostname = False`, `CERT_NONE` |
 | `py-weak-kdf` | medium | `hashlib.pbkdf2_hmac`, `PBKDF2HMAC`, PyCryptodome `PBKDF2` (default 1,000) below the thresholds above |
 | `py-insecure-random` | critical | keys, tokens, passwords, nonces and salts made with the `random` module |
 | `java-ecb-mode` | high | `Cipher.getInstance("AES")` (ECB by default) or any `…/ECB/…` block cipher; RSA is not affected |
-| `java-static-iv` | high | `IvParameterSpec`/`GCMParameterSpec` with `new byte[n]`, a byte literal or `"…".getBytes()` that nothing fills |
+| `java-static-iv` | high (critical for a `GCMParameterSpec` nonce, as `go-static-nonce`) | `IvParameterSpec`/`GCMParameterSpec` with `new byte[n]`, a byte literal or `"…".getBytes()` that nothing fills |
 | `java-hardcoded-key` | high | `SecretKeySpec` with a key written in the source |
 | `java-weak-rsa` | high | `KeyPairGenerator` for RSA, DSA or DH initialized below 2048 bits |
 | `java-insecure-random` | critical | `java.util.Random.nextBytes`, and secrets made with `Math.random` or `ThreadLocalRandom` |
@@ -67,6 +67,13 @@ Thresholds follow the OWASP Password Storage Cheat Sheet. Autofixes keep the
 same function signatures, so the fixed code compiles wherever the original
 did; the tests compile every fix. The rest need a decision (where does the
 key come from?) and come with advice instead.
+
+`--fix` edits only the files the check reads: Go files under the directory
+you name, not in `vendor`, hidden directories (such as `.git`) or build
+directories, not test files unless `--include-tests` is given, and not
+generated files (`// Code generated ... DO NOT EDIT.`). It never follows a
+symbolic link, so no file outside the directory is changed, and each file is
+replaced in one step, keeping its permissions.
 
 ## Suppressing a finding
 

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
+	"unicode/utf8"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/k8sscan"
@@ -72,13 +73,13 @@ func summary(w io.Writer, res *scan.Result) {
 		summaryTable(w, res)
 		return
 	}
-	fmt.Fprintf(w, "Scanned %s: %s, %d quantum-vulnerable\n", res.Source, counted(res), s.QuantumVulnerable)
+	fmt.Fprintf(w, "Scanned %s: %s, %d quantum-vulnerable\n", printable(res.Source), counted(res), s.QuantumVulnerable)
 	switch res.Assessment {
 	case scan.AssessmentNone:
 		fmt.Fprintf(w, "Not assessed: nothing could be read (%d errors). This is not a clean result.\n\n", s.Errors)
 	case scan.AssessmentPartial:
-		fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\nIncomplete evidence: %d of %d objects could not be read%s.\n\n",
-			res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"], s.Errors, s.Objects, map[bool]string{true: ", and the scan was truncated"}[res.Truncated])
+		fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\nIncomplete evidence: %s.\n\n",
+			res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"], res.Gaps())
 	default:
 		fmt.Fprintf(w, "Exposure score: %d/100  (critical %d, high %d, medium %d, low %d)\n\n",
 			res.Score, s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"])
@@ -91,9 +92,22 @@ func summary(w io.Writer, res *scan.Result) {
 				fmt.Fprintf(w, "  … and %d more (all of them in the JSON report)\n", len(res.ErrorList)-3)
 				break
 			}
-			fmt.Fprintf(w, "  error: %s\n", msg)
+			fmt.Fprintf(w, "  error: %s\n", printable(msg))
 		}
 		fmt.Fprintln(w)
+	}
+	if len(res.Skipped) > 0 {
+		for i, msg := range res.Skipped {
+			if i == 3 {
+				fmt.Fprintf(w, "  … and %d more (all of them in the JSON report)\n", len(res.Skipped)-3)
+				break
+			}
+			fmt.Fprintf(w, "  not read in full: %s\n", printable(msg))
+		}
+		fmt.Fprintln(w)
+	}
+	if n := len(res.ExcludedDirs); n > 0 {
+		fmt.Fprintf(w, "Skipped %d %s by name (%s); --all-dirs includes them.\n\n", n, map[bool]string{true: "directory", false: "directories"}[n == 1], excludedNames(res.ExcludedDirs))
 	}
 	if res.Assessment != scan.AssessmentNone {
 		if why := scan.ScoreReason(s); why != "" {
@@ -124,7 +138,7 @@ func summaryTable(w io.Writer, res *scan.Result) {
 		if f.Line > 0 {
 			loc = fmt.Sprintf("%s:%d", loc, f.Line)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.Risk, f.Format, strings.Join(names, ", "), loc)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.Risk, printable(f.Format), printable(strings.Join(names, ", ")), printable(loc))
 	}
 	tw.Flush()
 	fmt.Fprintln(w, "\nAdd -o report.html for a shareable report (or -o report.sarif for code scanning).")
@@ -187,7 +201,7 @@ func applyGate(e *env, res *scan.Result, failOn string) error {
 	case scan.AssessmentNone:
 		return exitError{exitGate, fmt.Sprintf("nothing could be assessed (%d errors): --fail-on does not pass a scan without evidence (exit %d)", res.Summary.Errors, exitGate)}
 	case scan.AssessmentPartial:
-		fmt.Fprintf(e.stderr, "warning: incomplete evidence (%d errors); --fail-on judged only what was read\n", res.Summary.Errors)
+		fmt.Fprintf(e.stderr, "warning: incomplete evidence (%s); --fail-on judged only what was read\n", res.Gaps())
 	}
 	for _, r := range []algo.Risk{algo.RiskCritical, algo.RiskHigh, algo.RiskMedium, algo.RiskLow} {
 		if r >= gate && res.Summary.ByRisk[r.String()] > 0 {
@@ -200,4 +214,58 @@ func applyGate(e *env, res *scan.Result, failOn string) error {
 		}
 	}
 	return nil
+}
+
+// excludedNames lists the distinct names of excluded directories, at most
+// four: ".git, node_modules".
+func excludedNames(dirs []string) string {
+	var names []string
+	seen := map[string]bool{}
+	for _, d := range dirs {
+		n := filepath.Base(d)
+		if !seen[n] {
+			seen[n] = true
+			names = append(names, n)
+		}
+	}
+	if len(names) > 4 {
+		names = append(names[:4], "…")
+	}
+	return strings.Join(names, ", ")
+}
+
+// printable makes text from scanned content (file and archive member
+// names, banners) safe for a terminal: control characters (escape
+// sequences, carriage returns, tabs that would break the table) and
+// Unicode direction overrides are written as \x1b or \u202e, so a file
+// name cannot rewrite or hide what the report shows.
+func printable(s string) string {
+	ok := true
+	for _, r := range s {
+		if unsafeRune(r) || r == utf8.RuneError {
+			ok = false
+			break
+		}
+	}
+	if ok {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == utf8.RuneError:
+			b.WriteString(`\ufffd`)
+		case r < 0x80 && unsafeRune(r):
+			fmt.Fprintf(&b, `\x%02x`, r)
+		case unsafeRune(r):
+			fmt.Fprintf(&b, `\u%04x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func unsafeRune(r rune) bool {
+	return r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0 || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 || r == 0x200e || r == 0x200f || r == 0x061c
 }

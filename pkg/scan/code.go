@@ -2,6 +2,8 @@ package scan
 
 import (
 	"fmt"
+	"math"
+	"sort"
 
 	"github.com/miteshpant/rewrap/pkg/srcan"
 
@@ -18,7 +20,8 @@ const FormatCode = "Source code"
 var classicalKeyAgreement = map[string]bool{"X25519": true, "X448": true, "ECDH": true, "ECDH-P256": true, "ECDH-P384": true, "ECDH-P521": true}
 
 var (
-	goCurvePrefs = regexp.MustCompile(`CurvePreferences:\s*\[\]tls\.CurveID\{([^}]*)\}`)
+	// In a tls.Config literal or assigned: c.CurvePreferences = [...].
+	goCurvePrefs = regexp.MustCompile(`CurvePreferences\s*(?::|=)\s*\[\]tls\.CurveID\{([^}]*)\}`)
 	goCurveNames = regexp.MustCompile(`tls\.(\w+)`)
 	goCurve      = map[string]string{"X25519": "X25519", "CurveP256": "ECDH-P256", "CurveP384": "ECDH-P384", "CurveP521": "ECDH-P521"}
 )
@@ -66,6 +69,10 @@ var codeRules = map[string][]codeRule{
 		rule(`\bEVP_des_ede3?_\w+\(`, fixed("3DES")),
 		rule(`\bEVP_rc4\(`, fixed("RC4")),
 		rule(`\bEVP_aes_\d+_ecb\(`, fixed("AES-ECB")),
+		rule(`\bDH_new\(|\bDH_generate_parameters(?:_ex)?\(|\bEVP_PKEY_DH\b|\bDH_generate_key\(`, fixed("Diffie-Hellman")),
+		rule(`\bDSA_new\(|\bDSA_generate_parameters(?:_ex)?\(|\bEVP_PKEY_DSA\b`, fixed("DSA")),
+		rule(`\bEVP_bf_\w+\(|\bBF_set_key\(`, fixed("Blowfish")),
+		rule(`\bEVP_rc2_\w+\(`, fixed("RC2")),
 		rule(`\bMD5\(|\bEVP_md5\(`, fixed("MD5")),
 		rule(`\bSHA1\(|\bEVP_sha1\(`, fixed("SHA-1")),
 	},
@@ -78,6 +85,9 @@ var codeRules = map[string][]codeRule{
 		rule(`\bMD5\.Create\(|\bMD5CryptoServiceProvider\b`, fixed("MD5")),
 		rule(`\bSHA1\.Create\(|\bSHA1Managed\b`, fixed("SHA-1")),
 		rule(`\bCipherMode\.ECB\b`, fixed("AES-ECB")),
+		rule(`\bDSA\.Create\(|\bDSACryptoServiceProvider\b`, fixed("DSA")),
+		rule(`\bRC2\.Create\(|\bRC2CryptoServiceProvider\b`, fixed("RC2")),
+		rule(`\bnew ECDiffieHellmanCng\(`, fixed("ECDH")),
 	},
 	"php": {
 		rule(`\bopenssl_pkey_new\(|\bOPENSSL_KEYTYPE_RSA\b`, fixed("RSA")),
@@ -115,7 +125,19 @@ var codeRules = map[string][]codeRule{
 		rule(`\bMLKEM1024\b`, fixed("ML-KEM-1024")),
 	},
 	"rust": {
-		rule(`\bRsaPrivateKey::new\(`, fixed("RSA")),
+		rule(`\bRsaPrivateKey::new\((?:[^,()]*,\s*(\d+)\s*\))?`, func(m []string) []string {
+			if m[1] != "" {
+				return []string{"RSA-" + m[1]}
+			}
+			return []string{"RSA"}
+		}),
+		rule(`\bring::signature::RsaKeyPair\b|\bRsaKeyPair::from_(?:pkcs8|der)\(`, fixed("RSA")),
+		rule(`\bring::signature::ECDSA_P256_\w+|\bECDSA_P256_SHA256_\w+`, fixed("ECDSA-P256")),
+		rule(`\bring::signature::ECDSA_P384_\w+|\bECDSA_P384_SHA384_\w+`, fixed("ECDSA-P384")),
+		rule(`\bring::agreement::X25519\b|\bagreement::X25519\b`, fixed("X25519")),
+		rule(`\bring::agreement::ECDH_P256\b|\bagreement::ECDH_P256\b`, fixed("ECDH-P256")),
+		rule(`\bdes::(?:TdesEde3|TdesEde2|TdesEee3|TdesEee2)\b`, fixed("3DES")),
+		rule(`\bdes::Des\b`, fixed("DES-CBC")),
 		rule(`\bp256::ecdsa\b|\bp384::ecdsa\b`, fixed("ECDSA")),
 		rule(`\bx25519_dalek\b`, fixed("X25519")),
 		rule(`\bMd5::new\(`, fixed("MD5")),
@@ -136,11 +158,147 @@ func keyBodyFollows(after string) bool {
 	return base64Run.MatchString(after)
 }
 
+// placeholderBody reports whether the text after a PEM header is a
+// made-up body ("MIIEow...test0000000", "AAAA..."), not a key: a key's
+// body is random base64, with about six bits of entropy per character.
+func placeholderBody(after string) bool {
+	if i := strings.Index(after, "-----END"); i >= 0 {
+		after = after[:i]
+	}
+	after = strings.NewReplacer(`\n`, "", `\r`, "").Replace(after)
+	var counts [256]int
+	n, run, longest := 0, 0, 0
+	var last byte
+	for i := 0; i < len(after); i++ {
+		c := after[i]
+		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '+' || c == '/') {
+			continue
+		}
+		counts[c]++
+		n++
+		if c == last {
+			run++
+		} else {
+			run, last = 1, c
+		}
+		longest = max(longest, run)
+	}
+	if n < 40 {
+		return false
+	}
+	if longest >= 16 {
+		return true // AAAAAAAAAAAAAAAA, 0000000000000000: a filler
+	}
+	entropy := 0.0
+	for _, c := range counts {
+		if c > 0 {
+			p := float64(c) / float64(n)
+			entropy -= p * math.Log2(p)
+		}
+	}
+	return entropy < 4
+}
+
 var codeLang = map[string]string{
 	".go": "go", ".py": "python", ".java": "java", ".kt": "java", ".scala": "java",
 	".js": "js", ".mjs": "js", ".cjs": "js", ".ts": "js", ".tsx": "js", ".jsx": "js",
 	".c": "c", ".h": "c", ".cc": "c", ".cpp": "c", ".hpp": "c", ".cs": "cs", ".rs": "rust",
 	".php": "php", ".rb": "ruby", ".swift": "swift",
+}
+
+// maskComments blanks out the comments of a C-like, PHP, Ruby, Swift or
+// Rust file (keeping line breaks, so offsets and lines stay) and reports
+// which offsets lie inside a string literal.
+func maskComments(lang, src string) (string, func(int) bool) {
+	b := []byte(src)
+	var strs [][2]int
+	hash := lang == "php" || lang == "ruby" // # line comments
+	slash := lang != "ruby"
+	single := lang == "php" || lang == "ruby" || lang == "c" // 'x' is a string or a char
+	blank := func(from, to int) {
+		for k := from; k < to && k < len(b); k++ {
+			if b[k] != '\n' {
+				b[k] = ' '
+			}
+		}
+	}
+	for i := 0; i < len(b); {
+		c := b[i]
+		switch {
+		case slash && c == '/' && i+1 < len(b) && b[i+1] == '/', hash && c == '#' && !(lang == "php" && i+1 < len(b) && b[i+1] == '['):
+			j := i
+			for j < len(b) && b[j] != '\n' {
+				j++
+			}
+			blank(i, j)
+			i = j
+		case slash && c == '/' && i+1 < len(b) && b[i+1] == '*':
+			j := strings.Index(src[i+2:], "*/")
+			end := len(b)
+			if j >= 0 {
+				end = i + 2 + j + 2
+			}
+			blank(i, end)
+			i = end
+		case lang == "ruby" && c == '=' && strings.HasPrefix(src[i:], "=begin") && (i == 0 || b[i-1] == '\n'):
+			j := strings.Index(src[i:], "\n=end")
+			end := len(b)
+			if j >= 0 {
+				end = i + j + 5
+			}
+			blank(i, end)
+			i = end
+		case c == '"' || single && c == '\'':
+			q := c
+			triple := q == '"' && strings.HasPrefix(src[i:], `"""`)
+			j := i + 1
+			if triple {
+				j = i + 3
+			}
+			for j < len(b) {
+				if b[j] == '\\' {
+					j += 2
+					continue
+				}
+				if triple {
+					if strings.HasPrefix(src[j:], `"""`) {
+						j += 3
+						break
+					}
+				} else if b[j] == q || b[j] == '\n' && q == '\'' {
+					j++
+					break
+				}
+				j++
+			}
+			strs = append(strs, [2]int{i, min(j, len(b))})
+			i = j
+		default:
+			i++
+		}
+	}
+	return string(b), func(off int) bool {
+		k := sort.Search(len(strs), func(k int) bool { return strs[k][1] > off })
+		return k < len(strs) && strs[k][0] < off
+	}
+}
+
+// isCodeName reports a file name the source code detector reads.
+func isCodeName(name string) bool {
+	_, ok := codeLang[strings.ToLower(filepath.Ext(name))]
+	return ok
+}
+
+// configName reports a file name that is likely a server configuration or
+// a dependency manifest.
+func configName(name string) bool {
+	base := strings.ToLower(filepath.Base(name))
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".conf", ".cnf", ".cfg", ".yaml", ".yml", ".toml", ".xml", ".gradle", ".kts", ".json", ".mod":
+		return true
+	}
+	return strings.HasPrefix(base, "sshd_config") || strings.HasPrefix(base, "caddyfile") || strings.HasPrefix(base, "requirements") ||
+		strings.HasPrefix(base, "constraints") || base == "pipfile" || base == ".nvmrc" || base == ".node-version"
 }
 
 func detectCode(name string, data []byte, o Options) *Finding {
@@ -165,8 +323,17 @@ func detectCode(name string, data []byte, o Options) *Finding {
 			hits = append(hits, hit{line: h.Line, names: h.Names, match: h.Match})
 		}
 	}
+	// Pattern languages: comments are blanked out and a match that starts
+	// inside a string literal is text, not a call.
+	code, inString := src, func(int) bool { return false }
+	if len(codeRules[lang]) > 0 {
+		code, inString = maskComments(lang, src)
+	}
 	for _, r := range codeRules[lang] {
-		for _, idx := range r.re.FindAllStringSubmatchIndex(src, 20) {
+		for _, idx := range r.re.FindAllStringSubmatchIndex(code, 20) {
+			if inString(idx[0]) {
+				continue
+			}
 			var m []string
 			for i := 0; i+1 < len(idx); i += 2 {
 				if idx[i] < 0 {
@@ -203,7 +370,7 @@ func detectCode(name string, data []byte, o Options) *Finding {
 		// Code that names the header to recognise PEM ("starts with
 		// -----BEGIN PRIVATE KEY-----") holds no key: a key's body,
 		// base64 in lines of 64, follows its header (QA SCAN-7).
-		if !keyBodyFollows(src[idx[1]:min(len(src), idx[1]+400)]) {
+		if !keyBodyFollows(src[idx[1]:min(len(src), idx[1]+400)]) || placeholderBody(src[idx[1]:min(len(src), idx[1]+8192)]) {
 			continue
 		}
 		kind := ""
@@ -263,6 +430,14 @@ func detectCode(name string, data []byte, o Options) *Finding {
 		}
 	}
 	f.Detail = strings.Join(lines, "; ")
+	for _, h := range hits {
+		if len(f.Lines) == 0 || f.Lines[len(f.Lines)-1] != h.line {
+			f.Lines = append(f.Lines, h.line)
+		}
+	}
+	if len(f.Lines) < 2 {
+		f.Lines = nil
+	}
 	f.label("language", lang)
 	if hardcoded > 0 {
 		f.label("key_unencrypted", "yes")

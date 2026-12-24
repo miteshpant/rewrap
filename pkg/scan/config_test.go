@@ -198,3 +198,67 @@ func TestManifestRiskCapped(t *testing.T) {
 		t.Errorf("recorded TLS traffic is still raised: %+v", f)
 	}
 }
+
+// SCF-13: nginx ssl_conf_command Groups, OpenSSL's Groups =, a directive
+// over several lines; the pre-standard Kyber draft is not classical; and a
+// program that writes a configuration is not one.
+func TestServerConfigForms(t *testing.T) {
+	for name, src := range map[string]string{
+		"confcmd.conf":   "server {\n  ssl_conf_command Groups X25519:prime256v1;\n}\n",
+		"openssl.cnf":    "[system_default_sect]\nGroups = X25519:P-256\n",
+		"multiline.conf": "server {\n  ssl_ecdh_curve\n     X25519:prime256v1;\n}\n",
+	} {
+		f := Detect(name, []byte(src), Options{SecrecyYears: 10})
+		if f == nil || f.Format != FormatTLSConfig || !hasAlgo(f, "X25519") || !f.QuantumVulnerable || f.Line != 2 {
+			t.Errorf("%s: %+v", name, f)
+		}
+		if ks := KexSettings(name, []byte(src)); len(ks) != 1 || src[ks[0].Start:ks[0].End] != map[string]string{"confcmd.conf": "X25519:prime256v1", "openssl.cnf": "X25519:P-256", "multiline.conf": "X25519:prime256v1"}[name] {
+			t.Errorf("%s: setting %+v", name, ks)
+		}
+	}
+	for name, src := range map[string]string{
+		"ok.conf":      "server {\n  ssl_conf_command Groups X25519MLKEM768:X25519;\n}\n",
+		"ok.cnf":       "[s]\nGroups = X25519MLKEM768:X25519\n",
+		"settings.ini": "[users]\nGroups = admins:staff\n", // not OpenSSL's file
+		"gen_conf.py":  "CONF = \"\"\"\nKexAlgorithms curve25519-sha256\n\"\"\"\n",
+		"gen.js":       "const c = `\nssl_ecdh_curve X25519;\n`;\n",
+	} {
+		if f := detectServerConfig(name, []byte(src), Options{}); f != nil {
+			t.Errorf("%s: %+v", name, f)
+		}
+	}
+	f := Detect("kyber.conf", []byte("server {\n  ssl_ecdh_curve X25519Kyber768Draft00:X25519;\n}\n"), Options{SecrecyYears: 10})
+	if f == nil || f.Risk != algo.RiskMedium || f.QuantumVulnerable || hasAlgo(f, "X25519,") || len(f.Algorithms) != 1 || !strings.Contains(f.Detail, "pre-standard Kyber") {
+		t.Errorf("Kyber draft: %+v", f)
+	}
+}
+
+// SCF-20: Bouncy Castle's -jdk15to18 artifacts, and a go.mod whose
+// godebug default=go1.21 keeps classical key exchange whatever its go line.
+func TestManifestForms(t *testing.T) {
+	f := Detect("build.gradle", []byte(`dependencies { implementation "org.bouncycastle:bcprov-jdk15to18:1.70" }`), Options{})
+	if f == nil || f.Format != FormatManifest || !strings.Contains(f.Detail, "bcprov-jdk15to18 1.70") {
+		t.Errorf("gradle jdk15to18: %+v", f)
+	}
+	f = Detect("pom.xml", []byte(`<artifactId>bcprov-jdk15to18</artifactId><version>1.78</version>`), Options{})
+	if f == nil || f.Format != FormatManifest {
+		t.Errorf("maven jdk15to18: %+v", f)
+	}
+	gomod := "module x\n\ngo 1.25\n\ngodebug (\n\tdefault=go1.21\n)\n"
+	f = Detect("go.mod", []byte(gomod), Options{})
+	if f == nil || f.Line != 6 || !strings.Contains(f.Detail, "default=go1.21") || !f.QuantumVulnerable || f.Risk != algo.RiskMedium {
+		t.Errorf("godebug default=go1.21: %+v", f)
+	}
+	if f := Detect("go.mod", []byte("module x\n\ngo 1.25\n\ngodebug default=go1.23\n"), Options{}); f == nil || !hasAlgo(f, "Kyber") {
+		t.Errorf("godebug default=go1.23: %+v", f)
+	}
+	for _, ok := range []string{
+		"module x\n\ngo 1.25\n\ngodebug default=go1.24\n",
+		"module x\n\ngo 1.25\n\ngodebug (\n\tdefault=go1.21\n\ttlsmlkem=1\n)\n",
+		"module x\n\ngo 1.25\n// godebug default=go1.21\n",
+	} {
+		if f := Detect("go.mod", []byte(ok), Options{}); f != nil {
+			t.Errorf("%q: %+v", ok, f)
+		}
+	}
+}

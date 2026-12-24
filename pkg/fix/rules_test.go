@@ -13,6 +13,10 @@ import (
 func TestRules(t *testing.T) {
 	for _, c := range []struct{ path, before, want string }{
 		{"nginx.conf", "server {\n  ssl_ecdh_curve X25519:prime256v1;\n}\n", "ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;"},
+		{"nginx.conf", "server {\n  ssl_conf_command Groups X25519:prime256v1;\n}\n", "ssl_conf_command Groups X25519MLKEM768:X25519:prime256v1;"},
+		{"nginx.conf", "server {\n  ssl_ecdh_curve\n     X25519:prime256v1;\n}\n", "ssl_ecdh_curve\n     X25519MLKEM768:X25519:prime256v1;"},
+		{"nginx.conf", "server {\n  ssl_ecdh_curve X25519Kyber768Draft00:X25519;\n}\n", "ssl_ecdh_curve X25519MLKEM768:X25519Kyber768Draft00:X25519;"},
+		{"openssl.cnf", "[system_default_sect]\nGroups = X25519:P-256\n", "Groups = X25519MLKEM768:X25519:P-256\n"},
 		{"nginx.conf", "http {\n  ssl_ecdh_curve secp384r1;\n  server { ssl_ecdh_curve prime256v1; }\n}\n", "ssl_ecdh_curve X25519MLKEM768:prime256v1;"},
 		{"ssl.conf", "SSLOpenSSLConfCmd Groups X25519,secp384r1\n", "Groups X25519MLKEM768,X25519,secp384r1"},
 		{"haproxy.cfg", "global\n  ssl-default-bind-curves X25519:P-256\n", "ssl-default-bind-curves X25519MLKEM768:X25519:P-256"},
@@ -36,6 +40,7 @@ func TestRules(t *testing.T) {
 		{"package.json", "{\"engines\": {\"node\": \"^24.1.0\"}}", "\"node\": \"^24.5.0\""},
 		{".nvmrc", "v20.11.1\n", "v22.20.0\n"},
 		{".node-version", "23.6.0\n", "24.5.0\n"},
+		{"tls2.go", "package x\n\nimport \"crypto/tls\"\n\nfunc cfg() *tls.Config {\n\tc := &tls.Config{}\n\tc.CurvePreferences = []tls.CurveID{tls.X25519, tls.CurveP256}\n\treturn c\n}\n", "c.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}"},
 		{"tls.go", "package x\n\nimport \"crypto/tls\"\n\nvar c = &tls.Config{\n\tCurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256},\n}\n", "[]tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}"},
 	} {
 		e, err := Rules(c.path, []byte(c.before))

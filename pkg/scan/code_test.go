@@ -1,6 +1,10 @@
 package scan
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"strings"
 	"testing"
 
@@ -213,5 +217,114 @@ func TestJavaBouncyCastleHybrid(t *testing.T) {
 	alone := strings.Replace(strings.Replace(src, "    MLKEMKeyPairGenerator g = new MLKEMKeyPairGenerator();\n", "", 1), "    g.init(new MLKEMKeyGenerationParameters(null, MLKEMParameters.ml_kem_1024));\n    g.generateKeyPair();\n", "", 1)
 	if f := Detect("W.java", []byte(alone), Options{}); f == nil || !f.QuantumVulnerable {
 		t.Errorf("X25519 alone: %+v", f)
+	}
+}
+
+// SCF-8, SCF-16: in the languages read with patterns (C, C#, PHP, Ruby,
+// Swift, Rust), a comment is not code and text in a string is not a call:
+// a comment naming ML-KEM does not make a file a hybrid, and a commented
+// out call is not reported.
+func TestPatternLanguagesSkipCommentsAndStrings(t *testing.T) {
+	swift := "import CryptoKit\n// TODO: migrate to MLKEM768 someday\n/* MLKEM768 */\nlet k = P256.KeyAgreement.PrivateKey()\n"
+	if f := Detect("a.swift", []byte(swift), Options{}); f == nil || !f.QuantumVulnerable || f.Labels["hybrid"] == "yes" {
+		t.Errorf("a comment made a hybrid: %+v", f)
+	}
+	hybrid := "import CryptoKit\nlet m = try MLKEM768.PrivateKey()\nlet k = P256.KeyAgreement.PrivateKey()\n"
+	if f := Detect("b.swift", []byte(hybrid), Options{}); f == nil || f.QuantumVulnerable {
+		t.Errorf("a real hybrid: %+v", f)
+	}
+	c := "#include <openssl/rsa.h>\n/* RSA_generate_key_ex(rsa, 1024, e, NULL); */\n// MD5(x)\nconst char *doc = \"call RSA_generate_key_ex( to make keys\";\nint main(){ return 0; }\n"
+	if f := Detect("x.c", []byte(c), Options{}); f != nil {
+		t.Errorf("comments and strings reported: %+v", f)
+	}
+	if f := Detect("y.c", []byte(c+"void g(){ EVP_PKEY *p = EVP_PKEY_Q_keygen(NULL, NULL, \"RSA\", (size_t)1024); }\n"), Options{}); f == nil || f.Line != 6 {
+		t.Errorf("a real call after comments: %+v", f)
+	}
+	for name, src := range map[string]string{
+		"a.rb":  "# OpenSSL::PKey::RSA.new(1024)\n=begin\nOpenSSL::PKey::RSA.generate(512)\n=end\nputs 'OpenSSL::PKey::RSA.new'\n",
+		"a.php": "<?php\n# openssl_pkey_new()\n// md5($x)\n/* sha1($x) */\necho 'openssl_pkey_new(';\n",
+		"a.rs":  "// RsaPrivateKey::new(&mut rng, 1024)\nfn main() { let s = \"Md5::new(\"; }\n",
+		"a.cs":  "// RSA.Create()\n/* MD5.Create() */\nclass A { string s = \"DES.Create()\"; }\n",
+	} {
+		if f := Detect(name, []byte(src), Options{}); f != nil {
+			t.Errorf("%s: comments and strings reported: %+v", name, f)
+		}
+	}
+}
+
+// SCF-17: a made-up key body in code (a placeholder, a test string) is not
+// a hardcoded key; a real one is.
+func TestHardcodedKeyPlaceholder(t *testing.T) {
+	for name, src := range map[string]string{
+		"gen.pb.go": "package pb\nconst x = \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEowIBAAKCAQEAtest0000000000000000000000000000000000000000\\n-----END RSA PRIVATE KEY-----\"\n",
+		"a.py":      "KEY = '''-----BEGIN PRIVATE KEY-----\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PRIVATE KEY-----'''\n",
+		"b.js":      "const k = `-----BEGIN PRIVATE KEY-----\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n-----END PRIVATE KEY-----`;\n",
+	} {
+		if f := detectCode(name, []byte(src), Options{}); f != nil {
+			t.Errorf("%s: placeholder reported: %+v", name, f)
+		}
+	}
+	real := "package p\nconst k = `" + string(rsaPEMBytes(t)) + "`\n"
+	if f := detectCode("k.go", []byte(real), Options{}); f == nil || f.Labels["key_unencrypted"] != "yes" {
+		t.Errorf("a real key: %+v", f)
+	}
+	escaped := "package p\nconst k = \"" + strings.ReplaceAll(string(rsaPEMBytes(t)), "\n", `\n`) + "\"\n"
+	if f := detectCode("e.go", []byte(escaped), Options{}); f == nil || f.Labels["key_unencrypted"] != "yes" {
+		t.Errorf("a real key with escaped newlines: %+v", f)
+	}
+}
+
+func rsaPEMBytes(t *testing.T) []byte {
+	t.Helper()
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)})
+}
+
+// SCF-18: a dot import resolves unqualified calls, and CurvePreferences
+// assigned outside the literal counts.
+func TestGoDotImportAndAssignedCurves(t *testing.T) {
+	dot := "package main\nimport (. \"crypto/rsa\"; \"crypto/rand\")\nfunc main() { k, _ := GenerateKey(rand.Reader, 1024); _ = k }\n"
+	if f := Detect("dot.go", []byte(dot), Options{}); f == nil || !hasAlgo(f, "RSA-1024") {
+		t.Errorf("dot import: %+v", f)
+	}
+	assigned := "package main\n\nimport \"crypto/tls\"\n\nfunc cfg() *tls.Config {\n\tc := &tls.Config{}\n\tc.CurvePreferences = []tls.CurveID{tls.X25519, tls.CurveP256}\n\treturn c\n}\n"
+	if f := Detect("a.go", []byte(assigned), Options{}); f == nil || f.Line != 7 || !hasAlgo(f, "X25519") {
+		t.Errorf("assigned CurvePreferences: %+v", f)
+	}
+	ok := strings.Replace(assigned, "tls.X25519, ", "tls.X25519MLKEM768, tls.X25519, ", 1)
+	if f := Detect("b.go", []byte(ok), Options{}); f != nil {
+		t.Errorf("with X25519MLKEM768: %+v", f)
+	}
+}
+
+// SCF-19: more libraries: paramiko, PyNaCl, PyJWT, node-forge,
+// jsonwebtoken, OpenSSL DH and DSA, .NET DSA and RC2, Rust ring and des.
+func TestMoreLibraries(t *testing.T) {
+	for name, c := range map[string]struct{ src, want string }{
+		"p.py": {"import paramiko\nk = paramiko.RSAKey.generate(1024)\n", "RSA-1024"},
+		"n.py": {"from nacl.public import PrivateKey\nk = PrivateKey.generate()\n", "X25519"},
+		"s.py": {"from nacl.signing import SigningKey\nk = SigningKey.generate()\n", "Ed25519"},
+		"j.py": {"import jwt\nt = jwt.encode({'a': 1}, key, algorithm='RS256')\n", "RSA signature"},
+		"f.js": {"const forge = require('node-forge');\nforge.pki.rsa.generateKeyPair({bits: 1024});\n", "RSA-1024"},
+		"w.js": {"const jwt = require('jsonwebtoken');\njwt.sign(p, key, {algorithm: 'ES256'});\n", "ECDSA-P256"},
+		"d.c":  {"int main(){ DH *dh = DH_new(); return 0; }\n", "Diffie-Hellman"},
+		"b.c":  {"int main(){ const EVP_CIPHER *c = EVP_bf_cbc(); return 0; }\n", "Blowfish"},
+		"x.cs": {"class A { void F() { var d = DSA.Create(); } }\n", "DSA"},
+		"r.cs": {"class A { void F() { var r = new RC2CryptoServiceProvider(); } }\n", "RC2"},
+		"r.rs": {"fn main(){ let k = RsaPrivateKey::new(&mut rng, 1024).unwrap(); }\n", "RSA-1024"},
+		"g.rs": {"fn main(){ let r = ring::signature::RsaKeyPair::from_pkcs8(&d); }\n", "RSA"},
+		"t.rs": {"fn main(){ let c = des::TdesEde3::new(&key); }\n", "3DES"},
+	} {
+		f := Detect(name, []byte(c.src), Options{})
+		if f == nil || !hasAlgo(f, c.want) {
+			t.Errorf("%s: want %s, got %+v", name, c.want, f)
+		}
+	}
+	// HMAC tokens are not public-key cryptography.
+	if f := Detect("h.py", []byte("import jwt\nt = jwt.encode({'a': 1}, key, algorithm='HS256')\n"), Options{}); f != nil {
+		t.Errorf("HS256: %+v", f)
 	}
 }

@@ -23,7 +23,7 @@ func TestEveryFormatHasAPath(t *testing.T) {
 		cloudscan.FormatLBListener: Config, cloudscan.FormatCDN: Config, cloudscan.FormatAPIGateway: Config,
 		k8sscan.FormatMeshPolicy: Config, k8sscan.FormatIngressPlain: Config,
 		libscan.FormatLibrary: Library, scan.FormatManifest: Library,
-		scan.FormatTLSConfig: Config, scan.FormatSSHConfig: Config,
+		scan.FormatTLSConfig: Config, scan.FormatSSHConfig: Config, scan.FormatDHParams: Config,
 		scan.FormatCertificate: Reissue, scan.FormatCSR: Reissue, scan.FormatCRL: Reissue,
 		scan.FormatPrivateKey: Reissue, scan.FormatPublicKey: Reissue, scan.FormatSSHKey: Reissue,
 		scan.FormatSSHPublic: Reissue, scan.FormatSSHCert: Reissue, scan.FormatPuTTY: Reissue,

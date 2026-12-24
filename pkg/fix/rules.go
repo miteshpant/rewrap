@@ -47,7 +47,7 @@ func apply(src string, reps []replacement) string {
 var pqName = map[string]string{
 	"nginx": "X25519MLKEM768", "ingress-nginx": "X25519MLKEM768", "apache": "X25519MLKEM768",
 	"haproxy": "X25519MLKEM768", "envoy": "X25519MLKEM768", "caddy": "x25519mlkem768",
-	"openssh": "mlkem768x25519-sha256",
+	"openssh": "mlkem768x25519-sha256", "openssl": "X25519MLKEM768",
 }
 
 // separator returns the separator a list uses, defaulting per platform.
@@ -174,7 +174,7 @@ func toolchainBelow(src string) []replacement {
 	return []replacement{{m[2], m[3], "1.24.0"}}
 }
 
-var reCurvePrefs = regexp.MustCompile(`CurvePreferences:\s*\[\]tls\.CurveID\{([^}]*)\}`)
+var reCurvePrefs = regexp.MustCompile(`CurvePreferences\s*(?::|=)\s*\[\]tls\.CurveID\{([^}]*)\}`)
 
 // goCurvePreferences puts tls.X25519MLKEM768 first in an explicit
 // tls.Config CurvePreferences (Go 1.24 and later; go.mod must allow it).
