@@ -1,8 +1,9 @@
 # Live demo guide
 
 A step-by-step script for showing Rewrap on someone else's machine, in
-about 25 minutes. Rewrap comes as three programs, and the demo shows them
-in the order a team would use them:
+about 25 minutes. Rewrap comes as four programs; the demo shows the three
+that work on data, in the order a team would use them (the fourth,
+`rewrap-agentwatch`, has its own guide: [agentwatch.md](agentwatch.md)):
 
 | Part | Binary | What it does | What it may touch |
 | --- | --- | --- | --- |

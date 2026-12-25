@@ -59,9 +59,10 @@ each archive's checksum; for a manual download, [verify it](docs/verify.md). Mor
 [Getting started](docs/getting-started.md).
 
 Need parts a security team can approve one by one? Rewrap also comes as
-three separate programs, a finder, a read-only scanner and a remediator,
-each with its own Homebrew formula, download and container image: see
-[Three binaries](#three-binaries-finder-scanner-remediator) below.
+four separate programs, a finder, a read-only scanner, a remediator and
+agentwatch for AI coding agents, each with its own Homebrew formula,
+download and container image: see
+[Four programs](#four-programs-finder-scanner-remediator-agentwatch) below.
 
 ## 2. Scan
 
@@ -247,9 +248,9 @@ their part ([why separate programs](docs/binaries.md)).
 | Agents that scan and migrate where the data is | `rewrap-agent` | [Control plane](docs/control-plane.md) |
 | A public dashboard of sites' post-quantum readiness | `rewrap index` | [Quantum Readiness Index](https://miteshpant.github.io/rewrap/readiness/) |
 
-## Three binaries: finder, scanner, remediator
+## Four programs: finder, scanner, remediator, agentwatch
 
-`rewrap` does everything. For a company, the same commands also come as three
+`rewrap` does everything. For a company, the same commands also come as four
 programs, so the parts that only read can be approved on their own and the
 part that holds keys runs on fewer machines ([details](docs/binaries.md)):
 
@@ -276,9 +277,14 @@ brew install miteshpant/tap/rewrap-scanner
 brew install miteshpant/tap/rewrap-remediator
 ```
 
+```bash
+brew install miteshpant/tap/rewrap-agentwatch
+```
+
 Without Homebrew, use the same signed install script, or download the
-`rewrap-finder_…`, `rewrap-scanner_…` and `rewrap-remediator_…` archives from
-a [release](https://github.com/miteshpant/rewrap/releases) (Windows too):
+`rewrap-finder_…`, `rewrap-scanner_…`, `rewrap-remediator_…` and
+`rewrap-agentwatch_…` archives from a
+[release](https://github.com/miteshpant/rewrap/releases) (Windows too):
 
 ```bash
 curl -fsSL https://miteshpant.github.io/rewrap/install.sh | REWRAP_BINARY=rewrap-finder sh
@@ -292,16 +298,17 @@ curl -fsSL https://miteshpant.github.io/rewrap/install.sh | REWRAP_BINARY=rewrap
 curl -fsSL https://miteshpant.github.io/rewrap/install.sh | REWRAP_BINARY=rewrap-remediator sh
 ```
 
+```bash
+curl -fsSL https://miteshpant.github.io/rewrap/install.sh | REWRAP_BINARY=rewrap-agentwatch sh
+```
+
 Or as a container image with that one program inside, for example
 `docker run --rm -v "$PWD:/data" ghcr.io/miteshpant/rewrap-scanner scan /data`
-(also `rewrap-finder` and `rewrap-remediator`).
+(also `rewrap-finder`, `rewrap-remediator` and `rewrap-agentwatch`).
 
-From source: `make build` puts all five in `bin/`. `rewrap-agentwatch` is
-new in v0.8.6 and installs like the others:
-`brew install miteshpant/tap/rewrap-agentwatch`,
-`REWRAP_BINARY=rewrap-agentwatch` with the install script, a release
-archive, or the `ghcr.io/miteshpant/rewrap-agentwatch` image. With an older
-release, build it from source
+From source: `make build` puts all of them in `bin/`, with `rewrap`,
+`rewrap-server` and `rewrap-agent`. `rewrap-agentwatch` is in releases
+from v0.8.6; with an older one, build it from source
 (`go build -tags rewrap_agentwatch -o rewrap-agentwatch ./cmd/rewrap`).
 
 ### Step by step: finder → scanner → remediator
