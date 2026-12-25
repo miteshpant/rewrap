@@ -469,6 +469,31 @@ rewrap remediate nginx
 Try `apache`, `haproxy`, `caddy`, `envoy` or `rewrap remediate` for the
 list.
 
+### 4.10 Fix code and configuration
+
+`demo` also makes a `services` folder: an nginx and an SSH server
+configuration and three dependency files.
+
+```bash
+rewrap demo fixdemo >/dev/null
+rewrap scan fixdemo/services
+rewrap fix fixdemo/services
+```
+<!-- expect: 5 fixed, 0 need a person -->
+
+`fix` shows each change and the checks it passed (re-scan, compatibility,
+requirement kept) and writes nothing. The scan before it scores 33/100.
+
+```bash
+rewrap fix fixdemo/services --write
+rewrap scan fixdemo/services
+```
+<!-- expect: Exposure score: 100/100 -->
+
+The same five changes, written; the scan after them finds nothing. With a
+model (`--model`) it also proposes source-code changes, and `--pr` opens
+them as pull requests ([migration agent](migration-agent.md)).
+
 ## 5. AI agents (rewrap-agentwatch)
 
 Every command in this part is also in `rewrap-agentwatch`, which only

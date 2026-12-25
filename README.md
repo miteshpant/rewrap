@@ -154,9 +154,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: miteshpant/rewrap@dd27b91251fff4cde51d579bb88b9785cf08ff3b # v0.8.7
+      - uses: miteshpant/rewrap@7d3d740532c4e5f6d9a7afca29329c7da0de925e # v0.9.5
         with:
-          version: v0.8.7      # the release that commit belongs to
+          version: v0.9.5      # the release that commit belongs to
           fail-on: critical    # or high, medium, low; leave out to never fail
           comment: true
 ```
@@ -167,6 +167,76 @@ Pin it by commit, as above, and set `version` to that commit's release.
 Scanning something other than the repository (`path: s3://bucket`,
 `tls://host`, a database URL), the job summary, outputs such as `score`,
 and GitLab CI and pre-commit hooks: [CI integration](docs/ci.md).
+
+## What Rewrap does
+
+Every capability, the program that has it, and where to read more. The
+all-in-one `rewrap` has every command; the separate programs each have
+their part ([why separate programs](docs/binaries.md)).
+
+**Find what to scan** (`rewrap-finder`)
+
+| What | Command | Guide |
+| --- | --- | --- |
+| List what to scan: folders, buckets, Kubernetes, cloud accounts, DNS, IP ranges, network logs, a CMDB | `rewrap-finder discover` | [Finding what to scan](docs/binaries.md#finding-what-to-scan) |
+| Compare what was found with the CMDB: shadow IT, gaps, coverage | `rewrap-finder reconcile` | [Sources nobody listed](docs/binaries.md#sources-nobody-listed) |
+| Split the list into one source list per scanning agent | `rewrap-finder assign` | [Who scans what](docs/binaries.md#who-scans-what) |
+
+**Find what is at risk** (`rewrap-scanner`, read-only: holds no keys, changes nothing)
+
+| What | Command | Guide |
+| --- | --- | --- |
+| Files, folders, archives and S3 buckets: keys, certificates, encrypted files, configurations, dependency files, source code | `rewrap-scanner scan` | [Scanning](docs/scanning.md) |
+| TLS, SSH, STARTTLS and database endpoints: post-quantum key exchange | `rewrap-scanner scan tls://… ssh://…` | [Scanning](docs/scanning.md) |
+| AWS, Azure and Google Cloud keys, certificates and TLS policies | `rewrap-scanner aws`, `azure`, `gcp` | [Scanning](docs/scanning.md) |
+| Kubernetes Secrets, Ingress TLS, cert-manager, mesh mTLS | `rewrap-scanner k8s` | [Kubernetes](docs/kubernetes.md) |
+| What real traffic negotiates, from Zeek and firewall logs | `rewrap-scanner traffic` | [Network logs](docs/traffic.md) |
+| Windows certificate stores and AD CS templates | `rewrap-scanner windows` | [Windows and AD CS](docs/windows.md) |
+| Cryptographic libraries in binaries and container images | `rewrap-scanner libs` | [Supply chain](docs/supply-chain.md) |
+| A supplier's CycloneDX CBOM, as a scan | `rewrap-scanner import-cbom` | [Supply chain](docs/supply-chain.md) |
+| Crypto misuse in code: fixed nonces, ECB, disabled TLS checks, hard-coded keys | `rewrap-scanner misuse` | [Misuse detection](docs/misuse.md) |
+| Reports: HTML, JSON, SARIF, CSV | `rewrap-scanner report` | [Scanning](docs/scanning.md) |
+| Will this network path carry a post-quantum handshake? | `rewrap-scanner pqcheck` | [Safe rollout](docs/rollout.md) |
+| What breaks if an algorithm falls: crypto-agility drill and score | `rewrap-scanner drill` | [Crypto-agility drill](docs/drill.md) |
+| Read an RWP file's header; list policies; verify a signature | `rewrap-scanner inspect`, `policies`, `verify` | [Migrating](docs/migrating.md) |
+
+**Plan and track** (`rewrap`, and the web UI)
+
+| What | Command | Guide |
+| --- | --- | --- |
+| Applications and owners from a CMDB or spreadsheet; who owns what is at risk | `rewrap owners import`, `owners check` | [Migration planning](docs/planning.md) |
+| Prioritized plan and board report; U.S. federal inventory and migration plan | `rewrap board` | [Migration planning](docs/planning.md), [federal](docs/federal-inventory.md) |
+| One Jira or ServiceNow ticket per application, closed when a rescan shows the fix | `rewrap tickets sync` | [Run Rewrap for your team](docs/team-guide.md) |
+
+**Fix it** (`rewrap-remediator`, the only program that holds keys or changes anything)
+
+| What | Command | Guide |
+| --- | --- | --- |
+| Server settings, dependency files and source code: rules first, a model you choose second, every change checked; pull requests | `rewrap-remediator fix` | [Fixing code and configuration](docs/migration-agent.md), [its safety](docs/agent-safety.md) |
+| Configuration that turns on post-quantum key exchange, per server type | `rewrap-remediator remediate` | [Safe rollout](docs/rollout.md) |
+| Preview, then upgrade stored data in place: RWP, OpenPGP, age, CMS/S/MIME, ZIP | `rewrap-remediator plan`, `migrate` | [Migrating](docs/migrating.md) |
+| Rehearse a switch in staging before doing it | `rewrap-remediator rehearsal` | [Crypto-agility drill](docs/drill.md) |
+| Reissue certificates with new keys: ACME, AWS Certificate Manager, cert-manager | `rewrap-remediator cert` | [Reissuing certificates](docs/certificates.md) |
+| Post-quantum keys: RWP, OpenPGP, age, CMS | `rewrap-remediator keygen`, `keys`, `pgp keygen`, `age keygen`, `cms keygen` | [Migrating](docs/migrating.md) |
+| Encrypt and decrypt with post-quantum hybrids | `rewrap-remediator encrypt`, `decrypt` | [Migrating](docs/migrating.md) |
+| Hybrid Ed25519 + ML-DSA-65 signatures, countersigning old ones | `rewrap-remediator sign` | [Migrating](docs/migrating.md) |
+| Sample data with the keys to fix it | `rewrap-remediator demo` | [Live demo guide](docs/demo-guide.md) |
+
+**AI coding agents** (`rewrap-agentwatch`)
+
+| What | Command | Guide |
+| --- | --- | --- |
+| Which AI agents run, with what permissions, MCP servers and keys in reach; what they touched | `rewrap-agentwatch agents` | [AI agents](docs/agentwatch.md) |
+| Each agent's own deny settings for the paths you protect | `rewrap-agentwatch enforce` | [AI agents](docs/agentwatch.md) |
+
+**For a team** (`rewrap`, `rewrap-server`, `rewrap-agent`)
+
+| What | Command | Guide |
+| --- | --- | --- |
+| Server, database and an agent with Docker, and a first scan | `rewrap up` | [Control plane](docs/control-plane.md) |
+| Web UI and API: inventory, plan, trends, tickets, AI agents, drills; SSO, SCIM, audit, tenants | `rewrap-server` | [Control plane](docs/control-plane.md), [team features](docs/team-features.md) |
+| Agents that scan and migrate where the data is | `rewrap-agent` | [Control plane](docs/control-plane.md) |
+| A public dashboard of sites' post-quantum readiness | `rewrap index` | [Quantum Readiness Index](https://miteshpant.github.io/rewrap/readiness/) |
 
 ## Three binaries: finder, scanner, remediator
 
