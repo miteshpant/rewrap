@@ -16,6 +16,13 @@ All notable changes to Rewrap. Dates are release dates.
   that each program refuses the others' commands, and lists which
   program ran what. The walkthrough gained a `rewrap fix` step.
 
+- **A video tour of the web UI.** The README's "See it" links to a
+  [6-minute tour on YouTube](https://youtu.be/yU3ZaLrTe1Y) of every page
+  on v0.9.5, recorded on sample data.
+- `scripts/test-every-command.sh` can keep its lab running
+  (`REWRAP_KEEP=1`) in a fixed folder (`REWRAP_WORK=/srv/example`), to
+  look around or record.
+
 ### Changed
 
 - The GitHub Action example pins v0.9.5.

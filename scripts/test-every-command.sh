@@ -8,6 +8,7 @@
 #
 #   scripts/test-every-command.sh            build the binaries from this checkout
 #   REWRAP_BIN=dir scripts/test-every-command.sh   test released binaries in dir
+#   REWRAP_KEEP=1 ...    leave the lab running and the corpus in place
 #   REWRAP_SPLIT=1 ...   run each step's command in the program that ships it
 #                        (rewrap-finder, rewrap-scanner, rewrap-remediator,
 #                        rewrap-agentwatch; rewrap only for its own commands),
@@ -20,11 +21,22 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 repo=$(pwd)
-work=$(mktemp -d "$HOME/.rewrap-every-command.XXXXXX")
+if [ -n "${REWRAP_WORK:-}" ]; then # a fixed folder, such as /srv/example for a recording
+  mkdir -p "$REWRAP_WORK" && [ -z "$(ls -A "$REWRAP_WORK")" ] || { echo "REWRAP_WORK must be a new or empty folder" >&2; exit 1; }
+  work=$REWRAP_WORK
+else
+  work=$(mktemp -d "$HOME/.rewrap-every-command.XXXXXX")
+fi
 LAB_PORT=${LAB_PORT:-18971}
 JIRA_PORT=${JIRA_PORT:-18972}
 export LAB="$work/lab" LAB_PORT JIRA_PORT
 cleanup() {
+  if [ "${REWRAP_KEEP:-}" = 1 ]; then
+    # Keep the lab and the corpus (to record or look around): stop with
+    # LAB=$LAB scripts/local-lab.sh down, then delete the folder.
+    echo "kept: $work (lab $LAB on port $LAB_PORT)"
+    return
+  fi
   "$repo/scripts/local-lab.sh" down >/dev/null 2>&1
   # Everything this run started has its folder in its command line.
   pkill -f -- "$work/" 2>/dev/null

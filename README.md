@@ -23,6 +23,15 @@ settings and dependencies as reviewable changes or pull requests; stored
 data upgraded in place and verified; and tickets, trends and reports that
 show the work getting done.
 
+## See it
+
+[![A tour of the Rewrap web UI](docs/assets/rewrap-ui-tour.gif)](https://youtu.be/yU3ZaLrTe1Y)
+
+**[Watch the 6-minute tour on YouTube](https://youtu.be/yU3ZaLrTe1Y)** of every page of
+the web UI on v0.9.5, on a sample company (160 sources, 782 objects with
+cryptography, 30 applications, 9 AI coding agents): Overview (0:07) · Inventory (0:41) · Agents (1:19) · Jobs: scan, preview, migrate (1:36) · Policies (2:16) · Plan, owners and tickets (2:27) · Trends (3:51) · Agility drill (4:15) · Compliance (4:53) · AI agents (5:16) · Audit log (5:53) · Users and tokens (6:06).
+Recorded against a local test Jira and sample data, not a real company.
+
 ## Why now
 
 On December 2, 2026, ONCD, NSA and CISA issued a [joint statement](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities)
