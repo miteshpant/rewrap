@@ -4,6 +4,7 @@ package agentwatch
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"regexp"
@@ -27,7 +28,7 @@ type MCPConfig struct {
 
 // Sweep limits: a home can hold millions of files.
 const (
-	sweepDepth    = 7
+	sweepDepth    = 12
 	sweepMaxFiles = 300_000
 	sweepMaxSize  = 1 << 20
 	sweepBudget   = 20 * time.Second
@@ -42,7 +43,31 @@ var sweepSkip = map[string]bool{
 	"node_modules": true, ".git": true, ".hg": true, ".svn": true, ".cache": true, ".npm": true, ".yarn": true, ".pnpm-store": true,
 	".cargo": true, ".rustup": true, ".gradle": true, ".m2": true, ".venv": true, "venv": true, "__pycache__": true, ".tox": true,
 	"Caches": true, "Containers": true, "Group Containers": true, "Photos Library.photoslibrary": true, "Music": true, "Movies": true, "Pictures": true,
-	".Trash": true, "Trash": true, "vendor": true, "target": true, "dist": true, "build": true, ".terraform": true, "Local": true,
+	".Trash": true, "Trash": true, ".terraform": true,
+}
+
+// sweepSkipPaths are folders, relative to the home, never worth walking.
+// (Folders named build, dist, target, vendor or Local elsewhere are
+// walked: a project's MCP configuration can sit in any of them.)
+var sweepSkipPaths = map[string]bool{"go/pkg": true, "AppData/Local": true, "Library/Caches": true, "Library/Containers": true}
+
+// sweepFile names how a file the sweep finds is read: "mcp" (a JSON MCP
+// configuration), "codex" (a project's .codex/config.toml),
+// "claude-settings" (a project's .claude/settings.json or
+// settings.local.json), or "".
+func sweepFile(p string) string {
+	name, parent := filepath.Base(p), filepath.Base(filepath.Dir(p))
+	switch {
+	case mcpFileName.MatchString(name):
+		return "mcp"
+	case parent == ".claude" && (name == "settings.json" || name == "settings.local.json"):
+		return "claude-settings"
+	case parent == ".codex" && name == "config.toml":
+		return "codex"
+	case (parent == ".gemini" || parent == ".vscode") && name == "settings.json":
+		return "mcp" // Gemini's mcpServers, VS Code's "mcp": {"servers"}
+	}
+	return ""
 }
 
 // sweep walks a home for MCP configurations the family readers did not
@@ -56,7 +81,7 @@ func sweep(rep *Report, agents map[string]*Agent, h Home, goos string, now func(
 	}
 	deadline := now().Add(sweepBudget)
 	files := 0
-	truncated := false
+	truncated, deep := false, false
 	root := filepath.Clean(h.Path)
 	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -74,23 +99,51 @@ func sweep(rep *Report, agents map[string]*Agent, h Home, goos string, now func(
 				return nil
 			}
 			rel, _ := filepath.Rel(root, p)
-			if sweepSkip[d.Name()] || filepath.ToSlash(rel) == "go/pkg" || strings.Count(filepath.ToSlash(rel), "/") >= sweepDepth {
+			if sweepSkip[d.Name()] || sweepSkipPaths[filepath.ToSlash(rel)] {
+				return fs.SkipDir
+			}
+			if strings.Count(filepath.ToSlash(rel), "/") >= sweepDepth {
+				deep = true
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if d.Type()&fs.ModeSymlink != 0 || !mcpFileName.MatchString(d.Name()) || read[p] {
+		kind := sweepFile(p)
+		if d.Type()&fs.ModeSymlink != 0 || kind == "" || read[p] {
 			return nil
 		}
 		fi, err := d.Info()
 		if err != nil || fi.Size() > sweepMaxSize {
+			if err == nil {
+				rep.Notes = append(rep.Notes, p+": larger than the sweep reads; MCP servers in it are not listed")
+			}
+			return nil
+		}
+		if kind == "claude-settings" {
+			// A project's own Claude Code settings: what they allow is read
+			// with the agent's capabilities.
+			if a := agents["claude-code|"+h.User]; a != nil {
+				a.Configs = append(a.Configs, p)
+				a.projectSettings = append(a.projectSettings, p)
+			}
 			return nil
 		}
 		b, err := readRegular(p, sweepMaxSize)
 		if err != nil {
 			return nil
 		}
-		servers, scope := parseAnyMCP(b, p)
+		var servers []MCPServer
+		var scope string
+		if kind == "codex" {
+			servers, _ = codexTOML(b, p)
+			scope = filepath.Dir(filepath.Dir(p))
+		} else {
+			if !json.Valid(jsonc(b)) {
+				rep.Notes = append(rep.Notes, p+": not valid JSON; MCP servers in it are not listed")
+				return nil
+			}
+			servers, scope = parseAnyMCP(b, p)
+		}
 		if len(servers) == 0 {
 			return nil
 		}
@@ -116,6 +169,9 @@ func sweep(rep *Report, agents map[string]*Agent, h Home, goos string, now func(
 	})
 	if truncated {
 		rep.Notes = append(rep.Notes, "the MCP sweep of "+root+" stopped early (very large home); some MCP configurations may not be listed")
+	}
+	if deep {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("the MCP sweep of %s did not look in folders more than %d levels deep; MCP configurations there are not listed", root, sweepDepth))
 	}
 }
 
@@ -161,6 +217,10 @@ func ownerFamily(p, home string) string {
 		return "vscode-copilot"
 	case parent == ".gemini":
 		return "gemini-cli"
+	case parent == ".codex":
+		return "codex"
+	case parent == ".vscode" && name == "settings.json":
+		return "vscode-copilot"
 	}
 	return ""
 }

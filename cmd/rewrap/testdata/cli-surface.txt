@@ -1,5 +1,6 @@
 rewrap age
 rewrap age keygen -classical
+rewrap age keygen -force
 rewrap age keygen -o
 rewrap agents
 rewrap agents -config
@@ -66,6 +67,7 @@ rewrap cert renew -region
 rewrap cert renew -timeout
 rewrap cert renew -webroot
 rewrap cms
+rewrap cms keygen -force
 rewrap cms keygen -kem
 rewrap cms keygen -o
 rewrap decrypt
@@ -111,6 +113,7 @@ rewrap drill -o
 rewrap drill -param
 rewrap drill -scenario
 rewrap drill -settings
+rewrap drill -with-fix
 rewrap encrypt
 rewrap encrypt -keyring
 rewrap encrypt -kms-config
@@ -121,6 +124,26 @@ rewrap enforce
 rewrap enforce -agent
 rewrap enforce -o
 rewrap enforce -policy
+rewrap fix
+rewrap fix -allow-unsandboxed
+rewrap fix -allow-unverified
+rewrap fix -attempts
+rewrap fix -base
+rewrap fix -draft
+rewrap fix -forge
+rewrap fix -forge-api
+rewrap fix -forge-repo
+rewrap fix -json
+rewrap fix -model
+rewrap fix -model-api
+rewrap fix -model-url
+rewrap fix -one-pr
+rewrap fix -only
+rewrap fix -patch
+rewrap fix -pr
+rewrap fix -remote
+rewrap fix -runbook
+rewrap fix -write
 rewrap gcp
 rewrap gcp -fail-on
 rewrap gcp -format
@@ -129,6 +152,7 @@ rewrap gcp -o
 rewrap gcp -project
 rewrap gcp -secrecy-years
 rewrap import-cbom
+rewrap import-cbom -config
 rewrap import-cbom -format
 rewrap import-cbom -o
 rewrap import-cbom -vendor
@@ -162,6 +186,13 @@ rewrap keys
 rewrap keys -keyring
 rewrap keys -kms-config
 rewrap keys -policies
+rewrap keys export -keyring
+rewrap keys export -kms-config
+rewrap keys export -o
+rewrap keys export -policies
+rewrap keys import -keyring
+rewrap keys import -kms-config
+rewrap keys import -policies
 rewrap libs
 rewrap libs -fail-on
 rewrap libs -format
@@ -209,6 +240,7 @@ rewrap owners import -source
 rewrap owners import -team
 rewrap pgp
 rewrap pgp keygen -email
+rewrap pgp keygen -force
 rewrap pgp keygen -name
 rewrap pgp keygen -o
 rewrap pgp keygen -public
@@ -241,6 +273,8 @@ rewrap policies -kms-config
 rewrap policies -policies
 rewrap pqcheck
 rewrap pqcheck -json
+rewrap pqcheck -sni
+rewrap pqcheck -timeout
 rewrap reconcile
 rewrap reconcile -cmdb
 rewrap reconcile -o
@@ -267,6 +301,7 @@ rewrap report
 rewrap report -format
 rewrap report -o
 rewrap scan
+rewrap scan -all-dirs
 rewrap scan -fail-on
 rewrap scan -format
 rewrap scan -host
@@ -277,11 +312,14 @@ rewrap scan -min-risk
 rewrap scan -no-code
 rewrap scan -o
 rewrap scan -policies
+rewrap scan -rwp-policy
 rewrap scan -secrecy-years
 rewrap scan -shallow
+rewrap scan -sni
 rewrap scan -sources
 rewrap scan -target
 rewrap scan -targets
+rewrap scan -timeout
 rewrap scan -workers
 rewrap sign
 rewrap sign -anchor
@@ -318,9 +356,11 @@ rewrap up -scan
 rewrap up -wait
 rewrap verify
 rewrap verify -embedded-key
+rewrap verify -integrity-only
 rewrap verify -keyring
 rewrap verify -kms-config
 rewrap verify -policies
+rewrap verify -require-anchors
 rewrap verify -require-pq
 rewrap verify -signer
 rewrap version

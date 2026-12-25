@@ -1,0 +1,30 @@
+{
+  "id": "code-py-wrap-05",
+  "type": "code",
+  "platform": "python",
+  "title": "Python: secrets sealed with RSA-3072 (module backups)",
+  "finding": {
+    "path": "backups.py",
+    "line": 9,
+    "format": "Source code",
+    "detail": "line 9: rsa.generate_private_key(…) → RSA-3072"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "py_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

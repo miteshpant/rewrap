@@ -323,6 +323,28 @@ it. Mail clients do not read it yet, so today this is for archives."*
 
 ## 15. Server settings for post-quantum key exchange
 
+`demo` also made `services`: four small services with an nginx and an SSH
+server configuration and three dependency files.
+
+```bash
+rewrap-scanner scan services
+rewrap-remediator fix services
+rewrap-remediator fix services --write
+rewrap-scanner scan services
+```
+
+ *"The score goes from 33 to 100. `fix` changed five files with
+deterministic rules: the post-quantum group first in nginx and SSH with
+the classical ones kept for older clients, and Go, Node.js and Python's
+`cryptography` raised to versions with post-quantum key exchange. Each
+change was re-scanned and checked before it was shown, and nothing was
+written without `--write`. With `--pr` the changes become pull requests
+for each file's owner, and Rewrap never merges them. A real nginx also
+needs OpenSSL 3.5 or later underneath, and the output says so when it
+cannot check."*
+
+For a server type the demo does not cover:
+
 ```bash
 rewrap-remediator remediate nginx
 ```

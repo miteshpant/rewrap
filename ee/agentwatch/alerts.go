@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -55,17 +56,38 @@ type Alert struct {
 }
 
 type alerter struct {
-	mu     sync.Mutex
-	seen   map[string]time.Time // dedup key: last alert
-	hourly map[string][]time.Time
-	client *http.Client
-	now    func() time.Time
+	// allowPrivate lets alerts go to this machine and to private networks
+	// (an internal SIEM): REWRAP_ALERTS_ALLOW_PRIVATE=1. Link-local (cloud
+	// metadata), multicast and reserved addresses stay refused.
+	allowPrivate bool
+	mu           sync.Mutex
+	seen         map[string]time.Time // dedup key: last alert
+	hourly       map[string][]time.Time
+	client       *http.Client
+	now          func() time.Time
 	// resolve looks a host up; tests replace it.
 	resolve func(ctx context.Context, host string) ([]net.IP, error)
+	// publicOnly sends alerts only to public internet addresses (a
+	// multi-tenant server: server.PublicOutboundOnly).
+	publicOnly bool
+	// queue holds alerts to deliver: they are sent in the background, in
+	// order, so that a slow channel never holds up the agent or the
+	// request that raised them.
+	queue chan queued
+	start sync.Once
 }
 
+type queued struct {
+	s AlertSettings
+	a Alert
+}
+
+// alertQueue is how many alerts can wait for delivery; beyond it, alerts
+// are recorded (audit, page) but not sent.
+const alertQueue = 1000
+
 func newAlerter(now func() time.Time) *alerter {
-	a := &alerter{seen: map[string]time.Time{}, hourly: map[string][]time.Time{}, now: now,
+	a := &alerter{seen: map[string]time.Time{}, hourly: map[string][]time.Time{}, now: now, queue: make(chan queued, alertQueue),
 		resolve: func(ctx context.Context, host string) ([]net.IP, error) {
 			return net.DefaultResolver.LookupIP(ctx, "ip", host)
 		}}
@@ -87,7 +109,7 @@ func newAlerter(now func() time.Time) *alerter {
 					return nil, err
 				}
 				for _, ip := range ips {
-					if blockedIP(ip) {
+					if blockedIP(ip, a.allowPrivate) || (a.publicOnly && !server.PublicIP(ip)) {
 						return nil, fmt.Errorf("alerts: %s resolves to %s, which alerts are never sent to", host, ip)
 					}
 				}
@@ -102,17 +124,89 @@ func newAlerter(now func() time.Time) *alerter {
 	return a
 }
 
-// blockedIP: link-local (cloud metadata at 169.254.169.254), unspecified
-// and multicast addresses are never alert destinations.
-func blockedIP(ip net.IP) bool {
-	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+// Addresses alerts are never sent to: link-local (cloud metadata at
+// 169.254.169.254), unspecified, multicast, broadcast, documentation and
+// reserved ranges.
+var alwaysBlocked = cidrs("0.0.0.0/8", "169.254.0.0/16", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24",
+	"203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "::/128", "fe80::/10", "ff00::/8", "2001:db8::/32", "100::/64")
+
+// Addresses inside an organization: this machine, private networks
+// (RFC 1918), carrier-grade NAT, unique local IPv6, and NAT64 prefixes
+// (which carry an IPv4 address of any kind). Refused unless private
+// alert destinations are allowed.
+var privateNets = cidrs("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
+	"::1/128", "fc00::/7", "64:ff9b::/96", "64:ff9b:1::/48")
+
+func cidrs(list ...string) []*net.IPNet {
+	var out []*net.IPNet
+	for _, c := range list {
+		_, n, err := net.ParseCIDR(c)
+		if err != nil {
+			panic(err)
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+func inNets(ip net.IP, nets []*net.IPNet) bool {
+	for _, n := range nets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// blockedIP reports an address alerts are never sent to; private ones
+// too unless allowPrivate. An IPv4 address carried in IPv6 (::ffff:a.b.c.d,
+// ::a.b.c.d, 6to4 2002::/16, NAT64) is checked as the IPv4 address.
+func blockedIP(ip net.IP, allowPrivate bool) bool {
+	if ip == nil {
+		return true
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	} else if len(ip) == net.IPv6len {
+		switch {
+		case ip[0] == 0x20 && ip[1] == 0x02: // 6to4
+			if blockedIP(net.IP(ip[2:6]), allowPrivate) {
+				return true
+			}
+		case isZero(ip[:12]): // IPv4-compatible ::a.b.c.d
+			return blockedIP(net.IP(ip[12:16]), allowPrivate)
+		case inNets(ip, cidrs("64:ff9b::/96")):
+			if blockedIP(net.IP(ip[12:16]), allowPrivate) {
+				return true
+			}
+		}
+	}
+	if inNets(ip, alwaysBlocked) || ip.Equal(net.IPv4bcast) {
+		return true
+	}
+	return !allowPrivate && inNets(ip, privateNets)
+}
+
+func isZero(b []byte) bool {
+	for _, x := range b {
+		if x != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 var metadataHosts = map[string]bool{"metadata.google.internal": true, "metadata": true, "instance-data": true}
 
+// oddIP is a host that some resolvers read as an IPv4 address written in
+// another form: decimal (2130706433), hex (0x7f000001), octal (0177.0.0.1)
+// or with parts left out (127.1).
+var oddIP = regexp.MustCompile(`(?i)^(0x[0-9a-f]*|[0-9]+)(\.(0x[0-9a-f]*|[0-9]+)){0,3}\.?$`)
+
 // checkURL refuses alert URLs that could reach the server's own cloud
-// metadata or speak plain HTTP to the internet.
-func checkURL(raw string) error {
+// metadata, this machine or the private network (unless allowPrivate), or
+// that speak plain HTTP beyond this machine.
+func checkURL(raw string, allowPrivate bool) error {
 	if raw == "" {
 		return nil
 	}
@@ -123,15 +217,27 @@ func checkURL(raw string) error {
 	if u.User != nil {
 		return errors.New("a URL with a user name or password in it is refused")
 	}
-	host := strings.ToLower(u.Hostname())
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if metadataHosts[host] {
 		return fmt.Errorf("%s is a cloud metadata address", host)
 	}
+	if strings.Contains(host, "%") {
+		return fmt.Errorf("%s: an address with a zone is refused", host)
+	}
 	ip := net.ParseIP(host)
-	if ip != nil && blockedIP(ip) {
+	if ip == nil && oddIP.MatchString(host) {
+		return fmt.Errorf("%s is an IP address written in an unusual form; write it as a.b.c.d", host)
+	}
+	if ip != nil && blockedIP(ip, allowPrivate) {
+		if !blockedIP(ip, true) {
+			return fmt.Errorf("%s is on this machine or a private network; set REWRAP_ALERTS_ALLOW_PRIVATE=1 on the server to send alerts there", host)
+		}
 		return fmt.Errorf("%s is a link-local or reserved address", host)
 	}
-	loopback := host == "localhost" || (ip != nil && ip.IsLoopback())
+	loopback := host == "localhost" || strings.HasSuffix(host, ".localhost") || (ip != nil && ip.IsLoopback())
+	if loopback && !allowPrivate {
+		return fmt.Errorf("%s is this machine; set REWRAP_ALERTS_ALLOW_PRIVATE=1 on the server to send alerts there", host)
+	}
 	switch {
 	case u.Scheme == "https":
 	case u.Scheme == "http" && loopback:
@@ -170,15 +276,59 @@ func slackEscape(s string) string {
 
 // ---------------------------------------------------------------- settings
 
+// storedAlerts is the stored form of the settings: the URLs sealed with
+// the server's secret key (server.SealSecret), as a tracker's token is, so
+// a copy of the database alone does not reveal them. Versions before this
+// stored them in WebhookURL and SlackURL; those are read and sealed on the
+// next start.
+type storedAlerts struct {
+	AlertSettings
+	Sealed string `json:"sealed,omitempty"`
+}
+
+const alertsSecretUse = "agentwatch alert urls"
+
 func (x *Extension) alertSettings() AlertSettings {
-	var s AlertSettings
+	var st storedAlerts
 	if v, _ := x.s.Setting(alertsKey); v != "" {
-		json.Unmarshal([]byte(v), &s)
+		json.Unmarshal([]byte(v), &st)
+	}
+	s := st.AlertSettings
+	if st.Sealed != "" {
+		var urls AlertSettings
+		if b, err := x.s.OpenSecret(alertsSecretUse, st.Sealed); err == nil && json.Unmarshal(b, &urls) == nil {
+			s.WebhookURL, s.SlackURL = urls.WebhookURL, urls.SlackURL
+		}
 	}
 	if s.MinSeverity == "" {
 		s.MinSeverity = "high"
 	}
 	return s
+}
+
+// saveAlertSettings stores the settings with the URLs sealed.
+func (x *Extension) saveAlertSettings(s AlertSettings) error {
+	st := storedAlerts{AlertSettings: AlertSettings{MinSeverity: s.MinSeverity}}
+	if s.WebhookURL != "" || s.SlackURL != "" {
+		b, _ := json.Marshal(AlertSettings{WebhookURL: s.WebhookURL, SlackURL: s.SlackURL})
+		sealed, err := x.s.SealSecret(alertsSecretUse, b)
+		if err != nil {
+			return err
+		}
+		st.Sealed = sealed
+	}
+	b, _ := json.Marshal(st)
+	return x.s.SetSetting(alertsKey, string(b))
+}
+
+// sealStoredURLs seals URLs an earlier version stored in the clear.
+func (x *Extension) sealStoredURLs() error {
+	var st storedAlerts
+	v, _ := x.s.Setting(alertsKey)
+	if v == "" || json.Unmarshal([]byte(v), &st) != nil || (st.WebhookURL == "" && st.SlackURL == "") {
+		return nil
+	}
+	return x.saveAlertSettings(x.alertSettings())
 }
 
 // getAlerts returns where alerts go, without the URLs (credentials).
@@ -216,13 +366,19 @@ func (x *Extension) putAlerts(w http.ResponseWriter, r *http.Request, p *api.Pri
 		return
 	}
 	for _, u := range []string{in.WebhookURL, in.SlackURL} {
-		if err := checkURL(u); err != nil {
+		if err := checkURL(u, x.alerts.allowPrivate); err != nil {
 			server.WriteError(w, 400, "alerts: "+err.Error())
 			return
 		}
+		if pu, err := url.Parse(u); err == nil && u != "" && x.alerts.publicOnly {
+			h := strings.ToLower(pu.Hostname())
+			if ip := net.ParseIP(h); h == "localhost" || (ip != nil && !server.PublicIP(ip)) {
+				server.WriteError(w, 400, "alerts: this server sends alerts only to public internet addresses")
+				return
+			}
+		}
 	}
-	b, _ := json.Marshal(in)
-	if err := x.s.SetSetting(alertsKey, string(b)); err != nil {
+	if err := x.saveAlertSettings(in); err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
 	}
@@ -267,10 +423,7 @@ func (x *Extension) agentEvents(w http.ResponseWriter, r *http.Request, p *api.P
 	if len(evs) > maxEventsPerReq {
 		evs = evs[:maxEventsPerReq]
 	}
-	host := p.Name
-	if rep, err := x.load("agent:" + p.ID); err == nil && rep != nil && rep.Host != "" {
-		host = rep.Host
-	}
+	host := x.agentHost(p.ID, "")
 	pol, _, _ := x.context()
 	var alerts []Alert
 	for _, e := range evs {
@@ -336,12 +489,29 @@ func (x *Extension) raise(ctx context.Context, source, actor string, alerts []Al
 	s := x.alertSettings()
 	for _, a := range keep {
 		x.s.Audit(actor, "agentwatch.alert", a.Host+"/"+a.User+"/"+a.Agent, a.Severity+" "+a.Rule+": "+a.Message)
-		if aw.SeverityAtLeast(a.Severity, s.MinSeverity) {
-			x.deliver(ctx, s, a)
+		if aw.SeverityAtLeast(a.Severity, s.MinSeverity) && (s.WebhookURL != "" || s.SlackURL != "") {
+			x.send(s, a)
 		}
 	}
 	x.remember(keep)
 	return len(keep)
+}
+
+// send queues an alert for delivery in the background.
+func (x *Extension) send(s AlertSettings, a Alert) {
+	al := x.alerts
+	al.start.Do(func() {
+		go func() {
+			for q := range al.queue {
+				x.deliver(context.Background(), q.s, q.a)
+			}
+		}()
+	})
+	select {
+	case al.queue <- queued{s, a}:
+	default:
+		x.s.Audit("rewrap-server", "agentwatch.alert.failed", "", fmt.Sprintf("alert not sent: more than %d alerts are waiting for delivery (%s %s)", alertQueue, a.Severity, a.Rule))
+	}
 }
 
 func (x *Extension) remember(alerts []Alert) {
@@ -376,7 +546,7 @@ func (x *Extension) deliver(ctx context.Context, s AlertSettings, a Alert) []str
 		if u == "" {
 			return
 		}
-		if err := checkURL(u); err != nil {
+		if err := checkURL(u, x.alerts.allowPrivate); err != nil {
 			errs = append(errs, name+": "+err.Error())
 			return
 		}

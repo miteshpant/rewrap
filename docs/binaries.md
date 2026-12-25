@@ -233,7 +233,13 @@ rewrap-finder discover --range 10.20.0.0/16 --range-ports tls:443,tls:8443,ssh:2
 
 `--range` finds TLS and SSH services on networks no inventory covers. It is
 the one discovery that connects: for each address and port it opens a TCP
-connection, sends nothing, and closes it. It runs only when asked, only
+connection, sends nothing, listens for half a second, and closes it. A
+server that sends an SSH banner is listed as `ssh://`, whatever port it is
+on. A server that speaks first in another protocol (an SMTP or FTP greeting)
+is not listed, and the skipped list says why. A port that stays silent, as
+a TLS server does, is listed with the label `detected: open port only; TLS
+not confirmed`: the scan of the source list then shows what it really is.
+It runs only when asked, only
 inside the ranges given, at most `--rate` attempts a second (100 by
 default), and refuses range sets over `--max-hosts` addresses (65,536 by
 default). Ask the network's owner before probing it: an intrusion detection
@@ -266,7 +272,10 @@ rewrap-finder reconcile --cmdb cmdb.csv -o reconcile.json sources.json
 It reports how many of the hosts and buckets the CMDB names were found by a
 discovery other than the CMDB itself (its coverage), what discovery found
 that the CMDB does not name (shadow IT), and what the CMDB names that
-nothing found (stale records or blind spots). A coverage figure is the
+nothing found (stale records or blind spots). Assets are machines and
+buckets, not names: a row's host name, FQDN and IP address count as one
+machine, found if discovery found it by any of them (`db01` matches
+`db01.corp.example.com`). A coverage figure is the
 honest answer to "did you find everything": no tool does, and the figure
 shows the gap closing.
 
@@ -294,12 +303,140 @@ source's labels and whose `types`, if given, include the source's type;
 `--all` gives it to every agent that matches. An agent must name labels or
 types, so none silently takes everything. Agents scan paths, repositories,
 S3, PostgreSQL, MySQL, TLS and SSH; accounts, clusters, logs and images, and
-sources no agent reaches, go to `unassigned.json` for `rewrap-scanner`.
+sources no agent reaches, go to `unassigned.json` for `rewrap-scanner`, so
+no agent may be named `unassigned`, and two agent names may not differ only
+in upper and lower case.
 
 Install each list on its agent, `"source_lists": ["dc-east.json"]` in
 `agent.json` ([control plane](control-plane.md)). Discovery labels sources
 with what it knows (`account`, `region`, `cluster`, `subscription`,
 `project`); add your own, such as `zone`, before assigning.
+
+## Each program's options
+
+**rewrap-finder**
+
+```bash
+rewrap-finder discover --path /srv/share --kubernetes --traffic /var/log/zeek --cmdb cmdb.csv -o sources.json
+rewrap-finder discover --aws-organization --dns --azure --gcp -o cloud.json
+rewrap-finder reconcile --cmdb cmdb.csv sources.json
+rewrap-finder assign --agents agents.json --dir lists sources.json
+```
+
+| Option | Adds |
+| --- | --- |
+| `--path DIR` | a local folder or share |
+| `--kubernetes`, `--context` | every kubeconfig context |
+| `--traffic LOGS` | every TLS and SSH server seen in Zeek or firewall logs (PAN-OS included) |
+| `--cmdb FILE`, `--host-ports` | hosts, buckets and databases a CMDB export names, with owners |
+| `--aws`, `--aws-organization`, `--aws-region`, `--dns` | AWS accounts and regions, S3, RDS, TLS endpoints, Route 53 names |
+| `--azure`, `--gcp` (and `--azure-management-group`, `--gcp-parent`) | subscriptions and projects, their databases and web apps |
+| `--ct-domain`, `--from-scan` | names in certificate transparency logs, and in certificates an earlier scan found |
+| `--range CIDR` | TLS and SSH services in an IP range (opt-in, rate-limited) |
+
+`reconcile` reports the CMDB's coverage, what discovery found that the CMDB
+lacks, and what the CMDB names that nothing found. `assign` splits a list
+into one list per agent by labels; each agent reads its own list
+(`source_lists` in `agent.json`).
+
+**rewrap-scanner**
+
+```bash
+rewrap-scanner scan --sources sources.json -o report.html
+rewrap-scanner scan /srv/share                      # or any single location, as with rewrap
+rewrap-scanner aws --region eu-west-1               # and azure, gcp, k8s, windows, traffic, libs, misuse
+rewrap-scanner drill --config plan.json --scenario quantum scan.json -o drill.html
+```
+
+It has every scanning command of `rewrap` and none that changes data: there is
+no `migrate`, and `misuse` cannot rewrite code. `drill` asks "what if this
+algorithm broke tomorrow?" of saved scans: what would have to change, who owns
+it, in what order and how long, with an agility score
+([Crypto-agility drill](drill.md)). It reads only.
+
+**rewrap-remediator**
+
+```bash
+rewrap-remediator plan /srv/share --keyring keys/keyring.json --pgp-key keys/pgp-private.asc
+rewrap-remediator migrate /srv/share --keyring keys/keyring.json --pgp-key keys/pgp-private.asc --yes
+rewrap-remediator cert renew --cert site.crt --key site.key
+rewrap-remediator remediate nginx
+rewrap-remediator rehearsal --staging /srv/staging/ --keyring keys/keyring.json --pgp-key keys/pgp-private.asc scan.json
+```
+
+Every upgrade is previewed by `plan`, decrypted again and compared before it
+counts as done, and journaled. `rehearsal` tries a drill for real on staging
+only: post-quantum-only handshakes to staging endpoints, and staging data
+migrated as copies in a sandbox that is deleted afterwards; the originals are
+hashed before and after to show they were not touched.
+
+**rewrap-agentwatch**
+
+```bash
+rewrap-agentwatch agents
+rewrap-agentwatch agents --format json -o agents.json
+rewrap-agentwatch agents --with scan.json
+rewrap-agentwatch agents --people people.csv --config plan.json
+rewrap-agentwatch agents --policy policy.json --fail-on high
+rewrap-agentwatch agents --logs --logs-since 30d
+rewrap-agentwatch agents --home ana=/Users/ana --no-processes
+rewrap-agentwatch agents --families
+rewrap-agentwatch agents --families-file families.json
+rewrap-agentwatch enforce --policy policy.json -o agent-settings
+```
+
+| Option | Does |
+| --- | --- |
+| (none) | your agents; every user's when run as an administrator |
+| `--home USER=PATH` | read one home folder (repeatable) |
+| `--with scan.json` | a Rewrap scan of this machine: the keys it found count as secrets agents may reach |
+| `--policy FILE`, `--fail-on SEVERITY` | check agents against your policy (default: the built-in baseline) and exit 3 on violations at or above `low`, `medium`, `high` or `critical` ([details](agentwatch.md#are-they-allowed)) |
+| `--logs`, `--logs-since 30d` | opt-in: read Claude Code's and Codex's own session logs for keys and credential files they touched; keeps tool, path and time only ([details](agentwatch.md#what-they-touched-from-their-own-logs-opt-in)) |
+| `--people FILE`, `--config plan.json` | who owns each agent: OS accounts to people, and the planning file's systems and owners ([details](agentwatch.md#who-owns-them)) |
+| `--format json`, `-o FILE` | save the report |
+| `--no-processes` | installed agents only, without the process list |
+| `--families` | list the agents it recognizes |
+| `--no-sweep` | skip looking through home folders for project MCP files (`.mcp.json`, a repository's `.cursor/mcp.json`) outside the agents' own folders ([details](agentwatch.md#mcp-configurations-anywhere-in-the-home)) |
+| `--families-file FILE` | add your own agents (in-house or new tools) by executable, command-line marker and config path ([details](agentwatch.md#agents-it-does-not-know-yet-custom-families)) |
+
+It lists each agent with its user, whether it runs, its version and the MCP
+servers it starts (with the names of the environment variables they get,
+never the values), and what it may do: whether it asks before acting or
+runs in a bypass mode, whether it can run shell commands, its sandbox, and
+the extra folders it is given ([details](agentwatch.md#what-each-agent-may-do)).
+It then shows which keys and credential files each agent can read (from a
+scan given with `--with`, and well-known files such as `~/.ssh/id_*` and
+`~/.aws/credentials`), and credentials written in plain text into agent and
+MCP configs, by name only ([details](agentwatch.md#which-secrets-they-can-reach)).
+It also reports **possible AI agents it does not recognize** (an MCP server
+no known agent started, a new agent tool, a program holding an AI provider's
+API key) so they can be classified with a families file
+([details](agentwatch.md#possible-ai-agents-it-does-not-recognize)).
+**Protected resources and alerts:** list what must never be touched
+(`"protected_paths": ["/srv/keys/**"]` in the policy); an agent that can
+reach one, or whose log shows it touched one, raises an alert within about
+two minutes, to your SIEM, a webhook or Slack
+([details](agentwatch.md#protected-resources-and-alerts)).
+**Prevention:** `rewrap-agentwatch enforce` turns the protected paths into
+each agent's own deny settings (Claude Code managed settings, Cursor,
+VS Code, Codex, Gemini CLI) to deploy with MDM, and says plainly what each
+agent's controls can and cannot block ([details](agentwatch.md#prevention-each-agents-own-deny-rules)).
+Each agent gets an owner, or is reported as unowned. Finally, every agent
+is checked against a policy: by default no bypass mode, no agent that can
+read an unencrypted key, no plain-text credentials and an owner for each;
+your own policy can limit agent families and versions, MCP servers, folders
+and shell use on build servers. With `--logs` (opt-in), it also reads
+Claude Code's and Codex's own session logs and reports each key or
+credential file they actually touched, without keeping commands or content.
+The same command is `rewrap agents`.
+
+In the control plane, `rewrap-agent` reports every machine's agents
+(`"agentwatch": {"enabled": true}` in `agent.json`) to an **AI agents**
+page: agents by owner, one organization-wide policy, an audit event for
+every new violation (so your SIEM sees it), one ticket per owner in Jira or
+ServiceNow, and a JSON export ([details](agentwatch.md#in-the-control-plane)).
+
+![The AI agents page in the control plane](assets/ai-agents.png)
 
 ## In the web UI
 

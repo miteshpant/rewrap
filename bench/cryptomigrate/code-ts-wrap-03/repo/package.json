@@ -1,0 +1,6 @@
+{
+  "name": "secrets",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.7.0" }
+}

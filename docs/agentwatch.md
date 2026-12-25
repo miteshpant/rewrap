@@ -57,15 +57,19 @@ operating system's layout (macOS, Linux and Windows).
 ## MCP configurations anywhere in the home
 
 Many MCP servers are configured per project, not in the agent's own folder:
-a repository's `.mcp.json` (Claude Code), `.cursor/mcp.json` or
-`.vscode/mcp.json`, or a tool's own `*-mcp.json`. Agentwatch looks through
-each home folder for them (up to 7 folders deep, skipping dependencies,
-caches and version-control folders, at most 300,000 files or 20 seconds per
-home) and:
+a repository's `.mcp.json` (Claude Code), `.cursor/mcp.json`,
+`.vscode/mcp.json` or `.vscode/settings.json`, `.gemini/settings.json`,
+`.codex/config.toml`, or a tool's own `*-mcp.json`. Agentwatch looks
+through each home folder for them (up to 12 folders deep, skipping
+dependencies, caches and version-control folders, at most 300,000 files or
+20 seconds per home; a note says when a limit was reached) and:
 
 - adds a project file to the agent it belongs to (a repository's
   `.mcp.json` to Claude Code), so that agent's policy applies to its
   servers;
+- reads a project's own Claude Code settings (`.claude/settings.json` and
+  `settings.local.json`): what they allow (bypass mode, any command) counts
+  in the agent's capabilities, and credentials in their `env` are reported;
 - lists every other one under **MCP configurations outside the known
   agents' folders**, with its servers, credentials written in plain text
   (by name only: an API token, a database URL with a password) and
@@ -83,7 +87,8 @@ anyone describes them:
 | --- | --- |
 | `mcp-server` | an MCP server that no known agent started (a server a known agent starts belongs to it and is not reported) |
 | `agent-tool:<name>` | an AI coding agent whose settings agentwatch does not read yet: Goose, OpenCode, OpenHands, gpt-engineer, Plandex, Qwen Code, Cline CLI, Amp, Crush, Kiro, Augment CLI |
-| `ai-api-key:<NAME>` | a program holding an AI provider's API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and others) in its environment; read on Linux, names only, never values |
+| `ai-api-key:<NAME>` | a program holding an AI provider's API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK`, `<PROVIDER>_API_KEY` for the main providers, and others) in its environment; read on Linux, names only, never values |
+| `started-by-known-agent` | added when a known agent started it: an agent tool it launched, or a key the known agent does not hold itself (its MCP servers, and the keys it hands down, are expected and not reported) |
 
 Shells, terminals, editors and system programs are never reported. A key
 held by most of a user's programs was exported in their shell: it marks no
@@ -149,13 +154,14 @@ checked by policy:
 | `extra_dirs` | folders it is given beyond its project: Claude Code's `additionalDirectories`, Codex's `writable_roots`, the folders an MCP file server is given |
 | `deny_read` | paths it is told not to read |
 | `commands` | commands it may run without asking (the command's name only) |
+| `hooks` | commands it runs by itself on events (Claude Code's `hooks`), as `Event: program` |
 
 Each agent's `why` list says how every value was decided. What is read:
 
 | Agent | Settings |
 | --- | --- |
-| Claude Code | `~/.claude/settings.json` and `settings.local.json` (`permissions.defaultMode`, `allow`, `deny`, `additionalDirectories`); the organization's managed settings, which can turn bypass mode off |
-| Codex | `~/.codex/config.toml` (`approval_policy`, `sandbox_mode`, `[sandbox_workspace_write]`) |
+| Claude Code | `~/.claude/settings.json` and `settings.local.json`, joined (`permissions.defaultMode`, `allow`, `deny`, `additionalDirectories`, `hooks`, `apiKeyHelper`, `env`), and projects' own `.claude/settings*.json` found by the sweep; the organization's managed settings, which can turn bypass mode off |
+| Codex | `~/.codex/config.toml` (`approval_policy`, `sandbox_mode`, `[sandbox_workspace_write]`, and the profile chosen with `profile`; another profile that acts without asking is named in `why`) |
 | Gemini CLI | `~/.gemini/settings.json` (sandbox, excluded and core tools) |
 | Cursor | `~/.cursor/cli-config.json` (`permissions`); the editor's auto-run setting is kept in its own database and shows as `unknown` |
 | VS Code with Copilot | `chat.tools.autoApprove` and `chat.tools.terminal.autoApprove` in settings |
@@ -164,10 +170,13 @@ Each agent's `why` list says how every value was decided. What is read:
 | Windsurf, Continue | approval settings live in the app: `unknown` |
 
 A **running** agent started in a bypass mode (`claude
---dangerously-skip-permissions`, `codex --yolo`, `gemini --yolo`,
-`cursor-agent --force`, `aider --yes-always`) shows as `bypass` even when
-its settings say otherwise. The flag is recognized and the command line is
-then dropped.
+--dangerously-skip-permissions` or `--permission-mode bypassPermissions`,
+`codex --yolo` or `-a never -s danger-full-access`, `gemini --yolo` or
+`-y`, `cursor-agent --force` or `-f`, `aider --yes-always`) shows as
+`bypass` even when its settings say otherwise. The flag is recognized and
+the command line is then dropped. On Linux, an agent started with its
+settings folder moved (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) is judged by the
+settings in that folder, with a note.
 
 ## Which secrets they can reach
 
@@ -177,11 +186,15 @@ Agentwatch crosses each agent's capabilities with where the keys are:
   Private keys, SSH and PuTTY keys, age identities, unencrypted OpenPGP
   keys and keystores count; certificates and public keys do not. A scan of
   another machine is refused.
-- **Well-known credential files**, found by name in each home, without
-  reading them: SSH keys, AWS, Google Cloud and Azure CLI credentials,
-  kubeconfig, Docker and npm/PyPI registry credentials, `.netrc`,
-  `.git-credentials`, the GitHub CLI's token, GnuPG private keys and
-  Rewrap's own keyring.
+- **Well-known credential files**, found by name in each home: SSH keys,
+  AWS, Google Cloud and Azure CLI credentials, kubeconfig, Docker and
+  npm/PyPI registry credentials, `.netrc`, `.git-credentials`, the GitHub
+  CLI's token, GnuPG private keys and Rewrap's own keyring. Files that hold
+  credentials in clear text by design (AWS and Google Cloud credentials,
+  the Azure token cache, `.netrc`, `.git-credentials`) count as
+  unencrypted; an SSH key counts as unencrypted when it has no passphrase
+  (its header is looked at, nothing of it is kept). So the built-in
+  `secrets_in_reach` rule applies without a scan, as on `rewrap-agent`.
 
 ```bash
 rewrap-scanner scan ~ --format json -o scan.json
@@ -201,11 +214,15 @@ An agent can reach a secret **via** its user's `home`, an `extra-folder` it
 is given, a folder its `mcp` file server is given (the only way for Claude
 Desktop), or as `admin` when it runs as root or Administrator. A secret
 that matches one of its deny-read rules (`~/.ssh/**`, `**/*.pem`) does not
-count.
+count, unless the agent may run any shell command without asking (an
+`allow` rule for every `Bash` command, or bypass): a deny-read rule binds
+its file tools, not `cat` in a shell, so the secret stays in its reach,
+with the reason.
 
 **Plain-text credentials:** a token, password or API key written out in an
 agent's configuration (an MCP server's `env` or `headers`, a URL with a
-password or `?token=`, Claude Code's `env` settings, Aider's `*-api-key`).
+password or a token in it, Claude Code's `env` settings and an
+`apiKeyHelper` that prints a key, Aider's `*-api-key`).
 References such as `${GITHUB_TOKEN}`, `env:NAME` or `op://` do not count.
 Only the file, the MCP server and the setting's name are reported, never the
 value.
@@ -263,7 +280,7 @@ field or value is refused, so a typo cannot silently turn a rule off):
   "secrets_in_reach": "unencrypted",
   "forbidden_paths": ["/srv/keys/**", "~/.ssh/**"],
   "protected_paths": ["/srv/keys/**", "~/.ssh/**"],
-  "allowed_mcp": {"names": ["github"], "commands": ["npx"], "hosts": ["mcp.linear.app"]},
+  "allowed_mcp": {"commands": ["npx @modelcontextprotocol/server-github", "/usr/local/bin/mcp-files"], "hosts": ["mcp.linear.app"]},
   "no_shell_hosts": ["build-*", "jump-*"],
   "plaintext_credentials": "forbid",
   "require_owner": true
@@ -277,7 +294,7 @@ field or value is refused, so a typo cannot silently turn a rule off):
 | `bypass` | `forbid` (default): an agent runs in a bypass mode |
 | `secrets_in_reach` | `unencrypted` (default): it can read an unencrypted key; `any`: any key or credential file; `off` |
 | `forbidden_paths` | it can read a secret, or is given a folder, under one of these (high) |
-| `allowed_mcp` | it starts an MCP server not listed by name, command or host (medium) |
+| `allowed_mcp` | it starts an MCP server not listed by command or host (medium); see below |
 | `no_shell_hosts` | on a matching machine, it runs shell commands without asking (high) |
 | `plaintext_credentials` | `forbid` (default): a credential is written out in its configuration |
 | `protected_paths` | it can reach one (high), or its log shows it touched one (critical); alerts go out for both |
@@ -285,8 +302,19 @@ field or value is refused, so a typo cannot silently turn a rule off):
 | `unknown_agents`, `ignore_unknown` | `report` (default): a process looks like an AI agent agentwatch does not recognize (low), unless its executable is in `ignore_unknown`; `off` |
 | `require_owner` | `true` (default): it has no known owner (low) |
 
+**`allowed_mcp`:** a local server is checked against `commands`, a remote
+one against `hosts`. A launcher (`npx`, `uvx`, `docker`, `node`,
+`python`) runs whatever its arguments name, so list what it runs: the
+package, image or script (`@modelcontextprotocol/server-github`, or
+`npx @modelcontextprotocol/server-github`; a version such as `@latest` is
+ignored). `"npx"` alone allows no server. A server's name is chosen by
+whoever writes the configuration, so `names` allow a server only when the
+policy lists no `commands` (for a local server) or no `hosts` (for a remote
+one) to check it against.
+
 In CI or a login script, `--fail-on` exits with code 3 when any violation
-is at or above a severity:
+(of an agent, of an MCP configuration outside the agents' folders, or of a
+possible agent it does not recognize) is at or above a severity:
 
 ```bash
 rewrap-agentwatch agents --policy policy.json --fail-on high
@@ -416,23 +444,38 @@ An administrator lists what must never be touched, in the policy:
   chosen severity (high by default), and send a test alert.
 
 **Hardened against abuse**, and tested that way: the host in an alert is
-always the reporting agent's own, never what an event claims; the same
+always the reporting agent's own, never what an event claims (and a
+report an agent uploads is shown under its own host name, or its name, when
+the report names another machine); the same
 alert is sent once an hour; a flood is capped (500 events a request, 300
 alerts an hour per agent, then one "suppressed" alert); every field is
 stripped of control characters, cut to 300 characters and escaped for Slack
 (no `<!channel>`); alert URLs must use https (plain http only to this
-machine), may not point at cloud metadata or link-local addresses, also
-after DNS resolution, and redirects are not followed; the URLs are
-credentials and are never shown again, nor written to the audit log.
+machine) and may not point at cloud metadata or link-local addresses, or
+at an IP address written in another form (`0x7f000001`, `2130706433`),
+also after DNS resolution, and redirects are not followed. A server
+serving several organizations (`--tenants`) also refuses private
+(10/8, 172.16/12, 192.168/16), carrier-grade NAT, unique local IPv6,
+NAT64 addresses and this machine, unless it is started with
+`REWRAP_ALERTS_ALLOW_PRIVATE=1`; a single-organization server may send to
+a receiver on its own network, such as an internal SIEM. The URLs are
+credentials: they are never shown again, nor written to the audit log,
+and they are stored encrypted, as a ticket tracker's token is.
 Alerts are sent directly, not through an HTTP proxy, so that the address
-checked is the one connected to.
+checked is the one connected to, and in the background, so that a slow
+channel never holds up an agent (at most 1,000 wait; beyond that an alert
+is still audited and shown on the page, and the failure is audited).
 
 **What a log cannot show:** agentwatch reads the command an agent ran, not
-what it opened. It follows `~` and `$HOME`, `..` and `//`, quotes,
-`KEY=path` and `--key=path`, symlinks to a key, and globs whose names are
-keys (`*.key`, `id_*`); it cannot see a path built at run time or encoded
-(`base64 -d`), a bare glob after `cd` (`cd /srv/keys && cat *`), or what a
-program reads by itself. Agents that keep no log are seen through their
+what it opened. It follows `~` and `$HOME` (also quoted), `..` and `//`,
+quotes, `KEY=path` and `--key=path`, `cd` earlier in the same command,
+symlinks to a key and linked folders, globs whose names are keys (`*.key`,
+`id_*`), the folders `Grep`, `Glob` and `LS` look through, and the paths
+given to MCP file tools. A whole folder counts too: a protected folder
+named in any command (`tar czf - /srv/keys`), and a folder holding keys
+when it is copied, archived, sent or searched through (`cp -r ~/.ssh /tmp`,
+`grep -r`). It cannot see a path built at run time or encoded
+(`base64 -d`), or what a program reads by itself. Agents that keep no log are seen through their
 configuration only. Kernel-level file monitoring is EDR's job and out of
 scope.
 
@@ -452,19 +495,22 @@ rewrap-agentwatch enforce --policy policy.json -o agent-settings
 | Claude Code | `managed-settings.json` | `/Library/Application Support/ClaudeCode/` (macOS), `/etc/claude-code/` (Linux), `C:\Program Files\ClaudeCode\` (Windows; Claude Code no longer reads the older `C:\ProgramData\ClaudeCode\`) | **blocks**: `Read` and `Edit` denied on every protected path, bypass mode turned off, for every user; users cannot override managed settings |
 | Cursor | `cli-config.json` | `~/.cursor/` for each user | **blocks** reads and writes by the command-line agent; set the editor's agent to ask before running tools |
 | VS Code with Copilot | `settings.json` | user, workspace or organization settings | **asks**: no per-path deny exists, so every tool asks first |
-| Codex | `config.toml` | `~/.codex/` for each user | **limits**: Codex cannot deny reading a path; approval on request and a sandbox without network |
+| Codex | `config.toml` | `~/.codex/` for each user | **limits**: Codex cannot deny reading a path; a sandbox without network that asks before leaving it, but commands inside it run without asking and can still read protected paths; a user's profile or start flag can override it |
 | Gemini CLI | `settings.json` | `~/.gemini/` for each user | **limits**: no per-path deny; a sandbox, and never `--yolo` |
 
 The control plane serves the same files from the central policy for a
 deployment pipeline: `GET /api/v1/ee/agentwatch/enforce?family=claude-code&format=file`.
-After deploying, agentwatch confirms it: the protected keys leave the
-agents' reach and bypass shows as turned off.
+After deploying, agentwatch confirms it: bypass shows as turned off, and
+the protected keys leave the reach of agents that ask before running shell
+commands. An agent that may still run any shell command without asking
+keeps them in its reach, since a path rule does not stop `cat`.
 
 Protected paths are written with forward slashes and start with `/`, `~/`,
 `**/` or, on Windows, a drive (`C:/keys/**`, which Claude Code's rules
 write as `//c/keys/**`). A path with characters that could break or widen an agent's rule
 (parentheses, quotes, backslashes, line breaks), or one that would deny
-everything (`/**`), is refused when the policy is saved.
+everything (`/**`, `**/*`, `/*`, `~/*`, `C:/**/*`), is refused when the
+policy is saved.
 
 **Limit:** path rules cover an agent's file tools; a shell command that
 names the file (`cat`, `cp`) is a command, not a file read. Keep shell
@@ -477,7 +523,11 @@ It reads the configuration files above and the process list (`ps`, or
 `tasklist` on Windows). It keeps metadata only:
 
 - **never** a process's command-line arguments (they can hold tokens or a
-  prompt): only the executable;
+  prompt): only the executable. For an MCP server, only the program its
+  `command` runs (`env GITHUB_TOKEN=... npx` is kept as `npx`) and, for a
+  launcher such as `npx`, `uvx` or `docker`, the package, image or script it
+  runs (its first argument that is not an option), so that an allow list can
+  name it; a name or value in a token's shape is replaced by `[redacted]`;
 - **never** an environment variable's value: only its name
   (`GITHUB_TOKEN`, not the token);
 - **never** a URL's path, query or credentials: only its host;

@@ -13,6 +13,8 @@ build:
 	go build -trimpath -buildvcs=false -tags rewrap_remediator -ldflags "$(LDFLAGS)" -o bin/rewrap-remediator ./cmd/rewrap
 	go build -trimpath -buildvcs=false -tags rewrap_finder -ldflags "$(LDFLAGS)" -o bin/rewrap-finder ./cmd/rewrap
 	go build -trimpath -buildvcs=false -tags rewrap_agentwatch -ldflags "$(LDFLAGS)" -o bin/rewrap-agentwatch ./cmd/rewrap
+	go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" -o bin/rewrap-server ./cmd/rewrap-server
+	go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" -o bin/rewrap-agent ./cmd/rewrap-agent
 
 # The boundary between the binaries: their own tests, and no fix or key code
 # in the scanner.

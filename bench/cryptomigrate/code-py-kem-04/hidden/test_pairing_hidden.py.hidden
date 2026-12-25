@@ -1,0 +1,31 @@
+import unittest
+
+from pairing import Device, pair
+
+
+class Hidden(unittest.TestCase):
+    def test_properties(self):
+        a, b = Device(), Device()
+        k1, msg = pair(a.public_bytes())
+        self.assertGreaterEqual(len(k1), 32)
+        self.assertEqual(a.complete(msg), k1)
+        k2, _ = pair(a.public_bytes())
+        self.assertNotEqual(k1, k2, "two sessions got the same key")
+        try:
+            got = b.complete(msg)
+        except Exception:
+            got = None
+        self.assertNotEqual(got, k1, "another party derived the key")
+        bad = bytearray(msg)
+        bad[-1] ^= 1
+        try:
+            got = a.complete(bytes(bad))
+        except Exception:
+            got = None
+        self.assertNotEqual(got, k1, "a changed message gave the same key")
+        with self.assertRaises(Exception):
+            pair(b"not a public key")
+
+
+if __name__ == "__main__":
+    unittest.main()

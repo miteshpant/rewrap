@@ -1,0 +1,32 @@
+{
+  "id": "lib-python-03",
+  "type": "library",
+  "platform": "python",
+  "title": "Python cryptography: extras and a marker",
+  "finding": {
+    "path": "requirements-prod.txt",
+    "line": 1,
+    "format": "Dependency manifest",
+    "detail": "line 1: cryptography ==44.0.2: no ML-KEM or ML-DSA before 47.0.0"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "requirements-prod.txt"
+    },
+    {
+      "kind": "keep",
+      "path": "requirements-prod.txt",
+      "text": [
+        "[ssh]"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

@@ -75,6 +75,12 @@ var (
 	retryMax      = 20 * time.Second
 )
 
+// httpClient never follows redirects: a redirect would resend the KMS
+// token (X-Vault-Token is not a header Go drops) and the data key in the
+// body to wherever it points (REM-10). A KMS API does not redirect, so a
+// 3xx is reported as an error.
+var httpClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
 func retryable(status int) bool { return status == http.StatusTooManyRequests || status >= 500 }
 
 func doJSON(ctx context.Context, method, url string, headers map[string]string, in, out any) error {
@@ -129,7 +135,7 @@ func doOnce(ctx context.Context, method, url string, headers map[string]string, 
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return err
 	}

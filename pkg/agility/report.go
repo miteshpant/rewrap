@@ -139,13 +139,22 @@ func (r *Report) WriteCSV(w io.Writer) error {
 		"effort_days_min", "effort_days_max", "end_days_min", "end_days_max", "unknown", "deadline", "vendor", "algorithms", "formats", "examples", "why"})
 	f := func(x float64) string { return strconv.FormatFloat(x, 'f', -1, 64) }
 	for _, it := range r.Items {
-		cw.Write([]string{it.System, it.SystemName, it.Owner, string(it.Path), strconv.FormatBool(it.CA), strconv.Itoa(it.Stage),
+		cw.Write([]string{csvCell(it.System), csvCell(it.SystemName), csvCell(it.Owner), csvCell(string(it.Path)), strconv.FormatBool(it.CA), strconv.Itoa(it.Stage),
 			strconv.Itoa(it.Findings), strconv.Itoa(it.Excepted), f(it.Weight), f(it.Effort[0]), f(it.Effort[1]), f(it.End[0]), f(it.End[1]),
-			strconv.FormatBool(it.Unknown), it.Deadline, it.Vendor, strings.Join(it.Algorithms, "; "), strings.Join(it.Formats, "; "),
-			strings.Join(it.Examples, "; "), it.Why})
+			strconv.FormatBool(it.Unknown), csvCell(it.Deadline), csvCell(it.Vendor), csvCell(strings.Join(it.Algorithms, "; ")), csvCell(strings.Join(it.Formats, "; ")),
+			csvCell(strings.Join(it.Examples, "; ")), csvCell(it.Why)})
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+// csvCell keeps a spreadsheet from reading a value as a formula: examples
+// and names come from scan uploads.
+func csvCell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }
 
 var htmlPage = template.Must(template.New("drill").Funcs(template.FuncMap{

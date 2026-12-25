@@ -28,6 +28,7 @@ func cmdDrill(e *env, args []string) error {
 	format := fs.String("format", "", "text, json, csv, html, or cyclonedx (a CBOM of the affected findings, each with its switch path) (default: from -o extension, else text)")
 	out := fs.String("o", "", "output file (default stdout)")
 	list := fs.Bool("list", false, "list the built-in scenarios and exit")
+	withFix := fs.Bool("with-fix", false, "estimate configuration and library work that rewrap fix rules cover as review, merge and deployment only")
 	minScore := fs.Int("min-score", -1, "exit with code 3 if the agility score is below this (for CI)")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -58,7 +59,7 @@ func cmdDrill(e *env, args []string) error {
 	}
 	sc := in.scenario
 	f := *format
-	rep, err := agility.Run(slices.Values(in.results), in.cfg, sc, agility.Options{Params: in.params, Settings: in.settings, Now: time.Now(), Annotate: f == "cyclonedx"})
+	rep, err := agility.Run(slices.Values(in.results), in.cfg, sc, agility.Options{Params: in.params, Settings: in.settings, Now: time.Now(), Annotate: f == "cyclonedx", WithFix: *withFix})
 	if err != nil {
 		return exitError{exitUsage, err.Error()}
 	}

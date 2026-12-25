@@ -267,8 +267,8 @@ func (x *Extension) drillTickets(w http.ResponseWriter, r *http.Request, p *api.
 		server.WriteError(w, code, err.Error())
 		return
 	}
-	syncMu.Lock()
-	defer syncMu.Unlock()
+	x.syncMu.Lock()
+	defer x.syncMu.Unlock()
 	unlock, ok := x.s.ClusterLock("tickets-sync", 2*time.Minute)
 	if !ok {
 		server.WriteError(w, 409, "another server is syncing tickets; try again in a few minutes")

@@ -1,0 +1,32 @@
+{
+  "id": "lib-gradle-02",
+  "type": "library",
+  "platform": "java",
+  "title": "Gradle, Bouncy Castle: Kotlin DSL",
+  "finding": {
+    "path": "build.gradle.kts",
+    "line": 4,
+    "format": "Dependency manifest",
+    "detail": "line 4: bcpkix-jdk18on 1.77: no ML-KEM or ML-DSA before 1.79"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "build.gradle.kts"
+    },
+    {
+      "kind": "keep",
+      "path": "build.gradle.kts",
+      "text": [
+        "dependencies"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 4
+    }
+  ]
+}

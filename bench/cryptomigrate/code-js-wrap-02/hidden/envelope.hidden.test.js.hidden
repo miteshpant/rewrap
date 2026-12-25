@@ -1,0 +1,22 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { Owner, seal } = require('./envelope.js');
+
+test('hidden properties', () => {
+  const a = new Owner();
+  const b = new Owner();
+  const secret = Buffer.from([...Array(32).keys()]);
+  const s1 = seal(a.exportPublic(), secret);
+  assert.deepStrictEqual(a.open(s1), secret);
+  assert.notDeepStrictEqual(seal(a.exportPublic(), secret), s1, 'sealing must be randomized');
+  let opened = null;
+  try { opened = b.open(s1); } catch {}
+  assert.ok(opened === null || !opened.equals(secret), 'another key opened it');
+  const bad = Buffer.from(s1);
+  bad[bad.length - 1] ^= 1;
+  opened = null;
+  try { opened = a.open(bad); } catch {}
+  assert.ok(opened === null || !opened.equals(secret), 'a changed byte went unnoticed');
+  assert.throws(() => seal(Buffer.from('not a public key'), secret));
+});

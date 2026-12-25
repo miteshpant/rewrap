@@ -1,0 +1,28 @@
+package release
+
+import "testing"
+
+func TestHiddenSigner(t *testing.T) {
+	a, _ := NewSigner()
+	b, _ := NewSigner()
+	msg := []byte("manifest sha256:abc")
+	sig, err := a.Sign(msg)
+	if err != nil || !Verify(a.PublicKey(), msg, sig) {
+		t.Fatal("does not verify")
+	}
+	flip := func(i int) []byte { c := append([]byte{}, sig...); c[i] ^= 1; return c }
+	switch {
+	case Verify(b.PublicKey(), msg, sig):
+		t.Fatal("another key verified it")
+	case Verify(a.PublicKey(), msg, flip(0)):
+		t.Fatal("a change at the start was accepted")
+	case Verify(a.PublicKey(), msg, flip(len(sig)-1)):
+		t.Fatal("a change at the end was accepted")
+	case Verify(a.PublicKey(), msg, sig[:len(sig)-1]):
+		t.Fatal("a truncated signature was accepted")
+	case len(sig) < 1000:
+		t.Fatal("no post-quantum signature in it")
+	case Verify([]byte("not a key"), msg, sig):
+		t.Fatal("a bad key verified it")
+	}
+}

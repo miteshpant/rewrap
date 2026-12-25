@@ -282,6 +282,7 @@ func TestAgentwatchCustomFamiliesPushed(t *testing.T) {
 // Adversarial: alerts from agents' log events, attacked from a compromised
 // agent token.
 func TestAgentwatchAlertsAdversarial(t *testing.T) {
+	t.Setenv("REWRAP_ALERTS_ALLOW_PRIVATE", "1") // the test receivers are on this machine
 	s, hs := setup(t, Config{})
 	var hooks, slacks []map[string]any
 	var mu sync.Mutex
@@ -335,6 +336,8 @@ func TestAgentwatchAlertsAdversarial(t *testing.T) {
 	if code != 200 || !strings.Contains(body, `"alerts":1`) {
 		t.Fatalf("event: %d %s", code, body)
 	}
+	// Alerts are delivered in the background.
+	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(hooks) >= 1 && len(slacks) >= 1 })
 	mu.Lock()
 	if len(hooks) != 1 || len(slacks) != 1 {
 		t.Fatalf("delivered: webhook %d, slack %d", len(hooks), len(slacks))
@@ -372,6 +375,11 @@ func TestAgentwatchAlertsAdversarial(t *testing.T) {
 	if res.Events != 500 || res.Alerts > 300 {
 		t.Errorf("flood: %+v", res)
 	}
+	waitFor(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(hooks) > 0 && hooks[len(hooks)-1]["alert"].(map[string]any)["rule"] == "alerts-suppressed"
+	})
 	mu.Lock()
 	last := hooks[len(hooks)-1]["alert"].(map[string]any)
 	mu.Unlock()
@@ -453,5 +461,39 @@ func TestAgentwatchProtectedAnyFile(t *testing.T) {
 	}
 	if body := post("/srv/other/customers.csv"); !strings.Contains(body, `"alerts":0`) {
 		t.Errorf("ordinary file outside protected paths alerted: %s", body)
+	}
+}
+
+// Review SRV-11: an agent's report is shown under the agent's own host. A
+// rogue agent naming another machine in its report cannot pass its report,
+// or the alerts that follow from it, off as that machine's.
+func TestAgentwatchAgentCannotClaimAnotherHost(t *testing.T) {
+	s, hs := setup(t, Config{})
+	var a api.AgentCreated
+	_, body := awCall(t, "POST", hs.URL+"/api/v1/agents", admin, `{"name":"build-07"}`)
+	json.Unmarshal([]byte(body), &a)
+	awCall(t, "POST", hs.URL+"/api/v1/agent/heartbeat", a.Token, `{"version":"t","hostname":"build-07.ci.example","sources":[]}`)
+	code, body := awCall(t, "POST", hs.URL+"/api/v1/agent/agentwatch", a.Token, string(awReport(t, "prod-db-01", "ana")))
+	if code != 200 || !strings.Contains(body, `"host":"build-07.ci.example"`) {
+		t.Fatalf("report naming another machine: %d %s", code, body)
+	}
+	var host string
+	s.DB().QueryRow(`SELECT host FROM ee_agentwatch_reports WHERE id = ?`, "agent:"+a.ID).Scan(&host)
+	if host != "build-07.ci.example" {
+		t.Fatalf("stored under host %q", host)
+	}
+	// Its own host, written short or in full, is kept as written.
+	if _, body := awCall(t, "POST", hs.URL+"/api/v1/agent/agentwatch", a.Token, string(awReport(t, "BUILD-07", "ana"))); !strings.Contains(body, `"host":"BUILD-07"`) {
+		t.Fatalf("own short host name: %s", body)
+	}
+}
+
+// waitFor waits up to 20 seconds for cond.
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if cond() {
+			return
+		}
 	}
 }

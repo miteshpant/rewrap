@@ -1,0 +1,30 @@
+{
+  "id": "code-js-wrap-02",
+  "type": "code",
+  "platform": "node",
+  "title": "Node.js: secrets sealed with RSA-3072 OAEP (module envelope)",
+  "finding": {
+    "path": "envelope.js",
+    "line": 7,
+    "format": "Source code",
+    "detail": "line 7: crypto.generateKeyPairSync(…) → RSA-3072; line 17: crypto.privateDecrypt(…) → RSA; line 23: crypto.publicEncrypt(…) → RSA"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "node_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

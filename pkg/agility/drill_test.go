@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -306,4 +307,84 @@ func TestReportWording(t *testing.T) {
 	if strings.Contains(h.String(), "(1 findings)") {
 		t.Error("HTML says \"1 findings\"")
 	}
+}
+
+// The drill says what rewrap fix takes on, and --with-fix shows the time
+// with its rules doing the configuration and dependency changes.
+func TestDrillWithFix(t *testing.T) {
+	results, cfg := sample()
+	extra := []scan.Finding{
+		at("/srv/edge/nginx.conf", finding(scan.FormatTLSConfig, "ECDH-P256")),
+		at("/srv/edge/haproxy.cfg", finding(scan.FormatTLSConfig, "X25519")),
+		at("/srv/finance/app/go.mod", finding(scan.FormatManifest, "X25519")),
+	}
+	code := at("/srv/finance/app/wrap.go", finding(scan.FormatCode, "RSA-2048"))
+	code.Labels = map[string]string{"language": "go"}
+	extra = append(extra, code)
+	for i := range extra {
+		extra[i].Finalize(scan.Options{SecrecyYears: 10})
+	}
+	results[0].Findings = append(results[0].Findings, extra...)
+	sc, _ := Builtin("quantum")
+	plain, err := Run(slices.Values(results), cfg, sc, Options{Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.Fix.Rules < 2 || plain.Fix.Model != 1 || plain.Fix.Runbook == 0 {
+		t.Fatalf("fix cover: %+v", plain.Fix)
+	}
+	if !strings.Contains(strings.Join(plain.Notes, " "), "--with-fix") {
+		t.Errorf("notes: %v", plain.Notes)
+	}
+	with, _ := Run(slices.Values(results), cfg, sc, Options{Now: now, WithFix: true})
+	edge := func(r *Report) *Item { return item(r, "edge", Config, false) }
+	if p, w := edge(plain), edge(with); p == nil || w == nil || w.Effort != fixEffort || p.Effort == fixEffort || !strings.Contains(w.Why, "rewrap fix") {
+		t.Fatalf("edge config: plain %+v with %+v", p, w)
+	}
+	if with.Slowest > plain.Slowest || !with.WithFix {
+		t.Errorf("with fix the slowest path got longer: %v > %v", with.Slowest, plain.Slowest)
+	}
+	// Code is never assumed done: a model's change is reviewed like any other.
+	for _, r := range []*Report{plain, with} {
+		if c := item(r, "finance", Code, false); c != nil && c.Effort == fixEffort {
+			t.Error("code work was assumed done by rewrap fix")
+		}
+	}
+}
+
+// The score cannot be raised by splitting the same findings into more
+// systems held by the same owner or team: one team does them in turn.
+func TestScoreNotGamedBySplitting(t *testing.T) {
+	var fs []scan.Finding
+	for i := 0; i < 64; i++ {
+		fs = append(fs, at(fmt.Sprintf("/srv/app/part%02d/nginx.conf", i), finding(scan.FormatTLSConfig, "X25519", "ECDH-P256")))
+	}
+	res := &scan.Result{Findings: fs}
+	for i := range res.Findings {
+		res.Findings[i].Finalize(scan.Options{SecrecyYears: 10})
+	}
+	sc, _ := Builtin("quantum")
+	one := &plan.Config{Systems: []plan.System{{ID: "app", Owner: "web@example.com", Patterns: []string{"/srv/app/"}}}}
+	split := &plan.Config{}
+	for i := 0; i < 64; i++ {
+		split.Systems = append(split.Systems, plan.System{ID: fmt.Sprintf("app%02d", i), Owner: "web@example.com", Patterns: []string{fmt.Sprintf("/srv/app/part%02d/", i)}})
+	}
+	a, err := Run(slices.Values([]*scan.Result{res}), one, sc, Options{Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := Run(slices.Values([]*scan.Result{res}), split, sc, Options{Now: now})
+	if b.Score > a.Score {
+		t.Fatalf("splitting one owner's system into 64 raised the score from %d to %d", a.Score, b.Score)
+	}
+	// One team field shared by different owners is one team too.
+	for i := range split.Systems {
+		split.Systems[i].Owner = fmt.Sprintf("dev%d@example.com", i)
+		split.Systems[i].Team = "web"
+	}
+	c, _ := Run(slices.Values([]*scan.Result{res}), split, sc, Options{Now: now})
+	if c.Score > a.Score {
+		t.Fatalf("64 owners in one team raised the score from %d to %d", a.Score, c.Score)
+	}
+	t.Logf("one system %d, split %d, split by owners in one team %d", a.Score, b.Score, c.Score)
 }

@@ -1,0 +1,32 @@
+{
+  "id": "cfg-nginx-03",
+  "type": "config",
+  "platform": "nginx",
+  "title": "nginx: P-384 first, for a compliance profile",
+  "finding": {
+    "path": "nginx.conf",
+    "line": 4,
+    "format": "TLS server configuration",
+    "detail": "line 4: ssl_ecdh_curve secp384r1:prime256v1; (no post-quantum group)"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "pq_first",
+      "path": "nginx.conf"
+    },
+    {
+      "kind": "keep",
+      "path": "nginx.conf",
+      "text": [
+        "ssl_"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

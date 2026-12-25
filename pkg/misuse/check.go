@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/miteshpant/rewrap/pkg/algo"
 )
 
 // Finding is one misuse in a source file.
@@ -19,6 +21,9 @@ type Finding struct {
 	Line    int    `json:"line"`
 	Column  int    `json:"column"`
 	Message string `json:"message"`
+	// Risk, when set, overrides the rule's: a fixed nonce for an AEAD
+	// (GCM) is critical in every language, a fixed CBC IV high.
+	Risk algo.Risk `json:"risk,omitempty"`
 }
 
 type file struct {
@@ -257,8 +262,14 @@ func (f *file) function(body *ast.BlockStmt) {
 				}
 			}
 		case *ast.CallExpr:
+			args := x.Args
+			if callName(x) == "append" && len(args) > 0 {
+				// append writes only into its first argument's array:
+				// append(header, nonce...) reads the nonce.
+				args = args[:1]
+			}
 			if !readers[callName(x)] {
-				for _, a := range x.Args {
+				for _, a := range args {
 					if r := root(a); r != nil {
 						s.written[r.Name] = true
 					}

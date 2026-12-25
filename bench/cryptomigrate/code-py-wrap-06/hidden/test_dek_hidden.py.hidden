@@ -1,0 +1,30 @@
+import unittest
+
+from dek import Custodian, wrap_dek
+
+
+class Hidden(unittest.TestCase):
+    def test_properties(self):
+        a, b = Custodian(), Custodian()
+        secret = bytes(range(32))
+        s1 = wrap_dek(a.public_bytes(), secret)
+        self.assertEqual(a.unwrap_dek(s1), secret)
+        self.assertNotEqual(s1, wrap_dek(a.public_bytes(), secret), "sealing must be randomized")
+        try:
+            got = b.unwrap_dek(s1)
+        except Exception:
+            got = None
+        self.assertNotEqual(got, secret, "another key opened it")
+        bad = bytearray(s1)
+        bad[-1] ^= 1
+        try:
+            got = a.unwrap_dek(bytes(bad))
+        except Exception:
+            got = None
+        self.assertNotEqual(got, secret, "a changed byte went unnoticed")
+        with self.assertRaises(Exception):
+            wrap_dek(b"not a public key", secret)
+
+
+if __name__ == "__main__":
+    unittest.main()

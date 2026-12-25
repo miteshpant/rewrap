@@ -175,6 +175,8 @@ func TestLogEvasion(t *testing.T) {
 		"scp ~/.ssh/id_* backup:":             filepath.Join(h, ".ssh", "id_*"),
 		"KEY=" + keys + "/ca.key ./deploy":    filepath.Join(keys, "ca.key"),
 		"openssl rsa -in=" + keys + "/ca.key": filepath.Join(keys, "ca.key"),
+		"cd " + keys + " && cat *":            filepath.Join(keys, "*"), // the cd is followed
+		`cat "$HOME"/.ssh/id_rsa`:             filepath.Join(h, ".ssh", "id_rsa"),
 	}
 	for cmd, want := range caught {
 		ps := m.commandPaths(cmd, h)
@@ -186,8 +188,7 @@ func TestLogEvasion(t *testing.T) {
 	missed := []string{
 		"echo " + "L3Nydi9rZXlzL2NhLmtleQ==" + " | base64 -d | xargs cat", // the path is encoded
 		"python3 -c 'open(\"/srv/k\" + \"eys/ca.key\")'",                  // built at run time
-		"cd " + keys + " && cat *",                                        // a folder, then a bare glob
-		"cat /tmp/*",                                                      // too broad to tell
+		"cat /tmp/*", // too broad to tell
 	}
 	for _, cmd := range missed {
 		if ps := m.commandPaths(cmd, h); len(ps) != 0 {

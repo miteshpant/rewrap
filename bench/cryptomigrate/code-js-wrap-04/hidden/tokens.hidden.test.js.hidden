@@ -1,0 +1,22 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { Issuer, encryptToken } = require('./tokens.js');
+
+test('hidden properties', () => {
+  const a = new Issuer();
+  const b = new Issuer();
+  const secret = Buffer.from([...Array(32).keys()]);
+  const s1 = encryptToken(a.publicKey(), secret);
+  assert.deepStrictEqual(a.decryptToken(s1), secret);
+  assert.notDeepStrictEqual(encryptToken(a.publicKey(), secret), s1, 'sealing must be randomized');
+  let opened = null;
+  try { opened = b.decryptToken(s1); } catch {}
+  assert.ok(opened === null || !opened.equals(secret), 'another key opened it');
+  const bad = Buffer.from(s1);
+  bad[bad.length - 1] ^= 1;
+  opened = null;
+  try { opened = a.decryptToken(bad); } catch {}
+  assert.ok(opened === null || !opened.equals(secret), 'a changed byte went unnoticed');
+  assert.throws(() => encryptToken(Buffer.from('not a public key'), secret));
+});

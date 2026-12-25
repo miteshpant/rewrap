@@ -21,8 +21,10 @@ Data
   rehearsal --staging PATH <scan.json>...   Crypto-agility drill for real, in staging: post-quantum-only
                                    handshakes, stored data migrated in a sandbox; nothing in use changes
   pgp keygen | age keygen | cms keygen   Create post-quantum keys for those formats
-  keygen [--scheme S] [--label L] [--rotate]   Create a Rewrap key (X25519MLKEM768, Ed25519MLDSA65)
-  keys | policies                  List keys and policies
+  keygen [--scheme S] [--label L] [--rotate]   Create a Rewrap key (X25519MLKEM768, P256MLKEM768, MLKEM1024,
+                                   Ed25519MLDSA65; X25519, Ed25519 legacy)
+  keys | policies                  List keys and policies; keys export <key ID> / keys import
+                                   <file> share public keys
   encrypt [-p policy] [-o out] [file]   Encrypt a file or stdin by policy
   decrypt [-o out] [file]               Decrypt a file or stdin
   demo [dir]                       Make sample data to scan and fix, with its keys
@@ -32,6 +34,8 @@ Certificates
 
 Servers
   remediate [platform]             Configuration to enable X25519MLKEM768 (nginx, apache, haproxy, …)
+  fix <folder> [--write]           Fix server configs, dependency files and code: rules first, a model if you
+                                   set one (--model, --model-url); every change re-scanned, built and tested
   pqcheck tls://host[:port]...     Test that the network path tolerates a post-quantum handshake
 
 Signatures

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
 
 	"github.com/miteshpant/rewrap/pkg/sources"
 )
@@ -21,6 +22,10 @@ type AgentSpec struct {
 	Labels map[string]string `json:"labels,omitempty"`
 	Types  []string          `json:"types,omitempty"`
 }
+
+// Unassigned names the list of sources no agent reaches; no agent can
+// have that name.
+const Unassigned = "unassigned"
 
 var agentNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
@@ -45,12 +50,17 @@ func ReadAgents(path string) ([]AgentSpec, error) {
 		switch {
 		case !agentNameRe.MatchString(a.Name):
 			errs = append(errs, fmt.Errorf("agents[%d]: name %q: letters, digits and ._- only, at most 64", i, a.Name))
-		case seen[a.Name]:
-			errs = append(errs, fmt.Errorf("agents[%d]: name %q used twice", i, a.Name))
+		case strings.EqualFold(a.Name, Unassigned):
+			// Its list would be overwritten by the list of sources no
+			// agent reaches.
+			errs = append(errs, fmt.Errorf("agents[%d]: name %q is kept for the sources no agent reaches; choose another", i, a.Name))
+		case seen[strings.ToLower(a.Name)]:
+			// Names differing only in case are one file on macOS and Windows.
+			errs = append(errs, fmt.Errorf("agents[%d]: name %q used twice (names are compared without case)", i, a.Name))
 		case len(a.Labels) == 0 && len(a.Types) == 0:
 			errs = append(errs, fmt.Errorf("agents[%d] (%s): say what it reaches with labels or types", i, a.Name))
 		}
-		seen[a.Name] = true
+		seen[strings.ToLower(a.Name)] = true
 	}
 	if len(f.Agents) == 0 {
 		errs = append(errs, errors.New("agents: none listed"))

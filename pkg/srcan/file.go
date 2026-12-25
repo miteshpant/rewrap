@@ -12,11 +12,14 @@ type Arg struct {
 
 // Call is a function, method or constructor call.
 type Call struct {
-	Name  string // dotted name as written: rsa.GenerateKey, new SecretKeySpec
-	Full  string // with the first part resolved through imports
-	Recv  string // for x.y(...): x, the receiver variable or module
-	Line  int
-	Args  []Arg
+	Name string // dotted name as written: rsa.GenerateKey, new SecretKeySpec
+	Full string // with the first part resolved through imports
+	Recv string // for x.y(...): x, the receiver variable or module
+	Line int
+	Args []Arg
+	// Ref: the function is named, not called (Go: e := rsa.EncryptOAEP,
+	// or passed as an argument); it runs wherever the value is called.
+	Ref   bool
 	start int // token index of the name
 	end   int // token index after the closing parenthesis
 }
@@ -30,6 +33,7 @@ type File struct {
 	Ints    map[string]int64  // simple integer constants
 	Strs    map[string]string // simple string constants
 	Vars    map[string]*Call  // variable -> the call that created it (x = Foo(...))
+	dots    []string          // Go packages imported with ".": GenerateKey is rsa.GenerateKey
 }
 
 // Parse analyzes src.
@@ -57,6 +61,15 @@ func (f *File) Resolve(name string) string {
 		prefix, name = "new ", name[4:]
 	}
 	head, rest, _ := strings.Cut(name, ".")
+	if rest == "" && f.Lang == "go" && len(f.dots) > 0 && prefix == "" {
+		// import . "crypto/rsa": an unqualified name may be the
+		// package's (the first standard crypto package imported so).
+		for _, d := range f.dots {
+			if strings.HasPrefix(d, "crypto/") || strings.HasPrefix(d, "golang.org/x/crypto/") {
+				return d + "." + name
+			}
+		}
+	}
 	q, ok := f.Imports[head]
 	if !ok && f.Lang == "go" && rest != "" && goStd[head] {
 		// A fragment without its imports: the standard package of that name.
@@ -74,7 +87,7 @@ func (f *File) Resolve(name string) string {
 // goStd are the standard crypto packages, assumed when a Go fragment uses
 // one without importing anything of that name.
 var goStd = map[string]bool{"rsa": true, "ecdsa": true, "ecdh": true, "ed25519": true, "elliptic": true, "dsa": true, "des": true, "rc4": true,
-	"md5": true, "sha1": true, "cipher": true, "x509": true, "tls": true, "mlkem": true}
+	"md5": true, "sha1": true, "cipher": true, "x509": true, "tls": true, "mlkem": true, "mldsa": true}
 
 func (f *File) tok(i int) Tok {
 	if i < 0 || i >= len(f.Toks) {
@@ -166,6 +179,11 @@ func (f *File) calls() {
 			}
 		}
 		if !f.is(j, "(") {
+			// A Go package function taken as a value: the call happens
+			// through the variable, so the use is reported here.
+			if f.Lang == "go" && !chained && strings.Contains(name, ".") && !f.is(j, "{") && !f.is(j, ".") && !(i > 0 && (f.is(i-1, "*") || f.is(i-1, "]") || f.is(i-1, "&"))) {
+				f.Calls = append(f.Calls, Call{Name: name, Line: f.Toks[i].Line, start: i, end: j, Ref: true})
+			}
 			continue
 		}
 		if f.Lang == "java" && i > 0 && f.Toks[i-1].Kind == Ident && !callAfter[f.Toks[i-1].Text] {
@@ -348,6 +366,9 @@ func (f *File) imports() {
 				path := f.tok(j).Text
 				if alias == "" {
 					alias = path[strings.LastIndex(path, "/")+1:]
+				}
+				if alias == "." {
+					f.dots = append(f.dots, path) // its names are used unqualified
 				}
 				if alias != "_" && alias != "." {
 					f.Imports[alias] = path

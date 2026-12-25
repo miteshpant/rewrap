@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/user"
@@ -52,6 +53,10 @@ type MCPServer struct {
 	Host      string   `json:"host,omitempty"`       // the host it connects to (http, sse), without path or query
 	EnvKeys   []string `json:"env_keys,omitempty"`   // names of the environment variables it is given; never values
 	ArgsCount int      `json:"args_count,omitempty"` // how many arguments, not what they are
+	// Package is what a launcher (npx, uvx, docker run, node, python) is
+	// told to run: its first argument that is not an option, the package,
+	// image or script that is the server. Other arguments are not kept.
+	Package string `json:"package,omitempty"`
 	// Dirs are arguments that name existing folders: the folders a file
 	// server is given. Other arguments are not kept.
 	Dirs []string `json:"dirs,omitempty"`
@@ -88,6 +93,29 @@ type Agent struct {
 	// Violations are the ways it breaks the policy.
 	Violations []Violation `json:"violations,omitempty"`
 	Notes      []string    `json:"notes,omitempty"`
+
+	// claudeDir and codexHome are where a running agent was told to keep
+	// its settings (CLAUDE_CONFIG_DIR, CODEX_HOME), when not in the home.
+	claudeDir, codexHome string
+	// projectSettings are projects' own .claude/settings*.json files the
+	// sweep found.
+	projectSettings []string
+}
+
+// claudeDir is the folder Claude Code keeps its settings in.
+func claudeDir(a *Agent) string {
+	if a.claudeDir != "" {
+		return a.claudeDir
+	}
+	return filepath.Join(a.Home, ".claude")
+}
+
+// codexHome is the folder Codex keeps its settings in.
+func codexHome(a *Agent) string {
+	if a.codexHome != "" {
+		return a.codexHome
+	}
+	return filepath.Join(a.Home, ".codex")
 }
 
 // Report is what one scan found on one machine.
@@ -178,6 +206,9 @@ type RawProcess struct {
 	// EnvNames are the names of AI provider keys in its environment
 	// (Linux), never their values.
 	EnvNames []string
+	// ConfigDirs are where it was told to keep its settings
+	// (CLAUDE_CONFIG_DIR, CODEX_HOME), from its environment (Linux).
+	ConfigDirs map[string]string
 }
 
 // Scan finds the agents.
@@ -258,6 +289,7 @@ func Scan(o Options) (*Report, error) {
 				continue
 			}
 			a := get(f, p.User, home)
+			movedConfig(a, p.ConfigDirs)
 			a.Running = true
 			a.Processes = append(a.Processes, Process{PID: p.PID, User: p.User, Exe: p.Exe, Modes: processModes(f.ID, p.Cmdline)})
 		}
@@ -332,6 +364,35 @@ func Scan(o Options) (*Report, error) {
 		return rep.Agents[i].Family < rep.Agents[j].Family
 	})
 	return rep, nil
+}
+
+// movedConfig reads the settings of an agent started with its settings
+// folder moved out of the home (CLAUDE_CONFIG_DIR, CODEX_HOME): otherwise
+// what it may do would be read from files it does not use.
+func movedConfig(a *Agent, dirs map[string]string) {
+	var specs []configSpec
+	switch d := ""; a.Family {
+	case "claude-code":
+		if d = filepath.Clean(dirs["CLAUDE_CONFIG_DIR"]); a.claudeDir != "" || !filepath.IsAbs(d) || d == filepath.Join(a.Home, ".claude") {
+			return
+		}
+		a.claudeDir = d
+		a.Notes = append(a.Notes, "runs with CLAUDE_CONFIG_DIR="+d+": its settings there are read")
+		specs = []configSpec{{path: filepath.Join(d, "settings.json"), kind: kindPresence}, {path: filepath.Join(d, "settings.local.json"), kind: kindPresence},
+			{path: filepath.Join(d, ".claude.json"), kind: kindClaudeJSON}}
+	case "codex":
+		if d = filepath.Clean(dirs["CODEX_HOME"]); a.codexHome != "" || !filepath.IsAbs(d) || d == filepath.Join(a.Home, ".codex") {
+			return
+		}
+		a.codexHome = d
+		a.Notes = append(a.Notes, "runs with CODEX_HOME="+d+": its settings there are read")
+		specs = []configSpec{{path: filepath.Join(d, "config.toml"), kind: kindCodexTOML}}
+	}
+	for _, c := range specs {
+		if readConfig(a, c) {
+			a.Installed = true
+		}
+	}
 }
 
 // DefaultHomes returns the current user's home; for an administrator, the
@@ -422,6 +483,17 @@ func readConfig(a *Agent, c configSpec) bool {
 	if fi.IsDir() || c.kind == kindPresence {
 		return true
 	}
+	if c.kind == kindClaudeJSON {
+		// ~/.claude.json keeps the history of every project and often
+		// grows past what other configs may be: it is read as a stream,
+		// keeping only the MCP servers.
+		servers, err := claudeJSONFile(c.path)
+		if err != nil {
+			a.Notes = append(a.Notes, fmt.Sprintf("%s: %v (MCP servers in it may not all be listed)", c.path, err))
+		}
+		a.MCPServers = append(a.MCPServers, servers...)
+		return true
+	}
 	b, err := readRegular(c.path, maxConfig)
 	if err != nil {
 		a.Notes = append(a.Notes, fmt.Sprintf("%s: cannot be read: %v", c.path, err))
@@ -484,23 +556,45 @@ func server(name, source, scope string, r rawServer) MCPServer {
 		s.Host = urlHost(u)
 	default:
 		s.Transport = "stdio"
-		s.Command = r.Command
+		exe, extra := commandExe(r.Command, true)
+		s.Command = exe
+		// Words written into the command besides the program ("env
+		// GITHUB_TOKEN=ghp_... npx") are not kept; a credential among them
+		// is reported by name.
+		if len(plaintextArgs(rawArgs(extra))) > 0 || plaintextAssign(extra) {
+			s.plaintext = append(s.plaintext, "command")
+		}
+	}
+	if looksSecret(name) {
+		// A server named with a token ("sk-ant-..."): the name is not kept.
+		s.Name = redacted
+		s.plaintext = append(s.plaintext, "name")
 	}
 	for k := range r.Env {
+		if looksSecret(k) {
+			k = redacted
+		}
 		s.EnvKeys = append(s.EnvKeys, k)
 	}
-	s.plaintext = append(plaintextIn(r.Env), plaintextIn(r.Headers)...)
+	s.plaintext = append(append(s.plaintext, plaintextIn(r.Env)...), plaintextIn(r.Headers)...)
 	for k, raw := range r.Headers {
 		var v string
-		if json.Unmarshal(raw, &v) == nil && strings.EqualFold(k, "Authorization") && !contains(s.plaintext, k) &&
-			isPlaintext("auth", strings.TrimPrefix(strings.TrimPrefix(v, "Bearer "), "Basic ")) {
+		if json.Unmarshal(raw, &v) == nil && strings.EqualFold(k, "Authorization") && !contains(s.plaintext, k) && isPlaintext("auth", v) {
 			s.plaintext = append(s.plaintext, k)
 		}
 	}
-	if u != "" && urlSecret.MatchString(u) {
+	if u != "" && (urlSecret.MatchString(u) || urlPathSecret(u)) {
 		s.plaintext = append(s.plaintext, "url")
 	}
 	s.plaintext = append(s.plaintext, plaintextArgs(r.Args)...)
+	if s.Transport == "stdio" {
+		s.Package = launched(s.Command, r.Args)
+	}
+	for i, k := range s.plaintext {
+		if looksSecret(k) {
+			s.plaintext[i] = redacted
+		}
+	}
 	sort.Strings(s.EnvKeys)
 	return s
 }
@@ -587,25 +681,137 @@ func vscodeSettings(b []byte, source string) ([]MCPServer, error) {
 	return serversIn(mcp["servers"], source, "")
 }
 
+// maxClaudeJSON caps what is read of ~/.claude.json, as a stream.
+const maxClaudeJSON = 1 << 30
+
+// claudeJSONFile reads ~/.claude.json as a stream.
+func claudeJSONFile(path string) ([]MCPServer, error) {
+	f, err := openRegular(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot be read: %v", err)
+	}
+	defer f.Close()
+	return claudeJSONFrom(io.LimitReader(f, maxClaudeJSON), path)
+}
+
 // claudeJSON reads ~/.claude.json: user-wide servers at the top, and each
 // project's under "projects".
 func claudeJSON(b []byte, source string) ([]MCPServer, error) {
-	var doc struct {
-		MCPServers json.RawMessage `json:"mcpServers"`
-		Projects   map[string]struct {
-			MCPServers json.RawMessage `json:"mcpServers"`
-		} `json:"projects"`
+	return claudeJSONFrom(bytes.NewReader(b), source)
+}
+
+// claudeJSONFrom reads the MCP servers of ~/.claude.json token by token,
+// skipping everything else (the history), so that its size does not
+// matter.
+func claudeJSONFrom(r io.Reader, source string) ([]MCPServer, error) {
+	br := bufio.NewReaderSize(r, 64<<10)
+	if b, _ := br.Peek(3); bytes.Equal(b, utf8BOM) {
+		br.Discard(3)
 	}
-	if err := json.Unmarshal(b, &doc); err != nil {
-		return nil, errors.New("not valid JSON")
+	dec := json.NewDecoder(br)
+	bad := errors.New("not valid JSON")
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, bad
 	}
-	out, err := serversIn(doc.MCPServers, source, "")
-	for dir, p := range doc.Projects {
-		s, e := serversIn(p.MCPServers, source, dir)
-		out = append(out, s...)
-		err = errors.Join(err, e)
+	var out []MCPServer
+	var errs error
+	for dec.More() {
+		k, err := dec.Token()
+		if err != nil {
+			return out, bad
+		}
+		switch k {
+		case "mcpServers":
+			var raw json.RawMessage
+			if dec.Decode(&raw) != nil {
+				return out, bad
+			}
+			s, e := serversIn(raw, source, "")
+			out, errs = append(out, s...), errors.Join(errs, e)
+		case "projects":
+			t, err := dec.Token()
+			if err != nil {
+				return out, bad
+			}
+			if t != json.Delim('{') {
+				if skipJSON(dec, t) != nil {
+					return out, bad
+				}
+				continue
+			}
+			for dec.More() {
+				dt, err := dec.Token()
+				dir, _ := dt.(string)
+				if err != nil {
+					return out, bad
+				}
+				pt, err := dec.Token()
+				if err != nil {
+					return out, bad
+				}
+				if pt != json.Delim('{') {
+					if skipJSON(dec, pt) != nil {
+						return out, bad
+					}
+					continue
+				}
+				for dec.More() {
+					pk, err := dec.Token()
+					if err != nil {
+						return out, bad
+					}
+					if pk == "mcpServers" {
+						var raw json.RawMessage
+						if dec.Decode(&raw) != nil {
+							return out, bad
+						}
+						s, e := serversIn(raw, source, dir)
+						out, errs = append(out, s...), errors.Join(errs, e)
+						continue
+					}
+					vt, err := dec.Token()
+					if err != nil || skipJSON(dec, vt) != nil {
+						return out, bad
+					}
+				}
+				if _, err := dec.Token(); err != nil { // }
+					return out, bad
+				}
+			}
+			if _, err := dec.Token(); err != nil { // }
+				return out, bad
+			}
+		default:
+			vt, err := dec.Token()
+			if err != nil || skipJSON(dec, vt) != nil {
+				return out, bad
+			}
+		}
 	}
-	return out, err
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') {
+		return out, bad
+	}
+	return out, errs
+}
+
+// skipJSON skips the rest of a value whose first token was t.
+func skipJSON(dec *json.Decoder, t json.Token) error {
+	if t != json.Delim('{') && t != json.Delim('[') {
+		return nil
+	}
+	for depth := 1; depth > 0; {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		switch t {
+		case json.Delim('{'), json.Delim('['):
+			depth++
+		case json.Delim('}'), json.Delim(']'):
+			depth--
+		}
+	}
+	return nil
 }
 
 var (
@@ -613,11 +819,67 @@ var (
 	tomlKey   = regexp.MustCompile(`^([A-Za-z0-9_-]+)\s*=\s*(.*)$`)
 )
 
-// codexTOML reads [mcp_servers.NAME] tables from Codex's config.toml: the
-// command, the url and the names in env (inline, or an [mcp_servers.NAME.env]
-// table). It reads only these keys, as plain strings, not the whole
-// language.
+// codexTOML reads the MCP servers of Codex's config.toml, in every form
+// TOML allows: [mcp_servers.NAME] tables (bare, "quoted" or 'literal'
+// names), an [mcp_servers] table of inline tables, and dotted keys
+// (mcp_servers.NAME.command = ...). For each it reads the command, its
+// arguments, the url, the headers and the env. When the file is not valid
+// TOML, the servers a line-by-line reading finds are listed too.
 func codexTOML(b []byte, source string) ([]MCPServer, error) {
+	doc, err := parseTOML(b)
+	var out []MCPServer
+	seen := map[string]bool{}
+	servers, _ := doc["mcp_servers"].(map[string]any)
+	names := make([]string, 0, len(servers))
+	for name := range servers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		t, ok := servers[name].(map[string]any)
+		if !ok {
+			continue
+		}
+		r := rawServer{Command: tomlStr(t, "command"), URL: tomlStr(t, "url"), Type: tomlStr(t, "type"),
+			Env: tomlStrings(t["env"]), Headers: tomlStrings(t["http_headers"])}
+		for k, v := range tomlStrings(t["headers"]) {
+			r.Headers[k] = v
+		}
+		if list, ok := t["args"].([]any); ok {
+			for _, a := range list {
+				s, _ := a.(string)
+				r.Args = append(r.Args, jsonString(s))
+			}
+		}
+		seen[name] = true
+		out = append(out, server(name, source, "", r))
+	}
+	if err != nil {
+		old, _ := codexTOMLLines(b, source)
+		for _, s := range old {
+			if !seen[s.Name] {
+				out = append(out, s)
+			}
+		}
+	}
+	return out, err
+}
+
+// tomlStrings returns a table's string values as JSON strings.
+func tomlStrings(v any) map[string]json.RawMessage {
+	out := map[string]json.RawMessage{}
+	t, _ := v.(map[string]any)
+	for k, x := range t {
+		if s, ok := x.(string); ok {
+			out[k] = jsonString(s)
+		}
+	}
+	return out
+}
+
+// codexTOMLLines is the line-by-line reading of [mcp_servers.NAME] tables,
+// for a file that is not valid TOML.
+func codexTOMLLines(b []byte, source string) ([]MCPServer, error) {
 	servers := map[string]*rawServer{}
 	var order []string
 	var cur *rawServer
@@ -776,13 +1038,22 @@ func listProcesses(goos string) ([]RawProcess, error) {
 		}
 		return parseTasklist(out), nil
 	}
-	out, err := exec.Command("ps", "-axww", "-o", "pid=,ppid=,user=,args=").Output()
+	// The user id, not the name: ps cuts names longer than 8 characters
+	// ("averylon+"), which then match no home and hide the agent.
+	out, err := exec.Command("ps", "-axww", "-o", "pid=,ppid=,uid=,args=").Output()
 	if err != nil {
 		return nil, err
 	}
 	ps := parsePS(out)
+	resolveUsers(ps, func(uid string) (string, error) {
+		u, err := user.LookupId(uid)
+		if err != nil {
+			return "", err
+		}
+		return u.Username, nil
+	})
 	for i := range ps {
-		ps[i].EnvNames = envNames(ps[i].PID)
+		ps[i].EnvNames, ps[i].ConfigDirs = envNames(ps[i].PID)
 	}
 	return ps, nil
 }
@@ -806,6 +1077,28 @@ func parsePS(out []byte) []RawProcess {
 		ps = append(ps, RawProcess{PID: pid, PPID: ppid, User: f[2], Exe: exeOf(cmdline), Cmdline: cmdline})
 	}
 	return ps
+}
+
+// resolveUsers turns the numeric user ids ps listed into account names.
+// An id with no name stays a number.
+func resolveUsers(ps []RawProcess, lookup func(uid string) (string, error)) {
+	names := map[string]string{}
+	for i := range ps {
+		uid := ps[i].User
+		if _, err := strconv.Atoi(uid); err != nil {
+			continue // already a name
+		}
+		name, ok := names[uid]
+		if !ok {
+			if n, err := lookup(uid); err == nil && n != "" {
+				name = n
+			} else {
+				name = uid
+			}
+			names[uid] = name
+		}
+		ps[i].User = name
+	}
 }
 
 // exeOf returns the executable of a command line: the first word, or a

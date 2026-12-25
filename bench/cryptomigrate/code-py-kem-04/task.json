@@ -1,0 +1,30 @@
+{
+  "id": "code-py-kem-04",
+  "type": "code",
+  "platform": "python",
+  "title": "Python: session keys from ephemeral x25519 ECDH (module pairing)",
+  "finding": {
+    "path": "pairing.py",
+    "line": 10,
+    "format": "Source code",
+    "detail": "line 10: x25519.X25519PrivateKey.generate(…) → X25519; line 25: x25519.X25519PrivateKey.generate(…) → X25519"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "py_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

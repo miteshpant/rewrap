@@ -1,0 +1,30 @@
+{
+  "id": "sig-go-01",
+  "type": "signature",
+  "platform": "go-mldsa",
+  "title": "Go: ed25519 signatures (package release)",
+  "finding": {
+    "path": "release.go",
+    "line": 13,
+    "format": "Source code",
+    "detail": "line 13: ed25519.GenerateKey(…) → Ed25519; line 21: ed25519.Sign(…) → Ed25519; line 25: ed25519.Verify(…) → Ed25519"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "go_test"
+    },
+    {
+      "kind": "stdlib_crypto"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

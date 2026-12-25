@@ -184,13 +184,28 @@ func (f *Forwarder) FlushOnce(ctx context.Context) (int, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
-	// Azure accepts at most 1 MB a call: send in batches.
+	// Collectors limit request sizes (Azure takes at most 1 MB a call):
+	// send in batches of bounded size, and shorten an entry too large for
+	// any collector, so one entry cannot stall forwarding for good.
 	per := len(entries)
 	if f.Config.Format == "azure-monitor" {
 		per = 500
 	}
-	for start := 0; start < len(entries); start += per {
-		batch := entries[start:min(start+per, len(entries))]
+	for i := range entries {
+		entries[i] = forwardable(entries[i])
+	}
+	for start := 0; start < len(entries); {
+		end, size := start, 0
+		for end < len(entries) && end-start < per {
+			n := entrySize(entries[end])
+			if end > start && size+n > maxBatchBytes {
+				break
+			}
+			size += n
+			end++
+		}
+		batch := entries[start:end]
+		start = end
 		req, err := f.request(ctx, client, batch)
 		if err != nil {
 			return start, err
@@ -202,13 +217,39 @@ func (f *Forwarder) FlushOnce(ctx context.Context) (int, error) {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 		resp.Body.Close()
 		if resp.StatusCode/100 != 2 {
-			return start, fmt.Errorf("collector returned HTTP %d", resp.StatusCode)
+			return start - len(batch), fmt.Errorf("collector returned HTTP %d", resp.StatusCode)
 		}
 		if err := f.Server.SetSetting(cursorKey, strconv.FormatInt(batch[len(batch)-1].Seq, 10)); err != nil {
-			return start + len(batch), err
+			return start, err
 		}
 	}
 	return len(entries), nil
+}
+
+// Forwarding limits, in bytes: a request body holds about maxBatchBytes at
+// most, and an entry's details longer than maxForwardDetails are shortened
+// in the forwarded copy (the server's own log keeps them whole).
+const (
+	maxBatchBytes     = 512 << 10
+	maxForwardDetails = 32 << 10
+	maxForwardField   = 4 << 10
+)
+
+// entrySize estimates an entry's size once encoded (escaping can grow text;
+// the margin covers field names and the fixed fields).
+func entrySize(e api.AuditEntry) int {
+	return 256 + 2*(len(e.Actor)+len(e.Action)+len(e.Target)+len(e.Details))
+}
+
+// forwardable shortens the free-text fields of an oversized entry. Entries
+// written by earlier versions could hold megabytes (an agent's error text),
+// which collectors refuse, and the forwarder would retry them forever.
+func forwardable(e api.AuditEntry) api.AuditEntry {
+	if n := len(e.Details); n > maxForwardDetails {
+		e.Details = server.Clip(e.Details, maxForwardDetails) + fmt.Sprintf(" [%d bytes in all: the full entry is in the server's audit log]", n)
+	}
+	e.Actor, e.Target = server.Clip(e.Actor, maxForwardField), server.Clip(e.Target, maxForwardField)
+	return e
 }
 
 // request builds the collector request for a batch, in the format's

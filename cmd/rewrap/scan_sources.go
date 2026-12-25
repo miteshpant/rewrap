@@ -197,4 +197,7 @@ func merge(dst, src *scan.Result, s sources.Source, secret string) {
 		dst.AddError(redactSecret(e, secret))
 	}
 	dst.Truncated = dst.Truncated || src.Truncated
+	d.Incomplete += o.Incomplete
+	dst.Skipped = append(dst.Skipped, src.Skipped...)
+	dst.ExcludedDirs = append(dst.ExcludedDirs, src.ExcludedDirs...)
 }

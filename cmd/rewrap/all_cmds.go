@@ -18,7 +18,6 @@ import (
 
 	"github.com/miteshpant/rewrap/pkg/plan"
 	"github.com/miteshpant/rewrap/pkg/readiness"
-	"github.com/miteshpant/rewrap/pkg/scan"
 )
 
 func init() {
@@ -45,21 +44,13 @@ func cmdBoard(e *env, args []string) error {
 		if err != nil {
 			return err
 		}
-		if cfg, err = plan.ParseConfig(b); err != nil {
-			return fmt.Errorf("%s: %w", *cfgPath, err)
-		}
-	}
-	var results []*scan.Result
-	for _, path := range pos {
-		b, err := os.ReadFile(path)
-		if err != nil {
+		if cfg, err = loadPlanFile(e, *cfgPath, b); err != nil {
 			return err
 		}
-		var res scan.Result
-		if err := json.Unmarshal(b, &res); err != nil {
-			return fmt.Errorf("%s is not a rewrap JSON scan: %w", path, err)
-		}
-		results = append(results, &res)
+	}
+	results, err := readPlanScans(e, pos)
+	if err != nil {
+		return err
 	}
 	p := plan.Build(results, cfg.Systems, cfg.Exceptions, time.Now(), cfg.Vendors...)
 	p.Organization = cfg.Organization

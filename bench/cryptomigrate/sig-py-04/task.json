@@ -1,0 +1,30 @@
+{
+  "id": "sig-py-04",
+  "type": "signature",
+  "platform": "python",
+  "title": "Python: ed25519 signatures (module updates)",
+  "finding": {
+    "path": "updates.py",
+    "line": 10,
+    "format": "Source code",
+    "detail": "line 10: ed25519.Ed25519PrivateKey.generate(…) → Ed25519"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "py_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

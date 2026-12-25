@@ -1,0 +1,33 @@
+{
+  "id": "lib-maven-06",
+  "type": "library",
+  "platform": "java",
+  "title": "Maven, Bouncy Castle: beside other dependencies",
+  "finding": {
+    "path": "pom.xml",
+    "line": 9,
+    "format": "Dependency manifest",
+    "detail": "line 9: bctls-jdk18on 1.78: no ML-KEM or ML-DSA before 1.79"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "pom.xml"
+    },
+    {
+      "kind": "keep",
+      "path": "pom.xml",
+      "text": [
+        "\u003cgroupId\u003ecom.example\u003c/groupId\u003e",
+        "\u003cversion\u003e2.17.0\u003c/version\u003e"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 6
+    }
+  ]
+}

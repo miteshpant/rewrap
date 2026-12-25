@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/plan"
-	"github.com/miteshpant/rewrap/pkg/scan"
 )
 
 // cmdOwners imports owners from a CMDB or spreadsheet export into a planning
@@ -72,7 +71,8 @@ func ownersImport(e *env, args []string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	merged, added, updated, removed := plan.Merge(cfg, im.Systems, o.Source)
+	merged, mr := plan.MergeReport(cfg, im.Systems, o.Source)
+	added, updated, removed := mr.Added, mr.Updated, mr.Removed
 	if err := merged.Validate(); err != nil {
 		return err
 	}
@@ -84,7 +84,7 @@ func ownersImport(e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Read %d rows (%d retired or decommissioned left out, %d without an application or asset skipped): %d applications, %d assets.\nColumns: %s\n",
 		im.Rows, im.Retired, im.Skipped, len(im.Systems), im.Assets, strings.Join(cols, ", "))
-	for _, w := range im.Warnings {
+	for _, w := range append(im.Warnings, mr.Warnings...) {
 		fmt.Fprintf(e.stdout, "  warning: %s\n", w)
 	}
 	verb := "Updated"
@@ -118,21 +118,13 @@ func ownersCheck(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := plan.ParseConfig(pb)
+	cfg, err := loadPlanFile(e, *planPath, pb)
 	if err != nil {
-		return fmt.Errorf("%s: %w", *planPath, err)
+		return err
 	}
-	var results []*scan.Result
-	for _, path := range pos {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		var res scan.Result
-		if err := json.Unmarshal(b, &res); err != nil {
-			return fmt.Errorf("%s is not a rewrap JSON scan: %w", path, err)
-		}
-		results = append(results, &res)
+	results, err := readPlanScans(e, pos)
+	if err != nil {
+		return err
 	}
 	p := plan.Build(results, cfg.Systems, cfg.Exceptions, time.Now(), cfg.Vendors...)
 	t := p.Totals
@@ -154,4 +146,18 @@ func ownersCheck(e *env, args []string) error {
 		return exitError{exitGate, fmt.Sprintf("owner coverage %d%% is below %d%%", t.OwnerCoverage, *min)}
 	}
 	return nil
+}
+
+// loadPlanFile reads an existing planning file for a command that only
+// reads it: patterns this version refuses are left out with a warning
+// (plan.LoadConfig), so a file that worked before still works.
+func loadPlanFile(e *env, name string, b []byte) (*plan.Config, error) {
+	cfg, warn, err := plan.LoadConfig(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	for _, w := range warn {
+		fmt.Fprintf(e.stderr, "warning: %s: %s\n", name, w)
+	}
+	return cfg, nil
 }

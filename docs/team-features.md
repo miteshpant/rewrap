@@ -50,7 +50,7 @@ and SIEM forwarding.
 ```
 
 - The OIDC client secret comes from `REWRAP_OIDC_CLIENT_SECRET` (keep it out
-  of the file). Register the redirect URL with your IdP.
+  of the file), or from the variable `client_secret_env` names. Register the redirect URL with your IdP.
 - Leave `default_role` empty to refuse sign-in to users without a mapped group.
 - The default role is organization-wide, and without `allowed_domains` it
   goes to **any account the identity provider signs in**: with a public or
@@ -79,6 +79,11 @@ and SIEM forwarding.
   tokens.
 - Personal API tokens expire after 90 days by default and after one year at
   most.
+- Without SCIM, nothing tells Rewrap that someone left: their account and
+  API tokens stay until the tokens expire. Set `"token_sign_in_days": 30`
+  (any number of days) to stop a person's API tokens working once they
+  have not signed in for that long; signing in again brings them back.
+  Accounts SCIM manages are not affected (SCIM ends their access at once).
 
 ## Access limited to some applications
 

@@ -1,0 +1,32 @@
+{
+  "id": "lib-gradle-03",
+  "type": "library",
+  "platform": "java",
+  "title": "Gradle, Bouncy Castle: version catalog",
+  "finding": {
+    "path": "gradle/libs.versions.toml",
+    "line": 2,
+    "format": "Dependency manifest",
+    "detail": "line 2: bcprov-jdk18on 1.76: no ML-KEM or ML-DSA before 1.79"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "gradle/libs.versions.toml"
+    },
+    {
+      "kind": "keep",
+      "path": "gradle/libs.versions.toml",
+      "text": [
+        "slf4j-api:2.0.13"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 4
+    }
+  ]
+}

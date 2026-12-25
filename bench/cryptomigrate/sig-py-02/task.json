@@ -1,0 +1,30 @@
+{
+  "id": "sig-py-02",
+  "type": "signature",
+  "platform": "python",
+  "title": "Python: P256 signatures (module manifest)",
+  "finding": {
+    "path": "manifest.py",
+    "line": 10,
+    "format": "Source code",
+    "detail": "line 10: ec.generate_private_key(…) → ECDSA-P256"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "py_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

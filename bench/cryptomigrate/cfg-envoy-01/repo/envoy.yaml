@@ -1,0 +1,6 @@
+transport_socket:
+  name: envoy.transport_sockets.tls
+  typed_config:
+    common_tls_context:
+      tls_params:
+        ecdh_curves: [X25519, P-256]

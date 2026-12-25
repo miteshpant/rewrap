@@ -1,0 +1,30 @@
+import unittest
+
+from tokens import Issuer, encrypt_token
+
+
+class Hidden(unittest.TestCase):
+    def test_properties(self):
+        a, b = Issuer(), Issuer()
+        secret = bytes(range(32))
+        s1 = encrypt_token(a.public_bytes(), secret)
+        self.assertEqual(a.decrypt_token(s1), secret)
+        self.assertNotEqual(s1, encrypt_token(a.public_bytes(), secret), "sealing must be randomized")
+        try:
+            got = b.decrypt_token(s1)
+        except Exception:
+            got = None
+        self.assertNotEqual(got, secret, "another key opened it")
+        bad = bytearray(s1)
+        bad[-1] ^= 1
+        try:
+            got = a.decrypt_token(bytes(bad))
+        except Exception:
+            got = None
+        self.assertNotEqual(got, secret, "a changed byte went unnoticed")
+        with self.assertRaises(Exception):
+            encrypt_token(b"not a public key", secret)
+
+
+if __name__ == "__main__":
+    unittest.main()

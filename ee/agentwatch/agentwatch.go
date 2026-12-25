@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -39,6 +40,10 @@ type Extension struct {
 	// Tracker returns the ticket system (the plan's); nil disables tickets.
 	Tracker func() (tickets.Tracker, error)
 	Now     func() time.Time
+	// AllowPrivateAlerts lets alert webhooks point at this machine or a
+	// private network (an internal SIEM). Also on with
+	// REWRAP_ALERTS_ALLOW_PRIVATE=1.
+	AllowPrivateAlerts bool
 
 	s      *server.Server
 	db     *server.DB
@@ -63,6 +68,18 @@ func (x *Extension) Register(s *server.Server) error {
 		return err
 	}
 	x.alerts = newAlerter(x.Now)
+	x.alerts.publicOnly = s.PublicOutboundOnly()
+	if err := x.sealStoredURLs(); err != nil {
+		return fmt.Errorf("agentwatch: sealing the stored alert URLs: %w", err)
+	}
+	switch strings.ToLower(os.Getenv("REWRAP_ALERTS_ALLOW_PRIVATE")) {
+	case "1", "true", "yes":
+		x.AllowPrivateAlerts = true
+	}
+	// A single-organization server keeps reaching webhook receivers on its
+	// own network (an internal SIEM), as before; a multi-tenant one sends
+	// alerts only to public addresses unless REWRAP_ALERTS_ALLOW_PRIVATE.
+	x.alerts.allowPrivate = x.AllowPrivateAlerts || !x.alerts.publicOnly
 	s.Route("POST /api/v1/agent/agentwatch", api.RoleAgent, x.agentUpload)
 	s.Route("POST /api/v1/ee/agentwatch/reports", api.RoleOperator, x.upload)
 	s.Route("DELETE /api/v1/ee/agentwatch/reports/{id}", api.RoleAdmin, x.deleteReport)
@@ -89,6 +106,54 @@ func (x *Extension) agentUpload(w http.ResponseWriter, r *http.Request, p *api.P
 	x.store(w, r, p, "agent:"+p.ID)
 }
 
+// agentHost is the host an agent's report is shown under: the host it
+// names when that is the agent's own (its registered host name or agent
+// name), else the agent's registered host name, or its name. An agent
+// cannot pass its report, and the alerts that follow from it, off as
+// another machine's (review SRV-11).
+func (x *Extension) agentHost(agentID, claimed string) string {
+	var name, hostname string
+	if err := x.db.QueryRow(`SELECT name, COALESCE(hostname,'') FROM agents WHERE id = ?`, agentID).Scan(&name, &hostname); err != nil {
+		return claimed
+	}
+	short := func(h string) string {
+		h = strings.ToLower(strings.TrimSuffix(h, "."))
+		if i := strings.IndexByte(h, '.'); i > 0 {
+			h = h[:i]
+		}
+		return h
+	}
+	c := short(claimed)
+	if c != "" && (c == short(hostname) || c == short(name)) {
+		return claimed
+	}
+	if hostname != "" {
+		return hostname
+	}
+	return name
+}
+
+// trustAgent makes a report from an agent token speak only for that
+// agent's machine: the host is the agent's own (agentHost), and owners
+// are worked out by the server, never taken from what the agent claims.
+func (x *Extension) trustAgent(rep *aw.Report, p *api.Principal) {
+	host := x.agentHost(p.ID, rep.Host)
+	if host != "" && host != rep.Host {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("the report named its machine %q; the server recorded it under the agent's own host %q", clip(rep.Host, 100), host))
+		rep.Host = host
+	}
+	for i := range rep.Agents {
+		rep.Agents[i].Owner = aw.Owner{}
+	}
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
 func (x *Extension) upload(w http.ResponseWriter, r *http.Request, p *api.Principal) {
 	x.store(w, r, p, "")
 }
@@ -110,7 +175,12 @@ func (x *Extension) store(w http.ResponseWriter, r *http.Request, p *api.Princip
 	}
 	if id == "" {
 		id = "upload:" + strings.ToLower(rep.Host)
+	} else if p.Role == api.RoleAgent {
+		x.trustAgent(&rep, p)
 	}
+	// Reports from older agents kept an MCP server's whole command line:
+	// nothing that could be a credential is stored.
+	rep.Redact()
 	before := map[string]bool{}
 	if old, err := x.load(id); err == nil && old != nil {
 		x.reassess(old)
@@ -141,6 +211,18 @@ func (x *Extension) store(w http.ResponseWriter, r *http.Request, p *api.Princip
 			alerts = append(alerts, Alert{Time: x.Now().UTC(), Severity: v.Severity, Rule: v.Rule, Message: v.Message, Host: rep.Host, User: a.User, Agent: a.Name, Source: "report"})
 		}
 	}
+	// MCP configurations outside the agents' folders, and possible agents
+	// Rewrap does not recognize, alert the same way.
+	for _, o := range otherViolations(&rep) {
+		nv++
+		k := o.key(rep.Host)
+		if before[k] || !aw.SeverityAtLeast(o.v.Severity, "medium") {
+			continue
+		}
+		newOnes++
+		x.s.Audit(api.Actor(p), "agentwatch.violation", rep.Host+"/"+o.user+"/"+o.what, o.v.Severity+" "+o.v.Rule+": "+o.v.Message)
+		alerts = append(alerts, Alert{Time: x.Now().UTC(), Severity: o.v.Severity, Rule: o.v.Rule, Message: o.v.Message, Host: rep.Host, User: o.user, Agent: o.what, Source: "report"})
+	}
 	x.s.Audit(api.Actor(p), "agentwatch.report", rep.Host, fmt.Sprintf("%d agents, %d violations (%d new)", len(rep.Agents), nv, newOnes))
 	x.raise(r.Context(), id, api.Actor(p), alerts)
 	server.WriteJSON(w, 200, map[string]any{"id": id, "host": rep.Host, "agents": len(rep.Agents), "violations": nv, "new_violations": newOnes})
@@ -157,7 +239,43 @@ func violationKeys(r *aw.Report) []string {
 			out = append(out, violationKey(r.Host, a, v))
 		}
 	}
+	for _, o := range otherViolations(r) {
+		out = append(out, o.key(r.Host))
+	}
 	return out
+}
+
+// otherViolation is a violation of an MCP configuration outside the
+// agents' folders, or of a possible agent Rewrap does not recognize.
+type otherViolation struct {
+	user, what string
+	v          aw.Violation
+}
+
+func (o otherViolation) key(host string) string {
+	return strings.Join([]string{host, o.user, o.what, o.v.Rule, o.v.Message}, "|")
+}
+
+func otherViolations(r *aw.Report) []otherViolation {
+	var out []otherViolation
+	for _, c := range r.MCPConfigs {
+		for _, v := range c.Violations {
+			out = append(out, otherViolation{user: c.User, what: "MCP configuration " + c.Path, v: v})
+		}
+	}
+	for _, u := range r.Unknown {
+		for _, v := range u.Violations {
+			// The process id changes with every start: the program names it.
+			out = append(out, otherViolation{user: u.User, what: "unrecognized agent " + u.Exe, v: aw.Violation{Rule: v.Rule, Severity: v.Severity, Message: unknownMessage(u)}})
+		}
+	}
+	return out
+}
+
+// unknownMessage describes a possible agent without its process id, so
+// that the same program started again is not a new alert.
+func unknownMessage(u aw.UnknownAgent) string {
+	return fmt.Sprintf("%s (account %s) looks like an AI agent Rewrap does not recognize (%s)", u.Exe, u.User, strings.Join(u.Signals, ", "))
 }
 
 func (x *Extension) load(id string) (*aw.Report, error) {
@@ -199,6 +317,7 @@ func (x *Extension) all() ([]stored, error) {
 		if json.Unmarshal([]byte(body), s.Report) != nil {
 			continue
 		}
+		s.Report.Redact() // stored before reports were cleaned
 		out = append(out, s)
 	}
 	if err := rows.Err(); err != nil {
@@ -233,7 +352,10 @@ func (x *Extension) policy() (aw.Policy, error) {
 	if err != nil || v == "" {
 		return aw.Baseline(), err
 	}
-	return aw.ParsePolicy([]byte(v), "organization")
+	// A policy saved by an earlier version may hold a protected path that
+	// is now refused (one that covers every file): it keeps loading, with
+	// that path left out, rather than failing and dropping every rule.
+	return aw.ParseStoredPolicy([]byte(v), "organization")
 }
 
 // context returns the central policy, people from the user directory
@@ -469,14 +591,24 @@ func (x *Extension) view(w http.ResponseWriter, r *http.Request, p *api.Principa
 			for _, vi := range a.Violations {
 				vs = append(vs, vi.Severity+": "+vi.Message)
 			}
-			cw.Write([]string{row.Host, a.Name, a.User, row.OwnerLabel, a.Owner.SystemName, fmt.Sprint(a.Running), a.Version,
-				a.Capabilities.Approval, a.Capabilities.Shell, a.Capabilities.Sandbox, fmt.Sprint(len(a.MCPServers)),
-				fmt.Sprint(len(a.Reach)), fmt.Sprint(len(a.Credentials)), row.Worst, strings.Join(vs, "; ")})
+			c := csvCell
+			cw.Write([]string{c(row.Host), c(a.Name), c(a.User), c(row.OwnerLabel), c(a.Owner.SystemName), fmt.Sprint(a.Running), c(a.Version),
+				c(a.Capabilities.Approval), c(a.Capabilities.Shell), c(a.Capabilities.Sandbox), fmt.Sprint(len(a.MCPServers)),
+				fmt.Sprint(len(a.Reach)), fmt.Sprint(len(a.Credentials)), c(row.Worst), c(strings.Join(vs, "; "))})
 		}
 		cw.Flush()
 		return
 	}
 	server.WriteJSON(w, 200, v)
+}
+
+// safeCell keeps a spreadsheet from reading a cell as a formula: the
+// fields come from what agents report.
+func safeCell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }
 
 // ---------------------------------------------------------------- export
@@ -818,4 +950,13 @@ func (x *Extension) enforce(w http.ResponseWriter, r *http.Request, _ *api.Princ
 		return
 	}
 	server.WriteJSON(w, 200, en)
+}
+
+// csvCell keeps a spreadsheet from reading a value as a formula: reports
+// are written by the machines that upload them.
+func csvCell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }

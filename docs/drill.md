@@ -98,7 +98,7 @@ rewrap-scanner drill scan.json
 ```
 
 With the planning file, the drill knows each finding's application, owner,
-deadline and exception, and runs the applications' work in parallel:
+deadline and exception, and runs different owners' work in parallel:
 
 ```bash
 rewrap drill --config plan.json --scenario quantum scan.json other-scan.json
@@ -179,14 +179,24 @@ date; one with no plan or an unknown status has no estimate.
 certificate authorities (certificates that issued other affected
 certificates); certificates, keys, settings and code; stored data, once the
 new keys exist. Items in one stage run side by side. Waiting for a vendor or
-new hardware runs on its own track and holds up only that item. Different
-systems run in parallel, each with its own team.
+new hardware runs on its own track and holds up only that item.
+
+A team is a system's `team` in the planning file, or else its owner. One
+team does its systems one after another, highest priority first, and all
+unowned systems share one team. Different teams work in parallel. So
+splitting a system into several with the same team never raises the
+score: each part needs its own work, and the same people do it.
 
 **4. The results.**
 
 - **Agility score** (0 to 100): the share of affected findings, weighted by
   [priority](planning.md), whose slowest estimate ends within 30 days (the
-  window is a setting). Work with no estimate never counts.
+  window is a setting). Work with no estimate never counts. It measures how
+  fast you could switch, not how exposed you are: the exposure score in
+  `rewrap scan` says how much is at risk today. A high agility score with
+  a low exposure score means a lot is at risk but it is quick to fix.
+  The estimates are for people doing the work; the notes say how much of
+  it `rewrap fix` can take on.
 - **Time to switch:** the days by which half and 90% of the affected findings
   could switch, and the slowest system.
 - **Critical path:** the slowest system's chain of work.
@@ -201,6 +211,28 @@ left is the slower work, and the score can dip while the affected count
 falls. Both improving means the organization is getting more agile; the
 affected count falling while the score dips means the easy work is done and
 the hard work (suppliers, code, hardware) is next.
+
+## With rewrap fix
+
+The drill counts what [`rewrap fix`](migration-agent.md) takes on:
+
+- configuration and dependency findings its rules fix;
+- code findings its model can propose a change for;
+- stored data and certificates it writes a runbook for.
+
+The count appears in the notes, and per item as `fix` in the JSON.
+
+```bash
+rewrap drill --with-fix quantum scan.json
+```
+
+`--with-fix` shows the time with the rules doing their part. An item
+whose every finding the rules fix (server settings, `go.mod`, Bouncy
+Castle, Python `cryptography`, Node.js versions) is estimated at 0.5 to
+2 days: the change is already made and checked, so what is left is
+review, merge and deployment. Code is never assumed done: a model's
+change is reviewed like any other. Comparing the two runs shows what the
+rules save.
 
 ## Tickets and exports
 

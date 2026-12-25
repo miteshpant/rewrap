@@ -1,0 +1,2 @@
+[tool.poetry.dependencies]
+cryptography = { version = "~46.0.2" }

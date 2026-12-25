@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"fmt"
 	"io"
-	"net"
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
@@ -38,21 +37,41 @@ func ssl3Hello() []byte {
 }
 
 // ssl3Reply sends an SSL 3.0 ClientHello and returns the cipher suite of a
-// ServerHello that accepts SSL 3.0, or ok=false.
-func ssl3Reply(ctx context.Context, t Target) (suite uint16, ok bool) {
-	d := net.Dialer{Timeout: Timeout}
+// ServerHello that accepts SSL 3.0, or ok=false. err is set when the
+// server could not be reached or did not answer in time, so the caller can
+// tell "refused" from "not known".
+func ssl3Reply(ctx context.Context, t Target) (suite uint16, ok bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(t.Host, t.Port))
+	c, err := dial(ctx, t)
 	if err != nil {
-		return 0, false
+		return 0, false, err
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(Timeout))
 	if _, err := c.Write(ssl3Hello()); err != nil {
-		return 0, false
+		return 0, false, err
 	}
-	return parseSSL3Reply(c)
+	rr := &errReader{r: c}
+	suite, ok = parseSSL3Reply(rr)
+	if !ok && rr.err != nil && rr.err != io.EOF {
+		return 0, false, rr.err
+	}
+	return suite, ok, nil
+}
+
+// errReader remembers the first read error.
+type errReader struct {
+	r   io.Reader
+	err error
+}
+
+func (e *errReader) Read(b []byte) (int, error) {
+	n, err := e.r.Read(b)
+	if err != nil && e.err == nil {
+		e.err = err
+	}
+	return n, err
 }
 
 // parseSSL3Reply reads a server's first record and returns the cipher suite
@@ -79,7 +98,7 @@ func parseSSL3Reply(r io.Reader) (suite uint16, ok bool) {
 }
 
 func supportsSSL3(ctx context.Context, t Target) bool {
-	_, ok := ssl3Reply(ctx, t)
+	_, ok, _ := ssl3Reply(ctx, t)
 	return ok
 }
 

@@ -2,10 +2,160 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.9.5
+
+The release before 1.0: Rewrap now fixes code and configuration as well
+as stored data, and an adversarial review of every capability found 161
+problems, 150 of them fixed here. `rewrap fix` changes server settings,
+dependency files and, with a model you choose, source code, and only
+offers a change that a verification gate has rebuilt, re-scanned and
+tested; a model's tests run in a sandbox. `rewrap demo` now shows it: its
+new `services` folder goes from 33 to 100. The review fixes close ways to
+pass CI without evidence, to overwrite keys, to game the agility score,
+to inject into ServiceNow queries and spreadsheets, to leak tokens from
+agent configurations, and to fool the migration agent's checks. A few
+results change on the same data (more findings, tickets closing later);
+see Changed. Files and settings saved by earlier versions keep loading.
+
+### Added
+
+- **Server configurations and dependency files:** the scanner reports TLS
+  server configurations (nginx, ingress-nginx, Apache, HAProxy, Envoy,
+  Caddy) and OpenSSH `KexAlgorithms` that list no post-quantum key
+  exchange, and `go.mod` below Go 1.24 and Bouncy Castle below 1.79 in
+  Maven and Gradle builds, each with its file and line and how to fix it.
+  Only explicit settings are reported; examples in documentation are not.
+- Python `cryptography` pinned below 47.0.0, the first release with ML-KEM
+  and ML-DSA, and a Node.js version whose bundled OpenSSL lacks ML-KEM
+  (before 22.20.0 or 24.5.0, or any 23) are reported in `requirements`,
+  `pyproject.toml`, `Pipfile`, `package.json`, `.nvmrc` and
+  `.node-version`. The rules fixer raises simple pins and leaves ranges
+  and upper bounds to a person. Both versions were checked against PyPI
+  and nodejs.org.
+- Go source with an explicit `tls.Config` `CurvePreferences` that leaves
+  out `tls.X25519MLKEM768` is reported (Go 1.24's default prefers it).
+- **Rules fixer** (`pkg/fix`): the smallest correct change for those
+  configuration and dependency findings. It puts the hybrid group first
+  and keeps the classical fallback, raises `go.mod` to 1.24 and Bouncy
+  Castle to 1.79, then re-scans its own result.
+- **`rewrap fix`** ([docs](docs/migration-agent.md)): the migration agent.
+  Rules first, then a model if you set one, either an OpenAI-compatible
+  API (Ollama, vLLM, LM Studio) or Anthropic. Every change is checked:
+  re-scan, standard-library imports only, build, vet and tests offline,
+  tests unchanged. Secrets are redacted before anything reaches a model,
+  and an answer that touches them is refused. It writes only with
+  `--write`, and never commits. In `rewrap` and `rewrap-remediator`.
+  Each change passes a gate whose checks are listed as passed, failed or
+  skipped:
+  - compatibility with older clients (post-quantum first, classical
+    fallback kept);
+  - the platform's own validator (`nginx -t`, `haproxy -c`, `sshd -t`…),
+    run on the original and the change;
+  - Go's public API unchanged;
+  - every changed function run by a test, and at least half the changed
+    statements.
+
+  A model may add a new test to cover its change, never edit an existing
+  one.
+- **`rewrap fix` for Python, JavaScript, TypeScript and Java code.** The
+  gate checks imports: standard library, the project's own code and
+  dependencies it already declares, never a new one. It also checks that
+  public names are kept, runs a syntax check (Python and JavaScript), and
+  runs the project's tests on the original and the change, reporting them
+  as skipped when they cannot run here. The model gets each language's
+  hybrid APIs, checked against the library documentation or an installed
+  copy. A new test can be added in each language's naming convention.
+- **[Migration agent safety](docs/agent-safety.md)**: each threat, its
+  defence and the test that proves it, and the limits. CryptoMigrateBench
+  documents its results format and how to publish a score.
+- **Drill with `rewrap fix`**: the drill counts the affected findings
+  `rewrap fix` takes on (rules, model, runbook), and `rewrap drill
+  --with-fix` estimates work its rules fully cover as review, merge and
+  deployment (0.5 to 2 days). TLS and SSH server configurations and
+  dependency files are now placed on their switch paths (configuration,
+  library); the drill called them unknown.
+- **`rewrap fix --runbook FILE`**: a Markdown plan for what no file edit
+  fixes. Stored data, by format: back up, `plan`, `migrate` with a
+  journal, scan again, retire. Certificates and keys, soonest expiry
+  first: key exchange first, then reissue through `rewrap-remediator
+  cert`. It changes nothing, and key paths are placeholders.
+- **`rewrap fix --pr`**: opens the checked changes as GitHub pull requests
+  or GitLab merge requests, one per CODEOWNERS owner, with each change's
+  reasons and gate results in the description. It works in a temporary
+  worktree, so your checkout is not touched. It pushes only new
+  `rewrap/pq-fix-…` branches, never forced, and finds an open request
+  instead of opening another. It never merges.
+- **CryptoMigrateBench v0** ([docs](docs/cryptomigratebench.md)): 148
+  migration tasks (50 configuration; 40 library: Go, Bouncy Castle,
+  Python, Node.js; 48 code: Go, Python, Node.js, TypeScript, Java; 10
+  signature: Go, Python, Node.js) with checks
+  that prove a fix, a scoring harness for any solver, and the rules as the
+  baseline, enforced in CI.
 
 ### Changed
 
+- **The migration agent's gate is stricter.** From an adversarial review:
+  a model's tests run in a sandbox on Linux (no network, home folders
+  hidden), and only the names of failing tests go back to the model. A
+  model's change whose tests did not run is *unverified*, not fixed, and
+  is not written or opened without `--allow-unverified`. New tests may
+  not switch others off (`TestMain`, `conftest.py`, `.only` and similar),
+  and every one of the repository's tests must be seen passing by name.
+  A removed classical algorithm must be replaced by ML-KEM or ML-DSA, and
+  in Go a hybrid must use both secrets. CryptoMigrateBench applies the
+  same checks, requires every hidden test by name, and its hidden Python
+  tests no longer catch their own failed assertions.
+- **The code scanner reports Go crypto functions taken as values**
+  (`var enc = rsa.EncryptOAEP`), which ran unreported.
+- **The setup guide no longer opens by itself after an import.** When
+  scans were uploaded and no agent is enrolled, the web UI opens the
+  Overview; the guide is still a click away.
+- **A shorter README.** Its first screen says who Rewrap is for, what
+  you get and why now; each program's options moved to
+  [Binaries](docs/binaries.md#each-programs-options). The every-command
+  walkthrough says it is for contributors (it needs a clone and Go) and
+  points evaluators to the demo guide.
+- **Licensing questions answered.** [LICENSING.md](LICENSING.md) answers
+  what service providers, consultancies and product makers (OEMs) may do,
+  in plain words, with a pointer to the licence text.
+- **Certificate advice fits certificates.** A certificate or request was
+  told to "re-wrap immediately" or to "add a hybrid signature". It is now
+  told to reissue (at once below RSA-2048), and that browsers do not
+  accept post-quantum certificates yet, while a private CA can issue them.
+- **Docs and wording.** The docs site lists the migration agent, its
+  safety page, CryptoMigrateBench and the every-command walkthrough (a
+  test now fails when a page is missing from the navigation). The public
+  roadmap no longer uses internal step codes. `scan --target` says it
+  takes an RWP policy name (also `--rwp-policy`), next to `--targets`,
+  which takes a file of endpoints. `make build` also builds
+  `rewrap-server` and `rewrap-agent`. The GitHub Action example pins
+  v0.8.7. The web UI names the federal plan as the CLI does. The result
+  table shows paths relative to the scanned folder (reports keep full
+  paths), and help shows the default keyring as `~/.rewrap/keyring.json`
+  instead of the full path of whoever ran it.
+- **The demo shows `rewrap fix`.** `rewrap demo` also makes a `services`
+  folder (nginx and SSH configurations, Go, Node.js and Python
+  dependency files); `rewrap fix services --write` takes its score from
+  33 to 100. The `data` folder and its numbers are unchanged.
+- **A server configuration fix says what it needs underneath** (OpenSSL
+  3.5 or later, OpenSSH 9.9 or later) when the server's own check could
+  not run here.
+- **The agility score cannot be raised by splitting systems.** The drill
+  ran every system in parallel, so splitting one owner's system into
+  many raised the score (32 to 100 in the review). A team (the plan's
+  `team`, or else the owner) now does its systems one after another,
+  highest priority first; unowned systems share one team.
+- **`--fail-on` never passes a scan without evidence.** A scan that could
+  read nothing (a wrong path, an unreachable host, missing credentials)
+  now exits 3 with `--fail-on`; it exited 0. The gate also counts every
+  finding, including those `--min-risk` leaves out of the listing
+  (`--min-risk critical --fail-on high` passed with high findings). The
+  text summary shows the first error reasons, not only their number.
+- **Key generation never replaces a key.** `pgp keygen`, `age keygen` and
+  `cms keygen` refuse an existing file (an existing key and everything
+  only it can open would be lost) unless `--force` is given. They never
+  follow a symbolic link, always write mode 0600, and refuse `-o` equal to
+  `--public`.
 - **Any file in a protected path counts.** An agent touching any file
   under a policy's `protected_paths` (`/srv/payments/customers.csv`, not
   only keys) is recorded from its log and is a critical
@@ -16,6 +166,177 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- `rewrap scan` no longer passes over what it cannot read in full: archives nested more than three levels deep, ZIP files over 256 MiB, the end of files past 256 MiB and archives that unpack to more than 1 GiB are listed under `skipped` in the result, and the assessment becomes partial.
+- Archive members larger than 64 MiB are now searched for keys (up to 256 MiB) instead of being skipped.
+- `rewrap scan` now finds PEM private keys inside binary files, such as a key stored in a SQLite database or compiled into a program (files up to 64 MiB are searched in full).
+- A private key after many other PEM blocks (for example a CA bundle with a key appended) is now found, however many blocks come first.
+- Compression bombs no longer exhaust memory: gzip and tar files are streamed, every file's archives unpack to at most 1 GiB, and deep reads share a memory budget across workers.
+- `rewrap scan` now says how many directories it skipped by name (`.git`, `node_modules`, `vendor` and similar), lists them in the JSON report (`excluded_dirs`), and the new `--all-dirs` flag scans them too.
+- One key, one finding: a base64-encoded key file and a ZIP whose stored member holds a key are each reported once, and a certificate bundle names its algorithm once instead of once per certificate.
+- `rewrap misuse --fix` now edits only the files the check reads: it no longer follows symbolic links out of the directory, and leaves vendored code, hidden directories such as `.git`, generated files and test files (unless `--include-tests`) alone. Each file is replaced in one step, keeping its permissions.
+- Source code, server configurations and dependency files are now analysed in full (up to 16 MiB), so a cryptographic call or setting past the first 256 KiB of a file is found; larger files are listed as read in part.
+- In C, C#, PHP, Ruby, Swift and Rust code, comments and text inside strings are no longer read as code: a comment that names ML-KEM no longer makes a file count as a post-quantum hybrid, and commented-out calls are no longer reported. [SCF-8]
+- `rewrap scan` now finds JSON Web Keys and key sets (JWK, JWKS): a private key is reported as an unencrypted private key, public keys as public keys, with their key IDs.
+- Finite-field Diffie-Hellman private keys, public keys and `DH PARAMETERS` files are now named by their prime's size (for example `DH-2048`) and reported as quantum-vulnerable; below 2048 bits they are critical.
+- JSON reports now write empty lists as `[]` instead of `null` (for example a scan with no findings, or a finding with no named algorithm).
+- The terminal summary of `rewrap scan` and `rewrap misuse` now shows control characters in file and archive member names escaped (for example `\x1b`), so a crafted name can no longer rewrite the table, hide a finding or fake a safe one.
+- Server configuration checks now read nginx `ssl_conf_command Groups`, OpenSSL's `openssl.cnf` `Groups =` and nginx directives spread over several lines; `rewrap fix` updates them too.
+- A TLS configuration whose only post-quantum group is the pre-standard Kyber draft (X25519Kyber768Draft00) is now reported at medium risk, to move to ML-KEM, instead of as classical key exchange at critical risk.
+- Source code that writes a server configuration (for example `KexAlgorithms` inside a Python string) is no longer reported as an SSH or TLS server configuration.
+- SARIF reports now give one result per line for a source or configuration file with several findings (not only the first line), and paths are relative to the root of the git repository the scanned folder is in, so code scanning places results on the right files when you scan a subfolder. JSON findings list every line they cover (`lines`).
+- A made-up private key in source code (a placeholder such as `MIIEow...test0000` or `AAAA...`) is no longer reported as a hardcoded key at critical risk; real key material still is.
+- The Go code scan now follows dot imports (`import . "crypto/rsa"`) and finds `CurvePreferences` set by assignment (`c.CurvePreferences = ...`) as well as in a `tls.Config` literal; `rewrap fix` rewrites both forms.
+- The code scan recognises more libraries: paramiko, PyNaCl, PyJWT and python-jose, node-forge, jsonwebtoken, OpenSSL Diffie-Hellman, DSA, Blowfish and RC2 calls, .NET `DSA.Create` and RC2, and Rust `ring`, `des` and `RsaPrivateKey::new` key sizes.
+- Dependency checks now cover Bouncy Castle's `-jdk15to18` artifacts, and a `go.mod` whose `godebug default=` names a release before Go 1.24 (which keeps classical key exchange whatever its `go` line says).
+- The scanning guide no longer says Python and Node.js dependencies are unchecked; it lists the minimum versions each check uses.
+- `rewrap misuse` now rates a fixed AES-GCM (or other AEAD) nonce in Python and Java as critical, the same as in Go; a fixed CBC IV stays high. Rule IDs, and so existing suppressions, are unchanged.
+- **Upgrades keep working.** Three of the review's stricter checks apply
+  to new input only. A planning file or stored plan with an exception
+  covering everything (`tls:`, `/tmp*`) or a system claiming every
+  finding still loads, with those patterns left out and a warning each
+  (saving a new one is refused). A stored AI agents policy with an
+  every-file protected path (`**/*`) still loads, without that path. A
+  single-organization server still sends alerts to a webhook on its own
+  network (an internal SIEM); a multi-tenant server refuses private
+  addresses unless started with `REWRAP_ALERTS_ALLOW_PRIVATE=1`.
+- ServiceNow ticket sync no longer lets an application id, host or folder name change the search it sends: query characters are escaped, and only a ticket whose key matches exactly is ever updated or closed. Before, a folder named like `x^ORactive=true` could make Rewrap close another team's incidents.
+- A ticket is now closed, and an application shown as 100% done, only when every one of its places (each host, bucket and folder in its patterns) was rescanned by a scan that read everything. A host left out of the scans, or one that could not be reached, no longer counts as fixed. The plan lists such places under `unscanned` (new `unscanned_count`, `unscanned`, `incomplete_scans` and `systems_unscanned` fields), and progress stays below 100% until they are rescanned.
+- `rewrap tickets sync` without `--unassigned` no longer closes the tickets an earlier run with `--unassigned` opened for unowned places, and such a ticket is closed only when its place was rescanned completely.
+- A system past its target date with no evidence it is done (never scanned, or a place not rescanned completely) is now shown as overdue.
+- `rewrap owners import` (and Import owners on the Plan page) no longer overwrites a system written by hand that has the same id. For the same application it only fills in what is missing and adds its hosts, and warns where values differ. An application with a different name gets an id of its own.
+- Applications whose names are written in other scripts (Cyrillic, Chinese, and so on), or that differ only in accented letters, are no longer merged into one system called "app". Each one gets its own stable id.
+- A second, different export imported under the same name (two files called `cmdb.csv`, or the server's default name) no longer removes the first export's applications. Rewrap keeps them and says so.
+- A system with no classification and no `secrecy_years` is now scored with the same assumed 10-year secrecy horizon as a finding no system claims. Before, it was scored as 0 years, so adding an application to the plan could push its findings down the list.
+- `rewrap owners check --min-coverage` (and `board` and `tickets sync`) now refuse a file that is not a Rewrap scan, such as `{}` or the planning file given by mistake. Before, such a file passed the coverage gate as "nothing at risk".
+- `rewrap board`, `owners check` and `tickets sync` now count each finding once. The same scan given twice, an older scan of the same place, or an older scan that a newer one covers no longer adds findings, as was already the case in the control plane. A note on standard error says what was left out.
+- Exceptions can no longer cover a whole kind of place or a top folder: patterns such as `tls:`, `host:*` and `/tmp*` are refused, as `*` already was. A planning file that has one must name the specific place before it loads. `host:NAME` and `bucket:NAME` exceptions now match, as they do in system patterns; before they never matched anything.
+- Planning files with glob patterns (`*`, `?`) are much faster on large inventories: each pattern is now compiled once instead of once per finding.
+- Every cell of the board CSV and of the federal CSV exports is now protected against spreadsheet formulas, including system ids, vendors, exception ids, formats and migration paths. Before, only some columns were.
+- `reconcile` now counts machines and buckets, not names. A CMDB row's host name, FQDN and IP address count as one asset, found if discovery found it by any of them, and a short name matches its full name. Before, one machine could count three times and look unfound.
+- The audit entry for a change to the planning settings in the control plane now says what changed, not only how many systems, exceptions and vendors there are. An exception that is added, extended or widened shows its pattern, approver, expiry and reason.
+- `assign` refuses an agent named `unassigned`, whose list was overwritten by the list of sources no agent reaches, and two agent names that differ only in upper and lower case, which are one file on macOS and Windows.
+- Jira tickets for places whose names differ only in upper and lower case, spaces or letters of other scripts (`/srv/Pay` and `/srv/pay`) no longer share one ticket. Such keys get a short hash in their label. A ticket an earlier version opened is found again only when its description names the exact key. Labels of plain keys do not change.
+- A system pattern that would claim every finding (`*`, `/`, `tls:`, `s3://`) is now refused, as it already was for `host:*`. An owner such as `TBD`, `n/a` or `unknown` no longer counts towards owner coverage, and `owners import` leaves it empty with a warning.
+- `discover --cmdb` now says when two CMDB records name different applications or owners for the same host or database, instead of silently keeping the first.
+- `discover` no longer repeats a database password in its "skipped" messages, and `owners import` no longer copies a password from a database URL in a CMDB export into the planning file.
+- `discover` now exits with an error when it found no sources at all (a wrong folder, a log in another format, a CMDB export with nothing to scan), instead of succeeding with an empty list. The list is still written.
+- Importing a supplier CBOM in the control plane now warns when the vendor id is not in the planning file yet, since its findings would belong to no vendor. On the command line, the new `import-cbom --config plan.json` flag checks the same. A vendor id with `/` or `\` is refused.
+- `rewrap tickets sync` refuses a Jira or ServiceNow address that is not `https://` (plain `http://` is still accepted for `localhost`), so credentials are never sent in the clear. It now fails, instead of staying silent, when it cannot write its state file.
+- The `rewrap-finder` help now lists `-o` under `discover`, where it belongs, and the `--all` flag of `assign`.
+- AI agents: a token written into an MCP server's command (`env GITHUB_TOKEN=... npx`), used as a server's name or an environment variable's name, or put in a URL's path is no longer kept in reports, the control plane or the export; only the program (`npx`) is kept, and the token is reported as a plain-text credential by name. `rewrap-agentwatch agents -o` now writes the report readable by its owner only. Reports already stored on the server are cleaned when read.
+- AI agents: a report sent by an enrolled agent is filed under the host the server recorded for that agent, whatever host the report names, and the agent can no longer name its agents' owners; alerts and audit events name the agent's own host.
+- AI agents: more plain-text credentials are recognized: values with a slash (AWS secret keys), values that start with `$` but are not variable names, values that only begin with a `<placeholder>`, `Token ...`/lower-case `bearer ...` header values, and tokens in a URL's path.
+- AI agents: a key that an agent is told not to read (a deny-read rule) now still counts as in its reach when the agent may run any shell command without asking (bypass, or an allow rule for every shell command), with the reason; a deny rule does not stop `cat`. The `enforce` notes and the docs no longer say that protected keys always leave an agent's reach after deploying the settings.
+- AI agents: agents running under an account name longer than 8 characters are now seen as running (the process list no longer cuts the name short).
+- AI agents: an agent's log now shows it taking a whole folder: a protected folder named in any command (`tar czf - /srv/keys`) is a critical violation and alert, and a folder holding keys that is copied, archived, sent or searched through (`cp -r ~/.ssh /tmp`) counts as touching those keys. A `cd` earlier in the same command is followed.
+- AI agents: logs are read more thoroughly for keys and protected files: paths through a linked folder, Claude Code's Grep, Glob and LS tools, the paths given to MCP file tools (Claude Code and Codex), and a quoted `"$HOME"` are now recognized.
+- AI agents: Codex's `config.toml` is now read as real TOML: a profile chosen in the file (`profile = "..."`) sets the approval and sandbox reported, MCP servers written as inline tables, dotted keys or `'quoted'` names are listed, and their arguments are checked for plain-text credentials. A profile that would run without asking and without a sandbox is named, since `codex --profile NAME` selects it.
+- AI agents: Claude Code's hooks (commands it runs by itself, shown as event and program only), its `apiKeyHelper` (reported as a plain-text credential when it prints a key) and projects' own `.claude/settings.json` (bypass mode or any command allowed there now counts) are now read. The home sweep also reads projects' `.gemini/settings.json`, `.vscode/settings.json` and `.codex/config.toml`, not only files named `*mcp*.json`.
+- AI agents: Claude Code's `settings.local.json` now adds to `settings.json` instead of replacing its allow and deny lists.
+- AI agents: a settings or MCP file that starts with a byte-order mark (as some Windows editors write) is now read, and a settings file that exists but cannot be parsed is reported as a note instead of being treated as empty.
+- AI agents: the home sweep now looks inside folders named build, dist, target, vendor and Local and goes 12 folders deep (was 7), and says in a note when it stopped at that depth or found an MCP file it could not parse.
+- AI agents: violations of MCP configurations found outside the agents' folders, and of possible agents Rewrap does not recognize, now count in `--fail-on`, in the violation and plain-text credential totals of the text report, and in the control plane's audit events and alerts.
+- AI agents: a `~/.claude.json` larger than 4 MB (it keeps every project's history) no longer hides the MCP servers in it: the file is read as a stream, keeping only the servers.
+- AI agents: alert webhooks now refuse private networks, this machine, carrier-grade NAT, unique local IPv6, NAT64 and 6to4 addresses that carry a blocked IPv4 address, and IP addresses written in hex, decimal or octal, both when saved and when the connection is made, so the "send a test alert" button cannot probe the server's own network. This changes a default: to send alerts to a receiver inside your network (or plain http to the server's own machine for testing), start the server with `REWRAP_ALERTS_ALLOW_PRIVATE=1`.
+- AI agents: the CSV of the AI agents page no longer lets a value an agent reported (an account name, a version) run as a spreadsheet formula: cells starting with `=`, `+`, `-`, `@`, a tab or a carriage return are prefixed with `'`.
+- AI agents: alerts are now delivered to the webhook and Slack in the background, so a slow or stalling channel no longer holds up the agent (or report upload) that raised them.
+- AI agents: the built-in rule that no agent may reach an unencrypted key now works without a scan: AWS and Google Cloud credentials, the Azure token cache, `.netrc` and `.git-credentials` count as unencrypted, and an SSH key without a passphrase does too (only its header is looked at). Expect new `secrets-in-reach` violations on machines with such files.
+- AI agents: more ways of starting an agent without approvals are recognized (`gemini -y`, `codex -a never -s danger-full-access` and the same with `-c`, `claude --allow-dangerously-skip-permissions`, `cursor-agent -f`), and on Linux an agent started with `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is judged by the settings, MCP servers and logs in that folder.
+- AI agents: possible unknown agents are found by more AI key names (for example `CLAUDE_CODE_OAUTH_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK`, `<PROVIDER>_API_KEY`), and an agent tool or an extra AI key started by a known agent is now reported (marked `started-by-known-agent`); its MCP servers and the keys it hands down still are not.
+- AI agents: the policy's `allowed_mcp` list can no longer be passed by naming a server after an allowed one, or by running anything through an allowed launcher: a local server is checked against `commands` and a remote one against `hosts`; for `npx`, `uvx`, `docker`, `node` and other launchers the package, image or script must be listed (`npx @modelcontextprotocol/server-github`), and `names` count only when the policy lists no commands (or hosts) to check against. Reports now carry each launched server's `package`. Policies that listed only `"npx"` will see new `allowed-mcp` violations until they list the packages.
+- AI agents: protected paths that mean "every file" in another spelling (`**/*`, `/*`, `~/*`, `**/*.*`, `C:/**/*`) are now refused like `/**`, and the Codex settings written by `enforce` no longer claim that a person approves each command: they say that commands inside Codex's sandbox run without asking and can still read protected paths, and that a profile or start flag can override the file.
+- AI agents: a single line of an agent's log longer than 64 MB is no longer read into memory whole: it is skipped, the lines around it are still read, and a note says how many were skipped.
+- AI agents: setting a session log's modification time back (`touch -d`) no longer hides it from the log reader on Linux and macOS: a log whose metadata changed recently is read too.
+- The migration agent now withholds more kinds of secret from the model: Stripe, SendGrid and Twilio keys, Slack, Discord and Teams webhook URLs, Azure `AccountKey=` values, short passwords in connection strings, values of variables named like keys (`signingKey`, `HMAC_KEY`), byte-array keys, padded base64 keys and PEM key bodies without their header.
+- `rewrap fix --write` no longer follows a linked folder in the path of a changed file or a new test, so it cannot create or change files outside the folder you scanned.
+- `rewrap fix --pr` no longer reuses a `rewrap/pq-fix-…` branch that someone else created first with different content; it pushes the change to a new branch with a random suffix instead.
+- `rewrap fix --pr` now runs git with the repository's hooks switched off and without Rewrap's own `REWRAP_…` variables, so hooks in a repository can no longer read the forge token or the model key.
+- `rewrap fix` now shows control characters in its terminal output as visible escapes, and escapes the model's explanation, file names and finding details in pull request descriptions, so neither can fake output, add links or images, or mention people.
+- `rewrap fix` now puts the post-quantum group inside the quotes of a quoted list (for example `ssl_ecdh_curve "prime256v1:secp384r1";` or a quoted `KexAlgorithms`), instead of writing a setting the server would refuse.
+- Runbooks from `rewrap fix --runbook` now give working certificate commands (`cert acm-request --domain …`, `cert k8s-renew --namespace … --name …`), and a runbook made with the all-in-one `rewrap` names `rewrap` in its commands instead of the split `rewrap-remediator` and `rewrap-scanner`.
+- File names in a runbook are now shown exactly as written: a name with backticks, new lines or Markdown can no longer add text or commands to it, and a folder name with a new line is quoted on one line.
+- `rewrap fix --pr` reads CODEOWNERS more like GitHub and GitLab do: `docs/*` no longer owns files in folders below `docs`, a GitLab rule with no owners takes its section's default owners, and escaped spaces in paths (`my\ dir/`) work.
+- `rewrap fix` now refuses a change that makes code weaker in ways the post-quantum re-scan does not rate: switching TLS verification off, a fixed nonce or IV, ECB mode, a hard-coded key or predictable random numbers, even behind a `rewrap:ignore` comment. The new "no weakening" check appears in the output and in pull requests. CryptoMigrateBench applies the same check.
+- `rewrap misuse` now finds a fixed AEAD nonce that is only read by `append` (for example `g.Seal(append(header, nonce...), nonce, …)`).
+- Rewrap now finds Bouncy Castle's `-jdk15to18` artifacts below 1.79 in Maven and Gradle builds, and `rewrap fix` raises old Bouncy Castle modules to the newest version the file already uses (not always 1.79), so modules no longer end up on mixed versions.
+- SSH scans no longer let a hostile server make Rewrap use unlimited memory: the version line is capped at 1 KiB and the lines before it at 64 lines and 32 KiB.
+- TLS checks that time out or cannot connect (post-quantum support, old TLS versions, weak cipher suites) are now reported as `unknown`, and listed in a new `not_assessed` label, instead of being reported as "no".
+- The Azure Key Vault token is now sent only to Key Vault hosts over https; next-page links, key and certificate IDs and redirects are followed only on the vault's (or Resource Manager's) own host. A `--vault` URL that is not a Key Vault host is reported as an error.
+- Passwords in network targets (for example `tls+postgres://user:password@host`) are replaced with `REDACTED` in reports, error messages and `pqcheck` errors.
+- Kubernetes scans stop with an error when the API server repeats a continue token, and after 10,000 pages, instead of listing forever.
+- SSH host certificates (`…-cert-v01@openssh.com`), security-key host keys and `ssh-ed448` are now rated by their key, and a host key type Rewrap does not know is rated medium for review instead of being ignored. The offered host keys are in a new `host_keys` label.
+- OpenSSL versions with a `+quic` suffix, as embedded in Node.js, are now recognised by `rewrap libs`.
+- `rewrap libs` on a `docker save` image merges layers in the manifest's order, so files deleted or replaced by a later layer are no longer reported.
+- `rewrap libs` reads image layers of any size as a stream instead of skipping layers over 512 MiB; zstd-compressed layers and oversized files inside images are listed as errors (the scan is marked partial) instead of being skipped silently.
+- The capability matrix rates OpenSSL series newer than its support table (3.6, 4.x) as low ("support end date not in the capability matrix") instead of clean, and flags Go releases older than the two newest (1.26 and 1.27) as no longer supported (at least medium).
+- `rewrap traffic` reads key exchange groups written as IANA code points (`0x11EC`, `0x11eb`, `0x6399`, `4588`, `unknown-4588`) or as name and code (`X25519MLKEM768 (0x11EC)`), and no longer counts a group it does not recognise as classical: such groups are listed in a new `unknown_groups` label and rated medium.
+- `rewrap pqcheck` checks that the server still answers a small handshake before blaming the network path, and says when post-quantum support is unknown because a follow-up check did not finish.
+- Endpoints that do not offer TLS 1.3 are labelled `tls13: no` and told to enable TLS 1.3 first, since post-quantum key exchange needs it.
+- Network scans connect to a host name once and send every later check to the address that answered, recorded in a new `address` label. New `--sni` flag for `scan` and `pqcheck` (or `?sni=name` on a target) probes a virtual host by IP address.
+- `rewrap discover --range` no longer crashes with a very large `--rate`.
+- New `--timeout` flag for `scan` and `pqcheck` (per connection, default 8s); an endpoint that refuses or cannot be reached now fails after one attempt instead of three.
+- Cloud metadata token requests never go through an HTTP proxy, do not follow redirects, time out after 15 seconds, and no longer make token requests for other endpoints wait.
+- Text a server sends (SSH banners and algorithm names, MySQL and SMTP greetings) is cleaned of control characters before it goes into reports.
+- SSH scans accept up to 64 lines before the server's version line (was 20), as RFC 4253 allows.
+- `rewrap discover --range` listens briefly after connecting (still sending nothing): a server with an SSH banner is listed as `ssh://`, a server that speaks another protocol first is skipped, and a silent port is listed with `detected: open port only; TLS not confirmed`.
+- `rewrap discover -o` now suggests `rewrap scan --sources` when run from `rewrap` (it still suggests `rewrap-scanner` from `rewrap-finder`).
+- New STARTTLS targets `tls+smtp://`, `tls+imap://`, `tls+pop3://` and `tls+ldap://`; intermediate certificates' keys are inventoried (new `chain_keys` label); targets files accept comments at the end of a line.
+- Serving several organizations: the server now refuses to start when two tenants would share a SCIM token or a single sign-on client secret (for example both leaving them to `REWRAP_SCIM_TOKEN` or `REWRAP_OIDC_CLIENT_SECRET`). A new `sso.client_secret_env` setting lets each tenant name its own variable.
+- A job's error message from an agent is now kept to 4 KB, and audit log entries have size limits, so a faulty or hostile agent can no longer bloat the job list and the audit log. Audit forwarding to a SIEM now sends batches of limited size and shortens very large entries left by earlier versions (the server's own log keeps them whole), so a collector's request size limit no longer stops forwarding for good.
+- Audit log: if the newest entries and the log's sealed head are deleted while the server is stopped, the next start no longer adopts the shortened log as if it came from an older version. It seals the log again with an `audit.resealed` entry, and `GET /api/v1/audit/verify` reports `"resealed": true`.
+- Several servers sharing one database: a scan stored by a server whose clock runs behind another's is now still shown as its source's newest scan, and the inventory no longer loses that source's findings.
+- Uploads: besides storing four uploads at a time, the server now stores at most 256 MB of uploads at once (a larger one is stored alone), so several very large scans arriving together cannot exhaust its memory. Imported scans' source names are written in one normal form (`/srv/./x` and `/srv//x` become `/srv/x`), so different spellings of a source are one source.
+- CSV downloads (scan report, readiness drill, AI agents, and all text columns of the migration plan) now put a `'` before any value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so a spreadsheet cannot run text from an uploaded scan as a formula.
+- Audit log: scan and CBOM imports now name the importer by name and account ID (`alice <usr_…>`), like every other entry, instead of by display name only, which a person can choose.
+- Team features: new setting `token_sign_in_days`. When set, a person's personal API tokens stop working once they have not signed in for that many days, and work again when they sign in. Use it with single sign-on without SCIM, where nothing tells Rewrap that someone has left. Off by default.
+- AI agent alerts: the webhook and Slack URLs, which contain credentials, are now stored encrypted in the database, like a ticket tracker's token. URLs saved by earlier versions are encrypted when the server starts; nothing needs to be entered again.
+- AI agents: a report uploaded by a Rewrap agent that names another machine is now shown under the agent's own host name (or its name), so one agent cannot pass its findings and alerts off as another machine's. Agent heartbeats are size-limited: the version and host name are shortened if very long, and a heartbeat with more than 10,000 sources or a source longer than 4 KB is refused.
+- Sign-in protection: once 50 different tokens have been refused from one address within 10 minutes, the server refuses every request with a token from that address (HTTP 429) until the 10 minutes are up. Repeating one stale token (for example a deleted agent that is still running) does not count against the limit. An admin token shorter than 32 characters now causes a warning when the server starts; it still works.
+- Serving several organizations: a ticket tracker or alert webhook that a tenant's administrator sets in the browser is now reached only at public internet addresses, so it cannot be used to probe the provider's own network. Trackers set in a tenant's team configuration file are not limited, and `"private_outbound": true` in the tenants file allows private addresses for a tenant. Single-organization servers are unchanged.
+- Serving several organizations: a slow ticket sync at one tenant no longer holds up ticket syncs at the others.
+- `rewrap migrate` no longer drops other people's access to shared RWP files: a file also encrypted to a key whose private part your keyring does not hold (a colleague's or an escrow key) is now refused with an explanation, instead of being re-encrypted to your key alone. Pass `--allow-fewer-recipients` to drop them on purpose.
+- `rewrap migrate` to a policy that is not post-quantum (such as `legacy-x25519`, or a classical default) now leaves files that are already post-quantum as they are, warns in the report, and the prompt no longer calls it an upgrade.
+- Upgrading OpenPGP, age or CMS files in place now warns, in the prompt and the report, that only software with post-quantum support can open the new copies, and points to `--keep-original`.
+- `--keep-original` with an RWP policy used to be ignored while the originals were replaced; it is now refused with an explanation. `--keep-original` together with `--replace-original` is refused too.
+- `rewrap verify --embedded-key` without `--signer` or the signer in the keyring now exits 1, so scripts no longer take a signature anyone could have made as verified. Add the new `--integrity-only` flag to use it as a corruption check with exit 0.
+- Passphrase-protected (scrypt) age files are now reported as skipped with the reason, instead of planned and then failed; the migration guide no longer says they are upgraded.
+- `rewrap plan` now checks that the keys or password open each file before saying "planned": OpenPGP imports with the wrong key, ZIP archives with the wrong password and age files with the wrong identity are reported as failing, as `migrate` would.
+- KMS calls no longer follow redirects, so the Vault token and data keys are sent only to the address you configured. A Vault address with plain `http://` is now refused unless it is this machine or `"allow_http": true` is set.
+- New `rewrap keys export <key ID>` and `rewrap keys import <file>` share public keys, for example a signer's key for `rewrap verify`. An imported key must match its key ID and must not carry a private key.
+- `rewrap sign` refuses an `-o` that names the document or an anchor (it would have replaced it), and two anchors with the same file name. `rewrap verify` now names anchors it could not find, and the new `--require-anchors` flag makes a missing anchor an error.
+- `rewrap pqcheck` no longer tells a TLS 1.2-only server that enabling post-quantum key exchange is safe: it says to enable TLS 1.3 first. Each handshake in the JSON output now has a `version` field.
+- The "no active key" error now gives the exact `rewrap keygen --scheme ...` command, and `rewrap keygen -h` lists every key scheme.
+- Keys added to one keyring by commands running at the same time are all
+  kept: saves take a lock, add keys saved meanwhile, and sync the file
+  and folder. Concurrent `keygen` runs lost keys they reported as saved.
+  A keyring other users can read draws a warning.
+- Dependency findings (`go.mod`, Bouncy Castle, Python, Node.js) are
+  medium at most. The long-secrecy rule raised them to critical as if
+  they were data under a weak key.
+- Bouncy Castle's ML-KEM and ML-DSA in Java (`MLKEMKeyPairGenerator`,
+  `MLKEMGenerator`, `MLKEMExtractor`, `MLDSASigner`, with their parameter
+  sets) are recognised, so a Java hybrid built on them is not reported as
+  X25519 alone.
+- Ed25519 or ECDSA beside ML-DSA in the same source file is treated as a
+  hybrid signature (RSA never is). ML-DSA is recognised in Go's
+  `crypto/mldsa` (Go 1.27) and Python's `MLDSA*PrivateKey`. Node.js
+  `crypto.sign(null, …)` takes its algorithm from the key: when the file
+  makes its own Ed25519 or ML-DSA keys, it is no longer reported as an
+  RSA, ECDSA or DSA signature.
+- Node.js `ml-kem-*` and `ml-dsa-*` key types are recognised, so a
+  Node hybrid of X25519 and ML-KEM is no longer reported as X25519 alone.
+  In Python, an `MLKEM768PrivateKey` that is only imported no longer
+  makes X25519 in the same file count as a hybrid.
+- `go.mod` is judged by its `go` line, which sets crypto/tls's defaults,
+  and by `godebug tlsmlkem`, not by its `toolchain` line: `go 1.21` built
+  with Go 1.25 still uses classical key exchange.
+- Hybrid key exchange in source code (X25519 or ECDH beside ML-KEM in the
+  same file) is no longer reported as a critical quantum exposure: the
+  classical half is shown as part of the hybrid. RSA and signatures in the
+  file are still reported.
+- OpenSSL's name for P-256, `prime256v1`, is classified as the
+  quantum-vulnerable elliptic curve it is (it was medium and not
+  quantum-vulnerable).
 - On the Plan page, tickets stay listed after a sync that changes nothing
   (they disappeared, though still in the tracker). The sync's API answer
   gains a `tickets` list with every ticket it looked at; `actions` still

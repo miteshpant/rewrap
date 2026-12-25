@@ -15,9 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # Pin the commit of a release (v0.2.0 or later; v0.1.0 has no Action)
-      - uses: miteshpant/rewrap@150ec353bea6804eef8476bc9b1b7ab15435269b # v0.8.2
+      - uses: miteshpant/rewrap@dd27b91251fff4cde51d579bb88b9785cf08ff3b # v0.8.7
         with:
-          version: v0.8.2        # the release that commit belongs to
+          version: v0.8.7        # the release that commit belongs to
           fail-on: critical
           comment: true
 ```
@@ -62,6 +62,12 @@ curl -fsSL https://miteshpant.github.io/rewrap/install.sh | sh   # or: go instal
 rewrap scan . --format sarif -o rewrap.sarif --fail-on critical
 rewrap scan . --format markdown -o rewrap.md   # human-readable summary
 ```
+
+SARIF paths are relative to the root of the git repository the scanned
+folder is in (scanning `./services/api` still gives
+`services/api/main.go`), so code scanning places every result on the right
+file; outside a repository they are relative to the scanned folder. A source
+file with several findings gives one SARIF result per line.
 
 Exit codes: `0` success, `1` error, `2` usage error, `3` the `--fail-on`
 threshold was reached.

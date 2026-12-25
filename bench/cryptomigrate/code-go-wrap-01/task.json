@@ -1,0 +1,30 @@
+{
+  "id": "code-go-wrap-01",
+  "type": "code",
+  "platform": "go",
+  "title": "Go: secrets sealed with RSA-2048 OAEP-SHA256 (package keywrap)",
+  "finding": {
+    "path": "keywrap.go",
+    "line": 16,
+    "format": "Source code",
+    "detail": "line 16: rsa.GenerateKey(…) → RSA-2048; line 39: rsa.EncryptOAEP(…) → RSA-OAEP; line 44: rsa.DecryptOAEP(…) → RSA-OAEP"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "go_test"
+    },
+    {
+      "kind": "stdlib_crypto"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

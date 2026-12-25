@@ -48,7 +48,7 @@ th{background:#f6f8fa}.bar{display:inline-block;vertical-align:middle;margin-rig
 <table><tr><th>System</th><th>Owner</th><th>Target</th><th>Progress</th><th>At risk</th><th>Status</th></tr>
 {{range .P.Systems}}<tr><td>{{.System.Name}}</td><td>{{.System.Owner}}</td><td class="nw">{{date .System.TargetDate}}</td>
 <td class="nw"><div class="bar"><i style="width:{{.Progress}}%"></i></div>{{.Progress}}%</td><td>{{.AtRisk}}</td>
-<td>{{if .NoEvidence}}<span class="overdue">no evidence</span>{{else if .Overdue}}<span class="overdue">overdue</span>{{else if and (eq .AtRisk 0) (eq .Excepted 0)}}done{{else if eq .AtRisk 0}}accepted risks only{{else}}on track{{end}}</td></tr>
+<td>{{if .NoEvidence}}<span class="overdue">no evidence</span>{{else if .Overdue}}<span class="overdue">overdue</span>{{else if and (eq .AtRisk 0) .UnscannedCount}}<span class="overdue">not every place rescanned</span>{{else if and (eq .AtRisk 0) (eq .Excepted 0)}}done{{else if eq .AtRisk 0}}accepted risks only{{else}}on track{{end}}</td></tr>
 {{else}}<tr><td colspan="6">No systems defined yet. Group findings into systems with owners and target dates.</td></tr>{{end}}
 </table>
 
@@ -138,12 +138,22 @@ func CSV(w io.Writer, p *Plan) error {
 		for _, f := range it.Priority.Factors {
 			why = append(why, fmt.Sprintf("%s (+%d)", f.Why, f.Points))
 		}
-		cw.Write([]string{strconv.Itoa(it.Priority.Score), csvSafe(it.Finding.Location), it.Finding.Format, it.Finding.Risk.String(),
-			strconv.FormatBool(it.Finding.QuantumVulnerable), it.System, csvSafe(it.Owner), it.Vendor, it.Finding.Migrate, it.Exception,
-			strings.Join(why, "; "), csvSafe(it.Finding.Advice)})
+		cw.Write(safeRow([]string{strconv.Itoa(it.Priority.Score), it.Finding.Location, it.Finding.Format, it.Finding.Risk.String(),
+			strconv.FormatBool(it.Finding.QuantumVulnerable), it.System, it.Owner, it.Vendor, it.Finding.Migrate, it.Exception,
+			strings.Join(why, "; "), it.Finding.Advice}))
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+// safeRow neutralizes formula injection in every cell of a row: ids,
+// vendors, exceptions and formats come from planning files and scans as
+// much as locations do.
+func safeRow(row []string) []string {
+	for i := range row {
+		row[i] = csvSafe(row[i])
+	}
+	return row
 }
 
 // csvSafe neutralizes spreadsheet formula injection.

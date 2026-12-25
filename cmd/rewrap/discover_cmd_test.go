@@ -73,6 +73,15 @@ func TestDiscoverTrafficThenScan(t *testing.T) {
 	if code != exitOK || !strings.Contains(msg, "logs 1") || !strings.Contains(msg, "tls ") {
 		t.Fatalf("exit %d\n%s", code, msg)
 	}
+	// The hint names a binary that has the scan command: rewrap itself,
+	// or rewrap-scanner from rewrap-finder.
+	want := "Scan them with: rewrap-scanner scan --sources"
+	if _, ok := commands["scan"]; ok {
+		want = "Scan them with: " + progName + " scan --sources"
+	}
+	if !strings.Contains(msg, want) {
+		t.Fatalf("hint: want %q in\n%s", want, msg)
+	}
 	l, err := sources.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
@@ -145,5 +154,17 @@ func TestAssignCommand(t *testing.T) {
 	l, err := sources.ReadFile(filepath.Join(out, "east.json"))
 	if err != nil || len(l.Sources) != 1 || l.Sources[0].Location != "tls://a:443" {
 		t.Fatalf("%v %+v", err, l)
+	}
+}
+
+// Finding nothing is reported as a failure, so a script does not take a
+// mistake for an empty estate.
+func TestDiscoverNothingFoundFails(t *testing.T) {
+	dir := t.TempDir()
+	cmdb := filepath.Join(dir, "cmdb.csv")
+	os.WriteFile(cmdb, []byte("Application,Owner,Path\nPayments,Priya,/srv/pay\n"), 0o644)
+	code, msg := runCLI("discover", "--cmdb", cmdb, "-o", filepath.Join(dir, "sources.json"))
+	if code == exitOK || !strings.Contains(msg, "found no sources") || !strings.Contains(msg, "local paths") {
+		t.Fatalf("exit %d\n%s", code, msg)
 	}
 }

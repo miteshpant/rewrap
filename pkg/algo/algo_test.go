@@ -19,6 +19,8 @@ func TestClassify(t *testing.T) {
 		{"DSA", true, RiskCritical, Signature},
 		{"ML-KEM-768", false, RiskNone, Asymmetric},
 		{"X25519MLKEM768", false, RiskNone, Asymmetric},
+		{"prime256v1", true, RiskHigh, Asymmetric}, // OpenSSL's name for P-256
+		{"secp256r1", true, RiskHigh, Asymmetric},
 		{"ML-DSA-65", false, RiskNone, Signature},
 		{"AES-256-GCM", false, RiskNone, Symmetric},
 		{"AES-128-GCM", false, RiskLow, Symmetric},

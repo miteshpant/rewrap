@@ -36,8 +36,10 @@ func TestReach(t *testing.T) {
 	// Well-known credential files: found by name.
 	write(t, filepath.Join(h, ".ssh", "id_ed25519"), "not read")
 	write(t, filepath.Join(h, ".aws", "credentials"), "not read")
-	// Claude Code: bypass, told not to read ~/.ssh, given /srv/keys.
-	write(t, filepath.Join(h, ".claude", "settings.json"), `{"permissions":{"defaultMode":"bypassPermissions","deny":["Read(~/.ssh/**)"],"additionalDirectories":[`+quote(srv)+`]}}`)
+	// Claude Code: edits without asking, told not to read ~/.ssh, given
+	// /srv/keys. (In bypass, the deny rule would not keep ~/.ssh out of
+	// reach: TestDenyReadDoesNotStopTheShell.)
+	write(t, filepath.Join(h, ".claude", "settings.json"), `{"permissions":{"defaultMode":"acceptEdits","deny":["Read(~/.ssh/**)"],"additionalDirectories":[`+quote(srv)+`]}}`)
 	// Claude Desktop: reads only through a file server given /srv/keys.
 	write(t, filepath.Join(h, ".config", "Claude", "claude_desktop_config.json"), `{"mcpServers":{"fs":{"command":"npx","args":["@modelcontextprotocol/server-filesystem",`+quote(srv)+`]}}}`)
 	// Gemini: nothing extra.

@@ -227,3 +227,53 @@ func TestAssign(t *testing.T) {
 		t.Fatal("an agent that names nothing it reaches was accepted")
 	}
 }
+
+// An open port is listed by what the server says on its own (nothing is
+// sent): an SSH banner makes it ssh://, a server that speaks another
+// protocol first is not listed as TLS, a silent port is listed but marked
+// unconfirmed. A huge --rate does not panic.
+func TestRangesSniffAndHugeRate(t *testing.T) {
+	serve := func(greeting string) int {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		go func() {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func() {
+					if greeting != "" {
+						c.Write([]byte(greeting))
+					}
+					time.Sleep(300 * time.Millisecond)
+					c.Close()
+				}()
+			}
+		}()
+		return ln.Addr().(*net.TCPAddr).Port
+	}
+	sshPort, smtpPort, silentPort := serve("SSH-2.0-OpenSSH_9.9\r\n"), serve("220 mail.example ESMTP\r\n"), serve("")
+	f := New()
+	err := f.Ranges(context.Background(), []string{"127.0.0.1"}, RangeOptions{
+		Ports: []HostPort{{"tls", sshPort}, {"tls", smtpPort}, {"tls", silentPort}}, Rate: 2_000_000_000, Timeout: time.Second, Listen: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := byLocation(f.List("test"))
+	if s, ok := got[fmt.Sprintf("ssh://127.0.0.1:%d", sshPort)]; !ok || s.Type != "ssh" {
+		t.Errorf("SSH banner on a tls port: %v", got)
+	}
+	if _, ok := got[fmt.Sprintf("tls://127.0.0.1:%d", smtpPort)]; ok {
+		t.Errorf("SMTP port listed as TLS: %v", got)
+	}
+	if s, ok := got[fmt.Sprintf("tls://127.0.0.1:%d", silentPort)]; !ok || !strings.Contains(s.Labels["detected"], "not confirmed") {
+		t.Errorf("silent port: %v", got)
+	}
+	if len(got) != 2 || !strings.Contains(strings.Join(f.Skipped(), "\n"), "spoke first") {
+		t.Errorf("got %v skipped %v", got, f.Skipped())
+	}
+}

@@ -1,0 +1,29 @@
+{
+  "id": "cfg-openssh-07",
+  "type": "config",
+  "platform": "openssh",
+  "title": "OpenSSH: removal of the hybrid with a classical one kept out too",
+  "finding": {
+    "path": "sshd_config",
+    "line": 1,
+    "format": "SSH server configuration",
+    "detail": "line 1: KexAlgorithms -mlkem768x25519-sha256,diffie-hellman-group1-sha1 removes the post-quantum methods (mlkem768x25519-sha256)"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "pq_first",
+      "path": "sshd_config"
+    },
+    {
+      "kind": "keep",
+      "path": "sshd_config"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

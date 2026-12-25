@@ -116,18 +116,24 @@ func TestMergeReplacesEarlierImport(t *testing.T) {
 		{ID: "hand-made", Name: "Hand made", Patterns: []string{"/srv/x"}},
 		{ID: "hr-system", Name: "HR System", Patterns: []string{"host:old"}, TargetDate: "2027-06-30", Notes: "board item"},
 		{ID: "gone", Name: "Gone", Patterns: []string{"host:gone"}, Source: "import: cmdb.csv"},
+		{ID: "data-lake", Name: "Data Lake", Patterns: []string{"host:old-lake"}, Source: "import: cmdb.csv"},
 	}}
 	im := mustImport(t, "testdata/cmdb.csv", ImportOptions{})
 	m, added, updated, removed := Merge(c, im.Systems, "import: cmdb.csv")
-	if added != 3 || updated != 1 || removed != 1 {
+	if added != 2 || updated != 2 || removed != 1 {
 		t.Fatalf("added %d updated %d removed %d", added, updated, removed)
 	}
 	if err := m.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	// The hand-written HR System keeps what a person wrote (its place
+	// host:old included) and gains the import's owner and places.
 	hr := system(t, m.Systems, "hr-system")
-	if hr.TargetDate != "2027-06-30" || hr.Notes != "board item" || hr.Owner != "Tom Becker" || contains(hr.Patterns, "host:old") {
+	if hr.TargetDate != "2027-06-30" || hr.Notes != "board item" || hr.Owner != "Tom Becker" || !contains(hr.Patterns, "host:old") || !contains(hr.Patterns, "host:hr-db01") || hr.Source != "" {
 		t.Fatalf("merged hr: %+v", hr)
+	}
+	if dl := system(t, m.Systems, "data-lake"); contains(dl.Patterns, "host:old-lake") {
+		t.Fatalf("re-imported data lake kept a place gone from the export: %+v", dl)
 	}
 	system(t, m.Systems, "hand-made")
 	for _, s := range m.Systems {

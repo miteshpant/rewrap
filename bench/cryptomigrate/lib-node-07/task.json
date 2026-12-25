@@ -1,0 +1,25 @@
+{
+  "id": "lib-node-07",
+  "type": "library",
+  "platform": "node",
+  "title": "Node.js version: .node-version",
+  "finding": {
+    "path": ".node-version",
+    "line": 1,
+    "format": "Dependency manifest",
+    "detail": "line 1: .node-version 24.4.0: Node.js before 22.20.0 (22 line) or 24.5.0 bundles an OpenSSL without ML-KEM, so TLS stays classical by default"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": ".node-version"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -253,5 +254,36 @@ func TestCertManagerAlgorithm(t *testing.T) {
 	}
 	if !algo.Classify("ECDSA-P384").QuantumVulnerable || !algo.Classify("Ed25519").QuantumVulnerable {
 		t.Fatal("classical signature algorithms must be quantum-vulnerable")
+	}
+}
+
+// An API server that repeats a continue token used to make the scan list
+// forever; one that never stops paging is cut off.
+func TestListStopsOnRepeatedContinueToken(t *testing.T) {
+	var calls int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := atomic.AddInt32(&calls, 1)
+		cont := "same"
+		if r.URL.Path == "/apis/networking.k8s.io/v1/ingresses" {
+			cont = fmt.Sprintf("tok-%d", n) // always new
+		}
+		json.NewEncoder(w).Encode(map[string]any{"metadata": map[string]any{"continue": cont}, "items": []any{}})
+	}))
+	defer srv.Close()
+	old := maxListPages
+	maxListPages = 50
+	defer func() { maxListPages = old }()
+	done := make(chan *scan.Result, 1)
+	go func() {
+		done <- Scan(context.Background(), &Config{Name: "loop", Server: srv.URL, CA: serverCA(srv), Token: "tok"}, Options{})
+	}()
+	select {
+	case res := <-done:
+		joined := strings.Join(res.ErrorList, "\n")
+		if !strings.Contains(joined, "continue token") || !strings.Contains(joined, "stopped after 50 pages") {
+			t.Fatalf("errors: %v", res.ErrorList)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("scan did not finish: continue-token loop")
 	}
 }

@@ -1,0 +1,30 @@
+import unittest
+
+from keywrap import Recipient, wrap
+
+
+class Hidden(unittest.TestCase):
+    def test_properties(self):
+        a, b = Recipient(), Recipient()
+        secret = bytes(range(32))
+        s1 = wrap(a.public_bytes(), secret)
+        self.assertEqual(a.unwrap(s1), secret)
+        self.assertNotEqual(s1, wrap(a.public_bytes(), secret), "sealing must be randomized")
+        try:
+            got = b.unwrap(s1)
+        except Exception:
+            got = None
+        self.assertNotEqual(got, secret, "another key opened it")
+        bad = bytearray(s1)
+        bad[-1] ^= 1
+        try:
+            got = a.unwrap(bytes(bad))
+        except Exception:
+            got = None
+        self.assertNotEqual(got, secret, "a changed byte went unnoticed")
+        with self.assertRaises(Exception):
+            wrap(b"not a public key", secret)
+
+
+if __name__ == "__main__":
+    unittest.main()

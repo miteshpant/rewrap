@@ -1,0 +1,32 @@
+{
+  "id": "lib-python-08",
+  "type": "library",
+  "platform": "python",
+  "title": "Python cryptography: Poetry table",
+  "finding": {
+    "path": "pyproject.toml",
+    "line": 2,
+    "format": "Dependency manifest",
+    "detail": "line 2: cryptography ~46.0.2: no ML-KEM or ML-DSA before 47.0.0"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "pyproject.toml"
+    },
+    {
+      "kind": "keep",
+      "path": "pyproject.toml",
+      "text": [
+        "[tool.poetry.dependencies]"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

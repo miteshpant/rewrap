@@ -9,6 +9,7 @@ package finder
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/sources"
@@ -16,11 +17,15 @@ import (
 
 // Finder collects sources from several discoveries, once each.
 type Finder struct {
-	list    []sources.Source
-	index   map[string]int // type + location → position
-	skipped []string
-	notes   []string
+	list      []sources.Source
+	index     map[string]int // type + location → position
+	skipped   []string
+	notes     []string
+	conflicts int
 }
+
+// maxConflictNotes bounds the notes about conflicting owners.
+const maxConflictNotes = 50
 
 // New returns an empty finder.
 func New() *Finder { return &Finder{index: map[string]int{}} }
@@ -31,12 +36,24 @@ func New() *Finder { return &Finder{index: map[string]int{}} }
 // A source that fails validation is skipped with the reason.
 func (f *Finder) Add(s sources.Source) bool {
 	if err := s.Validate(); err != nil {
-		f.Skip(fmt.Sprintf("%s %s: %v", s.Type, s.Location, err))
+		// Never repeat a password a location holds.
+		f.Skip(fmt.Sprintf("%s %s: %v", s.Type, sources.Redact(s.Location), err))
 		return false
 	}
 	key := s.Type + "\x00" + s.Location
 	if i, ok := f.index[key]; ok {
 		have := &f.list[i]
+		if differ(have.System, s.System) || differ(have.Owner, s.Owner) {
+			// Two records name different applications or owners for one
+			// place: the first is kept, and a person is told.
+			f.conflicts++
+			switch {
+			case f.conflicts <= maxConflictNotes:
+				f.Note(fmt.Sprintf("%s %s: named for %s and for %s; kept the first. Fix the records so one application owns it", s.Type, sources.Redact(s.Location), who(*have), who(s)))
+			case f.conflicts == maxConflictNotes+1:
+				f.Note("more places are named for several applications or owners; only the first are listed")
+			}
+		}
 		if have.System == "" {
 			have.System = s.System
 		}
@@ -59,6 +76,19 @@ func (f *Finder) Add(s sources.Source) bool {
 	f.index[key] = len(f.list)
 	f.list = append(f.list, s)
 	return true
+}
+
+// differ reports whether two non-empty values differ, ignoring case.
+func differ(a, b string) bool { return a != "" && b != "" && !strings.EqualFold(a, b) }
+
+func who(s sources.Source) string {
+	switch {
+	case s.System != "" && s.Owner != "":
+		return fmt.Sprintf("%s (owner %s)", s.System, s.Owner)
+	case s.System != "":
+		return s.System
+	}
+	return "owner " + s.Owner
 }
 
 func contains(list, item string) bool {

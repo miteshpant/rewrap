@@ -42,6 +42,9 @@ func (s *ServiceNow) table() string {
 	return s.Table
 }
 
+// tablePath is the table name as a path segment.
+func (s *ServiceNow) tablePath() string { return url.PathEscape(s.table()) }
+
 func (s *ServiceNow) do(ctx context.Context, method, path string, in, out any) error {
 	var body io.Reader
 	if in != nil {
@@ -99,6 +102,9 @@ type snRecord struct {
 	Number string `json:"number"`
 	Active string `json:"active"`
 	State  string `json:"state"`
+	// CorrelationID is the Rewrap key; Find keeps only records whose key
+	// is exactly the one asked for.
+	CorrelationID string `json:"correlation_id"`
 	// The digest of the findings last written, kept in the correlation
 	// display field ("Rewrap <digest>").
 	CorrelationDisplay string `json:"correlation_display"`
@@ -113,20 +119,31 @@ func (s *ServiceNow) ticket(r snRecord) *Ticket {
 	return t
 }
 
-// Find returns the active record with the key, else the newest one.
+// snQueryValue makes a value safe inside an encoded query: a caret
+// separates conditions (^OR, ^NQ, ^ORDERBY), so a literal one is written
+// twice.
+func snQueryValue(v string) string { return strings.ReplaceAll(v, "^", "^^") }
+
+// Find returns the active record with the key, else the newest one. Only
+// records whose correlation_id is exactly the key count, so a key holding
+// query syntax (a folder named "x^ORactive=true") can never reach other
+// records, even if the instance read the query differently.
 func (s *ServiceNow) Find(ctx context.Context, key string) (*Ticket, error) {
 	q := url.Values{}
-	q.Set("sysparm_query", "correlation_id="+key+"^ORDERBYDESCsys_created_on")
-	q.Set("sysparm_fields", "sys_id,number,active,state,correlation_display")
+	q.Set("sysparm_query", "correlation_id="+snQueryValue(key)+"^ORDERBYDESCsys_created_on")
+	q.Set("sysparm_fields", "sys_id,number,active,state,correlation_id,correlation_display")
 	q.Set("sysparm_limit", "20")
 	var res struct {
 		Result []snRecord `json:"result"`
 	}
-	if err := s.do(ctx, "GET", "/api/now/table/"+s.table()+"?"+q.Encode(), nil, &res); err != nil {
+	if err := s.do(ctx, "GET", "/api/now/table/"+s.tablePath()+"?"+q.Encode(), nil, &res); err != nil {
 		return nil, err
 	}
 	var newest *Ticket
 	for _, r := range res.Result {
+		if r.CorrelationID != key {
+			continue
+		}
 		t := s.ticket(r)
 		if t.Open {
 			return t, nil
@@ -157,7 +174,7 @@ func (s *ServiceNow) record(c Content) map[string]any {
 	return r
 }
 
-const displayValues = "?sysparm_input_display_value=true&sysparm_fields=sys_id,number,active,state,correlation_display"
+const displayValues = "?sysparm_input_display_value=true&sysparm_fields=sys_id,number,active,state,correlation_id,correlation_display"
 
 func (s *ServiceNow) Create(ctx context.Context, c Content) (*Ticket, error) {
 	r := s.record(c)
@@ -167,7 +184,7 @@ func (s *ServiceNow) Create(ctx context.Context, c Content) (*Ticket, error) {
 	var res struct {
 		Result snRecord `json:"result"`
 	}
-	if err := s.do(ctx, "POST", "/api/now/table/"+s.table()+displayValues, r, &res); err != nil {
+	if err := s.do(ctx, "POST", "/api/now/table/"+s.tablePath()+displayValues, r, &res); err != nil {
 		return nil, err
 	}
 	t := s.ticket(res.Result)
@@ -181,7 +198,7 @@ func (s *ServiceNow) Update(ctx context.Context, t *Ticket, c Content, note stri
 	delete(r, "impact")
 	delete(r, "assigned_to")
 	r["work_notes"] = note
-	return s.do(ctx, "PATCH", "/api/now/table/"+s.table()+"/"+url.PathEscape(t.ID)+displayValues, r, nil)
+	return s.do(ctx, "PATCH", "/api/now/table/"+s.tablePath()+"/"+url.PathEscape(t.ID)+displayValues, r, nil)
 }
 
 func (s *ServiceNow) Close(ctx context.Context, t *Ticket, note string) error {
@@ -193,7 +210,7 @@ func (s *ServiceNow) Close(ctx context.Context, t *Ticket, note string) error {
 	for k, v := range fields {
 		r[k] = v
 	}
-	return s.do(ctx, "PATCH", "/api/now/table/"+s.table()+"/"+url.PathEscape(t.ID)+displayValues, r, nil)
+	return s.do(ctx, "PATCH", "/api/now/table/"+s.tablePath()+"/"+url.PathEscape(t.ID)+displayValues, r, nil)
 }
 
 // Check signs in and reads one record of the table, for a settings page's
@@ -202,7 +219,7 @@ func (s *ServiceNow) Check(ctx context.Context) (string, error) {
 	var out struct {
 		Result []snRecord `json:"result"`
 	}
-	if err := s.do(ctx, "GET", "/api/now/table/"+url.PathEscape(s.table())+"?sysparm_limit=1&sysparm_fields=sys_id", nil, &out); err != nil {
+	if err := s.do(ctx, "GET", "/api/now/table/"+s.tablePath()+"?sysparm_limit=1&sysparm_fields=sys_id", nil, &out); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("Signed in; the %s table can be read.", s.table()), nil

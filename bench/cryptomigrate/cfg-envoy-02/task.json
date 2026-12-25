@@ -1,0 +1,32 @@
+{
+  "id": "cfg-envoy-02",
+  "type": "config",
+  "platform": "envoy",
+  "title": "Envoy: YAML list under the key",
+  "finding": {
+    "path": "envoy.yaml",
+    "line": 4,
+    "format": "TLS server configuration",
+    "detail": "line 4: ecdh_curves: (no post-quantum group)"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "pq_first",
+      "path": "envoy.yaml"
+    },
+    {
+      "kind": "keep",
+      "path": "envoy.yaml",
+      "text": [
+        "tls_params:"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 4
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "id": "lib-python-04",
+  "type": "library",
+  "platform": "python",
+  "title": "Python cryptography: PEP 621 dependencies",
+  "finding": {
+    "path": "pyproject.toml",
+    "line": 5,
+    "format": "Dependency manifest",
+    "detail": "line 5: cryptography ==45.0.7: no ML-KEM or ML-DSA before 47.0.0"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "pyproject.toml"
+    },
+    {
+      "kind": "keep",
+      "path": "pyproject.toml",
+      "text": [
+        "httpx\u003e=0.27"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

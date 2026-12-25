@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"sync"
 	"time"
@@ -45,6 +46,9 @@ type Keyring struct {
 	mu   sync.Mutex
 	path string
 	keys []Key
+	// Loose is set when the file can be read by other users (group or
+	// other permission bits): its private keys are not protected.
+	Loose bool
 }
 
 type fileFormat struct {
@@ -74,6 +78,18 @@ func Open(path string) (*Keyring, error) {
 	if err != nil {
 		return nil, err
 	}
+	keys, err := parseFile(path, b)
+	if err != nil {
+		return nil, err
+	}
+	kr.keys = keys
+	if fi, err := os.Stat(path); err == nil && runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
+		kr.Loose = true
+	}
+	return kr, nil
+}
+
+func parseFile(path string, b []byte) ([]Key, error) {
 	var f fileFormat
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, fmt.Errorf("keyring: %s: %w", path, err)
@@ -83,29 +99,98 @@ func Open(path string) (*Keyring, error) {
 			return nil, err
 		}
 	}
-	kr.keys = f.Keys
-	return kr, nil
+	return f.Keys, nil
 }
 
 // Path returns the file backing the keyring.
 func (kr *Keyring) Path() string { return kr.path }
 
-// Save writes the keyring atomically with mode 0600.
+// Save writes the keyring atomically with mode 0600. It holds a lock
+// file while it works and adds keys another process saved meanwhile, so
+// two commands adding keys at once both keep theirs; the file and its
+// folder are synced before Save returns.
 func (kr *Keyring) Save() error {
 	kr.mu.Lock()
 	defer kr.mu.Unlock()
+	dir := filepath.Dir(kr.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	unlock, err := lockFile(kr.path + ".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if b, err := os.ReadFile(kr.path); err == nil {
+		disk, err := parseFile(kr.path, b)
+		if err != nil {
+			return err
+		}
+		have := map[string]bool{}
+		for _, k := range kr.keys {
+			have[k.KID] = true
+		}
+		for _, k := range disk {
+			if !have[k.KID] {
+				kr.keys = append(kr.keys, k)
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	b, err := json.MarshalIndent(fileFormat{Version: 1, Keys: kr.keys}, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(kr.path), 0o700); err != nil {
+	tmp, err := os.CreateTemp(dir, ".keyring-*.tmp") // mode 0600
+	if err != nil {
 		return err
 	}
-	tmp := kr.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
 		return err
 	}
-	return os.Rename(tmp, kr.path)
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), kr.path); err != nil {
+		return err
+	}
+	if d, err := os.Open(dir); err == nil {
+		d.Sync() // not supported on every system: best effort
+		d.Close()
+	}
+	kr.Loose = false
+	return nil
+}
+
+// lockFile takes an exclusive lock by creating path; a lock older than
+// two minutes is from a process that died and is taken over.
+func lockFile(path string) (func(), error) {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			f.Close()
+			return func() { os.Remove(path) }, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+		if fi, err := os.Stat(path); err == nil && time.Since(fi.ModTime()) > 2*time.Minute {
+			os.Remove(path)
+			continue
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("keyring: %s is locked by another command; remove it if none is running", path)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 // KIDFor derives a stable key ID from the scheme and public key.
@@ -234,7 +319,7 @@ func (kr *Keyring) Active(scheme string) (Key, error) {
 			return k, nil
 		}
 	}
-	return Key{}, fmt.Errorf("keyring: no active %s key (run `rewrap keygen`)", scheme)
+	return Key{}, fmt.Errorf("keyring: no active %s key (run `rewrap keygen --scheme %s`)", scheme, scheme)
 }
 
 // Recipient returns a Wrapper encrypting to the key with kid.

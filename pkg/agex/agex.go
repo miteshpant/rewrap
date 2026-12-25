@@ -104,6 +104,25 @@ func RecipientCount(data []byte) int {
 	return n
 }
 
+// IsPassphrase reports whether an age file (binary or armored) is
+// encrypted to a passphrase (an scrypt stanza) rather than to recipient
+// keys.
+func IsPassphrase(data []byte) bool {
+	data = unarmor(data)
+	if !bytes.HasPrefix(data, []byte(header)) {
+		return false
+	}
+	for _, line := range strings.Split(string(data[len(header):]), "\n") {
+		if strings.HasPrefix(line, "---") {
+			return false
+		}
+		if f := strings.Fields(strings.TrimPrefix(line, "-> ")); strings.HasPrefix(line, "-> ") && len(f) > 0 && f[0] == "scrypt" {
+			return true
+		}
+	}
+	return false
+}
+
 // IsPostQuantum reports whether every recipient stanza of an age file
 // (binary or armored) is the ML-KEM-768 + X25519 hybrid. Passphrase (scrypt)
 // files are not recipient-key files and report false.

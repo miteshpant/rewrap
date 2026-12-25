@@ -39,8 +39,14 @@ differently from copies bundled with an application: distributions often
 backport security fixes after upstream support ends, so those are rated high
 rather than critical, with advice to check the distribution's support status.
 
-Files deleted in a later image layer are still reported if an earlier layer
-contains them.
+In a `docker save` image, layers are merged in the order the image's
+`manifest.json` gives: a file that a later layer deletes or replaces is not
+reported, because it is not in the running container. Without a
+`manifest.json` the order is not known, so every layer's files are
+reported. Layers are read as a stream, whatever their size. Layers
+compressed with zstd are not read yet: they are listed as errors (the scan
+is then marked partial), so re-export the image with gzip layers to scan
+them.
 
 ### Send results to the control plane
 
@@ -69,6 +75,10 @@ them, at a location like `cbom://acme/Gateway 7.2/openssl 3.0.13`. Algorithms
 Rewrap does not recognize are rated from the CBOM's declared NIST quantum
 security level. In the control plane, use **Plan → Import a
 supplier's CycloneDX CBOM** or `POST /api/v1/ee/plan/cbom?vendor=acme`.
+
+The vendor must be the `id` of a vendor in the planning file, or its
+findings belong to no vendor. The control plane refuses an id it does not
+know; on the command line, add `--config plan.json` to have it checked.
 
 ## Vendor register
 

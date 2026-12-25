@@ -109,3 +109,31 @@ func TestBoardFederal(t *testing.T) {
 		t.Fatalf("federal-plan: %d\n%s\n%s", r.code, r.stdout, r.stderr)
 	}
 }
+
+// Tracker credentials are never sent over plain http to another machine,
+// and a state file that cannot be written is an error.
+func TestTicketsSyncRefusesPlainHTTPAndReportsStateErrors(t *testing.T) {
+	dir := t.TempDir()
+	planPath := filepath.Join(dir, "plan.json")
+	os.WriteFile(planPath, []byte(`{"systems": [{"id": "pay", "name": "Payments", "owner": "Priya", "patterns": ["/srv/pay"]}]}`), 0o644)
+	scanPath := filepath.Join(dir, "scan.json")
+	b, _ := json.Marshal(scan.Result{Source: "/srv", Findings: []scan.Finding{{Location: "/srv/pay/k.pem", Risk: algo.RiskCritical, QuantumVulnerable: true}}})
+	os.WriteFile(scanPath, b, 0o644)
+	t.Setenv("REWRAP_SERVICENOW_TOKEN", "t")
+	t.Setenv("REWRAP_JIRA_EMAIL", "a@b")
+	t.Setenv("REWRAP_JIRA_TOKEN", "t")
+	for _, args := range [][]string{{"--servicenow", "http://acme.service-now.com"}, {"--jira", "http://acme.atlassian.net", "--project", "SEC"}, {"--servicenow", "acme.service-now.com"}} {
+		r := cli(t, "", append(append([]string{"tickets", "sync", "--plan", planPath}, args...), scanPath)...)
+		if r.code == 0 || !strings.Contains(r.stderr+r.stdout, "https") {
+			t.Fatalf("%v accepted: %+v", args, r)
+		}
+	}
+	sn := &trackertest.ServiceNow{Token: "t", Groups: map[string]string{}}
+	srv := httptest.NewServer(sn)
+	defer srv.Close()
+	state := filepath.Join(dir, "no-such-dir", "state.json")
+	r := cli(t, "", "tickets", "sync", "--plan", planPath, "--servicenow", srv.URL, "--state", state, "--apply", scanPath)
+	if r.code == 0 || !strings.Contains(r.stderr, "could not be written") {
+		t.Fatalf("state write error ignored: %+v", r)
+	}
+}

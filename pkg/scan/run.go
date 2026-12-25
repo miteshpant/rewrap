@@ -1,10 +1,10 @@
 package scan
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"math"
 	"sort"
 	"strings"
@@ -35,6 +35,9 @@ type Summary struct {
 	ByMigrate         map[string]int `json:"by_migrate"`
 	ByStorageSSE      map[string]int `json:"by_storage_sse,omitempty"`
 	Errors            int            `json:"errors"`
+	// Incomplete counts objects read only in part: a file or archive past
+	// a size or depth limit (Result.Skipped says which, and why).
+	Incomplete int `json:"incomplete,omitempty"`
 }
 
 // Result is the output of a scan.
@@ -57,6 +60,13 @@ type Result struct {
 	Summary    Summary   `json:"summary"`
 	Findings   []Finding `json:"findings"`
 	ErrorList  []string  `json:"errors,omitempty"`
+	// Skipped lists what was not read in full and why (archive members
+	// past a size or depth limit, the end of a very large file). Each
+	// makes the assessment partial.
+	Skipped []string `json:"skipped,omitempty"`
+	// ExcludedDirs lists directories left out by name (.git,
+	// node_modules, vendor and similar), unless --all-dirs.
+	ExcludedDirs []string `json:"excluded_dirs,omitempty"`
 }
 
 // ToolVersion is reported in scan results; the CLI overrides it.
@@ -99,6 +109,54 @@ func (r *Result) AddError(msg string) {
 	}
 }
 
+// AddSkipped records an object read only in part, with what was left out.
+func (r *Result) AddSkipped(notes ...string) {
+	if len(notes) == 0 {
+		return
+	}
+	r.Summary.Incomplete++
+	for _, n := range notes {
+		if len(r.Skipped) < 200 {
+			r.Skipped = append(r.Skipped, n)
+		}
+	}
+}
+
+// Gaps says in words why the evidence is incomplete ("" when it is not).
+func (r *Result) Gaps() string {
+	s := r.Summary
+	var parts []string
+	if s.Errors > 0 {
+		parts = append(parts, fmt.Sprintf("%d of %d objects could not be read", s.Errors, s.Objects))
+	}
+	if s.Incomplete > 0 {
+		parts = append(parts, fmt.Sprintf("%d read only in part (size or depth limits; see skipped)", s.Incomplete))
+	}
+	if r.Truncated {
+		parts = append(parts, "the scan stopped at its object limit")
+	}
+	return strings.Join(parts, ", ")
+}
+
+// NonNil makes the lists JSON writes as arrays empty rather than nil, so
+// a result with no findings says [] (not null), and so does a finding with
+// no algorithm.
+func (r *Result) NonNil() {
+	if r.Findings == nil {
+		r.Findings = []Finding{}
+	}
+	for i := range r.Findings {
+		if r.Findings[i].Algorithms == nil {
+			r.Findings[i].Algorithms = []algo.Info{}
+		}
+	}
+	for _, m := range []*map[string]int{&r.Summary.ByRisk, &r.Summary.ByFormat, &r.Summary.ByMigrate} {
+		if *m == nil {
+			*m = map[string]int{}
+		}
+	}
+}
+
 // Finish sorts findings and computes the score.
 func (r *Result) Finish() {
 	sort.SliceStable(r.Findings, func(i, j int) bool {
@@ -111,6 +169,7 @@ func (r *Result) Finish() {
 	if len(r.Summary.ByStorageSSE) == 0 {
 		r.Summary.ByStorageSSE = nil
 	}
+	r.NonNil()
 	r.Assessment = Assess(r.Summary, r.Truncated)
 	r.Score = Score(r.Summary)
 	if r.Assessment == AssessmentNone {
@@ -153,10 +212,30 @@ func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 
 				f := Detect(obj.Key, head, o.Options)
 				var extra []Finding
-				if !o.Shallow && (isArchive(obj.Key, head) != "" || (isText(head) && int64(len(head)) < obj.Size) || (isText(head) && needsDeep(head))) {
-					extra = deep(ctx, st, obj, head, f, o.Options)
+				var skipped []string
+				if f2, note := whole(ctx, st, obj, head, f, o.Options); note != "" {
+					skipped = append(skipped, note)
+				} else if f2 != nil {
+					f = f2
+				}
+				if !o.Shallow && wantDeep(obj, head) {
+					var opened bool
+					var more []string
+					extra, more, opened = deep(ctx, st, obj, head, f, o.Options)
+					skipped = append(skipped, more...)
+					if opened && f != nil && sameAsMember(*f, extra) {
+						// The head of a ZIP or tar shows a stored member's
+						// content: the member's own finding reports it.
+						f = nil
+					}
 				}
 				mu.Lock()
+				if len(skipped) > 0 {
+					for i := range skipped {
+						skipped[i] = st.URL(obj.Key) + skipped[i]
+					}
+					res.AddSkipped(skipped...)
+				}
 				if f != nil {
 					f.Location, f.Size = st.URL(obj.Key), obj.Size
 					for k, v := range labels {
@@ -202,6 +281,11 @@ func Run(ctx context.Context, st store.Store, o RunOptions) (*Result, error) {
 	})
 	close(jobs)
 	wg.Wait()
+	if x, ok := st.(interface{ Excluded() []string }); ok {
+		for _, k := range x.Excluded() {
+			res.ExcludedDirs = append(res.ExcludedDirs, st.URL(k))
+		}
+	}
 	if walkErr != nil {
 		if _, stop := walkErr.(errStop); !stop {
 			return res, walkErr
@@ -222,22 +306,167 @@ func needsDeep(head []byte) bool {
 	return bytes.Contains(head, []byte("LS0tLS1CRUdJTi")) || bytes.Contains(head, []byte(`-----BEGIN`)) && !bytes.HasPrefix(bytes.TrimSpace(head), []byte("-----BEGIN"))
 }
 
-// deep reads the whole object (up to MaxDeepSize) for deep findings.
-func deep(ctx context.Context, st store.Store, obj store.Object, head []byte, primary *Finding, o Options) []Finding {
-	data := head
-	if int64(len(head)) < obj.Size {
+// whole analyses a text file larger than its head as source code, server
+// configuration or a dependency manifest, in full: a call or a setting
+// past the first 256 KiB counts. It returns the finding, or a note when the
+// file is too large to analyse in full.
+func whole(ctx context.Context, st store.Store, obj store.Object, head []byte, primary *Finding, o Options) (*Finding, string) {
+	if int64(len(head)) >= obj.Size || !isText(head) || !wholeFormat(primary) {
+		return nil, ""
+	}
+	if obj.Size > MaxSourceSize {
+		if primary != nil || isCodeName(obj.Key) || configName(obj.Key) {
+			return nil, fmt.Sprintf(": analysed as source or configuration in its first 256 KiB only (larger than %s)", humanSize(MaxSourceSize))
+		}
+		return nil, ""
+	}
+	rc, err := st.Open(ctx, obj.Key)
+	if err != nil {
+		return nil, ""
+	}
+	defer rc.Close()
+	data, _ := readCapped(rc, MaxSourceSize, obj.Size)
+	if f := DetectWhole(obj.Key, data, o); f != nil {
+		return f, ""
+	}
+	return primary, ""
+}
+
+// wantDeep reports whether an object needs more than its head: archives,
+// text past the head or with embedded keys, and binary files that may hold
+// a PEM key (a database row, a key compiled into a program).
+func wantDeep(obj store.Object, head []byte) bool {
+	more := int64(len(head)) < obj.Size
+	switch {
+	case isArchive(obj.Key, head) != "":
+		return true
+	case isText(head):
+		return more || needsDeep(head)
+	}
+	return bytes.Contains(head, []byte("-----BEGIN ")) || bytes.Contains(head, []byte("LS0tLS1CRUdJTi")) || more && obj.Size <= MaxBinarySearch
+}
+
+// sameAsMember reports whether an archive's head finding repeats one of
+// its members' findings.
+func sameAsMember(f Finding, members []Finding) bool {
+	if f.Format == FormatZip || f.Format == Format7z {
+		return false // about the archive itself
+	}
+	names := func(f Finding) string {
+		var n []string
+		for _, a := range f.Algorithms {
+			n = append(n, a.Name)
+		}
+		return strings.Join(n, ",")
+	}
+	for _, m := range members {
+		if m.Format == f.Format && names(m) == names(f) {
+			return true
+		}
+	}
+	return false
+}
+
+// deep reads the whole object for deep findings. It returns them, what it
+// left unread (each note starts with "!member: " or ": ", to follow the
+// object's location), and whether the object is an archive whose members
+// were read.
+func deep(ctx context.Context, st store.Store, obj store.Object, head []byte, primary *Finding, o Options) ([]Finding, []string, bool) {
+	d := &deepScan{o: o}
+	kind := isArchive(obj.Key, head)
+	if kind != "" {
+		deepMemory.acquire(archiveReserve)
+		defer deepMemory.release(archiveReserve)
+	}
+	var out []Finding
+	switch {
+	case int64(len(head)) >= obj.Size:
+		out = d.findings("", obj.Key, head, primary, 0) // all of it
+	case kind == "" && !isText(head) && obj.Size > MaxBinarySearch:
+		// A large binary file: its head is searched, not the rest.
+		out = d.findings("", obj.Key, head, primary, 0)
+	case kind == "zip":
+		// A ZIP is read from its end (the central directory): it is held
+		// in memory, up to MaxDeepSize.
+		size := min(obj.Size, MaxDeepSize)
+		deepMemory.acquire(size)
+		defer deepMemory.release(size)
 		rc, err := st.Open(ctx, obj.Key)
 		if err != nil {
-			return nil
+			return nil, []string{": not read past its first 256 KiB: " + err.Error()}, false
 		}
 		defer rc.Close()
-		b, err := io.ReadAll(io.LimitReader(rc, MaxDeepSize))
+		data, _ := readCapped(rc, MaxDeepSize, size)
+		out = d.findings("", obj.Key, data, primary, 0)
+	default:
+		// Everything else is streamed: tar and gzip members one by one,
+		// text and binary files window by window.
+		rc, err := st.Open(ctx, obj.Key)
 		if err != nil {
-			return nil
+			return nil, []string{": not read past its first 256 KiB: " + err.Error()}, false
 		}
-		data = b
+		defer rc.Close()
+		br := bufio.NewReaderSize(rc, 64<<10)
+		switch kind {
+		case "tgz":
+			out = d.gunzip("", obj.Key, br, 0)
+		case "tar":
+			d.opened = true
+			out = d.tarMembers("", obj.Key, br, 0)
+		default:
+			first, _ := readCapped(br, searchWindow, min(obj.Size, searchWindow))
+			out = d.stream("", obj.Key, first, br, primary, MaxDeepSize, false)
+		}
 	}
-	return deepFindings(obj.Key, data, primary, o, 0)
+	var skipped []string
+	for _, s := range d.skipped {
+		if strings.HasPrefix(s, "!") {
+			skipped = append(skipped, s)
+		} else {
+			skipped = append(skipped, ": "+s)
+		}
+	}
+	return out, skipped, d.opened
+}
+
+// archiveReserve is the memory an archive's content may take while it is
+// unpacked: up to maxArchiveDepth nested members of up to maxArchiveMember
+// each, with room for buffers to grow.
+var archiveReserve = int64(maxArchiveDepth) * maxArchiveMember * 3 / 2
+
+// deepMemory bounds the memory every worker's deep reads take together,
+// so many large files or compression bombs at once cannot exhaust it.
+var deepMemory = newMemGate(1 << 30)
+
+type memGate struct {
+	mu   sync.Mutex
+	cond *sync.Cond
+	cap  int64
+	used int64
+}
+
+func newMemGate(n int64) *memGate {
+	g := &memGate{cap: n}
+	g.cond = sync.NewCond(&g.mu)
+	return g
+}
+
+func (g *memGate) acquire(n int64) {
+	n = min(n, g.cap) // one read larger than the gate waits until it is alone
+	g.mu.Lock()
+	for g.used+n > g.cap {
+		g.cond.Wait()
+	}
+	g.used += n
+	g.mu.Unlock()
+}
+
+func (g *memGate) release(n int64) {
+	n = min(n, g.cap)
+	g.mu.Lock()
+	g.used -= n
+	g.mu.Unlock()
+	g.cond.Broadcast()
 }
 
 // Assessment values.
@@ -252,7 +481,7 @@ func Assess(s Summary, truncated bool) string {
 	switch {
 	case s.Objects == 0 || s.Errors >= s.Objects:
 		return AssessmentNone
-	case s.Errors > 0 || truncated:
+	case s.Errors > 0 || s.Incomplete > 0 || truncated:
 		return AssessmentPartial
 	}
 	return AssessmentComplete

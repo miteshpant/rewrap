@@ -1,0 +1,30 @@
+{
+  "id": "code-ts-wrap-03",
+  "type": "code",
+  "platform": "node",
+  "title": "TypeScript: secrets sealed with RSA-4096 OAEP (module secrets)",
+  "finding": {
+    "path": "secrets.ts",
+    "line": 6,
+    "format": "Source code",
+    "detail": "line 6: crypto.generateKeyPairSync(…) → RSA-4096; line 16: crypto.privateDecrypt(…) → RSA; line 22: crypto.publicEncrypt(…) → RSA"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "node_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

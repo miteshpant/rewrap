@@ -1,0 +1,30 @@
+{
+  "id": "code-go-kem-06",
+  "type": "code",
+  "platform": "go",
+  "title": "Go: session keys from ephemeral P384 ECDH (package link)",
+  "finding": {
+    "path": "link.go",
+    "line": 14,
+    "format": "Source code",
+    "detail": "line 14: ecdh.P384(…) → ECDH-P384; line 27: ecdh.P384(…) → ECDH-P384; line 31: ecdh.P384(…) → ECDH-P384; line 45: ecdh.P384(…) → ECDH-P384"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "go_test"
+    },
+    {
+      "kind": "stdlib_crypto"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

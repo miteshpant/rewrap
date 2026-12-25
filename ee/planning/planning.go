@@ -34,6 +34,9 @@ type Extension struct {
 
 	tallyMu sync.Mutex
 	tallies map[string]*tally // trend contributions, by scan, configuration and exceptions
+	// syncMu runs one ticket sync at a time for this organization; each
+	// tenant of a multi-tenant server has its own (review SRV-13).
+	syncMu sync.Mutex
 }
 
 // Name implements server.Extension.
@@ -73,7 +76,10 @@ func (x *Extension) config() (*plan.Config, error) {
 	if err != nil || v == "" {
 		return &plan.Config{Systems: []plan.System{}}, err
 	}
-	return plan.ParseConfig([]byte(v))
+	// Saved by an earlier version: broad patterns now refused are left
+	// out rather than failing every planning page.
+	c, _, err := plan.LoadConfig([]byte(v))
+	return c, err
 }
 
 func (x *Extension) getConfig(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
@@ -97,12 +103,15 @@ func (x *Extension) putConfig(w http.ResponseWriter, r *http.Request, p *api.Pri
 		server.WriteError(w, 400, err.Error())
 		return
 	}
+	before, _ := x.config()
 	norm, _ := json.Marshal(c)
 	if err := x.s.SetSetting(settingKey, string(norm)); err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
 	}
-	x.s.Audit(api.Actor(p), "plan.config.update", "", summary(c))
+	// The audit entry says what changed, not only how many there are now:
+	// an exception added or extended hides findings.
+	x.s.Audit(api.Actor(p), "plan.config.update", "", summaryWithChanges(c, plan.DiffConfig(before, c)))
 	server.WriteJSON(w, 200, c)
 }
 
@@ -114,17 +123,39 @@ func (x *Extension) importCBOM(w http.ResponseWriter, r *http.Request, p *api.Pr
 		server.WriteError(w, 400, "vendor is required (?vendor=<id from the planning file>)")
 		return
 	}
+	// A vendor the planning file does not know yet is accepted (the CBOM can
+	// come before the vendor is written down), but the answer says so, so
+	// the findings are not attributed to nobody silently.
+	c, err := x.config()
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	known := false
+	var ids []string
+	for _, v := range c.Vendors {
+		known = known || v.ID == vendor
+		ids = append(ids, v.ID)
+	}
+	var warnings []string
+	if !known {
+		warnings = append(warnings, fmt.Sprintf("vendor %q is not in the planning file yet (vendors: %s): add it so these findings are tracked to a supplier", vendor, strings.Join(ids, ", ")))
+	}
 	res, err := cbom.Read(http.MaxBytesReader(w, r.Body, 64<<20), cbom.ReadOptions{Vendor: vendor})
 	if err != nil {
 		server.WriteError(w, 400, err.Error())
 		return
 	}
-	id, err := x.s.ImportScan(p.Name, res)
+	id, err := x.s.ImportScan(api.Actor(p), res)
 	if err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
 	}
-	server.WriteJSON(w, 201, map[string]any{"id": id, "findings": len(res.Findings), "quantum_vulnerable": res.Summary.QuantumVulnerable})
+	out := map[string]any{"id": id, "findings": len(res.Findings), "quantum_vulnerable": res.Summary.QuantumVulnerable}
+	if len(warnings) > 0 {
+		out["warnings"] = warnings
+	}
+	server.WriteJSON(w, 201, out)
 }
 
 // importOwners reads a CMDB or spreadsheet export (CSV or ServiceNow JSON)
@@ -161,7 +192,9 @@ func (x *Extension) importOwners(w http.ResponseWriter, r *http.Request, p *api.
 		server.WriteError(w, 500, err.Error())
 		return
 	}
-	merged, added, updated, removed := plan.Merge(c, im.Systems, o.Source)
+	merged, mr := plan.MergeReport(c, im.Systems, o.Source)
+	added, updated, removed := mr.Added, mr.Updated, mr.Removed
+	im.Warnings = append(im.Warnings, mr.Warnings...)
 	if err := merged.Validate(); err != nil {
 		server.WriteError(w, 400, err.Error())
 		return
@@ -194,8 +227,15 @@ func (x *Extension) importOwners(w http.ResponseWriter, r *http.Request, p *api.
 	})
 }
 
-func summary(c *plan.Config) string {
-	b, _ := json.Marshal(map[string]int{"systems": len(c.Systems), "exceptions": len(c.Exceptions), "vendors": len(c.Vendors)})
+// summaryWithChanges counts what the configuration holds and lists what
+// changed.
+func summaryWithChanges(c *plan.Config, changes []string) string {
+	b, _ := json.Marshal(struct {
+		Systems    int      `json:"systems"`
+		Exceptions int      `json:"exceptions"`
+		Vendors    int      `json:"vendors"`
+		Changes    []string `json:"changes"`
+	}{len(c.Systems), len(c.Exceptions), len(c.Vendors), changes})
 	return string(b)
 }
 

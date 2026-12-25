@@ -129,6 +129,35 @@ jobs:
           REWRAP_OPENSSL="$RUNNER_TEMP/openssl36" REWRAP_REQUIRE_OPENSSL=1 REWRAP_REQUIRE_7Z=1 \
             go test -v -run 'OpenSSL|RealTools|Upgrade' ./pkg/cmsx ./pkg/zipx
 
+  migration-agent-languages:
+    # rewrap fix on Python code, through the whole gate: imports, public
+    # API, syntax, and the project's tests before and after the change.
+    # Needs cryptography 47 or later (the first with ML-KEM) and Node.js
+    # 24.7 or later (crypto.encapsulate), for the benchmark's tasks.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.27.5" # crypto/mldsa, for the signature tasks
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+      - name: Install cryptography 47 or later
+        run: python3 -m pip install -q "cryptography>=47"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Bouncy Castle 1.79 for the Java tasks (checksum pinned)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/bcprov.jar" https://repo1.maven.org/maven2/org/bouncycastle/bcprov-jdk18on/1.79/bcprov-jdk18on-1.79.jar
+          echo "0d81ecc3124536b539bce9aa3fe9621b7f84c9cee371b635a5b31c78b79ab1da  $RUNNER_TEMP/bcprov.jar" | sha256sum -c -
+          echo "REWRAP_BCPROV=$RUNNER_TEMP/bcprov.jar" >> "$GITHUB_ENV"
+      - name: Python fixes through the gate
+        run: REWRAP_REQUIRE_PYTHON_MLKEM=1 go test -v -count=1 -run 'Python|TestsSkipped|ImportsAndAPI' ./pkg/migrateagent
+      - name: CryptoMigrateBench Python and Node.js tasks, never skipped
+        run: REWRAP_REQUIRE_BENCH_RUNTIMES=1 go test -count=1 -run 'Reference|Wrong|Agent' ./internal/cryptomigrate
+
   windows-certstore:
     # `rewrap windows` on a real Windows machine: certificates seeded into
     # the current user's and the machine's stores (RSA-1024 with SHA-1 and

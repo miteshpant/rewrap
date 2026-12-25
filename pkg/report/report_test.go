@@ -3,6 +3,9 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -268,5 +271,66 @@ func TestReportsWithNoCryptography(t *testing.T) {
 		if !strings.Contains(out, "nothing was decrypted or uploaded") {
 			t.Fatalf("%s report lost its read-only statement", name)
 		}
+	}
+}
+
+// SCF-15: SARIF paths are relative to the git repository the scan root is
+// in (code scanning matches them from the repository's root), with the
+// root in originalUriBaseIds; a finding covering several lines gives one
+// result per line.
+func TestSARIFRepositoryRootAndLines(t *testing.T) {
+	repo := t.TempDir()
+	os.MkdirAll(filepath.Join(repo, ".git"), 0o755)
+	os.MkdirAll(filepath.Join(repo, "svc", "src"), 0o755)
+	src := filepath.Join(repo, "svc")
+	r := &scan.Result{Source: src, Version: "t", Findings: []scan.Finding{
+		{Location: filepath.Join(src, "src", "main.go"), Line: 3, Lines: []int{3, 9}, Format: scan.FormatCode, Risk: algo.RiskHigh,
+			Algorithms: []algo.Info{algo.Classify("RSA"), algo.Classify("ECDH")}, Detail: "line 3: rsa.GenerateKey(…) → RSA; line 9: ecdh.P256(…) → ECDH"},
+	}}
+	var buf bytes.Buffer
+	if err := SARIF(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Runs []struct {
+			OriginalURIBaseIDs map[string]struct{ URI string } `json:"originalUriBaseIds"`
+			Results            []struct {
+				Message   struct{ Text string } `json:"message"`
+				Locations []struct {
+					PhysicalLocation struct {
+						ArtifactLocation struct {
+							URI       string `json:"uri"`
+							URIBaseID string `json:"uriBaseId"`
+						} `json:"artifactLocation"`
+						Region struct {
+							StartLine int `json:"startLine"`
+						} `json:"region"`
+					} `json:"physicalLocation"`
+				} `json:"locations"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	run := doc.Runs[0]
+	if len(run.Results) != 2 {
+		t.Fatalf("want a result per line, got %d", len(run.Results))
+	}
+	for i, want := range []int{3, 9} {
+		pl := run.Results[i].Locations[0].PhysicalLocation
+		if pl.ArtifactLocation.URI != "svc/src/main.go" || pl.ArtifactLocation.URIBaseID != "%SRCROOT%" || pl.Region.StartLine != want ||
+			!strings.Contains(run.Results[i].Message.Text, fmt.Sprintf("line %d:", want)) {
+			t.Errorf("result %d: %+v %q", i, pl, run.Results[i].Message.Text)
+		}
+	}
+	if u := run.OriginalURIBaseIDs["%SRCROOT%"].URI; !strings.HasPrefix(u, "file://") || !strings.HasSuffix(u, "/") {
+		t.Errorf("originalUriBaseIds: %q", u)
+	}
+	// No findings: results is [], as SARIF requires, not null.
+	buf.Reset()
+	SARIF(&buf, &scan.Result{Source: src})
+	if !strings.Contains(buf.String(), `"results": []`) {
+		t.Errorf("empty SARIF: %s", buf.String())
 	}
 }

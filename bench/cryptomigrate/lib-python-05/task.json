@@ -1,0 +1,32 @@
+{
+  "id": "lib-python-05",
+  "type": "library",
+  "platform": "python",
+  "title": "Python cryptography: Poetry caret",
+  "finding": {
+    "path": "pyproject.toml",
+    "line": 3,
+    "format": "Dependency manifest",
+    "detail": "line 3: cryptography ^46.0: no ML-KEM or ML-DSA before 47.0.0"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "pyproject.toml"
+    },
+    {
+      "kind": "keep",
+      "path": "pyproject.toml",
+      "text": [
+        "python = \"^3.11\""
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

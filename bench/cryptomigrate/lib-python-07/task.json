@@ -1,0 +1,32 @@
+{
+  "id": "lib-python-07",
+  "type": "library",
+  "platform": "python",
+  "title": "Python cryptography: constraints file",
+  "finding": {
+    "path": "constraints.txt",
+    "line": 1,
+    "format": "Dependency manifest",
+    "detail": "line 1: cryptography ==43.0.3: no ML-KEM or ML-DSA before 47.0.0"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "constraints.txt"
+    },
+    {
+      "kind": "keep",
+      "path": "constraints.txt",
+      "text": [
+        "urllib3==2.2.2"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

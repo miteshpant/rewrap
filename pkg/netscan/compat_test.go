@@ -169,3 +169,13 @@ func TestCompatServerPreferringClassical(t *testing.T) {
 		t.Errorf("%s: %s (classical: %+v)", r.Verdict, r.Summary, r.Classical)
 	}
 }
+
+// REM-13: a TLS 1.2-only server was told that enabling post-quantum key
+// exchange is safe; it needs TLS 1.3 first.
+func TestCompatTLS12ServerNeedsTLS13First(t *testing.T) {
+	srv := tlsServer(t, func(c *tls.Config) { c.MaxVersion = tls.VersionTLS12 })
+	r := Compat(context.Background(), target(t, srv))
+	if r.Verdict != CompatOK || r.Large.Version != "TLS 1.2" || !strings.Contains(r.Summary, "needs TLS 1.3") || strings.Contains(r.Summary, "is safe") {
+		t.Fatalf("%+v", r)
+	}
+}

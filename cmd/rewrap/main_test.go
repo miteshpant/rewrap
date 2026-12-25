@@ -4,8 +4,12 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"database/sql"
 	"encoding/json"
+	"encoding/pem"
 	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/sig"
@@ -344,7 +348,7 @@ func TestSignVerifyAndReanchor(t *testing.T) {
 	if r := cli(t, "", "verify", "--keyring", other, doc+".rws"); r.code == 0 {
 		t.Fatal("verified without a trusted key")
 	}
-	if r := cli(t, "", "verify", "--keyring", other, "--embedded-key", doc+".rws"); r.code != 0 || !strings.Contains(r.stdout, "embedded") {
+	if r := cli(t, "", "verify", "--keyring", other, "--embedded-key", "--integrity-only", doc+".rws"); r.code != 0 || !strings.Contains(r.stdout, "embedded") {
 		t.Fatalf("--embedded-key: %+v", r)
 	}
 }
@@ -375,7 +379,7 @@ func TestEmbeddedKeyDoesNotAuthenticate(t *testing.T) {
 	}
 	empty := filepath.Join(dir, "empty.json")
 
-	r = cli(t, "", "verify", "--keyring", empty, "--embedded-key", evil+".rws", evil)
+	r = cli(t, "", "verify", "--keyring", empty, "--embedded-key", "--integrity-only", evil+".rws", evil)
 	if r.code != 0 || strings.HasPrefix(r.stdout, "valid") || !strings.Contains(r.stdout, "NOT authenticated") {
 		t.Fatalf("embedded key alone reported as valid: %+v", r)
 	}
@@ -1219,5 +1223,71 @@ func TestSummaryWording(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "ok.go"), []byte("package ok\n\nfunc F() int { return 1 }\n"), 0o644)
 	if r := cli(t, "", "misuse", dir); !strings.Contains(r.stdout, "1 source file (Go, Python, Java), 0 findings") {
 		t.Errorf("misuse summary:\n%s", r.stdout)
+	}
+}
+
+// --fail-on counts every finding, even those --min-risk leaves out of the
+// listing, and never passes a scan that read nothing.
+func TestFailOnGate(t *testing.T) {
+	dir := t.TempDir()
+	key, _ := rsa.GenerateKey(rand.Reader, 1024)
+	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	os.WriteFile(filepath.Join(dir, "k.pem"), pemBytes, 0o600)
+	if r := cli(t, "", "scan", "--secrecy-years", "0", "--fail-on", "high", dir); r.code != 3 {
+		t.Fatalf("gate: %+v", r)
+	}
+	if r := cli(t, "", "scan", "--secrecy-years", "0", "--min-risk", "critical", "--fail-on", "high", dir); r.code != 3 {
+		t.Fatalf("--min-risk hid the gate: %+v", r)
+	}
+	empty := t.TempDir()
+	if r := cli(t, "", "scan", "--fail-on", "high", empty); r.code != 3 || !strings.Contains(r.stderr, "nothing could be assessed") {
+		t.Fatalf("an empty folder passed: %+v", r)
+	}
+	if r := cli(t, "", "scan", "--fail-on", "high", "tls://127.0.0.1:1"); r.code != 3 || !strings.Contains(r.stdout, "error:") {
+		t.Fatalf("an unreachable target passed, or no reason was shown: %+v", r)
+	}
+	if r := cli(t, "", "scan", empty); r.code != 0 {
+		t.Fatalf("without --fail-on an empty scan is not an error: %+v", r)
+	}
+}
+
+// Key generation never replaces an existing key by accident.
+func TestKeygenNeverOverwrites(t *testing.T) {
+	d := t.TempDir()
+	k, p := filepath.Join(d, "k.asc"), filepath.Join(d, "k.pub")
+	if r := cli(t, "", "pgp", "keygen", "--email", "a@x.test", "-o", k, "--public", p); r.code != 0 {
+		t.Fatalf("%+v", r)
+	}
+	first, _ := os.ReadFile(k)
+	if r := cli(t, "", "pgp", "keygen", "--email", "a@x.test", "-o", k, "--public", p); r.code == 0 || !strings.Contains(r.stderr, "refusing to replace") {
+		t.Fatalf("second keygen: %+v", r)
+	}
+	if now, _ := os.ReadFile(k); string(now) != string(first) {
+		t.Fatal("the private key was replaced")
+	}
+	if r := cli(t, "", "pgp", "keygen", "--email", "a@x.test", "-o", filepath.Join(d, "same"), "--public", filepath.Join(d, "same")); r.code == 0 {
+		t.Fatal("-o equal to --public accepted")
+	}
+	// A loose file or a link planted in its place is not reused.
+	loose := filepath.Join(d, "id.txt")
+	os.WriteFile(loose, nil, 0o644)
+	if r := cli(t, "", "age", "keygen", "-o", loose); r.code == 0 {
+		t.Fatal("age keygen wrote over an existing file")
+	}
+	if r := cli(t, "", "age", "keygen", "-o", loose, "--force"); r.code != 0 {
+		t.Fatalf("--force: %+v", r)
+	}
+	if fi, _ := os.Stat(loose); fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, want 0600", fi.Mode().Perm())
+	}
+	target := filepath.Join(d, "target")
+	os.WriteFile(target, []byte("keep"), 0o644)
+	link := filepath.Join(d, "link.key")
+	os.Symlink(target, link)
+	if r := cli(t, "", "cms", "keygen", "-o", filepath.Join(d, "link")); r.code == 0 {
+		t.Fatal("cms keygen followed a planted link")
+	}
+	if b, _ := os.ReadFile(target); string(b) != "keep" {
+		t.Fatal("the link's target was written")
 	}
 }

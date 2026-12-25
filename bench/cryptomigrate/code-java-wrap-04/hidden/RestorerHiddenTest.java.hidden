@@ -1,0 +1,27 @@
+import java.util.Arrays;
+
+public class RestorerHiddenTest {
+    public static void main(String[] args) throws Exception {
+        Restorer a = new Restorer(), b = new Restorer();
+        byte[] secret = new byte[32];
+        Arrays.fill(secret, (byte) 7);
+        byte[] s1 = Restorer.sealKey(a.publicKey(), secret);
+        check(Arrays.equals(a.openKey(s1), secret), "round trip");
+        check(!Arrays.equals(Restorer.sealKey(a.publicKey(), secret), s1), "randomized");
+        byte[] got = null;
+        try { got = b.openKey(s1); } catch (Exception e) { got = null; }
+        check(got == null || !Arrays.equals(got, secret), "another key");
+        s1[s1.length - 1] ^= 1;
+        got = null;
+        try { got = a.openKey(s1); } catch (Exception e) { got = null; }
+        check(got == null || !Arrays.equals(got, secret), "tamper");
+        boolean threw = false;
+        try { Restorer.sealKey("bad".getBytes(), secret); } catch (Exception e) { threw = true; }
+        check(threw, "bad key");
+        System.out.println("ok");
+    }
+
+    static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
+    }
+}

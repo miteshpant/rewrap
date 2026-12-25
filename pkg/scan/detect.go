@@ -23,6 +23,7 @@ import (
 	"math/big"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -60,6 +61,7 @@ const (
 	FormatAgeIdentity  = "age identity"
 	FormatPuTTY        = "PuTTY private key"
 	Format7z           = "Encrypted 7z"
+	FormatDHParams     = "Diffie-Hellman parameters"
 )
 
 const adviceReanchor = "Classical signature: countersign it with a hybrid post-quantum signature (`rewrap sign --anchor <this file> <document>`) so evidence survives once RSA/ECDSA can be forged."
@@ -89,9 +91,16 @@ type Finding struct {
 	Policy            string            `json:"policy,omitempty"`
 	KIDs              []string          `json:"kids,omitempty"`
 	Labels            map[string]string `json:"labels,omitempty"`
+	// Lines lists every line a source or configuration finding covers
+	// (Line is the first), so each can be annotated (SARIF).
+	Lines []int `json:"lines,omitempty"`
 
 	minRisk algo.Risk
+	// maxRisk caps a finding that is a build setting, not data or traffic
+	// under a weak key: the long-secrecy rule does not raise it.
+	maxRisk algo.Risk
 	details []string
+	base64  bool // found in base64-decoded content
 }
 
 // Options tune classification.
@@ -140,6 +149,15 @@ func (f *Finding) SetMinRisk(r algo.Risk) { f.minRisk = max(f.minRisk, r) }
 func (f *Finding) Finalize(o Options) *Finding { return f.finalize(o) }
 
 func (f *Finding) finalize(o Options) *Finding {
+	// A bundle of certificates under the same kind of key names it once.
+	uniq := f.Algorithms[:0]
+	for i, a := range f.Algorithms {
+		if !slices.Contains(f.Algorithms[:i], a) {
+			uniq = append(uniq, a)
+		}
+	}
+	clear(f.Algorithms[len(uniq):])
+	f.Algorithms = uniq
 	best := algo.Info{}
 	f.Risk = f.minRisk
 	for _, a := range f.Algorithms {
@@ -155,8 +173,14 @@ func (f *Finding) finalize(o Options) *Finding {
 			}
 		}
 	}
+	if f.maxRisk > 0 && f.Risk > f.maxRisk {
+		f.Risk = f.maxRisk
+	}
 	if f.Advice == "" {
 		f.Advice = best.Advice
+		if a := certificateAdvice(f, best); a != "" {
+			f.Advice = a
+		}
 	}
 	if f.Detail == "" {
 		f.Detail = strings.Join(f.details, "; ")
@@ -171,8 +195,9 @@ type detector func(name string, data []byte, o Options) *Finding
 
 var detectors = []detector{
 	detectRWP, detectRWS, detectAge, detectPGP, detectPEM, detectCMS,
-	detectOpenSSL, detectZip, detectJKS, detectDERCert, detectDERKey, detectPKCS12, detectJWE,
+	detectOpenSSL, detectZip, detectJKS, detectDERCert, detectDERKey, detectPKCS12, detectJWE, detectJWK,
 	detectAgeIdentity, detectPuTTY, detectSSHPublic, detect7z, detectUTF16,
+	detectServerConfig, detectManifest,
 	detectCode,
 }
 
@@ -210,11 +235,42 @@ func Detect(name string, data []byte, o Options) *Finding {
 			if f := safe(d, name, dec, o); f != nil {
 				f.note("base64-encoded")
 				f.Detail = ""
+				f.base64 = true
 				return f.finalize(o)
 			}
 		}
 	}
 	return nil
+}
+
+// MaxSourceSize is the size up to which source code, server configuration
+// and dependency files are analysed in full; larger ones in their first
+// 256 KiB (and listed as read in part).
+var MaxSourceSize int64 = 16 << 20
+
+// wholeDetectors read a file's text in full, not its head: what they look
+// for can be anywhere in it.
+var wholeDetectors = []detector{detectServerConfig, detectManifest, detectCode}
+
+// DetectWhole runs the detectors that read a whole text file (source code,
+// server configuration, dependency manifests) on all of data, for a file
+// larger than HeadSize.
+func DetectWhole(name string, data []byte, o Options) *Finding {
+	for _, d := range wholeDetectors {
+		if f := safe(d, name, data, o); f != nil {
+			applyFormatPolicy(f, o)
+			if IsTestPath(name) {
+				f.label("test_code", "yes")
+			}
+			return f.finalize(o)
+		}
+	}
+	return nil
+}
+
+// wholeFormat reports the formats DetectWhole finds.
+func wholeFormat(f *Finding) bool {
+	return f == nil || f.Format == FormatCode || f.Format == FormatTLSConfig || f.Format == FormatSSHConfig || f.Format == FormatManifest
 }
 
 func decodeBase64(data []byte) []byte {
@@ -612,6 +668,11 @@ func detectPEM(name string, data []byte, o Options) *Finding {
 				setFormat(FormatPublicKey)
 				f.add(n)
 			}
+		case "DH PARAMETERS", "X9.42 DH PARAMETERS":
+			// Parameters for a server's DHE key exchange (ssl_dhparam).
+			setFormat(FormatDHParams)
+			f.add(dhName(b.Bytes))
+			f.note("Diffie-Hellman parameters for DHE key exchange")
 		case "PKCS7", "CMS":
 			if c := detectCMS(name, b.Bytes, o); c != nil {
 				return c
@@ -720,6 +781,23 @@ var ecCurves = map[string]string{
 	"1.3.36.3.3.2.8.1.1.13": "brainpoolP512r1",
 }
 
+// dhOIDs are finite-field Diffie-Hellman keys: PKCS #3 dhKeyAgreement and
+// X9.42 dhpublicnumber.
+var dhOIDs = map[string]bool{"1.2.840.113549.1.3.1": true, "1.2.840.10046.2.1": true}
+
+// dhName names Diffie-Hellman domain parameters (a SEQUENCE starting with
+// the prime p) by the prime's size: DH-2048.
+func dhName(params []byte) string {
+	var p struct {
+		P    *big.Int
+		Rest []asn1.RawValue `asn1:"optional"`
+	}
+	if _, err := asn1.Unmarshal(params, &p); err != nil || p.P == nil || p.P.Sign() <= 0 {
+		return "DH"
+	}
+	return fmt.Sprintf("DH-%d", p.P.BitLen())
+}
+
 // certSPKI returns the SubjectPublicKeyInfo of a DER certificate without
 // otherwise parsing it, or nil.
 func certSPKI(der []byte) []byte {
@@ -759,6 +837,9 @@ func spkiAlgo(der []byte) string {
 			}
 		}
 		return "ECDSA"
+	}
+	if dhOIDs[oid] {
+		return dhName(spki.Algorithm.Parameters.FullBytes)
 	}
 	if oid == "1.2.840.113549.1.1.10" { // RSASSA-PSS: an RSA key, sized from its modulus
 		if k, err := x509.ParsePKCS1PublicKey(spki.Key.Bytes); err == nil {
@@ -885,6 +966,8 @@ func pkcs8Algo(der []byte) (algo.Info, bool) {
 		return algo.Classify("RSA"), true
 	case "1.2.840.10040.4.1", "1.3.101.111", "1.3.101.113":
 		return algo.Classify(spkiOIDs[oid]), true
+	case "1.2.840.113549.1.3.1", "1.2.840.10046.2.1":
+		return algo.Classify(dhName(pki.Algorithm.Parameters.FullBytes)), true
 	}
 	return algo.Info{}, false
 }

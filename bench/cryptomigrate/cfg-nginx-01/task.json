@@ -1,0 +1,32 @@
+{
+  "id": "cfg-nginx-01",
+  "type": "config",
+  "platform": "nginx",
+  "title": "nginx: one server pins X25519 and P-256",
+  "finding": {
+    "path": "nginx.conf",
+    "line": 7,
+    "format": "TLS server configuration",
+    "detail": "line 7: ssl_ecdh_curve X25519:prime256v1; (no post-quantum group)"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "pq_first",
+      "path": "nginx.conf"
+    },
+    {
+      "kind": "keep",
+      "path": "nginx.conf",
+      "text": [
+        "ssl_"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

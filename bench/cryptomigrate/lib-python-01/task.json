@@ -1,0 +1,32 @@
+{
+  "id": "lib-python-01",
+  "type": "library",
+  "platform": "python",
+  "title": "Python cryptography: requirements.txt pin",
+  "finding": {
+    "path": "requirements.txt",
+    "line": 2,
+    "format": "Dependency manifest",
+    "detail": "line 2: cryptography ==46.0.3: no ML-KEM or ML-DSA before 47.0.0"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "requirements.txt"
+    },
+    {
+      "kind": "keep",
+      "path": "requirements.txt",
+      "text": [
+        "requests==2.32.3"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

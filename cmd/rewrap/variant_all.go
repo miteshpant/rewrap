@@ -25,7 +25,7 @@ Inventory
   scan <path|s3://bucket/prefix>   Find cryptographic material and score its exposure
   scan tls://host[:port] ssh://host   Check endpoints for post-quantum key exchange (or --targets file)
   report <scan.json> -o <file>     Convert a saved scan to html, json, sarif or csv
-  import-cbom --vendor V <cbom.json> -o scan.json   Import a supplier's CycloneDX CBOM as a scan
+  import-cbom --vendor V [--config plan.json] <cbom.json> -o scan.json   Import a supplier's CycloneDX CBOM as a scan
   owners import <cmdb.csv|json> --plan plan.json   Import applications and owners (CSV, ServiceNow JSON)
   owners check --plan plan.json <scan.json>...      Share of findings with an owner, and the gaps
   tickets sync --plan plan.json --jira URL --project KEY | --servicenow URL [--apply] <scan.json>...
@@ -45,12 +45,14 @@ Inventory
 Rollout
   pqcheck tls://host[:port]...     Test that the network path tolerates a post-quantum handshake
   remediate [platform]             Configuration to enable X25519MLKEM768 (nginx, apache, haproxy, …)
+  fix <folder> [--write]           Fix server configs, dependency files and code: rules first, a model if you
+                                   set one (--model, --model-url); every change re-scanned, built and tested
   aws --region R [--region R2]     Read-only inventory of KMS keys, ACM certificates, load balancers, API Gateway, CloudFront
   azure --subscription S | --vault URL   Read-only inventory of Key Vault keys and certificates, Application Gateway TLS
   gcp --project P                  Read-only inventory of Cloud KMS keys, load balancer SSL policies and certificates
   k8s [--context C]                Read-only inventory of a Kubernetes cluster: keys and certificates in Secrets, Ingress TLS, cert-manager, Istio mTLS
   traffic <logs>                   What real traffic negotiates, from Zeek ssl/ssh logs and firewall TLS logs (no connections made)
-  windows [--store S] [--templates f.ldf] [--ad]Windows certificate stores and AD CS certificate templates (read-only)
+  windows [--store S] [--templates f.ldf] [--ad]   Windows certificate stores and AD CS certificate templates (read-only)
 
 Upgrade
   plan <location>                  Show what migrate would change (dry run)
@@ -91,8 +93,10 @@ Signatures
   verify [--require-pq] <file.rws> [file]   Verify a signature and its anchors (says if it is classical-only)
 
 Keys and policies
-  keygen [--scheme S] [--label L] [--rotate]   Create a key (X25519MLKEM768, X25519, Ed25519MLDSA65)
-  keys                             List keys
+  keygen [--scheme S] [--label L] [--rotate]   Create a key (X25519MLKEM768, P256MLKEM768, MLKEM1024,
+                                   Ed25519MLDSA65; X25519, Ed25519 legacy)
+  keys                             List keys; keys export <key ID> / keys import <file>
+                                   share public keys
   policies                         List policies
 
 Control plane

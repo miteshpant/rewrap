@@ -9,9 +9,14 @@ leaves your machine, except the optional steps at the end.
 `scripts/test-every-command.sh` runs every command on this page and checks
 what it prints, so the page and the binaries are tested together.
 
+> **Who this page is for:** contributors and release testers. It needs a
+> clone of the repository and Go, because the corpus and the local test
+> tracker are built from source. To try Rewrap without either, follow the
+> [live demo guide](demo-guide.md): it uses only the released programs.
+
 You need:
 
-- Rewrap 0.8.7 or later (`brew install miteshpant/tap/rewrap`, or the
+- Rewrap 0.9.5 or later (`brew install miteshpant/tap/rewrap`, or the
   release archives): `rewrap`, `rewrap-agentwatch`, `rewrap-server`,
   `rewrap-agent`.
 - A clone of the repository and Go, to write the corpus and run the lab.
@@ -25,9 +30,9 @@ You need:
 ```bash
 rewrap version
 ```
-<!-- expect: rewrap v?0\.8\.([7-9]|[1-9][0-9]) -->
+<!-- expect: rewrap v?(0\.(8\.([7-9]|[1-9][0-9])|9\.[0-9]+|[1-9][0-9]+\.[0-9]+)|[1-9][0-9]*\.[0-9]+\.[0-9]+) -->
 
-You should see `rewrap v0.8.7` (or later) and the FIPS mode line.
+You should see `rewrap v0.9.5` (or later) and the FIPS mode line.
 
 ### 0.2 Write the corpus
 

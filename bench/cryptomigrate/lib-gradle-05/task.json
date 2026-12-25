@@ -1,0 +1,32 @@
+{
+  "id": "lib-gradle-05",
+  "type": "library",
+  "platform": "java",
+  "title": "Gradle, Bouncy Castle: two artifacts",
+  "finding": {
+    "path": "build.gradle.kts",
+    "line": 2,
+    "format": "Dependency manifest",
+    "detail": "line 2: bcprov-jdk18on 1.78.1; line 3: bcpkix-jdk18on 1.78.1: no ML-KEM or ML-DSA before 1.79"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "build.gradle.kts"
+    },
+    {
+      "kind": "keep",
+      "path": "build.gradle.kts",
+      "text": [
+        "dependencies"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 4
+    }
+  ]
+}

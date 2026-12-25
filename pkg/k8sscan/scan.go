@@ -58,11 +58,23 @@ type list[T any] struct {
 	} `json:"metadata"`
 }
 
-// listAll pages through a list endpoint.
+// maxListPages bounds how many pages one list may take (500 items each).
+var maxListPages = 10000
+
+// listAll pages through a list endpoint. A server that hands back a
+// continue token it already gave (by mistake, or a hostile one) would make
+// this loop forever; that, and more than maxListPages pages, is an error.
 func listAll[T any](ctx context.Context, c *client, path string) ([]T, error) {
 	var all []T
 	cont := ""
-	for {
+	seen := map[string]bool{}
+	for pages := 0; ; pages++ {
+		if pages >= maxListPages {
+			return all, fmt.Errorf("stopped after %d pages", maxListPages)
+		}
+		if err := ctx.Err(); err != nil {
+			return all, err
+		}
 		p := path + "?limit=500"
 		if cont != "" {
 			p += "&continue=" + url.QueryEscape(cont)
@@ -75,6 +87,10 @@ func listAll[T any](ctx context.Context, c *client, path string) ([]T, error) {
 		if page.Metadata.Continue == "" {
 			return all, nil
 		}
+		if seen[page.Metadata.Continue] {
+			return all, errors.New("the API server returned a continue token it had already given; stopped to avoid listing forever")
+		}
+		seen[page.Metadata.Continue] = true
 		cont = page.Metadata.Continue
 	}
 }

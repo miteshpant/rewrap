@@ -127,15 +127,19 @@ func (s *seen) note(client, addr, source string, ts time.Time) {
 
 type tlsAgg struct {
 	seen
-	groups     counter // key exchange, for connections where it is known
-	pq         int     // connections with a post-quantum key exchange
-	classical  map[string]bool
-	versions   counter
-	ciphers    counter // symmetric part
-	rsaKex     int
-	certs      map[string]bool
-	kexKnown   int
-	errorNotes counter
+	groups    counter // key exchange, for connections where it is known
+	pq        int     // connections with a post-quantum key exchange
+	classical map[string]bool
+	versions  counter
+	ciphers   counter // symmetric part
+	rsaKex    int
+	certs     map[string]bool
+	kexKnown  int
+	// unknownGroups counts connections whose group Rewrap does not
+	// recognise: neither post-quantum nor classical, so they are left out
+	// of kexKnown rather than counted as classical.
+	unknownGroups counter
+	errorNotes    counter
 }
 
 type sshAgg struct {
@@ -541,7 +545,7 @@ func (o *Observer) addTLS(r tlsRecord) {
 	k := endpointKey{host, r.port}
 	a := o.tls[k]
 	if a == nil {
-		a = &tlsAgg{seen: newSeen(), groups: counter{}, classical: map[string]bool{}, versions: counter{}, ciphers: counter{}, certs: map[string]bool{}, errorNotes: counter{}}
+		a = &tlsAgg{seen: newSeen(), groups: counter{}, classical: map[string]bool{}, versions: counter{}, ciphers: counter{}, certs: map[string]bool{}, errorNotes: counter{}, unknownGroups: counter{}}
 		o.tls[k] = a
 	}
 	o.Records++
@@ -577,6 +581,10 @@ func (o *Observer) addTLS(r tlsRecord) {
 		group = "Diffie-Hellman"
 	}
 	if group == "" {
+		return
+	}
+	if !knownGroup(group) {
+		a.unknownGroups.add(printable(group, 64))
 		return
 	}
 	a.kexKnown++
@@ -628,8 +636,62 @@ var classicalGroupNames = map[string]string{
 	"SECP521R1": "ECDH-P521", "P521": "ECDH-P521", "NISTP521": "ECDH-P521",
 }
 
+// groupCodes maps IANA TLS supported-group code points to the names
+// Rewrap classifies, for logs that write the number (0x11EC, 4588,
+// unknown-4588) instead of a name.
+var groupCodes = map[uint64]string{
+	23: "ECDH-P256", 24: "ECDH-P384", 25: "ECDH-P521", 29: "X25519", 30: "X448",
+	31: "ECDH-brainpoolP256r1", 32: "ECDH-brainpoolP384r1", 33: "ECDH-brainpoolP512r1",
+	256: "Diffie-Hellman", 257: "Diffie-Hellman", 258: "Diffie-Hellman", 259: "Diffie-Hellman", 260: "Diffie-Hellman",
+	512: "ML-KEM-512", 513: "ML-KEM-768", 514: "ML-KEM-1024",
+	4587: "SecP256r1MLKEM768", 4588: "X25519MLKEM768", 4589: "SecP384r1MLKEM1024",
+	25497: "X25519Kyber768Draft00", 25498: "SecP256r1Kyber768Draft00",
+}
+
+// groupCode reads a code point written as 0x11ec, 4588 or unknown-4588.
+func groupCode(s string) (string, bool) {
+	l := strings.ToLower(strings.TrimSpace(s))
+	l = strings.TrimPrefix(strings.TrimPrefix(l, "unknown-"), "unknown_")
+	base := 10
+	if strings.HasPrefix(l, "0x") {
+		l, base = l[2:], 16
+	}
+	if l == "" || len(l) > 6 {
+		return "", false
+	}
+	v, err := strconv.ParseUint(l, base, 32)
+	if err != nil {
+		return "", false
+	}
+	g, ok := groupCodes[v]
+	return g, ok
+}
+
+// knownGroup reports whether a normalized group is one Rewrap can rate:
+// a post-quantum or classical key exchange.
+func knownGroup(g string) bool {
+	switch g {
+	case "RSA key transport", "Diffie-Hellman":
+		return true
+	}
+	return algo.Classify(g).Kind == algo.Asymmetric
+}
+
 // groupFromName normalizes a key exchange group name, or returns "".
+// "X25519MLKEM768 (0x11EC)" is read by its name, or failing that its code.
 func groupFromName(s string) string {
+	if i := strings.Index(s, "("); i > 0 && strings.HasSuffix(strings.TrimSpace(s), ")") {
+		outer := groupFromName(s[:i])
+		if knownGroup(outer) {
+			return outer
+		}
+		if inner := groupFromName(strings.TrimSuffix(strings.TrimSpace(s[i+1:]), ")")); knownGroup(inner) {
+			return inner
+		}
+	}
+	if g, ok := groupCode(s); ok {
+		return g
+	}
 	n := strings.ToUpper(headerKey(s))
 	if n == "" {
 		return ""
@@ -776,7 +838,7 @@ func (o *Observer) tlsFinding(k endpointKey, a *tlsAgg, opt scan.Options) *scan.
 	switch {
 	case a.kexKnown == 0:
 		f.Labels["pq_key_exchange"] = "unknown"
-		if a.conns > 0 {
+		if a.conns > 0 && len(a.unknownGroups) == 0 {
 			notes = append(notes, "key exchange not in the log (resumed sessions, or the log has no curve column)")
 		}
 		// Missing evidence is never a clean result (QA SCAN-17).
@@ -796,6 +858,14 @@ func (o *Observer) tlsFinding(k endpointKey, a *tlsAgg, opt scan.Options) *scan.
 	}
 	if len(a.classical) > 0 {
 		f.Labels["classical_clients"] = joinSet(a.classical, 5)
+	}
+	if len(a.unknownGroups) > 0 {
+		f.Labels["unknown_groups"] = a.unknownGroups.sorted()
+		notes = append(notes, "key exchange group not recognised: "+a.unknownGroups.sorted())
+		for _, g := range a.unknownGroups.keys() {
+			add(algo.Info{Name: "TLS group " + g, Kind: algo.Unknown, Risk: algo.RiskMedium,
+				Advice: fmt.Sprintf("%d connections used the key exchange group %q, which Rewrap does not recognise, so they are not counted as post-quantum or classical: probe the endpoint with `rewrap scan %s`.", a.unknownGroups[g], g, f.Location)})
+		}
 	}
 	for _, g := range a.groups.keys() {
 		n := a.groups[g]
@@ -895,8 +965,8 @@ func (o *Observer) sshFinding(k endpointKey, a *sshAgg, opt scan.Options) *scan.
 		f.Algorithms = append(f.Algorithms, i)
 	}
 	for _, hk := range a.hostKeys.keys() {
-		if n, ok := sshHostKeys[hk]; ok {
-			f.Algorithms = append(f.Algorithms, algo.Classify(n))
+		if i, ok := sshHostKeyInfo(hk); ok {
+			f.Algorithms = append(f.Algorithms, i)
 		}
 	}
 	var weak []string

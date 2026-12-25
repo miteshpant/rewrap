@@ -52,6 +52,11 @@ owners and plans match them the same way.
 | `key_exchange`, `versions`, `ciphers` | what was negotiated, with counts |
 | `observed_connections`, `observed_clients`, `first_seen`, `last_seen` | how much traffic this is based on |
 | `failed_handshakes` | handshakes that did not complete, with the firewall's error |
+| `unknown_groups` | key exchange groups Rewrap does not recognise, with counts. These connections are not counted as post-quantum or classical, and the endpoint is rated at least medium until you check them |
+
+Groups can be written by name (`X25519MLKEM768`, `x25519_mlkem768`), by
+IANA code point (`0x11EC`, `4588`, `unknown-4588`) or both
+(`X25519MLKEM768 (0x11EC)`).
 
 Old protocol versions (TLS 1.0, 1.1), RSA key transport, weak ciphers and
 weak SSH algorithms are reported as they are by active scans. An endpoint

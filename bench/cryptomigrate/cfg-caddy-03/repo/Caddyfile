@@ -1,0 +1,5 @@
+c.example.com {
+    tls internal {
+        curves x25519 secp256r1 secp384r1
+    }
+}

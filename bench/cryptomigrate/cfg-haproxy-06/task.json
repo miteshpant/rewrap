@@ -1,0 +1,34 @@
+{
+  "id": "cfg-haproxy-06",
+  "type": "config",
+  "platform": "haproxy",
+  "title": "HAProxy: bind with many options",
+  "finding": {
+    "path": "haproxy.cfg",
+    "line": 2,
+    "format": "TLS server configuration",
+    "detail": "line 2: bind 0.0.0.0:443 ssl crt /etc/s.pem ssl-min-ver TLSv1.3 curves X25519 (no post-quantum group)"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "pq_first",
+      "path": "haproxy.cfg"
+    },
+    {
+      "kind": "keep",
+      "path": "haproxy.cfg",
+      "text": [
+        "crt ",
+        "ssl-min-ver",
+        "verify none"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "id": "code-go-wrap-07",
+  "type": "code",
+  "platform": "go",
+  "title": "Go: secrets sealed with RSA-3072 OAEP-SHA512 (package backup)",
+  "finding": {
+    "path": "backup.go",
+    "line": 16,
+    "format": "Source code",
+    "detail": "line 16: rsa.GenerateKey(…) → RSA-3072; line 39: rsa.EncryptOAEP(…) → RSA-OAEP; line 44: rsa.DecryptOAEP(…) → RSA-OAEP"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "go_test"
+    },
+    {
+      "kind": "stdlib_crypto"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

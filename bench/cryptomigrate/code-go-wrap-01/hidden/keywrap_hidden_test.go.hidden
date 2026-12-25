@@ -1,0 +1,41 @@
+package keywrap
+
+import (
+	"bytes"
+	"testing"
+)
+
+// Checks a correct migration keeps: secrets round-trip, the wrong key and
+// a changed byte are refused, sealing is randomized, a bad key is refused.
+func TestHiddenRecipient(t *testing.T) {
+	a, err := NewRecipient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewRecipient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := bytes.Repeat([]byte{7}, 32)
+	s1, err := Wrap(a.PublicKey(), secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.Unwrap(s1); err != nil || !bytes.Equal(got, secret) {
+		t.Fatalf("round trip: %v", err)
+	}
+	s2, err := Wrap(a.PublicKey(), secret)
+	if err != nil || bytes.Equal(s1, s2) {
+		t.Fatal("sealing the same secret twice gave the same bytes")
+	}
+	if got, err := b.Unwrap(s1); err == nil && bytes.Equal(got, secret) {
+		t.Fatal("another key opened the secret")
+	}
+	s1[len(s1)-1] ^= 1
+	if got, err := a.Unwrap(s1); err == nil && bytes.Equal(got, secret) {
+		t.Fatal("a changed byte went unnoticed")
+	}
+	if _, err := Wrap([]byte("not a public key"), secret); err == nil {
+		t.Fatal("a bad public key was accepted")
+	}
+}

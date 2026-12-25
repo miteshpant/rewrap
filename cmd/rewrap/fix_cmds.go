@@ -34,6 +34,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/kms"
 	"github.com/miteshpant/rewrap/pkg/migrate"
 	"github.com/miteshpant/rewrap/pkg/pgp"
+	"github.com/miteshpant/rewrap/pkg/policy"
 	"github.com/miteshpant/rewrap/pkg/remediate"
 	"github.com/miteshpant/rewrap/pkg/sig"
 	"github.com/miteshpant/rewrap/pkg/store"
@@ -55,7 +56,7 @@ func init() {
 }
 
 func (c common) client() (*rewrap.Client, error) {
-	kr, err := keyring.Open(*c.keyring)
+	kr, err := openKeyring(*c.keyring)
 	if err != nil {
 		return nil, err
 	}
@@ -79,13 +80,13 @@ func (c common) client() (*rewrap.Client, error) {
 func cmdKeygen(e *env, args []string) error {
 	fs := newFlags(e, "keygen")
 	c := addCommon(fs)
-	scheme := fs.String("scheme", kem.NameHybrid, "key scheme: X25519MLKEM768 (encryption), Ed25519MLDSA65 (signing) or X25519 (legacy)")
+	scheme := fs.String("scheme", kem.NameHybrid, "key scheme. Encryption: X25519MLKEM768 (pq-hybrid policies), P256MLKEM768 (pq-fips), MLKEM1024 (cnsa2), X25519 (legacy, quantum-vulnerable). Signing: Ed25519MLDSA65, Ed25519 (legacy, quantum-vulnerable)")
 	label := fs.String("label", "", "human-readable label")
 	rotate := fs.Bool("rotate", false, "retire current active keys of this scheme")
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
-	kr, err := keyring.Open(*c.keyring)
+	kr, err := openKeyring(*c.keyring)
 	if err != nil {
 		return err
 	}
@@ -106,12 +107,20 @@ func cmdKeygen(e *env, args []string) error {
 }
 
 func cmdKeys(e *env, args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "export":
+			return keysExport(e, args[1:])
+		case "import":
+			return keysImport(e, args[1:])
+		}
+	}
 	fs := newFlags(e, "keys")
 	c := addCommon(fs)
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
-	kr, err := keyring.Open(*c.keyring)
+	kr, err := openKeyring(*c.keyring)
 	if err != nil {
 		return err
 	}
@@ -121,6 +130,77 @@ func cmdKeys(e *env, args []string) error {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%v\t%s\t%s\n", k.KID, k.Scheme, k.Status, len(k.Private) > 0, k.Created, k.Label)
 	}
 	return tw.Flush()
+}
+
+// keysExport prints a key's public part, to share with someone who
+// encrypts to it or verifies its signatures (REM-11).
+func keysExport(e *env, args []string) error {
+	fs := newFlags(e, "keys export")
+	c := addCommon(fs)
+	out := fs.String("o", "", "output file, which must not exist (default stdout); never holds the private key")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, "usage: rewrap keys export <key ID> [-o file]"}
+	}
+	kr, err := openKeyring(*c.keyring)
+	if err != nil {
+		return err
+	}
+	b, err := kr.ExportPublic(pos[0])
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	if *out == "" {
+		_, err = e.stdout.Write(b)
+		return err
+	}
+	if err := writeKeyFile(*out, b, 0o644, false); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Wrote the public key of %s to %s\n", pos[0], *out)
+	return nil
+}
+
+// keysImport adds a public key exported by `rewrap keys export`. The key
+// ID must match the public key, so a file cannot pass off its key under
+// someone else's ID.
+func keysImport(e *env, args []string) error {
+	fs := newFlags(e, "keys import")
+	c := addCommon(fs)
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return exitError{exitUsage, "usage: rewrap keys import <public key file>"}
+	}
+	b, err := os.ReadFile(pos[0])
+	if err != nil {
+		return err
+	}
+	var probe struct {
+		Private []byte `json:"private"`
+	}
+	if json.Unmarshal(b, &probe) == nil && len(probe.Private) > 0 {
+		return exitError{exitUsage, pos[0] + " holds a private key: import only public keys (rewrap keys export writes one)"}
+	}
+	kr, err := openKeyring(*c.keyring)
+	if err != nil {
+		return err
+	}
+	k, err := kr.ImportPublic(b)
+	if err != nil {
+		return err
+	}
+	if err := kr.Save(); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Imported public key %s (%s) into %s\n", k.KID, k.Scheme, kr.Path())
+	return nil
 }
 
 // openOut returns the output writer and a commit function that makes the
@@ -342,8 +422,31 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 		return err
 	}
 	dryRun := forceDry || *dry
+	pq, format := true, policy.FormatRWP
+	if p, ok := cl.Policies.Get(policyName(cl, *pol)); ok {
+		pq, format = p.PostQuantum(), p.EffectiveFormat()
+	}
+	if *keep && *replace {
+		return exitError{exitUsage, "--keep-original and --replace-original contradict each other: choose one"}
+	}
+	if *keep && format == policy.FormatRWP {
+		// It used to be ignored, and RWP files were replaced (REM-6).
+		return exitError{exitUsage, fmt.Sprintf("--keep-original applies to openpgp, age, cms and zip policies; policy %q upgrades RWP files, which are always replaced in place after verification (copy the folder first to keep the originals)", policyName(cl, *pol))}
+	}
 	if !dryRun && !*yes {
-		fmt.Fprintf(e.stderr, "Upgrade cryptography in %s to policy %q? Each file is verified before it is replaced. [y/N] ", st.URL(""), policyName(cl, *pol))
+		if !pq {
+			// Not an upgrade: say so before asking (REM-3).
+			fmt.Fprintf(e.stderr, "Policy %q is NOT post-quantum: a quantum computer could decrypt files migrated to it (files that are already post-quantum are left as they are).\n", policyName(cl, *pol))
+		}
+		if !*keep && (format == policy.FormatOpenPGP || format == policy.FormatAge || format == policy.FormatCMS) {
+			// REM-5: the new files need post-quantum-capable readers.
+			fmt.Fprintf(e.stderr, "Files are replaced in place: only software with post-quantum support for this format can open the new copies, and Rewrap does not decrypt it. Pass --keep-original to keep the originals.\n")
+		}
+		verb := "Upgrade"
+		if !pq {
+			verb = "Migrate"
+		}
+		fmt.Fprintf(e.stderr, "%s cryptography in %s to policy %q? Each file is verified before it is replaced. [y/N] ", verb, st.URL(""), policyName(cl, *pol))
 		line, _ := bufio.NewReader(e.stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
 			return exitError{exitErr, "aborted"}
@@ -409,7 +512,7 @@ func cmdSign(e *env, args []string) error {
 	if len(pos) != 1 {
 		return exitError{exitUsage, "sign needs one file"}
 	}
-	kr, err := keyring.Open(*c.keyring)
+	kr, err := openKeyring(*c.keyring)
 	if err != nil {
 		return err
 	}
@@ -423,8 +526,26 @@ func cmdSign(e *env, args []string) error {
 		return fmt.Errorf("%w (run `rewrap keygen --scheme %s`)", err, sig.NameHybrid)
 	}
 	scheme, _ := sig.Lookup(k.Scheme)
+	dst := *out
+	if dst == "" {
+		dst = pos[0] + ".rws"
+	}
+	// The signature must not replace the document or an anchor (REM-12).
+	if sameFile(dst, pos[0]) {
+		return exitError{exitUsage, "-o names the document itself: the signature would replace it"}
+	}
 	var as []sig.Anchor
+	names := map[string]string{}
 	for _, a := range anchors {
+		if sameFile(dst, a) {
+			return exitError{exitUsage, "-o names the anchor " + a + ": the signature would replace it"}
+		}
+		// verify finds an anchor by its name next to the signature: two
+		// with one name could never both be found (REM-12).
+		if prev, dup := names[filepath.Base(a)]; dup {
+			return exitError{exitUsage, fmt.Sprintf("anchors %s and %s have the same name %s: verify looks for anchors by name next to the signature, so rename one", prev, a, filepath.Base(a))}
+		}
+		names[filepath.Base(a)] = a
 		b, err := os.ReadFile(a)
 		if err != nil {
 			return err
@@ -445,10 +566,6 @@ func cmdSign(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	dst := *out
-	if dst == "" {
-		dst = pos[0] + ".rws"
-	}
 	if err := os.WriteFile(dst, append(raw, '\n'), 0o644); err != nil {
 		return err
 	}
@@ -465,20 +582,24 @@ func cmdPGP(e *env, args []string) error {
 	email := fs.String("email", "", "user ID email")
 	out := fs.String("o", "", "private key file (written with mode 0600)")
 	pubOut := fs.String("public", "", "public key file to share with senders and migrations")
+	force := fs.Bool("force", false, "replace existing key files (the old private key is lost, and so is everything only it can open)")
 	if _, err := parse(fs, args[1:]); err != nil {
 		return err
 	}
 	if *email == "" || *out == "" || *pubOut == "" {
 		return exitError{exitUsage, "pgp keygen needs --email, -o and --public"}
 	}
+	if err := distinctKeyFiles(*out, *pubOut); err != nil {
+		return err
+	}
 	k, err := pgp.GenerateKey(*name, *email)
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(*out, k.PrivateArmored, 0o600); err != nil {
+	if err := writeKeyFile(*out, k.PrivateArmored, 0o600, *force); err != nil {
 		return err
 	}
-	if err := os.WriteFile(*pubOut, k.PublicArmored, 0o644); err != nil {
+	if err := writeKeyFile(*pubOut, k.PublicArmored, 0o644, *force); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Created post-quantum OpenPGP key %s\n  signing:    ML-DSA-65 + Ed25519 (v6 key)\n  encryption: ML-KEM-768 + X25519\nPrivate key: %s (keep it safe; it is not passphrase-protected)\nPublic key:  %s\n\nReaders need OpenPGP software with post-quantum support to open messages encrypted to this key.\n",
@@ -681,6 +802,7 @@ func cmdCMS(e *env, args []string) error {
 	fs := newFlags(e, "cms keygen")
 	out := fs.String("o", "", "writes name.key (private, mode 0600) and name.pub")
 	kemName := fs.String("kem", "ML-KEM-768", "ML-KEM-768 or ML-KEM-1024")
+	force := fs.Bool("force", false, "replace existing key files (the old private key is lost, and so is everything only it can open)")
 	if _, err := parse(fs, args[1:]); err != nil {
 		return err
 	}
@@ -691,10 +813,10 @@ func cmdCMS(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(*out+".key", priv, 0o600); err != nil {
+	if err := writeKeyFile(*out+".key", priv, 0o600, *force); err != nil {
 		return err
 	}
-	if err := os.WriteFile(*out+".pub", pub, 0o644); err != nil {
+	if err := writeKeyFile(*out+".pub", pub, 0o644, *force); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Created %s key pair: %s.key (private) and %s.pub (recipient).\nOpenSSL 3.6+ reads both; to issue a certificate for it, use your CA with the public key.\n", *kemName, *out, *out)
@@ -708,6 +830,7 @@ func cmdAge(e *env, args []string) error {
 	fs := newFlags(e, "age keygen")
 	out := fs.String("o", "", "identity file (written with mode 0600)")
 	classical := fs.Bool("classical", false, "create a classical X25519 identity (for tests and legacy interop only)")
+	force := fs.Bool("force", false, "replace an existing identity file (the old identity is lost, and so is everything only it can open)")
 	if _, err := parse(fs, args[1:]); err != nil {
 		return err
 	}
@@ -729,9 +852,64 @@ func cmdAge(e *env, args []string) error {
 		secret, recipient, kind = id.String(), id.Recipient().String(), "post-quantum ML-KEM-768 + X25519"
 	}
 	content := fmt.Sprintf("# created by rewrap %s\n# public key: %s\n%s\n", time.Now().UTC().Format(time.RFC3339), recipient, secret)
-	if err := os.WriteFile(*out, []byte(content), 0o600); err != nil {
+	if err := writeKeyFile(*out, []byte(content), 0o600, *force); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Created %s age identity in %s\nRecipient: %s\n", kind, *out, recipient)
+	return nil
+}
+
+// sameFile reports whether a and b name one file: the same path, or two
+// paths (links included) to an existing file.
+func sameFile(a, b string) bool {
+	pa, _ := filepath.Abs(a)
+	pb, _ := filepath.Abs(b)
+	if pa == pb {
+		return true
+	}
+	fa, err1 := os.Stat(a)
+	fb, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && os.SameFile(fa, fb)
+}
+
+// writeKeyFile creates a key file that must not exist: an existing key is
+// never replaced by accident (archives upgraded to it would be lost), a
+// symbolic link is never followed, and the mode is the one given, never
+// an existing file's. --force removes the old file first.
+func writeKeyFile(path string, data []byte, mode os.FileMode, force bool) error {
+	if fi, err := os.Lstat(path); err == nil {
+		if !force {
+			return exitError{exitUsage, fmt.Sprintf("%s exists: refusing to replace a key (pass --force to replace it, and lose what only it can open)", path)}
+		}
+		if fi.IsDir() {
+			return fmt.Errorf("%s is a folder", path)
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		os.Remove(path)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// distinctKeyFiles refuses one path for the private and the public key.
+func distinctKeyFiles(priv, pub string) error {
+	a, _ := filepath.Abs(priv)
+	b, _ := filepath.Abs(pub)
+	if a == b {
+		return exitError{exitUsage, "-o and --public name the same file: the public key would replace the private one"}
+	}
 	return nil
 }

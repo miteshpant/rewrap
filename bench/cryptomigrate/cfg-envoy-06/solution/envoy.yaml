@@ -1,0 +1,7 @@
+listeners:
+- name: a
+  tls_params:
+    ecdh_curves: [X25519MLKEM768, X25519]
+- name: b
+  tls_params:
+    ecdh_curves: [X25519MLKEM768, P-256]

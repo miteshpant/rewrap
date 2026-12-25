@@ -47,10 +47,10 @@ json_block custom-acme-assist >"$work/families.json"
 grep -q custom-acme-assist "$work/families.json" || fail "no families example in docs/agentwatch.md"
 mkdir -p "$home/.acme-assist" && echo '{"mcpServers":{"wiki":{"command":"wiki-mcp"}}}' >"$home/.acme-assist/config.json"
 
-# Every command in the README's rewrap-agentwatch block, as written (the
+# Every command in the rewrap-agentwatch block in docs/binaries.md, as written (the
 # home path swapped for the fake one).
-block=$(awk '/^\*\*rewrap-agentwatch\*\*/{f=1} f&&/^```bash/{g=1;next} g&&/^```/{exit} g' README.md)
-[ -n "$block" ] || fail "no rewrap-agentwatch block in README.md"
+block=$(awk '/^\*\*rewrap-agentwatch\*\*/{f=1} f&&/^```bash/{g=1;next} g&&/^```/{exit} g' docs/binaries.md)
+[ -n "$block" ] || fail "no rewrap-agentwatch block in docs/binaries.md"
 cd "$work"
 while IFS= read -r cmd; do
   [ -n "$cmd" ] || continue

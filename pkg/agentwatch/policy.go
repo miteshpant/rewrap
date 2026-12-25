@@ -16,6 +16,9 @@ import (
 // optional; Baseline is used when no policy is given.
 type Policy struct {
 	Name string `json:"name,omitempty"`
+	// Dropped lists protected paths a stored policy held that this
+	// version refuses; they are left out (ParseStoredPolicy).
+	Dropped []string `json:"dropped_protected_paths,omitempty"`
 	// AllowedFamilies lists the agent families allowed (empty: any).
 	AllowedFamilies []string `json:"allowed_families,omitempty"`
 	// MinVersions are the oldest allowed version per family.
@@ -200,16 +203,11 @@ func (p Policy) Check(a *Agent, host string) []Violation {
 			add("forbidden-paths", "high", "%s can reach %s, under forbidden path %s", a.Name, hit, fp)
 		}
 	}
-	if m := p.AllowedMCP; m != nil {
+	if p.AllowedMCP != nil {
 		for _, s := range a.MCPServers {
-			if contains(m.Names, s.Name) || (s.Command != "" && contains(m.Commands, s.Command)) || (s.Host != "" && contains(m.Hosts, s.Host)) {
-				continue
+			if !p.mcpAllowed(s) {
+				add("allowed-mcp", "medium", "MCP server %s (%s) is not on the allowed list", s.Name, mcpTarget(s))
 			}
-			target := s.Command
-			if target == "" {
-				target = s.Host
-			}
-			add("allowed-mcp", "medium", "MCP server %s (%s) is not on the allowed list", s.Name, target)
 		}
 	}
 	for _, h := range p.NoShellHosts {
@@ -253,7 +251,7 @@ func (p Policy) Check(a *Agent, host string) []Violation {
 		// reported as protected-touched above.
 		paths := map[string]bool{}
 		for _, e := range a.Evidence {
-			if e.Kind != ProtectedFileKind {
+			if !isProtectedKind(e.Kind) {
 				paths[e.Path] = true
 			}
 		}
@@ -266,6 +264,72 @@ func (p Policy) Check(a *Agent, host string) []Violation {
 	}
 	sort.SliceStable(v, func(i, j int) bool { return sevRank(v[i].Severity) > sevRank(v[j].Severity) })
 	return v
+}
+
+// mcpAllowed reports whether the allowed_mcp list allows a server.
+//
+// A local (stdio) server is checked against commands, a remote one against
+// hosts. A launcher (npx, uvx, docker, node) runs whatever its arguments
+// name, so it is allowed only by the package, image or script it runs
+// ("@modelcontextprotocol/server-github", or "npx
+// @modelcontextprotocol/server-github"): "npx" alone allows nothing. A
+// server's name is chosen by whoever writes the config, so a name allows a
+// server only when the policy lists no commands (for a local server) or no
+// hosts (for a remote one) to check it against.
+func (p Policy) mcpAllowed(s MCPServer) bool {
+	m := p.AllowedMCP
+	if m == nil {
+		return true
+	}
+	if s.Host != "" || s.Transport == "http" || s.Transport == "sse" {
+		if s.Host != "" && contains(m.Hosts, s.Host) {
+			return true
+		}
+		return len(m.Hosts) == 0 && contains(m.Names, s.Name)
+	}
+	if s.Command != "" && s.Command != redacted {
+		if isLauncher(s.Command) {
+			if s.Package != "" && s.Package != redacted {
+				for _, c := range m.Commands {
+					if l, rest, ok := strings.Cut(c, " "); ok && isLauncher(l) {
+						c = strings.TrimSpace(rest)
+					}
+					if c == s.Package || bareName(c) == bareName(s.Package) {
+						return true
+					}
+				}
+			}
+		} else if contains(m.Commands, s.Command) {
+			return true
+		}
+	}
+	return len(m.Commands) == 0 && contains(m.Names, s.Name)
+}
+
+// bareName drops a version from a package (@playwright/mcp@latest,
+// mcp-server-fetch==1.2) or a tag from an image (ghcr.io/x/y:1.0).
+func bareName(pkg string) string {
+	if i := strings.LastIndex(pkg, "@"); i > 0 {
+		pkg = pkg[:i]
+	}
+	if i := strings.Index(pkg, "=="); i > 0 {
+		pkg = pkg[:i]
+	}
+	if i := strings.LastIndex(pkg, ":"); i > strings.LastIndex(pkg, "/") {
+		pkg = pkg[:i]
+	}
+	return pkg
+}
+
+// mcpTarget names what a server runs or reaches, for messages.
+func mcpTarget(s MCPServer) string {
+	switch {
+	case s.Command != "" && s.Package != "":
+		return s.Command + " " + s.Package
+	case s.Command != "":
+		return s.Command
+	}
+	return s.Host
 }
 
 func countOf(n int, what string) string {
@@ -283,16 +347,11 @@ func countOf(n int, what string) string {
 // allowed list.
 func (p Policy) CheckMCP(c MCPConfig) []Violation {
 	var v []Violation
-	if m := p.AllowedMCP; m != nil {
+	if p.AllowedMCP != nil {
 		for _, s := range c.Servers {
-			if contains(m.Names, s.Name) || (s.Command != "" && contains(m.Commands, s.Command)) || (s.Host != "" && contains(m.Hosts, s.Host)) {
-				continue
+			if !p.mcpAllowed(s) {
+				v = append(v, Violation{Rule: "allowed-mcp", Severity: "medium", Message: fmt.Sprintf("MCP server %s (%s) in %s is not on the allowed list", s.Name, mcpTarget(s), c.Path)})
 			}
-			target := s.Command
-			if target == "" {
-				target = s.Host
-			}
-			v = append(v, Violation{Rule: "allowed-mcp", Severity: "medium", Message: fmt.Sprintf("MCP server %s (%s) in %s is not on the allowed list", s.Name, target, c.Path)})
 		}
 	}
 	if p.PlaintextCredentials != "allow" && len(c.Credentials) > 0 {
@@ -325,9 +384,14 @@ func (p Policy) CheckUnknown(u UnknownAgent) []Violation {
 //
 // Matching ignores case: on macOS and Windows /SRV/KEYS/ca.key is the same
 // file as /srv/keys/ca.key, and a protected path errs towards alerting.
+//
+// A protected folder itself counts too (/srv/keys for /srv/keys/**): an
+// agent that archives or copies it whole takes everything inside.
 func (p Policy) Protects(path, home string) string {
+	lp, lh := strings.ToLower(path), strings.ToLower(home)
 	for _, pp := range p.ProtectedPaths {
-		if denied(strings.ToLower(path), []string{strings.ToLower(pp)}, strings.ToLower(home)) {
+		lpp := strings.ToLower(pp)
+		if denied(lp, []string{lpp}, lh) || denied(strings.TrimSuffix(lp, "/")+"/\x00", []string{lpp}, lh) {
 			return pp
 		}
 	}
@@ -353,11 +417,50 @@ func (p Policy) CheckEvent(e Event) *Violation {
 	if pp := p.Protects(e.Path, e.Home); pp != "" {
 		return &Violation{Rule: "protected-touched", Severity: "critical", Message: fmt.Sprintf("%s on %s (account %s) touched protected %s (%s, %s with %s)", e.Agent, e.Host, e.User, e.Path, pp, e.Action, e.Tool)}
 	}
-	if e.Kind == ProtectedFileKind {
+	if isProtectedKind(e.Kind) {
 		return nil // an ordinary file, sent while its path was protected; it no longer is
 	}
 	if p.SecretsTouched != "allow" {
 		return &Violation{Rule: "secrets-touched", Severity: "high", Message: fmt.Sprintf("%s on %s (account %s) touched %s (%s, %s with %s)", e.Agent, e.Host, e.User, e.Path, e.Kind, e.Action, e.Tool)}
 	}
 	return nil
+}
+
+// ParseStoredPolicy parses a policy saved earlier. Protected paths that
+// this version refuses are left out, each named in Dropped, so the rest of
+// the policy still applies; anything else wrong is an error, as in
+// ParsePolicy.
+func ParseStoredPolicy(b []byte, name string) (Policy, error) {
+	p, err := ParsePolicy(b, name)
+	if err == nil {
+		return p, nil
+	}
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(b, &raw) != nil {
+		return Policy{}, err
+	}
+	var paths []string
+	if json.Unmarshal(raw["protected_paths"], &paths) != nil || len(paths) == 0 {
+		return Policy{}, err
+	}
+	var kept, dropped []string
+	for _, pp := range paths {
+		if checkPattern(pp) != nil {
+			dropped = append(dropped, pp)
+		} else {
+			kept = append(kept, pp)
+		}
+	}
+	if len(dropped) == 0 {
+		return Policy{}, err
+	}
+	kb, _ := json.Marshal(kept)
+	raw["protected_paths"] = kb
+	nb, _ := json.Marshal(raw)
+	p, err2 := ParsePolicy(nb, name)
+	if err2 != nil {
+		return Policy{}, err
+	}
+	p.Dropped = dropped
+	return p, nil
 }

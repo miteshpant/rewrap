@@ -1,0 +1,30 @@
+{
+  "id": "code-go-wrap-04",
+  "type": "code",
+  "platform": "go",
+  "title": "Go: secrets sealed with RSA-2048 OAEP-SHA1 (package vault)",
+  "finding": {
+    "path": "vault.go",
+    "line": 16,
+    "format": "Source code",
+    "detail": "line 16: rsa.GenerateKey(…) → RSA-2048; line 39: rsa.EncryptOAEP(…) → RSA-OAEP; line 39: sha1.New(…) → SHA-1; line 44: rsa.DecryptOAEP(…) → RSA-OAEP; line 44: sha1.New(…) → SHA-1"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "go_test"
+    },
+    {
+      "kind": "stdlib_crypto"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

@@ -16,7 +16,7 @@ whole content (a wrong ZIP password, corrupt data) still show up only in
 
 | Flag | Meaning |
 | --- | --- |
-| `--policy P` | Target policy (default `pq-hybrid`) |
+| `--policy P` | Target policy (default `pq-hybrid`). With a policy that is not post-quantum (such as `legacy-x25519`), files that are already post-quantum are skipped, never downgraded |
 | `--keyring file` | Keys able to open the old files and the key for the new policy |
 | `--pgp-key file` | OpenPGP private key (repeatable): to import `.gpg`/`.pgp` messages, or the old and new keys of an OpenPGP upgrade (passphrase in `$REWRAP_PGP_PASSPHRASE`) |
 | `--pgp-recipient file` | Post-quantum OpenPGP public key to upgrade to (repeatable; `openpgp-pq`) |
@@ -26,8 +26,8 @@ whole content (a wrong ZIP password, corrupt data) still show up only in
 | `--cms-recipient file` | ML-KEM public key or certificate (repeatable; `cms-pq`) |
 | `--zip-password-file file` | The archives' current password (`zip-aes256`; or `$REWRAP_ZIP_PASSWORD`) |
 | `--zip-new-password-file file` | A new password for the upgraded archives (default: keep the current one) |
-| `--keep-original` | OpenPGP, age, CMS and ZIP upgrades: write the upgraded copy next to the original (`name.pq.gpg`) instead of replacing it |
-| `--allow-fewer-recipients` | Let an upgrade encrypt to fewer recipients than the original had |
+| `--keep-original` | OpenPGP, age, CMS and ZIP upgrades: write the upgraded copy next to the original (`name.pq.gpg`) instead of replacing it. Refused with an RWP policy (RWP files are always replaced after verification) and with `--replace-original` |
+| `--allow-fewer-recipients` | Let an upgrade encrypt to fewer recipients than the original had. For RWP files, a recipient whose private key the keyring does not hold (a colleague's or an escrow key) would be dropped, so such files fail without this flag |
 | `--journal file` | Record progress; a rerun skips what is done |
 | `--replace-original` | Delete imported originals after a verified write |
 | `--header-only` | RWP: rewrite only the header instead of re-encrypting (see below) |
@@ -246,8 +246,9 @@ rewrap migrate /data/backups --policy age-pq \
 The same rules apply as for OpenPGP: each file is verified with the new
 identity before it replaces the original, armored files stay armored, reruns
 skip finished files, and `--keep-original` writes `name.pq.age` next to the
-original. Passphrase-protected (scrypt) files need their passphrase identity
-and are upgraded the same way. Readers need age v1.3 or later, or another
+original. Passphrase-protected (scrypt) files are left as they are and
+reported as skipped: they have no public-key cryptography for a quantum
+computer to break, and Rewrap does not convert them to recipient keys. Readers need age v1.3 or later, or another
 implementation with post-quantum hybrid support. Agents use `age_identities`,
 `age_recipients` and `keep_original`.
 

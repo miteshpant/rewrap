@@ -1,0 +1,33 @@
+{
+  "id": "cfg-nginx-06",
+  "type": "config",
+  "platform": "nginx",
+  "title": "nginx: long list with comments around it",
+  "finding": {
+    "path": "nginx.conf",
+    "line": 4,
+    "format": "TLS server configuration",
+    "detail": "line 4: ssl_ecdh_curve X25519:prime256v1:secp384r1:secp521r1; (no post-quantum group)"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "pq_first",
+      "path": "nginx.conf"
+    },
+    {
+      "kind": "keep",
+      "path": "nginx.conf",
+      "text": [
+        "ssl_",
+        "ssl_session_cache shared:SSL:10m;"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

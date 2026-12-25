@@ -1,0 +1,32 @@
+{
+  "id": "lib-node-03",
+  "type": "library",
+  "platform": "node",
+  "title": "Node.js version: engines on 24 before OpenSSL 3.5",
+  "finding": {
+    "path": "package.json",
+    "line": 1,
+    "format": "Dependency manifest",
+    "detail": "line 1: engines.node \u003e=24.1.0: Node.js before 22.20.0 (22 line) or 24.5.0 bundles an OpenSSL without ML-KEM, so TLS stays classical by default"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "package.json"
+    },
+    {
+      "kind": "keep",
+      "path": "package.json",
+      "text": [
+        "\"name\": \"edge\""
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 2
+    }
+  ]
+}

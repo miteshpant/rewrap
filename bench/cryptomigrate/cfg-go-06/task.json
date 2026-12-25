@@ -1,0 +1,31 @@
+{
+  "id": "cfg-go-06",
+  "type": "config",
+  "platform": "go",
+  "title": "Go crypto/tls: multi-line list",
+  "finding": {
+    "path": "main.go",
+    "line": 11,
+    "format": "Source code",
+    "detail": "line 11: tls.Config CurvePreferences without X25519MLKEM768 → X25519, ECDH-P256"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "go_build"
+    },
+    {
+      "kind": "keep",
+      "path": "main.go",
+      "text": [
+        "MinVersion"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 6
+    }
+  ]
+}

@@ -4,6 +4,7 @@ package server
 
 import (
 	"bufio"
+	"context"
 	"database/sql"
 	"embed"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -81,7 +83,7 @@ func (s *Server) routes() {
 		}
 		if ts != "" {
 			out["resealed"], out["resealed_at"] = true, ts
-			out["note"] = "the audit log was found missing with its sealed head and sealed again at resealed_at: entries before then may have been erased; compare with an external copy of the log"
+			out["note"] = "the audit log's sealed head was found missing (with the whole log, or with entries written while it was sealed) and the log was sealed again at resealed_at: entries before then may have been erased; compare with an external copy of the log"
 		}
 		writeJSON(w, 200, out)
 	})
@@ -195,6 +197,22 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request, p *api.Princi
 		writeErr(w, 400, "bad heartbeat")
 		return
 	}
+	// Everything here is the agent's own say: keep it to sensible sizes, so
+	// a faulty or hostile agent cannot bloat the agent list (review SRV-11).
+	hb.Version, hb.Hostname = Clip(hb.Version, maxAgentVersion), Clip(hb.Hostname, maxAgentHostname)
+	if len(hb.Sources) > maxAgentSources {
+		writeErr(w, 400, fmt.Sprintf("an agent can report at most %d sources", maxAgentSources))
+		return
+	}
+	for _, src := range hb.Sources {
+		if len(src) > maxSourceLen {
+			writeErr(w, 400, fmt.Sprintf("a source is at most %d bytes long", maxSourceLen))
+			return
+		}
+	}
+	if len(hb.Running) > maxAgentRunning {
+		hb.Running = hb.Running[:maxAgentRunning]
+	}
 	src, _ := json.Marshal(cleanSources(hb.Sources))
 	_, err := s.db.Exec(`UPDATE agents SET last_seen = ?, version = ?, hostname = ?, sources = ?, can_migrate = ? WHERE id = ?`,
 		now(), hb.Version, hb.Hostname, string(src), hb.CanMigrate, p.ID)
@@ -218,6 +236,15 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request, p *api.Princi
 	writeJSON(w, 200, resp)
 }
 
+// Limits on what an agent reports in a heartbeat.
+const (
+	maxAgentVersion  = 128
+	maxAgentHostname = 255 // the longest DNS name
+	maxAgentSources  = 10000
+	maxSourceLen     = 4096
+	maxAgentRunning  = 1000
+)
+
 func cleanSources(in []string) []string {
 	out := []string{}
 	for _, s := range in {
@@ -237,6 +264,56 @@ func cleanLocation(loc string) bool {
 		return false
 	}
 	return plan.NormalLocation(loc)
+}
+
+// normalSource writes a location in its normal form (see cleanLocation):
+// "." and empty parts are dropped and ".." removes the part before it,
+// lexically. Locations already normal are returned unchanged, so stored
+// sources keep their spelling, a trailing separator included.
+func normalSource(loc string) string {
+	if cleanLocation(loc) {
+		return loc
+	}
+	prefix, rest, seps := "", loc, "/\\"
+	if i := strings.Index(loc, "://"); i >= 0 {
+		seps = "/"
+		j := strings.IndexByte(loc[i+3:], '/')
+		if j < 0 {
+			return loc
+		}
+		prefix, rest = loc[:i+3+j], loc[i+3+j:]
+	}
+	lead := len(rest) - len(strings.TrimLeft(rest, seps))
+	keep := min(lead, 1)
+	if prefix == "" && strings.HasPrefix(rest, `\\`) {
+		keep = 2 // UNC: \\server\share
+	}
+	prefix, rest = prefix+rest[:keep], rest[lead:]
+	sep := "/"
+	if k := strings.IndexAny(loc, seps); k >= 0 {
+		sep = loc[k : k+1]
+	}
+	trailing := rest != "" && strings.ContainsRune(seps, rune(rest[len(rest)-1]))
+	var parts []string
+	for _, p := range strings.FieldsFunc(rest, func(r rune) bool { return strings.ContainsRune(seps, r) }) {
+		switch {
+		case p == ".":
+		case p == ".." && len(parts) > 0 && parts[len(parts)-1] != "..":
+			parts = parts[:len(parts)-1]
+		case p == ".." && prefix != "":
+			// Above the root: stays at the root.
+		default:
+			parts = append(parts, p)
+		}
+	}
+	out := prefix + strings.Join(parts, sep)
+	if trailing && len(parts) > 0 {
+		out += sep
+	}
+	if out == "" {
+		return loc // "." alone: nothing better to write
+	}
+	return out
 }
 
 // allowed reports whether loc is one of the agent's sources or inside one.
@@ -267,6 +344,7 @@ func scanJob(row interface{ Scan(...any) error }) (api.Job, error) {
 	}
 	j.Created, _ = time.Parse(time.RFC3339Nano, created)
 	j.Started, j.Finished = parseTime(started), parseTime(finished)
+	j.Error = Clip(j.Error, MaxJobError) // stored by versions that kept it whole
 	if result != "" {
 		json.Unmarshal([]byte(result), &j.Counts) // counts only: reports can be large
 	}
@@ -513,12 +591,25 @@ var uploadWait = 30 * time.Second
 // arriving together is stored a few at a time: memory stays bounded and
 // the database keeps connections for everything else. It answers 503 with
 // Retry-After when the wait is too long; agents retry.
-func (s *Server) uploadSlot(w http.ResponseWriter, r *http.Request) (release func(), ok bool) {
+//
+// Besides their number, the size of the uploads stored at once is bounded
+// (Config.UploadBytes): decoding and storing a scan takes several times its
+// size in memory, so a few of the largest uploads together could exhaust
+// it (review SRV-5). An upload larger than the budget is stored alone.
+func (s *Server) uploadSlot(w http.ResponseWriter, r *http.Request, limit int64) (release func(), ok bool) {
 	t := time.NewTimer(uploadWait)
 	defer t.Stop()
 	select {
 	case s.uploads <- struct{}{}:
-		return func() { <-s.uploads }, true
+		size := r.ContentLength
+		if size <= 0 || size > limit {
+			size = limit // unknown length: assume the largest allowed
+		}
+		size = max(size, 64<<10)
+		if s.upBytes.acquire(r.Context(), t.C, size) {
+			return func() { s.upBytes.release(size); <-s.uploads }, true
+		}
+		<-s.uploads
 	case <-t.C:
 	case <-r.Context().Done():
 	}
@@ -527,15 +618,65 @@ func (s *Server) uploadSlot(w http.ResponseWriter, r *http.Request) (release fun
 	return nil, false
 }
 
+// byteBudget bounds the bytes of uploads being stored at once.
+type byteBudget struct {
+	mu   sync.Mutex
+	used int64
+	cap  int64
+	wake chan struct{} // closed when bytes are released
+}
+
+// acquire takes n bytes of the budget, waiting until they are free (or the
+// budget is unused: a larger upload goes alone), the timer fires or ctx
+// ends.
+func (b *byteBudget) acquire(ctx context.Context, timeout <-chan time.Time, n int64) bool {
+	for {
+		b.mu.Lock()
+		if b.used == 0 || b.used+n <= b.cap {
+			b.used += n
+			b.mu.Unlock()
+			return true
+		}
+		if b.wake == nil {
+			b.wake = make(chan struct{})
+		}
+		wake := b.wake
+		b.mu.Unlock()
+		select {
+		case <-wake:
+		case <-timeout:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+func (b *byteBudget) release(n int64) {
+	b.mu.Lock()
+	b.used -= n
+	if b.wake != nil {
+		close(b.wake)
+		b.wake = nil
+	}
+	b.mu.Unlock()
+}
+
+// Upload size limits, in bytes of request body.
+const (
+	maxCompletionBytes = 128 << 20 // agents cap uploads well below this
+	maxImportBytes     = 64 << 20
+)
+
 func (s *Server) completeJob(w http.ResponseWriter, r *http.Request, p *api.Principal) {
-	release, ok := s.uploadSlot(w, r)
+	release, ok := s.uploadSlot(w, r, maxCompletionBytes)
 	if !ok {
 		return
 	}
 	defer release()
 	id := r.PathValue("id")
 	var c api.Completion
-	if err := readJSON(r, &c, 128<<20); err != nil { // agents cap uploads well below this
+	if err := readJSON(r, &c, maxCompletionBytes); err != nil {
 		writeErr(w, 400, "bad completion: "+err.Error())
 		return
 	}
@@ -543,6 +684,9 @@ func (s *Server) completeJob(w http.ResponseWriter, r *http.Request, p *api.Prin
 		writeErr(w, 400, "status must be done or failed")
 		return
 	}
+	// The error is free text from the agent: keep it to a readable size, so
+	// a faulty or hostile agent cannot bloat job lists and the audit log.
+	c.Error = Clip(c.Error, MaxJobError)
 	j, err := s.job(id)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && j.AgentID != p.ID) {
 		writeErr(w, 404, "no such job")
@@ -609,6 +753,13 @@ func (s *Server) ImportScan(actor string, res *scan.Result) (string, error) {
 	if res.Source == "" {
 		return "", errors.New("scan source is required")
 	}
+	if strings.ContainsRune(res.Source, 0) {
+		return "", errors.New("scan source must not contain NUL characters")
+	}
+	// Scans are kept, and replaced in the inventory, per source written as
+	// text: /srv/./x and /srv/x must be one source, or every other spelling
+	// would add a source and escape the limit on scans kept (review SRV-5).
+	res.Source = normalSource(res.Source)
 	id, err := s.storeScan(api.Job{AgentID: ImportAgent, Location: res.Source}, res)
 	if err == nil {
 		s.Audit(actor, "scan.import", res.Source, fmt.Sprintf("%d findings", len(res.Findings)))
@@ -617,17 +768,17 @@ func (s *Server) ImportScan(actor string, res *scan.Result) (string, error) {
 }
 
 func (s *Server) importScan(w http.ResponseWriter, r *http.Request, p *api.Principal) {
-	release, ok := s.uploadSlot(w, r)
+	release, ok := s.uploadSlot(w, r, maxImportBytes)
 	if !ok {
 		return
 	}
 	defer release()
 	var res scan.Result
-	if err := readJSON(r, &res, 64<<20); err != nil {
+	if err := readJSON(r, &res, maxImportBytes); err != nil {
 		writeErr(w, 400, "invalid scan: "+err.Error())
 		return
 	}
-	id, err := s.ImportScan(p.Name, &res)
+	id, err := s.ImportScan(api.Actor(p), &res) // the immutable ID, not only a display name
 	if err != nil {
 		writeErr(w, 400, err.Error())
 		return
@@ -641,7 +792,7 @@ func (s *Server) importScan(w http.ResponseWriter, r *http.Request, p *api.Princ
 // or pin a scan as "latest" with a future date.
 func normalize(res *scan.Result) {
 	claimed := res.Summary
-	sm := scan.Summary{Objects: res.Summary.Objects, Bytes: res.Summary.Bytes, Errors: res.Summary.Errors,
+	sm := scan.Summary{Objects: res.Summary.Objects, Bytes: res.Summary.Bytes, Errors: res.Summary.Errors, Incomplete: res.Summary.Incomplete,
 		ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}, ByStorageSSE: res.Summary.ByStorageSSE}
 	for _, f := range res.Findings {
 		sm.Findings++
@@ -681,17 +832,36 @@ func normalize(res *scan.Result) {
 	res.Finished = time.Now().UTC()
 }
 
+// finishedFormat writes scan times at a fixed width, so that comparing
+// them as text (MAX, ORDER BY) orders them in time.
+const finishedFormat = "2006-01-02T15:04:05.000000000Z07:00"
+
+// nextFinished returns the time to record for a new scan of a source: now,
+// or just after the source's newest stored scan when that is later. Servers
+// sharing a database have their own clocks; without this, a new scan stored
+// by a server whose clock is behind would not be its source's newest, and
+// the inventory would keep showing the old one (review SRV-4).
+func nextFinished(now time.Time, newest string) time.Time {
+	now = now.UTC()
+	if newest == "" {
+		return now
+	}
+	last, err := time.Parse(time.RFC3339Nano, newest)
+	if err != nil || now.After(last) && now.Format(finishedFormat) > newest {
+		return now
+	}
+	next := last.UTC().Add(time.Microsecond)
+	if next.Format(finishedFormat) <= newest {
+		// Written by an earlier version in a variable-width form that
+		// sorts after this one: move to the next whole second.
+		next = last.UTC().Truncate(time.Second).Add(time.Second)
+	}
+	return next
+}
+
 func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	normalize(res)
-	b, err := json.Marshal(res)
-	if err != nil {
-		return "", err
-	}
 	id := newID("scan_")
-	fin := res.Finished
-	if fin.IsZero() {
-		fin = time.Now().UTC()
-	}
 	sm := res.Summary
 	sumJSON, _ := json.Marshal(sm)
 	tx, err := s.db.Begin()
@@ -699,8 +869,18 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 		return "", err
 	}
 	defer tx.Rollback()
+	var newest sql.NullString
+	if err := tx.QueryRow(`SELECT MAX(finished) FROM scans WHERE agent_id = ? AND location = ?`, j.AgentID, j.Location).Scan(&newest); err != nil {
+		return "", err
+	}
+	fin := nextFinished(res.Finished, newest.String)
+	res.Finished = fin
+	b, err := json.Marshal(res)
+	if err != nil {
+		return "", err
+	}
 	_, err = tx.Exec(`INSERT INTO scans(id, job_id, agent_id, location, finished, score, objects, findings, qv, critical, high, result, errors, assessment, summary, indexed, host) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)`,
-		id, j.ID, j.AgentID, j.Location, fin.UTC().Format(time.RFC3339Nano), res.Score, sm.Objects, sm.Findings, sm.QuantumVulnerable,
+		id, j.ID, j.AgentID, j.Location, fin.Format(finishedFormat), res.Score, sm.Objects, sm.Findings, sm.QuantumVulnerable,
 		sm.ByRisk["critical"], sm.ByRisk["high"], string(b), sm.Errors, res.Assessment, string(sumJSON), res.Host)
 	if err != nil {
 		return "", err
@@ -713,7 +893,9 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	}
 	// The findings index holds the newest scan of each source only: the
 	// inventory is built from those, and older scans keep their full result.
-	s.db.Exec(`DELETE FROM findings WHERE scan_id IN (SELECT id FROM scans WHERE agent_id = ? AND location = ? AND id <> ?)`, j.AgentID, j.Location, id)
+	// "Newest" is what the inventory reads as newest, so that scan's rows
+	// are kept even if a concurrent upload stored one that sorts later.
+	s.db.Exec(`DELETE FROM findings WHERE scan_id IN (SELECT s.id FROM scans s WHERE s.agent_id = ? AND s.location = ? AND NOT (`+latestCond+`))`, j.AgentID, j.Location)
 	keep := s.cfg.KeepScans
 	if keep <= 0 {
 		keep = 100

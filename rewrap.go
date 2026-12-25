@@ -26,7 +26,7 @@ import (
 )
 
 // Version is the SDK version, set at build time for releases.
-var Version = "0.8.7"
+var Version = "0.9.5"
 
 // Provider wraps and unwraps data keys for one recipient type, e.g. a KMS.
 type Provider interface {
@@ -56,6 +56,14 @@ func (c *Client) Register(recipientType string, p Provider) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.providers[recipientType] = p
+}
+
+// HasProvider reports whether a provider is registered for recipientType.
+func (c *Client) HasProvider(recipientType string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	_, ok := c.providers[recipientType]
+	return ok
 }
 
 func (c *Client) policy(name string) (policy.Policy, error) {

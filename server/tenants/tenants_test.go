@@ -159,3 +159,58 @@ func getenv(k string) string {
 	}
 	return os.Getenv(k)
 }
+
+// Review SRV-1: separate team configuration files that both leave the SCIM
+// token (or the single sign-on client secret) to its default variable share
+// one secret, so one tenant's identity provider could provision accounts at
+// the other. The tenants file is refused; distinct variables are accepted.
+func TestTenantsRefuseSharedTeamSecrets(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	t.Setenv("REWRAP_SCIM_TOKEN", strings.Repeat("s", 40))
+	t.Setenv("REWRAP_OIDC_CLIENT_SECRET", "shared-client-secret")
+	t.Setenv("ACME_SCIM", strings.Repeat("a", 40))
+	t.Setenv("GLOBEX_SCIM", strings.Repeat("g", 40))
+	t.Setenv("ACME_OIDC", "acme-client-secret")
+	t.Setenv("GLOBEX_OIDC", "globex-client-secret")
+	t.Setenv("COPY_OF_ACME_SCIM", strings.Repeat("a", 40))
+	cfg := func(a, b string) Config {
+		return Config{Tenants: []Tenant{
+			{ID: "acme", Hosts: []string{"acme.example"}, DB: filepath.Join(dir, "a.db"), EEConfig: write("a-"+filepath.Base(a)+".json", a)},
+			{ID: "globex", Hosts: []string{"globex.example"}, DB: filepath.Join(dir, "b.db"), EEConfig: write("b-"+filepath.Base(b)+".json", b)},
+		}}
+	}
+	sso := func(extra string) string {
+		return `{"sso":{"issuer":"https://idp.example","client_id":"x","redirect_url":"https://x/cb"` + extra + `}}`
+	}
+	for name, c := range map[string]Config{
+		"both default SCIM token":         cfg(`{"scim":{}}`, `{"scim":{}}`),
+		"same SCIM token, other variable": cfg(`{"scim":{"token_env":"ACME_SCIM"}}`, `{"scim":{"token_env":"COPY_OF_ACME_SCIM"}}`),
+		"both default OIDC secret":        cfg(sso(""), sso("")),
+		"same OIDC secret in the files":   cfg(sso(`,"client_secret":"zz"`), sso(`,"client_secret":"zz"`)),
+	} {
+		if err := c.Validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		} else if !strings.Contains(err.Error(), "each tenant needs its own") {
+			t.Errorf("%s: unclear error: %v", name, err)
+		}
+	}
+	ok := cfg(`{"scim":{"token_env":"ACME_SCIM"},`+sso(`,"client_secret_env":"ACME_OIDC"`)[1:],
+		`{"scim":{"token_env":"GLOBEX_SCIM"},`+sso(`,"client_secret_env":"GLOBEX_OIDC"`)[1:])
+	if err := ok.Validate(); err != nil {
+		t.Errorf("tenants with their own secrets: %v", err)
+	}
+	// A SCIM token that is also another tenant's admin token is refused too.
+	t.Setenv("GLOBEX_ADMIN", strings.Repeat("a", 40))
+	c := cfg(`{"scim":{"token_env":"ACME_SCIM"}}`, `{}`)
+	c.Tenants[1].AdminTokenEnv = "GLOBEX_ADMIN"
+	if err := c.Validate(); err == nil {
+		t.Error("a SCIM token equal to another tenant's admin token: accepted")
+	}
+}

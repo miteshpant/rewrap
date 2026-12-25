@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"strings"
 
@@ -18,6 +20,10 @@ type VaultConfig struct {
 	Mount     string `json:"mount,omitempty"`     // default "transit"
 	Key       string `json:"key"`
 	TokenEnv  string `json:"token_env,omitempty"` // default VAULT_TOKEN
+	// AllowHTTP accepts a plain http:// address on another machine. Off by
+	// default: the token and every data key would cross the network
+	// unencrypted. http:// to this machine (localhost) is always accepted.
+	AllowHTTP bool `json:"allow_http,omitempty"`
 }
 
 // Vault wraps data keys with the Transit secrets engine of HashiCorp Vault or
@@ -48,7 +54,30 @@ func NewVault(c VaultConfig) (*Vault, error) {
 	case v.Token == "":
 		return nil, errors.New("vault: token not set (" + env + ")")
 	}
+	if err := checkVaultAddr(v.Addr, c.AllowHTTP); err != nil {
+		return nil, err
+	}
 	return v, nil
+}
+
+// checkVaultAddr accepts https, and http only to this machine unless
+// allowHTTP is set.
+func checkVaultAddr(addr string, allowHTTP bool) error {
+	u, err := url.Parse(addr)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("vault: addr %q is not a URL such as https://vault.example.com:8200", addr)
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		h := u.Hostname()
+		if ip := net.ParseIP(h); h == "localhost" || ip != nil && ip.IsLoopback() || allowHTTP {
+			return nil
+		}
+		return fmt.Errorf("vault: addr %s is plain http: the token and every data key would cross the network unencrypted. Use https, or set \"allow_http\": true in the vault section if the network is trusted", addr)
+	}
+	return fmt.Errorf("vault: addr %q must start with https://", addr)
 }
 
 // Type implements Provider.

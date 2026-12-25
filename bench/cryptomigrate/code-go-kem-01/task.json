@@ -1,0 +1,30 @@
+{
+  "id": "code-go-kem-01",
+  "type": "code",
+  "platform": "go",
+  "title": "Go: session keys from ephemeral X25519 ECDH (package session)",
+  "finding": {
+    "path": "session.go",
+    "line": 14,
+    "format": "Source code",
+    "detail": "line 14: ecdh.X25519(…) → X25519; line 27: ecdh.X25519(…) → X25519; line 31: ecdh.X25519(…) → X25519; line 45: ecdh.X25519(…) → X25519"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "go_test"
+    },
+    {
+      "kind": "stdlib_crypto"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

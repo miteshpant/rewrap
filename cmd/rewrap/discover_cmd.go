@@ -180,8 +180,20 @@ func writeSources(e *env, f *finder.Finder, out string) error {
 	for _, s := range f.Notes() {
 		fmt.Fprintf(e.stderr, "  note: %s\n", s)
 	}
+	if len(l.Sources) == 0 {
+		// Nothing found is almost always a mistake (a wrong folder, a log
+		// in another format, a CMDB export with no usable rows): a script
+		// must not take it for an empty estate.
+		return fmt.Errorf("found no sources: check what discover was pointed at (the skipped and note lines above say what was left out)")
+	}
 	if out != "" {
-		fmt.Fprintf(e.stderr, "Scan them with: rewrap-scanner scan --sources %s\n", out)
+		// This binary scans them itself if it has the scan command
+		// (rewrap); rewrap-finder hands them to rewrap-scanner.
+		scanner := "rewrap-scanner"
+		if _, ok := commands["scan"]; ok {
+			scanner = progName
+		}
+		fmt.Fprintf(e.stderr, "Scan them with: %s scan --sources %s\n", scanner, out)
 	}
 	return nil
 }
@@ -274,7 +286,7 @@ func cmdAssign(e *env, args []string) error {
 		}
 		fmt.Fprintf(e.stderr, "%s: %s\n", a.Name, plural(len(lists[a.Name].Sources), "source"))
 	}
-	if err := write("unassigned", unassigned); err != nil {
+	if err := write(finder.Unassigned, unassigned); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stderr, "unassigned: %s (no agent reaches them, or rewrap-scanner scans their type)\n", plural(len(unassigned.Sources), "source"))

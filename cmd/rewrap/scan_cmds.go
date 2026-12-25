@@ -9,9 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	iofs "io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
@@ -25,6 +23,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/libscan"
 	"github.com/miteshpant/rewrap/pkg/misuse"
 	"github.com/miteshpant/rewrap/pkg/netscan"
+	"github.com/miteshpant/rewrap/pkg/plan"
 	"github.com/miteshpant/rewrap/pkg/report"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/store"
@@ -54,17 +53,25 @@ func cmdScan(e *env, args []string) error {
 	shallow := fs.Bool("shallow", false, "read only the first 256 KiB of each object: faster, but misses archive members and keys further into text files")
 	minRisk := fs.String("min-risk", "none", "only list findings at or above this risk")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
-	target := fs.String("target", "", "flag RWP files that do not meet this policy")
+	target := fs.String("target", "", "an RWP policy name: flag RWP files that do not meet it (also --rwp-policy; for network endpoints see --targets)")
+	fs.StringVar(target, "rwp-policy", "", "same as --target")
 	maxObjects := fs.Int("max-objects", 0, "stop after this many objects")
 	workers := fs.Int("workers", 8, "concurrent readers")
 	noCode := fs.Bool("no-code", false, "do not scan source code for cryptographic API calls")
-	targets := fs.String("targets", "", "file listing network endpoints (tls://host:port, ssh://host), one per line")
+	targets := fs.String("targets", "", "a file listing network endpoints to scan (tls://host:port, ssh://host), one per line")
 	host := fs.String("host", "", "record this machine name in the result, so host: owner patterns match its local paths (rewrap owners)")
 	sourceList := fs.String("sources", "", "scan every source in this source list (JSON, spec/SOURCES-v1.md) instead of one location")
+	netTimeout := fs.Duration("timeout", netscan.DefaultTimeout, "per-connection timeout for network endpoints (tls://, ssh://)")
+	sni := fs.String("sni", "", "server name to send to TLS endpoints (for probing a virtual host by IP address); a target's own ?sni= wins")
+	allDirs := fs.Bool("all-dirs", false, "also scan directories skipped by default (.git, node_modules, vendor, .venv, __pycache__, .hg, .svn)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
+	if *netTimeout <= 0 {
+		return exitError{exitUsage, "--timeout must be positive"}
+	}
+	netscan.Timeout = *netTimeout
 	if *sourceList != "" && (len(pos) > 0 || *targets != "") {
 		return exitError{exitUsage, "scan --sources takes no location and no --targets"}
 	}
@@ -75,7 +82,7 @@ func cmdScan(e *env, args []string) error {
 			return err
 		}
 		for _, l := range strings.Split(string(b), "\n") {
-			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
+			if l, ok := netscan.TargetLine(l); ok {
 				endpoints = append(endpoints, l)
 			}
 		}
@@ -84,6 +91,9 @@ func cmdScan(e *env, args []string) error {
 		if netscan.IsTarget(p) {
 			endpoints = append(endpoints, p)
 		}
+	}
+	for i := range endpoints {
+		endpoints[i] = netscan.WithSNI(endpoints[i], *sni)
 	}
 	if len(endpoints) == 0 && len(pos) != 1 && *sourceList == "" {
 		return exitError{exitUsage, "scan needs one location (a path, s3://bucket/prefix, tls://host:port or ssh://host), --targets or --sources"}
@@ -110,6 +120,9 @@ func cmdScan(e *env, args []string) error {
 		if err != nil {
 			return err
 		}
+		if fsys, ok := st.(*store.FS); ok && *allDirs {
+			fsys.Excludes = nil
+		}
 		res, err = scan.Run(e.ctx, st, scan.RunOptions{Options: opts, Workers: *workers, MaxObjects: *maxObjects, MinRisk: mr})
 		if err != nil {
 			return err
@@ -125,16 +138,8 @@ func cmdScan(e *env, args []string) error {
 	if err := emit(e, res, *format, *out); err != nil {
 		return err
 	}
-	if *failOn != "" {
-		gate, err := algo.ParseRisk(*failOn)
-		if err != nil {
-			return err
-		}
-		for _, f := range res.Findings {
-			if f.Risk >= gate {
-				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
-			}
-		}
+	if err := applyGate(e, res, *failOn); err != nil {
+		return err
 	}
 	return nil
 }
@@ -168,6 +173,7 @@ func cmdReport(e *env, args []string) error {
 func cmdImportCBOM(e *env, args []string) error {
 	fs := newFlags(e, "import-cbom")
 	vendor := fs.String("vendor", "", "supplier name (used in locations and to match vendors in the planning file)")
+	cfgPath := fs.String("config", "", "planning file: the vendor must be one of its vendors (checked when given)")
 	format := fs.String("format", "", "json (default with -o), html, sarif, csv or cyclonedx")
 	out := fs.String("o", "", "output file (default: summary on stdout)")
 	pos, err := parse(fs, args)
@@ -176,6 +182,27 @@ func cmdImportCBOM(e *env, args []string) error {
 	}
 	if len(pos) != 1 {
 		return exitError{exitUsage, "import-cbom needs one CycloneDX file"}
+	}
+	if *cfgPath != "" {
+		b, err := os.ReadFile(*cfgPath)
+		if err != nil {
+			return err
+		}
+		cfg, err := plan.ParseConfig(b)
+		if err != nil {
+			return fmt.Errorf("%s: %w", *cfgPath, err)
+		}
+		var ids []string
+		known := false
+		for _, v := range cfg.Vendors {
+			known = known || v.ID == *vendor
+			ids = append(ids, v.ID)
+		}
+		if !known {
+			return exitError{exitUsage, fmt.Sprintf("vendor %q is not in %s (vendors: %s): the findings would belong to no vendor", *vendor, *cfgPath, strings.Join(ids, ", "))}
+		}
+	} else if *vendor == "" {
+		fmt.Fprintln(e.stderr, "note: no --vendor given; the findings will belong to no vendor in the plan")
 	}
 	f, err := os.Open(pos[0])
 	if err != nil {
@@ -415,25 +442,11 @@ func cmdMisuse(e *env, args []string) error {
 	}
 	scan.ToolVersion = rewrap.Version
 	if *fix {
-		n := 0
-		err := filepath.WalkDir(pos[0], func(p string, d iofs.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") {
-				return err
-			}
-			src, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			out, fixed, err := misuse.Fix(p, src)
-			if err != nil || len(fixed) == 0 {
-				return nil // unparsable files are reported by the check below
-			}
-			n += len(fixed)
-			for _, f := range fixed {
-				fmt.Fprintf(e.stderr, "fixed %s:%d %s\n", f.File, f.Line, f.Rule)
-			}
-			info, _ := d.Info()
-			return os.WriteFile(p, out, info.Mode().Perm())
+		// Only the files the check reads: the project's own Go files, not
+		// vendored, hidden or generated ones, not test code unless
+		// --include-tests, and never through a symbolic link.
+		n, err := misuse.FixDir(e.ctx, pos[0], misuse.Options{IncludeTests: *tests}, func(f misuse.Finding) {
+			fmt.Fprintf(e.stderr, "fixed %s:%d %s\n", printable(f.File), f.Line, f.Rule)
 		})
 		if err != nil {
 			return err
@@ -447,16 +460,8 @@ func cmdMisuse(e *env, args []string) error {
 	if err := emit(e, res, *format, *out); err != nil {
 		return err
 	}
-	if *failOn != "" {
-		gate, err := algo.ParseRisk(*failOn)
-		if err != nil {
-			return err
-		}
-		for _, f := range res.Findings {
-			if f.Risk >= gate {
-				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
-			}
-		}
+	if err := applyGate(e, res, *failOn); err != nil {
+		return err
 	}
 	return nil
 }
@@ -492,16 +497,8 @@ func cmdLibs(e *env, args []string) error {
 	if err := emit(e, res, *format, *out); err != nil {
 		return err
 	}
-	if *failOn != "" {
-		gate, err := algo.ParseRisk(*failOn)
-		if err != nil {
-			return err
-		}
-		for _, f := range res.Findings {
-			if f.Risk >= gate {
-				return exitError{exitGate, fmt.Sprintf("findings at or above %q risk (exit %d)", gate, exitGate)}
-			}
-		}
+	if err := applyGate(e, res, *failOn); err != nil {
+		return err
 	}
 	return nil
 }

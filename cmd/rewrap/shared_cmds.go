@@ -91,6 +91,8 @@ func cmdInspect(e *env, args []string) error {
 func cmdPQCheck(e *env, args []string) error {
 	fs := newFlags(e, "pqcheck")
 	jsonOut := fs.Bool("json", false, "print results as JSON")
+	timeout := fs.Duration("timeout", netscan.DefaultTimeout, "per-connection timeout")
+	sni := fs.String("sni", "", "server name to send (for testing a virtual host by IP address); a target's own ?sni= wins")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -98,12 +100,16 @@ func cmdPQCheck(e *env, args []string) error {
 	if len(pos) == 0 {
 		return exitError{exitUsage, "pqcheck needs one or more tls://host[:port] targets"}
 	}
+	if *timeout <= 0 {
+		return exitError{exitUsage, "--timeout must be positive"}
+	}
+	netscan.Timeout = *timeout
 	var results []netscan.CompatResult
 	broken, unreachable := 0, 0
 	for _, p := range pos {
-		t, err := netscan.ParseTarget(p)
+		t, err := netscan.ParseTarget(netscan.WithSNI(p, *sni))
 		if err != nil {
-			return err
+			return fmt.Errorf("%s", netscan.RedactError(p, err))
 		}
 		if t.Scheme != "tls" {
 			return exitError{exitUsage, p + ": pqcheck tests TLS endpoints (tls://host[:port])"}
@@ -164,6 +170,8 @@ func cmdVerify(e *env, args []string) error {
 	embedded := fs.Bool("embedded-key", false, "verify with the public key inside the signature when the signer is not in the keyring: without --signer this detects accidental corruption only, since anyone can re-sign a changed document with a new key")
 	signer := fs.String("signer", "", "the signer's key ID (rk_…), learned from the signer out of band: the signature must be by this key; with --embedded-key the embedded key is trusted only if it has this ID")
 	requirePQ := fs.Bool("require-pq", false, "fail unless the signature is post-quantum (reject classical-only algorithms such as Ed25519)")
+	requireAnchors := fs.Bool("require-anchors", false, "fail unless every anchored signature is found next to the signature and checked")
+	integrityOnly := fs.Bool("integrity-only", false, "with --embedded-key and no --signer: exit 0 when the document matches the embedded key's signature, as a check for accidental corruption (the signer is not authenticated)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -183,7 +191,7 @@ func cmdVerify(e *env, args []string) error {
 	if len(pos) == 2 {
 		docPath = pos[1]
 	}
-	kr, err := keyring.Open(*c.keyring)
+	kr, err := openKeyring(*c.keyring)
 	if err != nil {
 		return err
 	}
@@ -211,7 +219,7 @@ func cmdVerify(e *env, args []string) error {
 			authenticated = false
 		}
 	} else {
-		return fmt.Errorf("signer %s is not in the keyring (import its public key, or pass --embedded-key with --signer <key ID>)", env.KID)
+		return fmt.Errorf("signer %s is not in the keyring (import its public key with `rewrap keys import <file>`, or pass --embedded-key with --signer <key ID>)", env.KID)
 	}
 	doc, err := os.Open(docPath)
 	if err != nil {
@@ -237,6 +245,19 @@ func cmdVerify(e *env, args []string) error {
 	if !res.Valid {
 		return exitError{exitErr, "INVALID: " + res.Reason}
 	}
+	if res.AnchorsUnchecked > 0 {
+		// Said apart from the result line, so it is not missed (REM-12).
+		var missing []string
+		for _, a := range env.Anchors {
+			if _, ok := anchors[a.Name]; !ok {
+				missing = append(missing, a.Name)
+			}
+		}
+		if *requireAnchors {
+			return exitError{exitErr, fmt.Sprintf("NOT VERIFIED: anchored signature(s) not found next to %s: %s (--require-anchors)", pos[0], strings.Join(missing, ", "))}
+		}
+		fmt.Fprintf(e.stderr, "warning: anchored signature(s) not found next to %s, so not checked: %s (--require-anchors makes this an error)\n", pos[0], strings.Join(missing, ", "))
+	}
 	kind := "post-quantum"
 	if !res.PostQuantum {
 		if *requirePQ {
@@ -252,9 +273,26 @@ func cmdVerify(e *env, args []string) error {
 		if *requirePQ {
 			return exitError{exitErr, "NOT VERIFIED: --require-pq needs a signer you trust; the embedded key is not authenticated (import the signer's public key, or pass --signer <key ID>)"}
 		}
+		if !*integrityOnly {
+			// Exit 0 read as "verified" to scripts (REM-7).
+			return exitError{exitErr, "NOT VERIFIED: the signer is not authenticated (import the signer's public key, or pass --signer <key ID>; pass --integrity-only to accept a corruption check)"}
+		}
 		return nil
 	}
 	fmt.Fprintf(e.stdout, "valid: %s signed %s by %s (%s, %s); %d anchor(s) checked, %d not found; trusted via %s\n",
 		docPath, res.Signed, res.KID, res.Alg, kind, res.AnchorsChecked, res.AnchorsUnchecked, trust)
 	return nil
+}
+
+// openKeyring opens a keyring and warns when other users can read it:
+// its private keys are stored in the clear.
+func openKeyring(path string) (*keyring.Keyring, error) {
+	if path == "" {
+		path = keyring.DefaultPath()
+	}
+	kr, err := keyring.Open(path)
+	if err == nil && kr.Loose {
+		fmt.Fprintf(os.Stderr, "warning: %s can be read by other users; its private keys are not protected (chmod 600 %s)\n", path, path)
+	}
+	return kr, err
 }

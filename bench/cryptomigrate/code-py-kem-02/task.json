@@ -1,0 +1,30 @@
+{
+  "id": "code-py-kem-02",
+  "type": "code",
+  "platform": "python",
+  "title": "Python: session keys from ephemeral P256 ECDH (module handshake)",
+  "finding": {
+    "path": "handshake.py",
+    "line": 10,
+    "format": "Source code",
+    "detail": "line 10: ec.generate_private_key(…) → ECDSA-P256; line 26: ec.generate_private_key(…) → ECDSA"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "py_test"
+    },
+    {
+      "kind": "no_new_deps"
+    },
+    {
+      "kind": "tests_unchanged"
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 300
+    }
+  ]
+}

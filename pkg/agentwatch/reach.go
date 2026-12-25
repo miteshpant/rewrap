@@ -3,6 +3,8 @@
 package agentwatch
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -30,6 +32,10 @@ type Reach struct {
 	// folder it is given), mcp (a folder its MCP file server is given) or
 	// admin (it runs as an administrator).
 	Via string `json:"via"`
+	// Why, when set, says why a secret it is told not to read still counts:
+	// a deny-read rule binds its file tools, not a shell command it may run
+	// without asking.
+	Why string `json:"why,omitempty"`
 }
 
 // Credential is a credential written in plain text into an agent's or an
@@ -101,25 +107,30 @@ func LoadScan(path, host string) ([]Secret, error) {
 }
 
 // knownLocations are credential files found by name in each home. Their
-// content is never read.
-var knownLocations = []struct{ path, kind string }{
-	{".ssh/id_rsa", "SSH private key"},
-	{".ssh/id_ecdsa", "SSH private key"},
-	{".ssh/id_ed25519", "SSH private key"},
-	{".ssh/id_dsa", "SSH private key"},
-	{".aws/credentials", "cloud credentials"},
-	{".config/gcloud/application_default_credentials.json", "cloud credentials"},
-	{".config/gcloud/credentials.db", "cloud credentials"},
-	{".azure/msal_token_cache.json", "cloud credentials"},
-	{".kube/config", "Kubernetes credentials"},
-	{".docker/config.json", "registry credentials"},
-	{".netrc", "password file"},
-	{".git-credentials", "password file"},
-	{".npmrc", "registry credentials"},
-	{".pypirc", "registry credentials"},
-	{".config/gh/hosts.yml", "GitHub token"},
-	{".gnupg/private-keys-v1.d", "OpenPGP private keys"},
-	{".rewrap/keyring.json", "Rewrap keyring"},
+// content is not kept. plain marks files that hold credentials in clear
+// text by design (they count as unencrypted); SSH keys are opened only to
+// see whether they have a passphrase.
+var knownLocations = []struct {
+	path, kind string
+	plain      bool
+}{
+	{".ssh/id_rsa", "SSH private key", false},
+	{".ssh/id_ecdsa", "SSH private key", false},
+	{".ssh/id_ed25519", "SSH private key", false},
+	{".ssh/id_dsa", "SSH private key", false},
+	{".aws/credentials", "cloud credentials", true},
+	{".config/gcloud/application_default_credentials.json", "cloud credentials", true},
+	{".config/gcloud/credentials.db", "cloud credentials", true},
+	{".azure/msal_token_cache.json", "cloud credentials", true},
+	{".kube/config", "Kubernetes credentials", false},
+	{".docker/config.json", "registry credentials", false},
+	{".netrc", "password file", true},
+	{".git-credentials", "password file", true},
+	{".npmrc", "registry credentials", false},
+	{".pypirc", "registry credentials", false},
+	{".config/gh/hosts.yml", "GitHub token", false},
+	{".gnupg/private-keys-v1.d", "OpenPGP private keys", false},
+	{".rewrap/keyring.json", "Rewrap keyring", false},
 }
 
 func knownSecrets(home string) []Secret {
@@ -127,15 +138,52 @@ func knownSecrets(home string) []Secret {
 	for _, k := range knownLocations {
 		p := filepath.Join(home, filepath.FromSlash(k.path))
 		if _, err := os.Lstat(p); err == nil {
-			out = append(out, Secret{Path: p, Kind: k.kind, Source: "known-location"})
+			plain := k.plain
+			if k.kind == "SSH private key" {
+				plain = sshKeyUnencrypted(p)
+			}
+			out = append(out, Secret{Path: p, Kind: k.kind, Unencrypted: plain, Source: "known-location"})
 		}
 	}
 	return out
 }
 
+// sshKeyUnencrypted reports whether an SSH private key file has no
+// passphrase. Only its header is looked at; nothing of it is kept.
+func sshKeyUnencrypted(p string) bool {
+	b, err := readRegular(p, 64<<10)
+	if err != nil {
+		return false
+	}
+	s := string(b)
+	switch {
+	case strings.Contains(s, "-----BEGIN OPENSSH PRIVATE KEY-----"):
+		body := s[strings.Index(s, "-----BEGIN OPENSSH PRIVATE KEY-----")+len("-----BEGIN OPENSSH PRIVATE KEY-----"):]
+		if i := strings.Index(body, "-----END"); i >= 0 {
+			body = body[:i]
+		}
+		raw, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(body), ""))
+		magic := "openssh-key-v1\x00"
+		if err != nil || len(raw) < len(magic)+4 || string(raw[:len(magic)]) != magic {
+			return false
+		}
+		raw = raw[len(magic):]
+		n := int(binary.BigEndian.Uint32(raw))
+		return n == 4 && len(raw) >= 8 && string(raw[4:8]) == "none"
+	case strings.Contains(s, "ENCRYPTED"):
+		return false // PKCS#8 ENCRYPTED PRIVATE KEY, or Proc-Type: 4,ENCRYPTED
+	case strings.Contains(s, "PRIVATE KEY-----"):
+		return true // PEM without a passphrase
+	case strings.HasPrefix(s, "PuTTY-User-Key-File"):
+		return strings.Contains(s, "Encryption: none")
+	}
+	return false
+}
+
 // reach lists the secrets an agent can read.
 func reach(a *Agent, secrets []Secret) []Reach {
 	c := a.Capabilities
+	shellReads := c.Reads != "mcp" && (c.Shell == "any" || c.Bypass())
 	admin := a.User == "root" || strings.EqualFold(a.User, "Administrator") || strings.EqualFold(a.User, "SYSTEM")
 	var out []Reach
 	for _, s := range secrets {
@@ -152,10 +200,19 @@ func reach(a *Agent, secrets []Secret) []Reach {
 		case admin:
 			via = "admin"
 		}
-		if via == "" || denied(s.Path, c.DenyRead, a.Home) {
+		if via == "" {
 			continue
 		}
-		out = append(out, Reach{Secret: s, Via: via})
+		why := ""
+		if denied(s.Path, c.DenyRead, a.Home) {
+			// A deny-read rule stops the agent's file tools; "cat" in a
+			// shell it runs without asking reads the file all the same.
+			if !shellReads {
+				continue
+			}
+			why = "told not to read it, but it runs any shell command without asking"
+		}
+		out = append(out, Reach{Secret: s, Via: via, Why: why})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
@@ -237,8 +294,15 @@ func globRe(g string) string {
 
 var (
 	secretName  = regexp.MustCompile(`(?i)(token|secret|passw|api[_-]?key|apikey|auth|credential|private[_-]?key|access[_-]?key|\bpat\b|_pat$)`)
-	secretValue = regexp.MustCompile(`^(sk-[A-Za-z0-9_-]{16,}|sk-ant-|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|glpat-|xox[abposr]-|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|Bearer\s+\S{12,}|eyJ[A-Za-z0-9_-]{10,}\.)`)
-	reference   = regexp.MustCompile(`^(\$\{?[A-Za-z_][A-Za-z0-9_:.-]*\}?|\$\{env:[^}]+\}|env:|\{\{.*\}\}|<.*>|op://|vault:|keychain:|\*+)`)
+	secretValue = regexp.MustCompile(`(?i)^(sk-[A-Za-z0-9_-]{16,}|sk-ant-|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|glpat-|xox[abposr]-|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|Bearer\s+\S{12,}|eyJ[A-Za-z0-9_-]{10,}\.)`)
+	// reference is a value that names a credential kept elsewhere: the
+	// whole value, not only its start ("<redacted>xyz" is a value).
+	reference = regexp.MustCompile(`^(\$\{[A-Za-z_][A-Za-z0-9_:.-]*\}|\$[A-Z_][A-Z0-9_]*|\$\{env:[^}]+\}|env:[A-Za-z_][A-Za-z0-9_]*|\{\{[^{}]*\}\}|<[^<>]*>|(op|vault|keychain)://?\S*|vault:\S+|keychain:\S+|\*+|x+|X+)$`)
+	// authScheme is an Authorization-style value: "Bearer abc", "token abc".
+	authScheme = regexp.MustCompile(`(?i)^(bearer|basic|token|apikey|api-key|key|sso-key|digest|bot)\s+(\S+)$`)
+	// pathLike is a value that is a file path, not a credential: a path to
+	// a key file is not the key.
+	pathLike = regexp.MustCompile(`^(/|~/|\./|\.\./|[A-Za-z]:[\\/])|[/\\][^/\\]*\.[A-Za-z0-9]{1,5}$`)
 )
 
 // isPlaintext reports whether value is a credential written out, not a
@@ -248,10 +312,37 @@ func isPlaintext(name, value string) bool {
 	if v == "" || reference.MatchString(v) || strings.EqualFold(v, "true") || strings.EqualFold(v, "false") {
 		return false
 	}
-	if secretValue.MatchString(v) || urlSecret.MatchString(v) {
+	if m := authScheme.FindStringSubmatch(v); m != nil {
+		// "Bearer ${TOKEN}" is a reference; "Token sk-live-..." is not.
+		if reference.MatchString(m[2]) {
+			return false
+		}
+		return secretValue.MatchString(m[2]) || (secretName.MatchString(name) && len(m[2]) >= 8)
+	}
+	if secretValue.MatchString(v) || urlSecret.MatchString(v) || urlPathSecret(v) {
 		return true // a known token shape, or a URL with a password or token in it
 	}
-	return secretName.MatchString(name) && len(v) >= 8 && !strings.ContainsAny(v, " /\\")
+	if !secretName.MatchString(name) || len(v) < 8 || strings.ContainsAny(v, " \t\n") || pathLike.MatchString(v) {
+		return false
+	}
+	// A URL without credentials (checked above) is an address, not a secret.
+	return !strings.Contains(v, "://")
+}
+
+// urlPathSecret reports a URL with a token in its path
+// (https://mcp.example.com/sse/ghp_.../x).
+func urlPathSecret(v string) bool {
+	m := hostRe.FindStringSubmatchIndex(v)
+	if m == nil {
+		return false
+	}
+	rest := v[m[1]:]
+	for _, part := range strings.FieldsFunc(rest, func(r rune) bool { return r == '/' || r == '?' || r == '&' || r == '=' || r == '#' }) {
+		if secretValue.MatchString(part) {
+			return true
+		}
+	}
+	return false
 }
 
 // plaintextIn returns the names whose string values are plain-text
@@ -281,13 +372,19 @@ func credentials(a *Agent, goos string) []Credential {
 	h := a.Home
 	switch a.Family {
 	case "claude-code":
-		for _, p := range []string{filepath.Join(h, ".claude", "settings.json"), filepath.Join(h, ".claude", "settings.local.json")} {
-			var s struct {
-				Env map[string]json.RawMessage `json:"env"`
-			}
+		files := append([]string{filepath.Join(claudeDir(a), "settings.json"), filepath.Join(claudeDir(a), "settings.local.json")}, a.projectSettings...)
+		for _, p := range files {
+			var s claudeSettings
 			if readJSON(p, &s) {
 				for _, k := range plaintextIn(s.Env) {
+					if looksSecret(k) {
+						k = redacted
+					}
 					out = append(out, Credential{Config: p, Key: k})
+				}
+				// apiKeyHelper prints the key: "echo sk-ant-..." holds it.
+				if _, words := commandExe(s.APIKeyHelper, false); looksSecret(s.APIKeyHelper) || plaintextAssign(words) || len(plaintextArgs(rawArgs(words))) > 0 {
+					out = append(out, Credential{Config: p, Key: "apiKeyHelper"})
 				}
 			}
 		}

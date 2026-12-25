@@ -1,0 +1,35 @@
+{
+  "id": "lib-go-04",
+  "type": "library",
+  "platform": "go",
+  "title": "Go toolchain: go 1.21.6 (three-part version)",
+  "finding": {
+    "path": "go.mod",
+    "line": 3,
+    "format": "Dependency manifest",
+    "detail": "line 3: go 1.21: crypto/tls uses classical key exchange by default"
+  },
+  "checks": [
+    {
+      "kind": "rescan"
+    },
+    {
+      "kind": "versions",
+      "path": "go.mod"
+    },
+    {
+      "kind": "go_build"
+    },
+    {
+      "kind": "keep",
+      "path": "go.mod",
+      "text": [
+        "module example.com/"
+      ]
+    },
+    {
+      "kind": "max_changed_lines",
+      "max": 8
+    }
+  ]
+}

@@ -268,7 +268,7 @@ func checkLocation(typ, loc string) error {
 	if !isURL {
 		// path, repo, logs and image are local paths.
 		if strings.Contains(loc, "://") {
-			return fmt.Errorf("location %q: a %s source is a local path, not a URL", loc, typ)
+			return fmt.Errorf("location %q: a %s source is a local path, not a URL", Redact(loc), typ)
 		}
 		return nil
 	}
@@ -276,7 +276,7 @@ func checkLocation(typ, loc string) error {
 		// A context name, which may hold colons and slashes (EKS context
 		// names are ARNs), so it is not parsed as a URL.
 		if name, ok := strings.CutPrefix(loc, "k8s://"); !ok || name == "" {
-			return fmt.Errorf("location %q: a k8s source is k8s://<kubeconfig context>", loc)
+			return fmt.Errorf("location %q: a k8s source is k8s://<kubeconfig context>", Redact(loc))
 		}
 		return nil
 	}
@@ -285,7 +285,12 @@ func checkLocation(typ, loc string) error {
 	}
 	u, err := url.Parse(loc)
 	if err != nil {
-		return fmt.Errorf("location: %v", err)
+		// url.Parse's error repeats the URL, password included.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return fmt.Errorf("location %q: %v", Redact(loc), err)
 	}
 	ok := false
 	for _, s := range want {
@@ -294,10 +299,10 @@ func checkLocation(typ, loc string) error {
 		}
 	}
 	if !ok {
-		return fmt.Errorf("location %q: a %s source starts with %s://", loc, typ, want[0])
+		return fmt.Errorf("location %q: a %s source starts with %s://", Redact(loc), typ, want[0])
 	}
 	if u.Host == "" {
-		return fmt.Errorf("location %q: no host", loc)
+		return fmt.Errorf("location %q: no host", Redact(loc))
 	}
 	if _, has := u.User.Password(); has {
 		return errors.New("location holds a password: remove it and name where it is kept in credential (env:NAME or file:/path)")
@@ -309,6 +314,44 @@ func checkLocation(typ, loc string) error {
 		}
 	}
 	return nil
+}
+
+// Redact hides what a location must not show: the password of its user
+// information and secret query parameters. Use it in every message that
+// repeats a location.
+func Redact(loc string) string {
+	scheme, rest, ok := strings.Cut(loc, "://")
+	if !ok {
+		return loc
+	}
+	// User information ends at the last @ before the path.
+	auth, path := rest, ""
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		auth, path = rest[:i], rest[i:]
+	}
+	if at := strings.LastIndex(auth, "@"); at >= 0 {
+		user := auth[:at]
+		if name, _, hasPw := strings.Cut(user, ":"); hasPw {
+			auth = name + ":REDACTED" + auth[at:]
+		}
+	}
+	if q, frag, hasQ := strings.Cut(path, "?"); hasQ {
+		var parts []string
+		params, rest, _ := strings.Cut(frag, "#")
+		for _, kv := range strings.Split(params, "&") {
+			k, _, _ := strings.Cut(kv, "=")
+			switch strings.ToLower(k) {
+			case "password", "pass", "pwd", "sslpassword", "token", "secret", "x-amz-signature", "sig":
+				kv = k + "=REDACTED"
+			}
+			parts = append(parts, kv)
+		}
+		path = q + "?" + strings.Join(parts, "&")
+		if rest != "" {
+			path += "#" + rest
+		}
+	}
+	return scheme + "://" + auth + path
 }
 
 // checkCredential accepts references only: env:NAME or file:/absolute/path.

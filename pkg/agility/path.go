@@ -94,9 +94,13 @@ var pathByFormat = map[string]Path{
 	"API gateway domain":             Config,
 	"Istio mutual TLS policy":        Config,
 	"Kubernetes Ingress without TLS": Config,
+	scan.FormatTLSConfig:             Config,
+	scan.FormatSSHConfig:             Config,
+	scan.FormatDHParams:              Config,
 
 	// Libraries and runtimes.
 	"Cryptographic library": Library,
+	scan.FormatManifest:     Library,
 
 	// Keys, certificates and signatures.
 	scan.FormatCertificate:       Reissue,

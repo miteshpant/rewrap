@@ -32,6 +32,7 @@ type Jira struct {
 type Issue struct {
 	Key, Summary, Priority, Assignee string
 	Labels                           []string
+	Description                      any // the ADF document, as sent
 	Done                             bool
 	Comments                         []string
 }
@@ -86,17 +87,27 @@ func (f *Jira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/rest/api/3/project/"):
 		jsonOut(404, map[string]any{"errorMessages": []string{"No project could be found with key '" + strings.TrimPrefix(r.URL.Path, "/rest/api/3/project/") + "'."}})
 	case r.Method == "POST" && r.URL.Path == "/rest/api/3/search/jql":
-		m := regexp.MustCompile(`labels = "([^"]+)"`).FindStringSubmatch(body["jql"].(string))
+		jql := body["jql"].(string)
+		want := map[string]bool{}
+		if m := regexp.MustCompile(`labels = "([^"]+)"`).FindStringSubmatch(jql); m != nil {
+			want[m[1]] = true
+		}
+		if m := regexp.MustCompile(`labels in \(([^)]*)\)`).FindStringSubmatch(jql); m != nil {
+			for _, q := range regexp.MustCompile(`"([^"]+)"`).FindAllStringSubmatch(m[1], -1) {
+				want[q[1]] = true
+			}
+		}
 		out := []any{}
 		for n := len(f.Issues) - 1; n >= 0; n-- { // ORDER BY created DESC
 			i := f.Issues[n]
 			for _, l := range i.Labels {
-				if m != nil && l == m[1] {
+				if want[l] {
 					cat := "new"
 					if i.Done {
 						cat = "done"
 					}
-					out = append(out, map[string]any{"id": i.Key, "key": i.Key, "fields": map[string]any{"labels": i.Labels, "status": map[string]any{"statusCategory": map[string]any{"key": cat}}}})
+					out = append(out, map[string]any{"id": i.Key, "key": i.Key, "fields": map[string]any{"labels": i.Labels, "description": i.Description, "status": map[string]any{"statusCategory": map[string]any{"key": cat}}}})
+					break
 				}
 			}
 		}
@@ -121,6 +132,7 @@ func (f *Jira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			jsonOut(400, map[string]any{"errorMessages": []string{"bad project or description"}})
 			return
 		}
+		i.Description = fl["description"]
 		f.Issues = append(f.Issues, i)
 		jsonOut(201, map[string]any{"id": i.Key, "key": i.Key})
 	case len(parts) >= 2 && parts[0] == "issue":
@@ -133,6 +145,7 @@ func (f *Jira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 2 && r.Method == "PUT":
 			fl := body["fields"].(map[string]any)
 			i.Summary = fl["summary"].(string)
+			i.Description = fl["description"]
 			i.Labels = nil
 			for _, l := range fl["labels"].([]any) {
 				i.Labels = append(i.Labels, l.(string))
@@ -200,7 +213,7 @@ func (f *ServiceNow) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/now/table/incident")
 	out := func(rec map[string]string) map[string]string {
-		return map[string]string{"sys_id": rec["sys_id"], "number": rec["number"], "active": rec["active"], "state": rec["state"], "correlation_display": rec["correlation_display"]}
+		return map[string]string{"sys_id": rec["sys_id"], "number": rec["number"], "active": rec["active"], "state": rec["state"], "correlation_id": rec["correlation_id"], "correlation_display": rec["correlation_display"]}
 	}
 	apply := func(rec map[string]string) bool {
 		for k, v := range body {
@@ -228,10 +241,10 @@ func (f *ServiceNow) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.Method == "GET" && path == "":
-		m := regexp.MustCompile(`correlation_id=([^^]+)`).FindStringSubmatch(r.URL.Query().Get("sysparm_query"))
+		conds := encodedQuery(r.URL.Query().Get("sysparm_query"))
 		res := []any{}
 		for n := len(f.Records) - 1; n >= 0; n-- {
-			if m != nil && f.Records[n]["correlation_id"] == m[1] {
+			if conds.match(f.Records[n]) {
 				res = append(res, out(f.Records[n]))
 			}
 		}
@@ -266,3 +279,64 @@ func (f *Jira) Unlock() { f.mu.Unlock() }
 // Lock and Unlock guard the exported fields while a test reads them.
 func (f *ServiceNow) Lock()   { f.mu.Lock() }
 func (f *ServiceNow) Unlock() { f.mu.Unlock() }
+
+// snCond is one field=value condition of an encoded query.
+type snCond struct{ field, value string }
+
+// snQuery is an encoded query read as ServiceNow reads it: conditions
+// joined by ^ (and) or ^OR (or); ^^ is a literal caret; ORDERBY terms are
+// ignored. It holds groups of and-ed conditions, any of which matches.
+type snQuery [][]snCond
+
+func encodedQuery(q string) snQuery {
+	var terms []string
+	var cur strings.Builder
+	for i := 0; i < len(q); i++ {
+		if q[i] == '^' {
+			if i+1 < len(q) && q[i+1] == '^' {
+				cur.WriteByte('^')
+				i++
+				continue
+			}
+			terms = append(terms, cur.String())
+			cur.Reset()
+			continue
+		}
+		cur.WriteByte(q[i])
+	}
+	terms = append(terms, cur.String())
+	var out snQuery
+	for _, t := range terms {
+		or := false
+		if strings.HasPrefix(t, "ORDERBY") || t == "" {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(t, "OR"); ok {
+			t, or = rest, true
+		}
+		k, v, ok := strings.Cut(t, "=")
+		if !ok {
+			continue
+		}
+		if or || len(out) == 0 {
+			out = append(out, nil)
+		}
+		out[len(out)-1] = append(out[len(out)-1], snCond{k, v})
+	}
+	return out
+}
+
+func (q snQuery) match(rec map[string]string) bool {
+	for _, group := range q {
+		ok := true
+		for _, c := range group {
+			if rec[c.field] != c.value {
+				ok = false
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}

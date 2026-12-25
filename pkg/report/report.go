@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -57,6 +59,7 @@ func FormatForPath(p string) string {
 
 // JSON writes the result as indented JSON.
 func JSON(w io.Writer, r *scan.Result) error {
+	r.NonNil()
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(r)
@@ -67,11 +70,20 @@ func CSV(w io.Writer, r *scan.Result) error {
 	cw := csv.NewWriter(w)
 	cw.Write([]string{"location", "format", "risk", "quantum_vulnerable", "algorithms", "migrate", "advice", "detail"})
 	for _, f := range r.Findings {
-		cw.Write([]string{f.Location, f.Format, f.Risk.String(), fmt.Sprint(f.QuantumVulnerable),
-			algoNames(f.Algorithms), f.Migrate, f.Advice, f.Detail})
+		cw.Write([]string{csvCell(f.Location), csvCell(f.Format), f.Risk.String(), fmt.Sprint(f.QuantumVulnerable),
+			csvCell(algoNames(f.Algorithms)), csvCell(f.Migrate), csvCell(f.Advice), csvCell(f.Detail)})
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+// csvCell keeps a spreadsheet from reading a value as a formula: findings
+// can come from uploads anyone with an agent or import token writes.
+func csvCell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }
 
 func algoNames(as []algo.Info) string {
@@ -104,7 +116,8 @@ func SARIF(w io.Writer, r *scan.Result) error {
 	type loc struct {
 		PhysicalLocation struct {
 			ArtifactLocation struct {
-				URI string `json:"uri"`
+				URI       string `json:"uri"`
+				URIBaseID string `json:"uriBaseId,omitempty"`
 			} `json:"artifactLocation"`
 			Region *region `json:"region,omitempty"`
 		} `json:"physicalLocation"`
@@ -117,7 +130,8 @@ func SARIF(w io.Writer, r *scan.Result) error {
 		Properties map[string]string `json:"properties,omitempty"`
 	}
 	rules := map[string]rule{}
-	var results []result
+	results := []result{}
+	root := sarifRoot(r.Source)
 	for _, f := range r.Findings {
 		if f.Risk == algo.RiskNone {
 			continue
@@ -143,38 +157,111 @@ func SARIF(w io.Writer, r *scan.Result) error {
 		case f.Risk == algo.RiskMedium:
 			level = "warning"
 		}
-		var l loc
-		// Code scanning tools expect paths relative to the repository root.
+		// Code scanning tools expect paths relative to the repository
+		// root: the git repository the scan root is in, else the scan
+		// root, named in originalUriBaseIds.
 		uri := f.Location
-		if base := strings.TrimSuffix(r.Source, "/"); base != "" && strings.HasPrefix(uri, base+"/") {
+		based := false
+		if root != "" {
+			if abs, err := filepath.Abs(uri); err == nil && !strings.Contains(uri, "://") {
+				if rel, err := filepath.Rel(root, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+					uri, based = rel, true
+				}
+			}
+		} else if base := strings.TrimSuffix(r.Source, "/"); base != "" && strings.HasPrefix(uri, base+"/") {
 			uri = strings.TrimPrefix(uri, base+"/")
-		}
-		l.PhysicalLocation.ArtifactLocation.URI = filepath.ToSlash(uri)
-		if f.Line > 0 {
-			l.PhysicalLocation.Region = &region{StartLine: f.Line}
 		}
 		text := fmt.Sprintf("%s (%s risk) uses %s.", f.Format, f.Risk, algoNames(f.Algorithms))
 		if f.Advice != "" {
 			text += " " + f.Advice
 		}
-		results = append(results, result{RuleID: id, Level: level, Message: msg{text}, Locations: []loc{l},
-			Properties: map[string]string{"migrate": f.Migrate}})
+		// One result per line a finding covers, so each is annotated.
+		lines := f.Lines
+		if len(lines) == 0 {
+			lines = []int{f.Line}
+		}
+		for _, ln := range lines {
+			var l loc
+			l.PhysicalLocation.ArtifactLocation.URI = filepath.ToSlash(uri)
+			if based {
+				l.PhysicalLocation.ArtifactLocation.URIBaseID = "%SRCROOT%"
+			}
+			if ln > 0 {
+				l.PhysicalLocation.Region = &region{StartLine: ln}
+			}
+			t := text
+			if len(lines) > 1 {
+				if d := lineDetail(f.Detail, ln); d != "" {
+					t = fmt.Sprintf("%s (%s risk): %s.", f.Format, f.Risk, d)
+					if f.Advice != "" {
+						t += " " + f.Advice
+					}
+				}
+			}
+			results = append(results, result{RuleID: id, Level: level, Message: msg{t}, Locations: []loc{l},
+				Properties: map[string]string{"migrate": f.Migrate}})
+		}
 	}
 	var ruleList []rule
 	for _, ru := range rules {
 		ruleList = append(ruleList, ru)
 	}
+	run := map[string]any{
+		"tool":    map[string]any{"driver": map[string]any{"name": "rewrap", "version": r.Version, "informationUri": "https://github.com/miteshpant/rewrap", "rules": ruleList}},
+		"results": results,
+	}
+	if root != "" {
+		run["originalUriBaseIds"] = map[string]any{"%SRCROOT%": map[string]string{"uri": (&url.URL{Scheme: "file", Path: filepath.ToSlash(root) + "/"}).String()}}
+	}
 	doc := map[string]any{
 		"version": "2.1.0",
 		"$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-		"runs": []any{map[string]any{
-			"tool":    map[string]any{"driver": map[string]any{"name": "rewrap", "version": r.Version, "informationUri": "https://github.com/miteshpant/rewrap", "rules": ruleList}},
-			"results": results,
-		}},
+		"runs":    []any{run},
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(doc)
+}
+
+// sarifRoot is the directory SARIF paths are relative to: the git
+// repository a local scan root is in (code scanning matches paths from the
+// repository's root), else the scan root itself. It is "" for a location
+// that is not a local directory or file (s3://, a network target).
+func sarifRoot(source string) string {
+	if source == "" || strings.Contains(source, "://") {
+		return ""
+	}
+	abs, err := filepath.Abs(source)
+	if err != nil {
+		return ""
+	}
+	st, err := os.Stat(abs)
+	if err != nil {
+		return ""
+	}
+	if !st.IsDir() {
+		abs = filepath.Dir(abs)
+	}
+	for d := abs; ; d = filepath.Dir(d) {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			return d
+		}
+		if filepath.Dir(d) == d {
+			return abs
+		}
+	}
+}
+
+// lineDetail returns the part of a finding's detail about one line
+// ("line 12: ..."), or "".
+func lineDetail(detail string, line int) string {
+	prefix := fmt.Sprintf("line %d: ", line)
+	for _, part := range strings.Split(detail, "; ") {
+		if strings.HasPrefix(part, prefix) {
+			return part
+		}
+	}
+	return ""
 }
 
 //go:embed report.html.tmpl
@@ -253,8 +340,8 @@ func Markdown(w io.Writer, r *scan.Result) error {
 	case scan.AssessmentNone:
 		fmt.Fprintf(&b, "**Not assessed:** nothing could be read (%d errors). This is not a clean result.\n\n", s.Errors)
 	case scan.AssessmentPartial:
-		fmt.Fprintf(&b, "**Exposure score: %d/100 (incomplete evidence: %d of %d objects unreadable)** · %d with cryptography · %d quantum-vulnerable\n\n",
-			r.Score, s.Errors, s.Objects, s.Findings, s.QuantumVulnerable)
+		fmt.Fprintf(&b, "**Exposure score: %d/100 (incomplete evidence: %s)** · %d with cryptography · %d quantum-vulnerable\n\n",
+			r.Score, r.Gaps(), s.Findings, s.QuantumVulnerable)
 	default:
 		fmt.Fprintf(&b, "**Exposure score: %d/100** · %d objects scanned · %d with cryptography · %d quantum-vulnerable\n\n",
 			r.Score, s.Objects, s.Findings, s.QuantumVulnerable)

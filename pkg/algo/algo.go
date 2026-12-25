@@ -97,6 +97,7 @@ const (
 	adviceQuantumSig = "Quantum-vulnerable signature: add a hybrid Ed25519+ML-DSA-65 signature."
 	adviceSmallRSA   = "RSA below 2048 bits is breakable today: re-wrap immediately."
 	adviceDSA        = "DSA is deprecated (FIPS 186-5): replace with ML-DSA or hybrid signatures."
+	adviceSmallDH    = "Finite-field Diffie-Hellman below 2048 bits is breakable today (Logjam): move to X25519MLKEM768."
 	adviceECB        = "ECB mode leaks patterns in the plaintext: re-encrypt with an AEAD (AES-256-GCM)."
 	adviceCBC        = "Unauthenticated mode: re-encrypt with an AEAD (AES-256-GCM) to prevent tampering."
 	adviceAES128     = "AES-128 is acceptable today; prefer AES-256 for data that must stay secret for decades."
@@ -145,6 +146,8 @@ var jwsAlg = regexp.MustCompile(`^(HS|RS|PS|ES)(256|384|512)K?$`)
 // compositeSig matches composite ML-DSA names: the ML-DSA part first, then
 // the classical one.
 var compositeSig = regexp.MustCompile(`^(ID)?MLDSA(44|65|87)(RSA\d+|ECDSA|ED25519|ED448)`)
+
+var dhSize = regexp.MustCompile(`^(DH|DIFFIEHELLMAN)\d+$`)
 
 // Classify returns the classification of a free-form algorithm name such as
 // "RSA-2048", "rsaEncryption", "AES-256-GCM" or "X25519MLKEM768".
@@ -268,11 +271,19 @@ func Classify(name string) Info {
 			return set(k, true, RiskHigh, adviceQuantumSig)
 		}
 		return set(k, true, RiskHigh, adviceQuantumKEM)
+	case dhSize.MatchString(n):
+		// Finite-field Diffie-Hellman with its prime's size: DH-2048.
+		if bits := firstNumber(n); bits < 2048 {
+			return set(Asymmetric, true, RiskCritical, adviceSmallDH)
+		}
+		return set(Asymmetric, true, RiskHigh, adviceQuantumKEM)
 	case has("ED25519", "ED448", "ECDSA", "EDDSA"):
 		return set(Signature, true, RiskHigh, adviceQuantumSig)
 	case n == "DSA" || strings.HasPrefix(n, "DSA"):
 		return set(Signature, true, RiskCritical, adviceDSA)
-	case has("X25519", "X448", "ECDH", "ECIES", "ELGAMAL", "DIFFIEHELLMAN", "SECP", "BRAINPOOL", "CURVE25519") ||
+	// OpenSSL names P-256 "prime256v1" (and P-192, P-239 "prime192v1",
+	// "prime239v1"): elliptic curves like the rest.
+	case has("X25519", "X448", "ECDH", "ECIES", "ELGAMAL", "DIFFIEHELLMAN", "SECP", "BRAINPOOL", "CURVE25519", "PRIME256V1", "PRIME192V1", "PRIME239V1") ||
 		n == "DH" || n == "EC" || strings.HasPrefix(n, "P256") || strings.HasPrefix(n, "P384") || strings.HasPrefix(n, "P521"):
 		return set(Asymmetric, true, RiskHigh, adviceQuantumKEM)
 	}

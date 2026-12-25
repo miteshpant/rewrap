@@ -125,6 +125,9 @@ type Options struct {
 	// It holds the affected findings in memory: for the command line, not
 	// for a server reading millions.
 	Annotate bool
+	// WithFix estimates configuration and library work that `rewrap fix`
+	// rules fully cover as review, merge and deployment only.
+	WithFix bool
 }
 
 // Item is one piece of work: one system's findings that share a switch
@@ -149,6 +152,8 @@ type Item struct {
 	Effort     [2]float64 `json:"effort_days"`
 	Start      [2]float64 `json:"start_days"`
 	End        [2]float64 `json:"end_days"`
+	// Fix is how many of the findings `rewrap fix` takes on, and how.
+	Fix *FixCover `json:"fix,omitempty"`
 }
 
 // SystemResult is one system's part of the drill.
@@ -193,6 +198,10 @@ type Report struct {
 	Systems        []SystemResult `json:"systems"`
 	Items          []Item         `json:"items"`
 	Notes          []string       `json:"notes"`
+	// Fix counts the affected findings `rewrap fix` takes on; WithFix says
+	// whether the estimates assume its rules.
+	Fix     FixCover `json:"fix"`
+	WithFix bool     `json:"with_fix,omitempty"`
 	// Annotated holds the affected findings when Options.Annotate is set,
 	// each labelled drill:scenario, drill:switch_path, drill:stage,
 	// drill:system and drill:done_by_days.
@@ -342,6 +351,13 @@ func Run(results iter.Seq[*scan.Result], cfg *plan.Config, sc Scenario, o Option
 					break
 				}
 			}
+			if kind := FixKind(f); kind != "" {
+				if a.item.Fix == nil {
+					a.item.Fix = &FixCover{}
+				}
+				a.item.Fix.add(kind)
+				rep.Fix.add(kind)
+			}
 			rep.Affected++
 			rep.ByPath[path]++
 			if sys == nil {
@@ -411,12 +427,15 @@ func Run(results iter.Seq[*scan.Result], cfg *plan.Config, sc Scenario, o Option
 		it.Stage = stage(it.Path, it.CA)
 		it.Algorithms = sortedKeys(a.algos)
 		it.Formats = sortedKeys(a.formats)
-		estimate(it, vendors, o.Settings, now)
+		if !(o.WithFix && withFix(it)) {
+			estimate(it, vendors, o.Settings, now)
+		}
 		rep.Items = append(rep.Items, *it)
 	}
 	schedule(rep, cfg, now)
 	score(rep)
 	annotate(rep, marks, issuers)
+	rep.WithFix = o.WithFix
 	rep.Notes = notes(rep, sc, cfg, scopeAll)
 	return rep, nil
 }
@@ -494,8 +513,11 @@ func estimate(it *Item, vendors map[string]plan.Vendor, s Settings, now time.Tim
 func round1(f float64) float64 { return math.Round(f*10) / 10 }
 
 // schedule orders each system's items by stage: stages follow each other,
-// items in one stage run side by side, and systems run in parallel (each
-// has its own team).
+// and items in one stage run side by side. A team is an owner: the systems
+// one owner holds are done one after another, highest priority first, and
+// all unowned systems share one team. Different owners work in parallel.
+// (Splitting a system into many with the same owner therefore saves no
+// time; waiting for a supplier or hardware does not hold up the team.)
 func schedule(rep *Report, cfg *plan.Config, now time.Time) {
 	sysInfo := map[string]plan.System{}
 	for _, s := range cfg.Systems {
@@ -505,7 +527,44 @@ func schedule(rep *Report, cfg *plan.Config, now time.Time) {
 	for i, it := range rep.Items {
 		bySys[it.System] = append(bySys[it.System], i)
 	}
+	// The order each team works in: highest priority weight first, then
+	// earliest deadline, then ID.
+	type sysOrder struct {
+		id, team, deadline string
+		weight             float64
+	}
+	var order []sysOrder
 	for id, idx := range bySys {
+		team := rep.Items[idx[0]].Owner
+		if s, ok := sysInfo[id]; ok && strings.TrimSpace(s.Team) != "" {
+			team = "team:" + s.Team // the plan's support group, when given
+		}
+		o := sysOrder{id: id, team: strings.ToLower(strings.TrimSpace(team))}
+		for _, i := range idx {
+			o.weight += rep.Items[i].Weight
+			if d := rep.Items[i].Deadline; d != "" && (o.deadline == "" || d < o.deadline) {
+				o.deadline = d
+			}
+		}
+		order = append(order, o)
+	}
+	sort.Slice(order, func(i, j int) bool {
+		a, b := order[i], order[j]
+		if a.weight != b.weight {
+			return a.weight > b.weight
+		}
+		if (a.deadline == "") != (b.deadline == "") {
+			return a.deadline != ""
+		}
+		if a.deadline != b.deadline {
+			return a.deadline < b.deadline
+		}
+		return a.id < b.id
+	})
+	teamBusy := map[string][2]float64{} // when each team is next free
+	for _, o := range order {
+		id, idx := o.id, bySys[o.id]
+		offset := teamBusy[o.team]
 		var stageMax [5][2]float64
 		var own [2]float64 // suppliers and hardware, each on its own track
 		unknown := false
@@ -524,12 +583,13 @@ func schedule(rep *Report, cfg *plan.Config, now time.Time) {
 			}
 		}
 		var startOf [5][2]float64
-		var end [2]float64
+		end := offset
 		for st := 1; st <= 4; st++ {
 			startOf[st] = end
 			end[0] += stageMax[st][0]
 			end[1] += stageMax[st][1]
 		}
+		teamBusy[o.team] = end
 		end = [2]float64{math.Max(end[0], own[0]), math.Max(end[1], own[1])}
 		sr := SystemResult{ID: id, Name: rep.Items[idx[0]].SystemName, Owner: rep.Items[idx[0]].Owner, Items: len(idx),
 			End: [2]float64{round1(end[0]), round1(end[1])}, Unknown: unknown}
@@ -654,7 +714,7 @@ func score(rep *Report) {
 
 func notes(rep *Report, sc Scenario, cfg *plan.Config, scopeAll bool) []string {
 	n := []string{
-		"Each system's work follows four stages: libraries; " + StageNames[2] + "; " + StageNames[3] + "; " + StageNames[4] + ". Work in one stage runs side by side; waiting for a supplier or new hardware holds up only that item; different systems run in parallel.",
+		"Each system's work follows four stages: libraries; " + StageNames[2] + "; " + StageNames[3] + "; " + StageNames[4] + ". Work in one stage runs side by side; waiting for a supplier or new hardware holds up only that item. One owner's systems are done one after another, highest priority first, and unowned systems share one team; different owners work in parallel.",
 		"Effort grows with the number of findings: one takes the path's base time, and each doubling adds the base time again. Replace the defaults with your own in the drill settings.",
 		fmt.Sprintf("The agility score counts the affected findings, weighted by priority, whose slowest estimate ends within %d days; work that cannot be estimated never counts.", rep.WindowDays),
 	}
@@ -663,6 +723,14 @@ func notes(rep *Report, sc Scenario, cfg *plan.Config, scopeAll bool) []string {
 	}
 	if sc.HighValueOnly && scopeAll {
 		n = append(n, "This scenario covers high-value systems, but none is marked (hva \"yes\" or fips199 \"high\" in the planning file), so every system is included.")
+	}
+	if f := rep.Fix; f.Total() > 0 {
+		n = append(n, fmt.Sprintf("rewrap fix takes on %d of the %d affected findings: its rules fix %d (configuration and dependency files), its model can propose %d code changes for review, and %d stored-data and certificate findings get a runbook.", f.Total(), rep.Affected, f.Rules, f.Model, f.Runbook))
+		if rep.WithFix {
+			n = append(n, fmt.Sprintf("Estimates assume rewrap fix: work its rules fully cover takes %g to %g days, for review, merge and deployment.", fixEffort[0], fixEffort[1]))
+		} else if f.Rules > 0 {
+			n = append(n, "Run the drill again with --with-fix to see the time with rewrap fix doing the rule-based changes.")
+		}
 	}
 	if rep.Unknown > 0 {
 		n = append(n, fmt.Sprintf("%d affected findings have no estimate: each needs someone to look, or a supplier to commit to a date.", rep.Unknown))

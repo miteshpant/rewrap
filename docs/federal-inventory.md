@@ -76,7 +76,7 @@ one row per system:
 rewrap board --config plan.json --format federal-plan scan*.json > migration-plan.csv
 ```
 
-In the control plane: **Plan → Migration plan (M-26-15)** shows what still
+In the control plane: **Plan → Federal migration plan (OMB M-26-15)** shows what still
 needs a person, then downloads the CSV. Both are recorded in the audit log.
 
 | Column | Where it comes from |
