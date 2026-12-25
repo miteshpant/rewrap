@@ -23,7 +23,7 @@ jobs:
 ```
 
 The action only reads. From v0.8.2 it installs the read-only
-`rewrap-scanner` ([Three binaries](binaries.md)): no keys, and no command that
+`rewrap-scanner` ([Separate programs](binaries.md)): no keys, and no command that
 changes data or code. Earlier releases install the all-in-one `rewrap` and
 run the same scan.
 
