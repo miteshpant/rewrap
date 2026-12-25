@@ -2,6 +2,31 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+### Added
+
+- **A catalog in the README.** "What Rewrap does" lists every capability
+  with the program that has it, its command and its guide; a test fails
+  when a command is missing from it.
+- **The every-command test runs each command in its own program.**
+  `REWRAP_SPLIT=1 scripts/test-every-command.sh` sends each step to the
+  program that ships the command (rewrap-finder, rewrap-scanner,
+  rewrap-remediator, rewrap-agentwatch; rewrap only for its own), checks
+  that each program refuses the others' commands, and lists which
+  program ran what. The walkthrough gained a `rewrap fix` step.
+
+- **A video tour of the web UI.** The README's "See it" links to a
+  [6-minute tour on YouTube](https://youtu.be/yU3ZaLrTe1Y) of every page
+  on v0.9.5, recorded on sample data.
+- `scripts/test-every-command.sh` can keep its lab running
+  (`REWRAP_KEEP=1`) in a fixed folder (`REWRAP_WORK=/srv/example`), to
+  look around or record.
+
+### Changed
+
+- The GitHub Action example pins v0.9.5.
+
 ## v0.9.5
 
 The release before 1.0: Rewrap now fixes code and configuration as well
