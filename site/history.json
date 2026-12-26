@@ -1,0 +1,27 @@
+[
+  {
+    "date": "2026-12-05",
+    "percent_pq": 62.6,
+    "reachable": 866
+  },
+  {
+    "date": "2026-12-07",
+    "percent_pq": 62.8,
+    "reachable": 865
+  },
+  {
+    "date": "2026-12-15",
+    "percent_pq": 64,
+    "reachable": 867
+  },
+  {
+    "date": "2026-12-21",
+    "percent_pq": 64.9,
+    "reachable": 867
+  },
+  {
+    "date": "2026-12-26",
+    "percent_pq": 61.4,
+    "reachable": 1886
+  }
+]
