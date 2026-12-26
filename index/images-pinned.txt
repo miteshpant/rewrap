@@ -1,0 +1,59 @@
+# Container Image Index: older tags that people commonly pin, checked every
+# week beside each popular image's latest tag. Each is a version its
+# publisher still builds, or one still widely deployed. Edit by pull request.
+#
+# Operating system bases
+ubuntu:22.04
+ubuntu:24.04
+debian:12
+debian:12-slim
+alpine:3.20
+alpine:3.21
+amazonlinux:2
+amazonlinux:2023
+rockylinux:9
+almalinux:9
+# Language runtimes
+node:20
+node:22
+node:22-bookworm-slim
+node:22-alpine
+python:3.10
+python:3.11
+python:3.12
+python:3.12-bookworm
+python:3.12-slim-bookworm
+golang:1.23
+golang:1.24
+golang:1.24-bookworm
+eclipse-temurin:11
+eclipse-temurin:17
+eclipse-temurin:21
+amazoncorretto:17
+amazoncorretto:21
+openjdk:17
+php:8.2
+php:8.3
+ruby:3.2
+ruby:3.3
+# Web servers and proxies
+nginx:1.26
+nginx:1.26-alpine
+httpd:2.4-bookworm
+haproxy:2.8
+traefik:v2.11
+# Databases and caches
+postgres:14
+postgres:15
+postgres:16
+postgres:16-bookworm
+mysql:8.0
+mariadb:10.11
+redis:6
+redis:7
+redis:7-alpine
+mongo:6
+mongo:7
+memcached:1.6-bookworm
+rabbitmq:3.12
+elasticsearch:8.15.0

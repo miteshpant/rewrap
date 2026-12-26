@@ -1,0 +1,57 @@
+# Container Image Index: official images checked at their latest tag when
+# Docker Hub's list of most pulled images cannot be fetched. Normally the
+# index takes Docker Hub's most pulled official images instead.
+# Edit by pull request.
+alpine
+busybox
+ubuntu
+debian
+nginx
+redis
+postgres
+python
+node
+httpd
+mysql
+mongo
+memcached
+traefik
+golang
+mariadb
+rabbitmq
+eclipse-temurin
+amazoncorretto
+docker
+registry
+php
+wordpress
+haproxy
+caddy
+ruby
+tomcat
+elasticsearch
+kibana
+logstash
+influxdb
+telegraf
+cassandra
+zookeeper
+nextcloud
+sonarqube
+maven
+gradle
+rust
+perl
+amazonlinux
+fedora
+rockylinux
+almalinux
+oraclelinux
+bash
+gcc
+nats
+solr
+neo4j
+couchbase
+ghost
+composer

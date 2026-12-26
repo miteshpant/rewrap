@@ -9,13 +9,14 @@ on:
         default: "0"
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: readiness-index
   cancel-in-progress: false
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -24,13 +25,9 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Previous results
-        run: |
-          mkdir -p prev
-          if git ls-remote --exit-code --heads origin readiness-data >/dev/null; then
-            git fetch -q origin readiness-data
-            git show origin/readiness-data:latest.json > prev/latest.json || true
-            git show origin/readiness-data:history.json > prev/history.json || true
-          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/index-previous.sh readiness-data readiness-index prev
       - name: Top sites list (Tranco)
         run: |
           if curl -fsSL --retry 3 https://tranco-list.eu/top-1m.csv.zip -o tranco.zip; then
@@ -40,6 +37,17 @@ jobs:
             : > top.csv
           fi
           wc -l top.csv
+      - name: U.S. federal .gov domains (CISA)
+        run: |
+          # CISA's list of federal executive, legislative and judicial .gov
+          # domains (github.com/cisagov/dotgov-data), as domain,federal.
+          if curl -fsSL --retry 3 https://raw.githubusercontent.com/cisagov/dotgov-data/main/current-federal.csv -o federal-raw.csv; then
+            tail -n +2 federal-raw.csv | cut -d, -f1 | tr 'A-Z' 'a-z' | grep -E '^[a-z0-9.-]+\.gov$' | sed 's/$/,federal/' > federal.csv
+          else
+            echo "CISA list unavailable; scanning without it" >&2
+            : > federal.csv
+          fi
+          wc -l federal.csv
       - name: Probe
         env:
           # Passed through the environment, never pasted into the script,
@@ -47,31 +55,14 @@ jobs:
           MAX_SITES: ${{ github.event.inputs.max_sites || '0' }}
         run: |
           [[ "$MAX_SITES" =~ ^[0-9]+$ ]] || { echo "::error::max_sites must be a number"; exit 1; }
-          args=(--list index/sectors.csv --list top.csv:top --optout index/optout.txt --out out --max "$MAX_SITES")
+          args=(--list index/sectors.csv --list top.csv:top --list federal.csv --workers 32 --optout index/optout.txt --out out --max "$MAX_SITES")
           [ -s prev/latest.json ] && args+=(--previous prev/latest.json)
           [ -s prev/history.json ] && args+=(--history prev/history.json)
           go run ./cmd/rewrap index "${args[@]}"
       - name: Store results on the readiness-data branch
-        run: |
-          day=$(date -u +%F)
-          git config user.name "rewrap-index"
-          git config user.email "rewrap-index@users.noreply.github.com"
-          if git ls-remote --exit-code --heads origin readiness-data >/dev/null; then
-            git worktree add data origin/readiness-data
-            git -C data checkout -B readiness-data
-          else
-            git worktree add --detach data
-            git -C data checkout --orphan readiness-data
-            git -C data rm -rfq .
-          fi
-          mkdir -p data/snapshots data/site
-          cp out/latest.json out/history.json data/
-          cp out/latest.json "data/snapshots/$day.json"
-          cp out/* data/site/
-          git -C data add -A
-          git -C data commit -qm "Readiness index $day" || echo "no changes"
-          git -C data push -q origin readiness-data
+        run: scripts/index-store.sh readiness-data "Readiness index"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: readiness-index
           path: out
+          retention-days: 90

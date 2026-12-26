@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_run:
-    workflows: ["Quantum Readiness Index", "Release"]
+    workflows: ["Quantum Readiness Index", "Container Image Index", "Release"]
     types: [completed]
 permissions:
   contents: read
@@ -36,6 +36,13 @@ jobs:
             git fetch -q --depth 1 origin readiness-data
             git archive origin/readiness-data site | tar -x -C /tmp
             cp /tmp/site/* docs/readiness/
+          fi
+      - name: Latest Container Image Index
+        run: |
+          if git ls-remote --exit-code --heads origin image-index-data >/dev/null; then
+            git fetch -q --depth 1 origin image-index-data
+            mkdir -p /tmp/images && git archive origin/image-index-data site | tar -x -C /tmp/images
+            cp /tmp/images/site/* docs/container-index/
           fi
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Install script, with the latest release's verified checksums

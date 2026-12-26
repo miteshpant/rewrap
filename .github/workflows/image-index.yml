@@ -1,0 +1,50 @@
+name: Container Image Index
+on:
+  schedule:
+    - cron: "43 7 * * 2" # Tuesdays 07:43 UTC, the day after the website index
+  workflow_dispatch:
+    inputs:
+      hub:
+        description: "Check Docker Hub's N most pulled official images"
+        default: "100"
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: image-index
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Install crane (pulls images without a Docker daemon)
+        run: go install github.com/google/go-containerregistry/cmd/crane@v0.20.3
+      - name: Previous results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/index-previous.sh image-index-data image-index prev
+      - name: Check images
+        env:
+          HUB: ${{ github.event.inputs.hub || '100' }}
+        run: |
+          [[ "$HUB" =~ ^[0-9]+$ ]] || { echo "::error::hub must be a number"; exit 1; }
+          # Images are large; /mnt has the runner's spare disk.
+          work=/mnt/imageindex; sudo mkdir -p "$work" && sudo chown "$USER" "$work"
+          args=(--hub "$HUB" --list index/images.txt --pinned index/images-pinned.txt --out out --work "$work" --crane "$(go env GOPATH)/bin/crane")
+          [ -s prev/latest.json ] && args+=(--previous prev/latest.json)
+          [ -s prev/history.json ] && args+=(--history prev/history.json)
+          go run ./internal/imageindex "${args[@]}"
+      - name: Store results on the image-index-data branch
+        run: scripts/index-store.sh image-index-data "Container image index"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: image-index
+          path: out
+          retention-days: 90

@@ -22,6 +22,21 @@ All notable changes to Rewrap. Dates are release dates.
 - `scripts/test-every-command.sh` can keep its lab running
   (`REWRAP_KEEP=1`) in a fixed folder (`REWRAP_WORK=/srv/example`), to
   look around or record.
+- **Container Image Index.** A weekly public scorecard of which popular
+  container images ship a cryptographic library that can do post-quantum
+  TLS: Docker Hub's 100 most pulled official images at their latest tag,
+  and older tags people commonly pin (`index/images-pinned.txt`), read
+  with `rewrap libs`. Published at
+  https://miteshpant.github.io/rewrap/container-index/.
+- **The Quantum Readiness Index adds every U.S. federal `.gov` domain**,
+  from CISA's list, as its own sector.
+
+### Fixed
+
+- **The Quantum Readiness Index's results now reach its page.** Its weekly
+  runs worked, but their data branch had been deleted, so the page still
+  said no scan had been published. A missing data branch is now rebuilt
+  from the earlier runs' artifacts, history included.
 
 ### Changed
 
