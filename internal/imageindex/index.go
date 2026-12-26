@@ -261,29 +261,65 @@ type hubPage struct {
 	} `json:"results"`
 }
 
+// userAgent names the index to Docker Hub, which refuses some requests
+// that do not say who is asking.
+const userAgent = "rewrap-image-index/1 (+https://github.com/miteshpant/rewrap)"
+
+// hubPaths are Docker Hub's listings of official images, newest API first.
+var hubPaths = []string{
+	"/v2/namespaces/library/repositories?page_size=100",
+	"/v2/repositories/library/?page_size=100",
+}
+
 // HubTop lists Docker Hub's official images by pull count, most pulled
 // first, leaving out images not updated in the past year (deprecated ones
-// keep their old pull counts).
+// keep their old pull counts). It tries each of Docker Hub's listings in
+// turn and reports why the last one failed.
 func HubTop(ctx context.Context, client *http.Client, base string, n int, now time.Time) ([]Image, error) {
-	url := base + "/v2/repositories/library/?page_size=100"
+	var errs []string
+	for _, path := range hubPaths {
+		all, err := hubList(ctx, client, base+path, now)
+		if err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		sort.SliceStable(all, func(i, j int) bool { return all[i].Pulls > all[j].Pulls })
+		if n > 0 && len(all) > n {
+			all = all[:n]
+		}
+		return all, nil
+	}
+	return nil, fmt.Errorf("docker hub: %s", strings.Join(errs, "; "))
+}
+
+func hubList(ctx context.Context, client *http.Client, url string, now time.Time) ([]Image, error) {
 	var all []Image
 	for page := 0; url != "" && page < 10; page++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return nil, err
 		}
+		req.Header.Set("User-Agent", userAgent)
+		req.Header.Set("Accept", "application/json")
 		resp, err := client.Do(req)
 		if err != nil {
 			return nil, err
 		}
-		var p hubPage
-		err = json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&p)
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("docker hub: %s", resp.Status)
-		}
 		if err != nil {
 			return nil, err
+		}
+		if resp.StatusCode != http.StatusOK {
+			snippet := strings.Join(strings.Fields(string(body)), " ")
+			if len(snippet) > 120 {
+				snippet = snippet[:120]
+			}
+			return nil, fmt.Errorf("%s: %s %s", req.URL.Path, resp.Status, snippet)
+		}
+		var p hubPage
+		if err := json.Unmarshal(body, &p); err != nil {
+			return nil, fmt.Errorf("%s: %v", req.URL.Path, err)
 		}
 		for _, r := range p.Results {
 			if t, err := time.Parse(time.RFC3339, r.LastUpdated); err == nil && now.Sub(t) > 365*24*time.Hour {
@@ -294,11 +330,7 @@ func HubTop(ctx context.Context, client *http.Client, base string, n int, now ti
 		url = p.Next
 	}
 	if len(all) == 0 {
-		return nil, fmt.Errorf("docker hub: no images listed")
-	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].Pulls > all[j].Pulls })
-	if n > 0 && len(all) > n {
-		all = all[:n]
+		return nil, fmt.Errorf("no images listed")
 	}
 	return all, nil
 }

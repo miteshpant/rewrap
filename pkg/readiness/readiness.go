@@ -86,6 +86,9 @@ type HistoryPoint struct {
 	Date      string  `json:"date"`
 	PercentPQ float64 `json:"percent_pq"`
 	Reachable int     `json:"reachable"`
+	// Categories holds each category's percentage, so a trend can follow
+	// the same kind of site even when sites are added to the index.
+	Categories map[string]float64 `json:"categories,omitempty"`
 }
 
 // Options tune a run.
@@ -346,7 +349,11 @@ func AppendHistory(h []HistoryPoint, s *Snapshot) []HistoryPoint {
 			out = append(out, p)
 		}
 	}
-	out = append(out, HistoryPoint{Date: day, PercentPQ: s.Summary.PercentPQ, Reachable: s.Summary.Reachable})
+	cats := map[string]float64{}
+	for k, c := range s.Summary.Categories {
+		cats[k] = c.PercentPQ
+	}
+	out = append(out, HistoryPoint{Date: day, PercentPQ: s.Summary.PercentPQ, Reachable: s.Summary.Reachable, Categories: cats})
 	sort.Slice(out, func(i, j int) bool { return out[i].Date < out[j].Date })
 	return out
 }

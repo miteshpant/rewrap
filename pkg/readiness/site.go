@@ -40,13 +40,60 @@ type page struct {
 	Delta      *Delta
 	History    []HistoryPoint
 	Categories []categoryRow
-	Spark      string
+	Trends     []trendLine
 	TopGroups  []groupRow
 }
 
 type groupRow struct {
 	Name  string
 	Count int
+}
+
+// trendLine is one line of the trend chart.
+type trendLine struct{ Name, Color, Points string }
+
+var trendColors = []string{"var(--accent)", "var(--no)", "var(--yes)", "var(--warn)"}
+
+// trends returns one line per category, for the largest categories (by
+// reachable sites) with at least two dated points, so each line compares
+// like with like when sites are added to the index. With no such category
+// it falls back to the overall percentage.
+func trends(h []HistoryPoint, s *Snapshot) []trendLine {
+	type cat struct {
+		key string
+		n   int
+	}
+	var cats []cat
+	for k, c := range s.Summary.Categories {
+		cats = append(cats, cat{k, c.Reachable})
+	}
+	sort.Slice(cats, func(i, j int) bool {
+		if cats[i].n != cats[j].n {
+			return cats[i].n > cats[j].n
+		}
+		return cats[i].key < cats[j].key
+	})
+	var out []trendLine
+	for _, c := range cats {
+		if len(out) == len(trendColors) {
+			break
+		}
+		var pts []string
+		for i, p := range h {
+			if v, ok := p.Categories[c.key]; ok && len(h) > 1 {
+				pts = append(pts, fmt.Sprintf("%.1f,%.1f", float64(i)*600/float64(len(h)-1), 110-v))
+			}
+		}
+		if len(pts) >= 2 {
+			out = append(out, trendLine{categoryName(c.key), trendColors[len(out)], strings.Join(pts, " ")})
+		}
+	}
+	if len(out) == 0 {
+		if pts := sparkline(h); pts != "" {
+			out = append(out, trendLine{"All sites", trendColors[0], pts})
+		}
+	}
+	return out
 }
 
 // sparkline returns SVG polyline points for the history (600x120 box).
@@ -103,7 +150,7 @@ func WriteSite(dir string, s *Snapshot, d *Delta, history []HistoryPoint) error 
 	})
 	view := *s
 	view.Results = results
-	p := page{Snapshot: &view, Delta: d, History: history, Spark: sparkline(history)}
+	p := page{Snapshot: &view, Delta: d, History: history, Trends: trends(history, s)}
 	for k, c := range s.Summary.Categories {
 		p.Categories = append(p.Categories, categoryRow{k, categoryName(k), c})
 	}
