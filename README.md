@@ -246,7 +246,7 @@ their part ([why separate programs](docs/binaries.md)).
 | Server, database and an agent with Docker, and a first scan | `rewrap up` | [Control plane](docs/control-plane.md) |
 | Web UI and API: inventory, plan, trends, tickets, AI agents, drills; SSO, SCIM, audit, tenants | `rewrap-server` | [Control plane](docs/control-plane.md), [team features](docs/team-features.md) |
 | Agents that scan and migrate where the data is | `rewrap-agent` | [Control plane](docs/control-plane.md) |
-| A public dashboard of sites' post-quantum readiness | `rewrap index` | [Quantum Readiness Index](https://miteshpant.github.io/rewrap/readiness/) |
+| A public dashboard of sites' post-quantum readiness | `rewrap index` | [Quantum Readiness Index](https://miteshpant.github.io/rewrap/readiness/) · [Container Image Index](https://miteshpant.github.io/rewrap/container-index/) |
 
 ## Four programs: finder, scanner, remediator, agentwatch
 
@@ -621,13 +621,21 @@ curl -H "Authorization: Bearer <token>" https://<your rewrap address>/scim/v2/Us
 Tested with the requests Okta and Entra ID send, not yet against a live
 tenant. Every detail: [Provisioning with SCIM](docs/team-features.md#provisioning-with-scim).
 
-## Quantum Readiness Index
+## Quantum Readiness Index and Container Image Index
 
-A weekly public scorecard of which well-known sites (top 1,000 plus banks,
-government, healthcare, communications, energy, cloud and security vendors)
-can negotiate post-quantum TLS key exchange:
-**https://miteshpant.github.io/rewrap/readiness/**. Built with `rewrap index`;
-lists and opt-out in [index/](index/).
+Two weekly public scorecards:
+
+- **[Quantum Readiness Index](https://miteshpant.github.io/rewrap/readiness/)**:
+  which well-known websites (the top 1,000, every U.S. federal `.gov`
+  domain, and banks, government, healthcare, communications, energy, cloud
+  and security vendors) can negotiate post-quantum TLS key exchange. Built
+  with `rewrap index`.
+- **[Container Image Index](https://miteshpant.github.io/rewrap/container-index/)**:
+  which of the most pulled official container images, at their latest tag
+  and at older tags people commonly pin, ship a cryptographic library that
+  can. Built with `rewrap libs`.
+
+Lists, opt-out and method: [index/](index/).
 
 ## Documentation
 
