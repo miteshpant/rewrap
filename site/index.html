@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Container Image Index: can popular container images do post-quantum TLS?</title>
+<meta name="description" content="Which of the most pulled official container images ship a cryptographic library that can negotiate post-quantum key exchange? Updated weekly by the Rewrap project.">
+<meta property="og:title" content="Container Image Index: can popular container images do post-quantum TLS?">
+<meta property="og:description" content="Latest tags: 40 of 48 post-quantum ready. Commonly pinned older tags: 20 of 48. Updated 2026-12-26.">
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1c1c1a;--muted:#5f5f5a;--line:#e4e3de;--yes:#15803d;--no:#b42318;--warn:#a16207;--accent:#3b3b8f;--bar:#3b3b8f}
+@media (prefers-color-scheme:dark){:root{--bg:#121211;--panel:#1b1b19;--ink:#ecebe6;--muted:#a3a29b;--line:#302f2c;--yes:#4ade80;--no:#f87171;--warn:#facc15;--accent:#a5b4fc;--bar:#a5b4fc}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:36px 20px 72px}
+a{color:var(--accent)}h1{font-size:30px;margin:4px 0 6px;letter-spacing:-.015em}h2{font-size:18px;margin:36px 0 12px}
+.muted{color:var(--muted)}.eyebrow{color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+.hero{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center;margin:26px 0 8px}
+.sets .big{font-size:60px;margin:6px 0}.big{font-size:84px;font-weight:750;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.kpi .v{font-size:28px;font-weight:650;font-variant-numeric:tabular-nums}.kpi .l{color:var(--muted);font-size:13px}
+.yes{color:var(--yes)}.no{color:var(--no)}.warn{color:var(--warn)}
+.cat{display:grid;grid-template-columns:170px 1fr 70px;gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.cat:last-child{border-bottom:0}.track{height:12px;background:var(--line);border-radius:6px;overflow:hidden}.fill{height:100%;background:var(--bar)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.chart{display:grid;grid-template-columns:44px 1fr;gap:8px}.axis{display:flex;flex-direction:column;justify-content:space-between;color:var(--muted);font-size:11px;height:130px;padding:2px 0}
+svg.trend{width:100%;height:130px}svg.trend polyline{fill:none;stroke:var(--accent);stroke-width:2.5;vector-effect:non-scaling-stroke}svg.trend line{stroke:var(--line);vector-effect:non-scaling-stroke}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);font-size:14px}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);background:var(--bg)}
+tr:last-child td{border-bottom:0}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
+.controls{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+input,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+input{flex:1;min-width:220px}
+.pill{display:inline-block;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor}
+.cta{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:16px 18px;margin-top:28px}
+footer{margin-top:44px;color:var(--muted);font-size:13px}
+@media(max-width:640px){.hero{grid-template-columns:1fr}.big{font-size:64px}.cat{grid-template-columns:110px 1fr 56px}}
+</style>
+</head>
+<body>
+<main>
+<div class="eyebrow">Container Image Index · updated 2026-12-26</div>
+<h1>Can the most pulled container images do post-quantum TLS?</h1>
+<p class="muted">A container image brings its own cryptographic libraries. A service built on an image whose OpenSSL is older than 3.5, or whose Java or Go runtime predates ML-KEM, cannot offer a post-quantum key exchange such as <code>X25519MLKEM768</code>, whatever the application does. Traffic it protects today can be recorded and decrypted later, once a large quantum computer exists. This index checks every week the <code>latest</code> tag of 53 of the most pulled official images, and 51 older tags that people commonly pin, such as <code>node:22</code> or <code>ubuntu:24.04</code>.</p>
+
+<div class="grid sets">
+  <div class="card"><div class="eyebrow">Latest tags</div>
+  <div class="big yes">83.3%</div>
+  <div><strong>40 of 48</strong> are post-quantum ready: every library found offers post-quantum key exchange. <strong class="no">8</strong> ship at least one that does not.</div></div>
+  <div class="card"><div class="eyebrow">Commonly pinned older tags</div>
+  <div class="big no">41.7%</div>
+  <div><strong>20 of 48</strong> are post-quantum ready: every library found offers post-quantum key exchange. <strong class="no">28</strong> ship at least one that does not.</div></div>
+</div>
+<p class="muted" style="font-size:14px">Percentages count images with at least one recognized cryptographic library. 1 images contain none and 2 only libraries whose post-quantum support is not yet in Rewrap's capability matrix; they are not counted. 5 could not be pulled or read.</p>
+
+<div class="grid">
+  <div class="card kpi"><div class="v">99</div><div class="l">images read</div></div>
+  <div class="card kpi"><div class="v yes">60</div><div class="l">post-quantum ready</div></div>
+  <div class="card kpi"><div class="v no">36</div><div class="l">not yet post-quantum</div></div>
+  <div class="card kpi"><div class="v">1</div><div class="l">no crypto library found</div></div>
+</div>
+
+
+
+<h2>Libraries found</h2>
+<table>
+<thead><tr><th>Library</th><th>Post-quantum key exchange</th><th class="num">Images</th></tr></thead>
+<tbody>
+<tr><td><code>OpenSSL 3.5.10</code></td><td><span class="pill yes">yes</span></td><td class="num">37</td></tr>
+<tr><td><code>GnuTLS 3.8.9</code></td><td><span class="muted">unknown</span></td><td class="num">25</td></tr>
+<tr><td><code>GnuTLS 3.7.9</code></td><td><span class="muted">unknown</span></td><td class="num">18</td></tr>
+<tr><td><code>OpenSSL 3.5.10 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">16</td></tr>
+<tr><td><code>Go 1.24.6</code></td><td><span class="pill yes">yes</span></td><td class="num">14</td></tr>
+<tr><td><code>Go 1.27.3</code></td><td><span class="pill yes">yes</span></td><td class="num">14</td></tr>
+<tr><td><code>OpenSSL 3.5.5</code></td><td><span class="pill yes">yes</span></td><td class="num">12</td></tr>
+<tr><td><code>BoringSSL</code></td><td><span class="muted">unknown</span></td><td class="num">9</td></tr>
+<tr><td><code>OpenSSL 3.0.22</code></td><td><span class="pill no">no</span></td><td class="num">8</td></tr>
+<tr><td><code>OpenSSL 3.5.9</code></td><td><span class="pill yes">yes</span></td><td class="num">7</td></tr>
+<tr><td><code>GnuTLS 3.7.3</code></td><td><span class="muted">unknown</span></td><td class="num">6</td></tr>
+<tr><td><code>GnuTLS 3.8.12</code></td><td><span class="muted">unknown</span></td><td class="num">6</td></tr>
+<tr><td><code>Go 1.27.5</code></td><td><span class="pill yes">yes</span></td><td class="num">6</td></tr>
+<tr><td><code>Java 25.0.5.1</code></td><td><span class="pill yes">yes</span></td><td class="num">6</td></tr>
+<tr><td><code>OpenSSL 3.0.2</code></td><td><span class="pill no">no</span></td><td class="num">6</td></tr>
+<tr><td><code>GnuTLS 3.8.10</code></td><td><span class="muted">unknown</span></td><td class="num">5</td></tr>
+<tr><td><code>GnuTLS 3.8.3</code></td><td><span class="muted">unknown</span></td><td class="num">5</td></tr>
+<tr><td><code>OpenSSL 3.5.8</code></td><td><span class="pill yes">yes</span></td><td class="num">5</td></tr>
+<tr><td><code>Java 17.0.21.1</code></td><td><span class="pill no">no</span></td><td class="num">4</td></tr>
+<tr><td><code>OpenSSL 3.0.13</code></td><td><span class="pill no">no</span></td><td class="num">4</td></tr>
+<tr><td><code>OpenSSL 3.5.9 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">4</td></tr>
+<tr><td><code>Bouncy Castle 1.86</code></td><td><span class="pill yes">yes</span></td><td class="num">3</td></tr>
+<tr><td><code>OpenSSL 3.0.2 (built against or statically linked)</code></td><td><span class="pill no">no</span></td><td class="num">3</td></tr>
+<tr><td><code>OpenSSL 3.5.5 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">3</td></tr>
+<tr><td><code>Go 1.24.13</code></td><td><span class="pill yes">yes</span></td><td class="num">2</td></tr>
+<tr><td><code>Go 1.26.11</code></td><td><span class="pill yes">yes</span></td><td class="num">2</td></tr>
+<tr><td><code>Java 21.0.13.1</code></td><td><span class="pill no">no</span></td><td class="num">2</td></tr>
+<tr><td><code>OpenSSL 3.0.13 (built against or statically linked)</code></td><td><span class="pill no">no</span></td><td class="num">2</td></tr>
+<tr><td><code>OpenSSL 3.0.17</code></td><td><span class="pill no">no</span></td><td class="num">2</td></tr>
+<tr><td><code>OpenSSL 3.3.7</code></td><td><span class="pill no">no</span></td><td class="num">2</td></tr>
+<tr><td><code>OpenSSL 3.5.7</code></td><td><span class="pill yes">yes</span></td><td class="num">2</td></tr>
+<tr><td><code>OpenSSL 3.5.8 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">2</td></tr>
+<tr><td><code>Bouncy Castle (unknown version)</code></td><td><span class="muted">unknown</span></td><td class="num">1</td></tr>
+<tr><td><code>Bouncy Castle 1.0.2.4</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>Bouncy Castle 1.0.7.1</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>Bouncy Castle 1.78.1</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>GnuTLS 3.6.13</code></td><td><span class="muted">unknown</span></td><td class="num">1</td></tr>
+<tr><td><code>GnuTLS 3.8.13</code></td><td><span class="muted">unknown</span></td><td class="num">1</td></tr>
+<tr><td><code>Go 1.17</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>Go 1.18.1</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>Go 1.23.12</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>Go 1.25.0</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>Go 1.25.8</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>Go 1.25.9</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>Go 1.26.12</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>Go 1.26.8</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>Go 1.27.4</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>Java 1.8.0_514</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>Java 11.0.33.1</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>Java 21.0.13</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>Java 22.0.1</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>Java 27.0.1.1</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 1.0.2k</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 1.1.1f</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 1.1.1f (built against or statically linked)</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.0.11 (built against or statically linked)</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.0.15</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.0.16</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.0.16 (built against or statically linked)</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.0.18</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.0.19</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.0.19 (built against or statically linked)</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.1.7</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.1.7 (built against or statically linked)</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.3.0 (built against or statically linked)</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.3.3</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.5.1</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.5.1 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.5.4</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.5.7 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.6.3 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 4.0.1 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 4.0.3</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 4.0.3 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr></tbody>
+</table>
+
+
+
+<h2>All images</h2>
+<div class="controls">
+  <input id="q" type="search" placeholder="Filter by image or library" aria-label="Filter by image or library">
+  <select id="s" aria-label="Tags"><option value="">Every tag</option><option value="latest">Latest tags</option><option value="pinned">Commonly pinned older tags</option></select>
+  <select id="f" aria-label="Show"><option value="">All images</option><option value="ready">Post-quantum ready</option><option value="not-ready">Not yet</option><option value="unknown">Support unknown</option><option value="none">No crypto library</option></select>
+</div>
+<div style="overflow-x:auto">
+<table id="images">
+<thead><tr><th>Image</th><th>Tags</th><th>Status</th><th>Cryptographic libraries</th></tr></thead>
+<tbody>
+<tr data-status="ready" data-set="latest"><td><code>alpine</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="none" data-set="latest"><td><code>busybox</code></td><td class="muted">latest</td>
+<td><span class="muted">none found</span></td>
+<td></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>ubuntu</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">Go 1.27.3</span>, <span class="yes">OpenSSL 3.5.5</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>debian</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>nginx</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.7 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>redis</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>postgres</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">Go 1.24.6</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>python</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>node</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">BoringSSL</span>, <span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>httpd</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>mysql</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.10</span>, <span class="yes">Go 1.24.6</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.5 (built against or statically linked)</span>, <span class="yes">OpenSSL 3.5.8 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>mongo</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">BoringSSL</span>, <span class="muted">GnuTLS 3.8.12</span>, <span class="yes">Go 1.24.6</span>, <span class="yes">Go 1.27.3</span>, <span class="yes">OpenSSL 3.5.5</span>, <span class="yes">OpenSSL 3.5.5 (built against or statically linked)</span>, <span class="yes">OpenSSL 3.5.9 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>memcached</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>traefik</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">Go 1.27.5</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>golang</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">Go 1.27.5</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>mariadb</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">Go 1.24.6</span>, <span class="yes">Go 1.27.3</span>, <span class="yes">OpenSSL 3.5.5</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>rabbitmq</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">Go 1.25.0</span>, <span class="yes">Go 1.27.3</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span>, <span class="yes">OpenSSL 3.5.5</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>eclipse-temurin</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">Go 1.27.3</span>, <span class="yes">Java 25.0.5.1</span>, <span class="yes">OpenSSL 3.5.5</span></td></tr>
+<tr data-status="not-ready" data-set="latest"><td><code>amazoncorretto</code></td><td class="muted">latest</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="no">Java 1.8.0_514</span>, <span class="yes">OpenSSL 3.5.8</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>docker</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">Go 1.27.4</span>, <span class="yes">Go 1.27.5</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.9 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>registry</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">Go 1.26.12</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>php</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>wordpress</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>haproxy</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>caddy</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">Go 1.27.3</span>, <span class="yes">OpenSSL 3.5.9</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>ruby</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>tomcat</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">Go 1.27.3</span>, <span class="yes">Java 25.0.5.1</span>, <span class="yes">OpenSSL 3.5.5</span></td></tr>
+<tr data-status="error" data-set="latest"><td><code>elasticsearch</code></td><td class="muted">latest</td>
+<td><span class="muted">pull failed: Error: GET https://index.docker.io/v2/library/elasticsearch/manifests/latest: MANIFEST_UNKNOWN: manifest unknown; unknown tag=latest</span></td>
+<td></td></tr>
+<tr data-status="error" data-set="latest"><td><code>kibana</code></td><td class="muted">latest</td>
+<td><span class="muted">pull failed: Error: GET https://index.docker.io/v2/library/kibana/manifests/latest: MANIFEST_UNKNOWN: manifest unknown; unknown tag=latest</span></td>
+<td></td></tr>
+<tr data-status="error" data-set="latest"><td><code>logstash</code></td><td class="muted">latest</td>
+<td><span class="muted">pull failed: Error: GET https://index.docker.io/v2/library/logstash/manifests/latest: MANIFEST_UNKNOWN: manifest unknown; unknown tag=latest</span></td>
+<td></td></tr>
+<tr data-status="not-ready" data-set="latest"><td><code>influxdb</code></td><td class="muted">latest</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span>, <span class="yes">Go 1.25.8</span>, <span class="yes">Go 1.26.11</span>, <span class="yes">Go 1.27.3</span>, <span class="no">OpenSSL 3.0.22</span></td></tr>
+<tr data-status="not-ready" data-set="latest"><td><code>telegraf</code></td><td class="muted">latest</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span>, <span class="yes">Go 1.27.5</span>, <span class="no">OpenSSL 3.0.22</span></td></tr>
+<tr data-status="not-ready" data-set="latest"><td><code>cassandra</code></td><td class="muted">latest</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="yes">Go 1.24.6</span>, <span class="no">Java 17.0.21.1</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="not-ready" data-set="latest"><td><code>zookeeper</code></td><td class="muted">latest</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.3</span>, <span class="no">Go 1.18.1</span>, <span class="no">Java 17.0.21.1</span>, <span class="no">OpenSSL 3.0.2</span>, <span class="no">OpenSSL 3.0.2 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>nextcloud</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="not-ready" data-set="latest"><td><code>sonarqube</code></td><td class="muted">latest</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">Bouncy Castle (unknown version)</span>, <span class="yes">Bouncy Castle 1.86</span>, <span class="muted">GnuTLS 3.8.3</span>, <span class="yes">Java 25.0.5.1</span>, <span class="no">OpenSSL 3.0.13</span>, <span class="no">OpenSSL 3.0.13 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>maven</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.12</span>, <span class="yes">Go 1.27.3</span>, <span class="yes">Java 27.0.1.1</span>, <span class="yes">OpenSSL 3.5.5</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>gradle</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">Bouncy Castle 1.86</span>, <span class="muted">GnuTLS 3.8.12</span>, <span class="yes">Go 1.26.8</span>, <span class="yes">Go 1.27.3</span>, <span class="yes">Java 25.0.5.1</span>, <span class="yes">OpenSSL 3.5.5</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>rust</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">BoringSSL</span>, <span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.6.3 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>perl</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>amazonlinux</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">OpenSSL 3.5.8</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>fedora</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.13</span>, <span class="yes">OpenSSL 4.0.1 (built against or statically linked)</span>, <span class="yes">OpenSSL 4.0.3</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>rockylinux</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.10</span>, <span class="yes">OpenSSL 3.5.9</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>almalinux</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.10</span>, <span class="yes">OpenSSL 3.5.9</span></td></tr>
+<tr data-status="error" data-set="latest"><td><code>oraclelinux</code></td><td class="muted">latest</td>
+<td><span class="muted">pull failed: Error: GET https://index.docker.io/v2/library/oraclelinux/manifests/latest: MANIFEST_UNKNOWN: manifest unknown; unknown tag=latest</span></td>
+<td></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>bash</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>gcc</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>nats</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">Go 1.27.5</span></td></tr>
+<tr data-status="not-ready" data-set="latest"><td><code>solr</code></td><td class="muted">latest</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.8.3</span>, <span class="yes">Java 25.0.5.1</span>, <span class="no">OpenSSL 3.0.13</span>, <span class="no">OpenSSL 3.0.13 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>neo4j</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">Java 25.0.5.1</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="not-ready" data-set="latest"><td><code>couchbase</code></td><td class="muted">latest</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="yes">Bouncy Castle 1.86</span>, <span class="muted">GnuTLS 3.8.3</span>, <span class="yes">Go 1.26.11</span>, <span class="no">Java 21.0.13</span>, <span class="no">OpenSSL 3.0.13</span>, <span class="yes">OpenSSL 3.5.8 (built against or statically linked)</span>, <span class="yes">OpenSSL 3.5.9</span>, <span class="yes">OpenSSL 3.5.9 (built against or statically linked)</span>, <span class="yes">OpenSSL 4.0.3 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>ghost</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">BoringSSL</span>, <span class="muted">GnuTLS 3.7.9</span>, <span class="yes">Go 1.24.6</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="latest"><td><code>composer</code></td><td class="muted">latest</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span>, <span class="yes">OpenSSL 3.5.9 (built against or statically linked)</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>ubuntu:22.04</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.3</span>, <span class="no">OpenSSL 3.0.2</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>ubuntu:24.04</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.8.3</span>, <span class="no">OpenSSL 3.0.13</span></td></tr>
+<tr data-status="unknown" data-set="pinned"><td><code>debian:12</code></td><td class="muted">pinned older</td>
+<td><span class="muted">unknown</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span></td></tr>
+<tr data-status="unknown" data-set="pinned"><td><code>debian:12-slim</code></td><td class="muted">pinned older</td>
+<td><span class="muted">unknown</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>alpine:3.20</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="no">OpenSSL 3.3.7</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>alpine:3.21</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="no">OpenSSL 3.3.7</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>amazonlinux:2</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="no">OpenSSL 1.0.2k</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>amazonlinux:2023</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">OpenSSL 3.5.8</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>rockylinux:9</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.10</span>, <span class="yes">OpenSSL 3.5.9</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>almalinux:9</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.10</span>, <span class="yes">OpenSSL 3.5.9</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>node:20</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span>, <span class="no">OpenSSL 3.0.19</span>, <span class="no">OpenSSL 3.0.19 (built against or statically linked)</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>node:22</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">BoringSSL</span>, <span class="muted">GnuTLS 3.7.9</span>, <span class="no">OpenSSL 3.0.22</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>node:22-bookworm-slim</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">BoringSSL</span>, <span class="muted">GnuTLS 3.7.9</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>node:22-alpine</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">BoringSSL</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>python:3.10</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.7</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>python:3.11</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>python:3.12</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>python:3.12-bookworm</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span>, <span class="no">OpenSSL 3.0.22</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>python:3.12-slim-bookworm</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span>, <span class="no">OpenSSL 3.0.22</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>golang:1.23</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span>, <span class="no">Go 1.23.12</span>, <span class="no">OpenSSL 3.0.17</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>golang:1.24</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">Go 1.24.13</span>, <span class="yes">OpenSSL 3.5.4</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>golang:1.24-bookworm</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span>, <span class="yes">Go 1.24.13</span>, <span class="no">OpenSSL 3.0.18</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>eclipse-temurin:11</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.8.12</span>, <span class="yes">Go 1.27.3</span>, <span class="no">Java 11.0.33.1</span>, <span class="yes">OpenSSL 3.5.5</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>eclipse-temurin:17</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.8.12</span>, <span class="yes">Go 1.27.3</span>, <span class="no">Java 17.0.21.1</span>, <span class="yes">OpenSSL 3.5.5</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>eclipse-temurin:21</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.8.12</span>, <span class="yes">Go 1.27.3</span>, <span class="no">Java 21.0.13.1</span>, <span class="yes">OpenSSL 3.5.5</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>amazoncorretto:17</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="no">Java 17.0.21.1</span>, <span class="yes">OpenSSL 3.5.8</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>amazoncorretto:21</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="no">Java 21.0.13.1</span>, <span class="yes">OpenSSL 3.5.8</span></td></tr>
+<tr data-status="error" data-set="pinned"><td><code>openjdk:17</code></td><td class="muted">pinned older</td>
+<td><span class="muted">pull failed: Error: GET https://index.docker.io/v2/library/openjdk/manifests/17: MANIFEST_UNKNOWN: manifest unknown; unknown tag=17</span></td>
+<td></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>php:8.2</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>php:8.3</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>ruby:3.2</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.5</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>ruby:3.3</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>nginx:1.26</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span>, <span class="no">OpenSSL 3.0.11 (built against or statically linked)</span>, <span class="no">OpenSSL 3.0.15</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>nginx:1.26-alpine</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="no">OpenSSL 3.3.0 (built against or statically linked)</span>, <span class="no">OpenSSL 3.3.3</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>httpd:2.4-bookworm</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span>, <span class="no">OpenSSL 3.0.16</span>, <span class="no">OpenSSL 3.0.16 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>haproxy:2.8</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>traefik:v2.11</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">Go 1.27.5</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>postgres:14</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">Go 1.24.6</span>, <span class="yes">OpenSSL 3.5.7</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>postgres:15</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">Go 1.24.6</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>postgres:16</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">Go 1.24.6</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>postgres:16-bookworm</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span>, <span class="yes">Go 1.24.6</span>, <span class="no">OpenSSL 3.0.22</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>mysql:8.0</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="muted">GnuTLS 3.8.3</span>, <span class="yes">Go 1.24.6</span>, <span class="yes">OpenSSL 3.5.1</span>, <span class="yes">OpenSSL 3.5.1 (built against or statically linked)</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>mariadb:10.11</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.3</span>, <span class="yes">Go 1.24.6</span>, <span class="no">OpenSSL 3.0.2</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>redis:6</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span>, <span class="no">OpenSSL 3.0.22</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>redis:7</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span>, <span class="no">OpenSSL 3.0.22</span></td></tr>
+<tr data-status="ready" data-set="pinned"><td><code>redis:7-alpine</code></td><td class="muted">pinned older</td>
+<td><span class="pill yes">ready</span></td>
+<td><span class="yes">OpenSSL 3.5.9</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>mongo:6</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">BoringSSL</span>, <span class="muted">GnuTLS 3.7.3</span>, <span class="yes">Go 1.24.6</span>, <span class="yes">Go 1.25.9</span>, <span class="no">OpenSSL 3.0.2</span>, <span class="no">OpenSSL 3.0.2 (built against or statically linked)</span>, <span class="yes">OpenSSL 3.5.5 (built against or statically linked)</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>mongo:7</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">BoringSSL</span>, <span class="muted">GnuTLS 3.7.3</span>, <span class="yes">Go 1.24.6</span>, <span class="yes">Go 1.27.3</span>, <span class="no">OpenSSL 3.0.2</span>, <span class="no">OpenSSL 3.0.2 (built against or statically linked)</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>memcached:1.6-bookworm</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.9</span>, <span class="no">OpenSSL 3.0.17</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>rabbitmq:3.12</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="muted">GnuTLS 3.7.3</span>, <span class="no">Go 1.17</span>, <span class="no">OpenSSL 3.0.2</span>, <span class="no">OpenSSL 3.1.7</span>, <span class="no">OpenSSL 3.1.7 (built against or statically linked)</span></td></tr>
+<tr data-status="not-ready" data-set="pinned"><td><code>elasticsearch:8.15.0</code></td><td class="muted">pinned older</td>
+<td><span class="pill no">not yet</span></td>
+<td><span class="no">Bouncy Castle 1.0.2.4</span>, <span class="no">Bouncy Castle 1.0.7.1</span>, <span class="no">Bouncy Castle 1.78.1</span>, <span class="muted">GnuTLS 3.6.13</span>, <span class="no">Java 22.0.1</span>, <span class="no">OpenSSL 1.1.1f</span>, <span class="no">OpenSSL 1.1.1f (built against or statically linked)</span></td></tr></tbody>
+</table>
+</div>
+
+<div class="cta"><strong>Check your own images.</strong> The same check is part of <a href="https://github.com/miteshpant/rewrap">Rewrap</a>, a free toolkit that finds quantum-vulnerable cryptography and upgrades it:
+<div style="margin-top:8px"><code>docker save my-image -o my-image.tar &amp;&amp; rewrap libs my-image.tar</code></div></div>
+
+<h2 id="methodology">Methodology</h2>
+<div class="card">
+<p>Latest tags: each image in <code>index/images.txt</code> is checked at its <code>latest</code> tag. Commonly pinned older tags: a curated list in <code>index/images-pinned.txt</code> of older versions that are still widely deployed, edited by pull request. Every image is checked for <code>linux/amd64</code>. Each image is downloaded and read as files, never run. Rewrap's library scanner finds cryptographic libraries by their contents (OpenSSL and its forks, GnuTLS, wolfSSL, mbed TLS, Java runtimes, Bouncy Castle, Go programs' standard library) and rates each against a capability matrix of the first versions that offer post-quantum key exchange, such as OpenSSL 3.5 and Go 1.24.</p>
+<p>An image counts as ready when every library found offers post-quantum key exchange; one library that does not makes it not ready, because the service may use it. Libraries not yet in the capability matrix (such as GnuTLS) are shown as unknown and count neither way. Percentages count images with at least one library found. Version detection can be wrong for distribution builds with backported features, so every finding keeps the version string it was found by.</p>
+<p>Data: <a href="latest.json">latest.json</a> · <a href="history.json">history.json</a> · badge: <a href="badge.json">badge.json</a> · <a href="../readiness/">Quantum Readiness Index for websites</a></p>
+</div>
+
+<footer>Generated by Rewrap (github.com/miteshpant/rewrap). Image names are those of Docker Hub's official images; this index is independent and not affiliated with Docker or the images' maintainers.</footer>
+</main>
+<script>
+(function(){var q=document.getElementById('q'),f=document.getElementById('f'),s=document.getElementById('s'),rows=document.querySelectorAll('#images tbody tr');
+function apply(){var t=q.value.toLowerCase(),v=f.value,w=s.value;rows.forEach(function(r){var ok=r.textContent.toLowerCase().indexOf(t)>=0;
+if(v)ok=ok&&r.dataset.status===v;if(w)ok=ok&&r.dataset.set===w;r.style.display=ok?'':'none'})}
+q.addEventListener('input',apply);f.addEventListener('change',apply);s.addEventListener('change',apply)})();
+</script>
+</body>
+</html>
