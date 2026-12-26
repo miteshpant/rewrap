@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Container Image Index: can popular container images do post-quantum TLS?</title>
+<meta name="description" content="Which of the most pulled official container images ship a cryptographic library that can negotiate post-quantum key exchange? Updated weekly by the Rewrap project.">
+<meta property="og:title" content="Container Image Index: can popular container images do post-quantum TLS?">
+<meta property="og:description" content="{{with index .Sets "latest"}}Latest tags: {{.Ready}} of {{.WithCrypto}} post-quantum ready. {{end}}{{with index .Sets "pinned"}}Commonly pinned older tags: {{.Ready}} of {{.WithCrypto}}. {{end}}Updated {{date .Snapshot}}.">
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1c1c1a;--muted:#5f5f5a;--line:#e4e3de;--yes:#15803d;--no:#b42318;--warn:#a16207;--accent:#3b3b8f;--bar:#3b3b8f}
+@media (prefers-color-scheme:dark){:root{--bg:#121211;--panel:#1b1b19;--ink:#ecebe6;--muted:#a3a29b;--line:#302f2c;--yes:#4ade80;--no:#f87171;--warn:#facc15;--accent:#a5b4fc;--bar:#a5b4fc}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:36px 20px 72px}
+a{color:var(--accent)}h1{font-size:30px;margin:4px 0 6px;letter-spacing:-.015em}h2{font-size:18px;margin:36px 0 12px}
+.muted{color:var(--muted)}.eyebrow{color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+.hero{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center;margin:26px 0 8px}
+.sets .big{font-size:60px;margin:6px 0}.big{font-size:84px;font-weight:750;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.kpi .v{font-size:28px;font-weight:650;font-variant-numeric:tabular-nums}.kpi .l{color:var(--muted);font-size:13px}
+.yes{color:var(--yes)}.no{color:var(--no)}.warn{color:var(--warn)}
+.cat{display:grid;grid-template-columns:170px 1fr 70px;gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.cat:last-child{border-bottom:0}.track{height:12px;background:var(--line);border-radius:6px;overflow:hidden}.fill{height:100%;background:var(--bar)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.chart{display:grid;grid-template-columns:44px 1fr;gap:8px}.axis{display:flex;flex-direction:column;justify-content:space-between;color:var(--muted);font-size:11px;height:130px;padding:2px 0}
+svg.trend{width:100%;height:130px}svg.trend polyline{fill:none;stroke:var(--accent);stroke-width:2.5;vector-effect:non-scaling-stroke}svg.trend line{stroke:var(--line);vector-effect:non-scaling-stroke}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);font-size:14px}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);background:var(--bg)}
+tr:last-child td{border-bottom:0}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
+.controls{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+input,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+input{flex:1;min-width:220px}
+.pill{display:inline-block;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor}
+.cta{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:16px 18px;margin-top:28px}
+footer{margin-top:44px;color:var(--muted);font-size:13px}
+@media(max-width:640px){.hero{grid-template-columns:1fr}.big{font-size:64px}.cat{grid-template-columns:110px 1fr 56px}}
+</style>
+</head>
+<body>
+<main>
+<div class="eyebrow">Container Image Index · updated {{date .Snapshot}}</div>
+<h1>Can the most pulled container images do post-quantum TLS?</h1>
+<p class="muted">A container image brings its own cryptographic libraries. A service built on an image whose OpenSSL is older than 3.5, or whose Java or Go runtime predates ML-KEM, cannot offer a post-quantum key exchange such as <code>X25519MLKEM768</code>, whatever the application does. Traffic it protects today can be recorded and decrypted later, once a large quantum computer exists. This index checks every week {{with index .Sets "latest"}}the <code>latest</code> tag of {{.Listed}} of the most pulled official images{{end}}{{if and (index .Sets "latest") (index .Sets "pinned")}}, and {{end}}{{with index .Sets "pinned"}}{{.Listed}} older tags that people commonly pin, such as <code>node:22</code> or <code>ubuntu:24.04</code>{{end}}.</p>
+
+<div class="grid sets">{{range .SetRows}}
+  <div class="card"><div class="eyebrow">{{.Title}}</div>
+  <div class="big {{if ge .PercentReady 50.0}}yes{{else}}no{{end}}">{{width .PercentReady}}</div>
+  <div><strong>{{.Ready}} of {{.WithCrypto}}</strong> are post-quantum ready: every library found offers post-quantum key exchange. <strong class="no">{{.NotReady}}</strong> ship at least one that does not.</div></div>{{end}}
+</div>
+<p class="muted" style="font-size:14px">Percentages count images with at least one recognized cryptographic library.{{if or .Summary.None .Summary.Unknown}} {{.Summary.None}} images contain none{{if .Summary.Unknown}} and {{.Summary.Unknown}} only libraries whose post-quantum support is not yet in Rewrap's capability matrix{{end}}; they are not counted.{{end}}{{if .Summary.Errors}} {{.Summary.Errors}} could not be pulled or read.{{end}}</p>
+
+<div class="grid">
+  <div class="card kpi"><div class="v">{{.Summary.Scanned}}</div><div class="l">images read</div></div>
+  <div class="card kpi"><div class="v yes">{{.Summary.Ready}}</div><div class="l">post-quantum ready</div></div>
+  <div class="card kpi"><div class="v no">{{.Summary.NotReady}}</div><div class="l">not yet post-quantum</div></div>
+  <div class="card kpi"><div class="v">{{.Summary.None}}</div><div class="l">no crypto library found</div></div>
+</div>
+
+{{if .Sparks}}<h2>Trend</h2>
+<div class="card"><div class="chart"><div class="axis"><span>100%</span><span>50%</span><span>0%</span></div>
+<svg class="trend" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Percentage of images that are post-quantum ready over time">
+<line x1="0" x2="600" y1="10" y2="10"/><line x1="0" x2="600" y1="60" y2="60"/><line x1="0" x2="600" y1="110" y2="110"/>
+{{range .Sparks}}<polyline points="{{.Points}}" style="stroke:{{.Color}}"/>{{end}}</svg></div>
+<div class="muted" style="font-size:13px">{{range $i, $s := .Sparks}}{{if $i}} · {{end}}<span style="color:{{$s.Color}}">■</span> {{$s.Name}}{{end}}</div>
+<div class="muted" style="font-size:13px">{{(index .History 0).Date}} to {{date .Snapshot}}</div></div>{{end}}
+
+<h2>Libraries found</h2>
+<table>
+<thead><tr><th>Library</th><th>Post-quantum key exchange</th><th class="num">Images</th></tr></thead>
+<tbody>{{range .Summary.Libraries}}
+<tr><td><code>{{.Library}}</code></td><td>{{if .Ready}}<span class="pill yes">yes</span>{{else if .Unknown}}<span class="muted">unknown</span>{{else}}<span class="pill no">no</span>{{end}}</td><td class="num">{{.Images}}</td></tr>{{end}}</tbody>
+</table>
+
+{{if or .Delta.BecameReady .Delta.NoLonger}}<h2>Changes since {{.Delta.Previous}}</h2>
+<div class="grid">
+  <div class="card"><strong class="yes">Became ready ({{len .Delta.BecameReady}})</strong><div class="muted" style="font-size:14px;margin-top:6px">{{range $i, $d := .Delta.BecameReady}}{{if $i}}, {{end}}{{$d}}{{else}}none{{end}}</div></div>
+  <div class="card"><strong class="no">No longer ready ({{len .Delta.NoLonger}})</strong><div class="muted" style="font-size:14px;margin-top:6px">{{range $i, $d := .Delta.NoLonger}}{{if $i}}, {{end}}{{$d}}{{else}}none{{end}}</div></div>
+</div>{{end}}
+
+<h2>All images</h2>
+<div class="controls">
+  <input id="q" type="search" placeholder="Filter by image or library" aria-label="Filter by image or library">
+  <select id="s" aria-label="Tags"><option value="">Every tag</option><option value="latest">Latest tags</option><option value="pinned">Commonly pinned older tags</option></select>
+  <select id="f" aria-label="Show"><option value="">All images</option><option value="ready">Post-quantum ready</option><option value="not-ready">Not yet</option><option value="unknown">Support unknown</option><option value="none">No crypto library</option></select>
+</div>
+<div style="overflow-x:auto">
+<table id="images">
+<thead><tr><th>Image</th><th>Tags</th>{{if .Hub}}<th class="num">Docker Hub pulls</th>{{end}}<th>Status</th><th>Cryptographic libraries</th></tr></thead>
+<tbody>{{range .Snapshot.Results}}
+<tr data-status="{{.Status}}" data-set="{{.Set}}"><td><code>{{.Image}}</code></td><td class="muted">{{if eq .Set "pinned"}}pinned older{{else}}latest{{end}}</td>{{if $.Hub}}<td class="num">{{pulls .Pulls}}</td>{{end}}
+<td>{{if eq .Status "ready"}}<span class="pill yes">ready</span>{{else if eq .Status "not-ready"}}<span class="pill no">not yet</span>{{else if eq .Status "unknown"}}<span class="muted">unknown</span>{{else if eq .Status "none"}}<span class="muted">none found</span>{{else}}<span class="muted">{{.Error}}</span>{{end}}</td>
+<td>{{range $i, $l := .Libraries}}{{if $i}}, {{end}}<span class="{{if $l.Ready}}yes{{else if $l.Unknown}}muted{{else}}no{{end}}">{{$l.Library}}</span>{{end}}</td></tr>{{end}}</tbody>
+</table>
+</div>
+
+<div class="cta"><strong>Check your own images.</strong> The same check is part of <a href="https://github.com/miteshpant/rewrap">Rewrap</a>, a free toolkit that finds quantum-vulnerable cryptography and upgrades it:
+<div style="margin-top:8px"><code>docker save my-image -o my-image.tar &amp;&amp; rewrap libs my-image.tar</code></div></div>
+
+<h2 id="methodology">Methodology</h2>
+<div class="card">
+<p>{{if .Hub}}Latest tags: Docker Hub lists its official images with their pull counts; the most pulled that were updated in the past year are checked at their <code>latest</code> tag.{{else}}Latest tags: each image in <code>index/images.txt</code> is checked at its <code>latest</code> tag.{{end}} Commonly pinned older tags: a curated list in <code>index/images-pinned.txt</code> of older versions that are still widely deployed, edited by pull request. Every image is checked for <code>linux/amd64</code>. Each image is downloaded and read as files, never run. Rewrap's library scanner finds cryptographic libraries by their contents (OpenSSL and its forks, GnuTLS, wolfSSL, mbed TLS, Java runtimes, Bouncy Castle, Go programs' standard library) and rates each against a capability matrix of the first versions that offer post-quantum key exchange, such as OpenSSL 3.5 and Go 1.24.</p>
+<p>An image counts as ready when every library found offers post-quantum key exchange; one library that does not makes it not ready, because the service may use it. Libraries not yet in the capability matrix (such as GnuTLS) are shown as unknown and count neither way. Percentages count images with at least one library found. Version detection can be wrong for distribution builds with backported features, so every finding keeps the version string it was found by.</p>
+<p>Data: <a href="latest.json">latest.json</a> · <a href="history.json">history.json</a> · badge: <a href="badge.json">badge.json</a> · <a href="../readiness/">Quantum Readiness Index for websites</a></p>
+</div>
+
+<footer>Generated by Rewrap (github.com/miteshpant/rewrap). Image names are those of Docker Hub's official images; this index is independent and not affiliated with Docker or the images' maintainers.</footer>
+</main>
+<script>
+(function(){var q=document.getElementById('q'),f=document.getElementById('f'),s=document.getElementById('s'),rows=document.querySelectorAll('#images tbody tr');
+function apply(){var t=q.value.toLowerCase(),v=f.value,w=s.value;rows.forEach(function(r){var ok=r.textContent.toLowerCase().indexOf(t)>=0;
+if(v)ok=ok&&r.dataset.status===v;if(w)ok=ok&&r.dataset.set===w;r.style.display=ok?'':'none'})}
+q.addEventListener('input',apply);f.addEventListener('change',apply);s.addEventListener('change',apply)})();
+</script>
+</body>
+</html>

@@ -101,7 +101,8 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <h2 id="methodology">Methodology</h2>
 <div class="card">
 <p>Each site receives the handshakes a browser would make, nothing more: one with the default client settings, one offering only hybrid post-quantum groups (<code>X25519MLKEM768</code>, <code>SecP256r1MLKEM768</code>, <code>SecP384r1MLKEM1024</code>), and one each for TLS 1.0 and 1.1. No pages are requested and no data is sent. A site counts as post-quantum if it completes a handshake with a hybrid ML-KEM group. Sites that do not answer on the bare domain are retried with a <code>www.</code> prefix. Probes run weekly from GitHub Actions on port 443.</p>
-<p>Lists: a public top-sites ranking plus curated sector lists maintained in the repository (<code>index/</code>). Percentages count reachable sites only.</p>
+<p>Lists: a public top-sites ranking, CISA's list of U.S. federal <code>.gov</code> domains, and curated sector lists maintained in the repository (<code>index/</code>). Percentages count reachable sites only.</p>
+<p>See also the <a href="../container-index/">Container Image Index</a>: which popular container images ship a cryptographic library that can do post-quantum TLS.</p>
 <p id="opt-out"><strong>Opt-out:</strong> to have a domain excluded, open an issue or a pull request adding it to <code>index/optout.txt</code> in the <a href="https://github.com/miteshpant/rewrap">Rewrap repository</a>.</p>
 <p>Data: <a href="latest.json">latest.json</a> · <a href="history.json">history.json</a> · badge: <a href="badge.json">badge.json</a></p>
 </div>
