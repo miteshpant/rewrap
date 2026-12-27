@@ -1,0 +1,3421 @@
+{
+ "date": "2026-12-27T01:53:33.248292461Z",
+ "tool": "rewrap 0.9.5",
+ "summary": {
+  "listed": 104,
+  "scanned": 99,
+  "errors": 5,
+  "with_crypto": 96,
+  "ready": 60,
+  "not_ready": 36,
+  "unknown": 2,
+  "none": 1,
+  "percent_ready": 62.5,
+  "libraries": [
+   {
+    "library": "OpenSSL 3.5.10",
+    "ready": true,
+    "images": 37
+   },
+   {
+    "library": "GnuTLS 3.8.9",
+    "ready": false,
+    "unknown": true,
+    "images": 25
+   },
+   {
+    "library": "GnuTLS 3.7.9",
+    "ready": false,
+    "unknown": true,
+    "images": 18
+   },
+   {
+    "library": "OpenSSL 3.5.10 (built against or statically linked)",
+    "ready": true,
+    "images": 16
+   },
+   {
+    "library": "Go 1.24.6",
+    "ready": true,
+    "images": 14
+   },
+   {
+    "library": "Go 1.27.3",
+    "ready": true,
+    "images": 14
+   },
+   {
+    "library": "OpenSSL 3.5.5",
+    "ready": true,
+    "images": 12
+   },
+   {
+    "library": "BoringSSL",
+    "ready": false,
+    "unknown": true,
+    "images": 9
+   },
+   {
+    "library": "OpenSSL 3.0.22",
+    "ready": false,
+    "images": 8
+   },
+   {
+    "library": "OpenSSL 3.5.9",
+    "ready": true,
+    "images": 7
+   },
+   {
+    "library": "GnuTLS 3.7.3",
+    "ready": false,
+    "unknown": true,
+    "images": 6
+   },
+   {
+    "library": "GnuTLS 3.8.12",
+    "ready": false,
+    "unknown": true,
+    "images": 6
+   },
+   {
+    "library": "Go 1.27.5",
+    "ready": true,
+    "images": 6
+   },
+   {
+    "library": "Java 25.0.5.1",
+    "ready": true,
+    "images": 6
+   },
+   {
+    "library": "OpenSSL 3.0.2",
+    "ready": false,
+    "images": 6
+   },
+   {
+    "library": "GnuTLS 3.8.10",
+    "ready": false,
+    "unknown": true,
+    "images": 5
+   },
+   {
+    "library": "GnuTLS 3.8.3",
+    "ready": false,
+    "unknown": true,
+    "images": 5
+   },
+   {
+    "library": "OpenSSL 3.5.8",
+    "ready": true,
+    "images": 5
+   },
+   {
+    "library": "Java 17.0.21.1",
+    "ready": false,
+    "images": 4
+   },
+   {
+    "library": "OpenSSL 3.0.13",
+    "ready": false,
+    "images": 4
+   },
+   {
+    "library": "OpenSSL 3.5.9 (built against or statically linked)",
+    "ready": true,
+    "images": 4
+   },
+   {
+    "library": "Bouncy Castle 1.86",
+    "ready": true,
+    "images": 3
+   },
+   {
+    "library": "OpenSSL 3.0.2 (built against or statically linked)",
+    "ready": false,
+    "images": 3
+   },
+   {
+    "library": "OpenSSL 3.5.5 (built against or statically linked)",
+    "ready": true,
+    "images": 3
+   },
+   {
+    "library": "Go 1.24.13",
+    "ready": true,
+    "images": 2
+   },
+   {
+    "library": "Go 1.26.11",
+    "ready": true,
+    "images": 2
+   },
+   {
+    "library": "Java 21.0.13.1",
+    "ready": false,
+    "images": 2
+   },
+   {
+    "library": "OpenSSL 3.0.13 (built against or statically linked)",
+    "ready": false,
+    "images": 2
+   },
+   {
+    "library": "OpenSSL 3.0.17",
+    "ready": false,
+    "images": 2
+   },
+   {
+    "library": "OpenSSL 3.3.7",
+    "ready": false,
+    "images": 2
+   },
+   {
+    "library": "OpenSSL 3.5.7",
+    "ready": true,
+    "images": 2
+   },
+   {
+    "library": "OpenSSL 3.5.8 (built against or statically linked)",
+    "ready": true,
+    "images": 2
+   },
+   {
+    "library": "Bouncy Castle (unknown version)",
+    "ready": false,
+    "unknown": true,
+    "images": 1
+   },
+   {
+    "library": "Bouncy Castle 1.0.2.4",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "Bouncy Castle 1.0.7.1",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "Bouncy Castle 1.78.1",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "GnuTLS 3.6.13",
+    "ready": false,
+    "unknown": true,
+    "images": 1
+   },
+   {
+    "library": "GnuTLS 3.8.13",
+    "ready": false,
+    "unknown": true,
+    "images": 1
+   },
+   {
+    "library": "Go 1.17",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "Go 1.18.1",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "Go 1.23.12",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "Go 1.25.0",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "Go 1.25.8",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "Go 1.25.9",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "Go 1.26.12",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "Go 1.26.8",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "Go 1.27.4",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "Java 1.8.0_514",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "Java 11.0.33.1",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "Java 21.0.13",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "Java 22.0.1",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "Java 27.0.1.1",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 1.0.2k",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 1.1.1f",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 1.1.1f (built against or statically linked)",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.0.11 (built against or statically linked)",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.0.15",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.0.16",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.0.16 (built against or statically linked)",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.0.18",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.0.19",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.0.19 (built against or statically linked)",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.1.7",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.1.7 (built against or statically linked)",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.3.0 (built against or statically linked)",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.3.3",
+    "ready": false,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.5.1",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.5.1 (built against or statically linked)",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.5.4",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.5.7 (built against or statically linked)",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 3.6.3 (built against or statically linked)",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 4.0.1 (built against or statically linked)",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 4.0.3",
+    "ready": true,
+    "images": 1
+   },
+   {
+    "library": "OpenSSL 4.0.3 (built against or statically linked)",
+    "ready": true,
+    "images": 1
+   }
+  ]
+ },
+ "sets": {
+  "latest": {
+   "listed": 53,
+   "scanned": 49,
+   "errors": 4,
+   "with_crypto": 48,
+   "ready": 40,
+   "not_ready": 8,
+   "unknown": 0,
+   "none": 1,
+   "percent_ready": 83.3,
+   "libraries": [
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "images": 27
+    },
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "images": 14
+    },
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "images": 10
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "images": 9
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "images": 8
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "images": 6
+    },
+    {
+     "library": "Java 25.0.5.1",
+     "ready": true,
+     "images": 6
+    },
+    {
+     "library": "Go 1.27.5",
+     "ready": true,
+     "images": 5
+    },
+    {
+     "library": "BoringSSL",
+     "ready": false,
+     "unknown": true,
+     "images": 4
+    },
+    {
+     "library": "OpenSSL 3.5.9",
+     "ready": true,
+     "images": 4
+    },
+    {
+     "library": "OpenSSL 3.5.9 (built against or statically linked)",
+     "ready": true,
+     "images": 4
+    },
+    {
+     "library": "Bouncy Castle 1.86",
+     "ready": true,
+     "images": 3
+    },
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "images": 3
+    },
+    {
+     "library": "GnuTLS 3.8.10",
+     "ready": false,
+     "unknown": true,
+     "images": 3
+    },
+    {
+     "library": "GnuTLS 3.8.12",
+     "ready": false,
+     "unknown": true,
+     "images": 3
+    },
+    {
+     "library": "GnuTLS 3.8.3",
+     "ready": false,
+     "unknown": true,
+     "images": 3
+    },
+    {
+     "library": "OpenSSL 3.0.13",
+     "ready": false,
+     "images": 3
+    },
+    {
+     "library": "Go 1.26.11",
+     "ready": true,
+     "images": 2
+    },
+    {
+     "library": "Java 17.0.21.1",
+     "ready": false,
+     "images": 2
+    },
+    {
+     "library": "OpenSSL 3.0.13 (built against or statically linked)",
+     "ready": false,
+     "images": 2
+    },
+    {
+     "library": "OpenSSL 3.0.22",
+     "ready": false,
+     "images": 2
+    },
+    {
+     "library": "OpenSSL 3.5.5 (built against or statically linked)",
+     "ready": true,
+     "images": 2
+    },
+    {
+     "library": "OpenSSL 3.5.8",
+     "ready": true,
+     "images": 2
+    },
+    {
+     "library": "OpenSSL 3.5.8 (built against or statically linked)",
+     "ready": true,
+     "images": 2
+    },
+    {
+     "library": "Bouncy Castle (unknown version)",
+     "ready": false,
+     "unknown": true,
+     "images": 1
+    },
+    {
+     "library": "GnuTLS 3.7.3",
+     "ready": false,
+     "unknown": true,
+     "images": 1
+    },
+    {
+     "library": "GnuTLS 3.8.13",
+     "ready": false,
+     "unknown": true,
+     "images": 1
+    },
+    {
+     "library": "Go 1.18.1",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "Go 1.25.0",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "Go 1.25.8",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "Go 1.26.12",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "Go 1.26.8",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "Go 1.27.4",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "Java 1.8.0_514",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "Java 21.0.13",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "Java 27.0.1.1",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.0.2",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.0.2 (built against or statically linked)",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.5.7 (built against or statically linked)",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.6.3 (built against or statically linked)",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 4.0.1 (built against or statically linked)",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 4.0.3",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 4.0.3 (built against or statically linked)",
+     "ready": true,
+     "images": 1
+    }
+   ]
+  },
+  "pinned": {
+   "listed": 51,
+   "scanned": 50,
+   "errors": 1,
+   "with_crypto": 48,
+   "ready": 20,
+   "not_ready": 28,
+   "unknown": 2,
+   "none": 0,
+   "percent_ready": 41.7,
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "images": 15
+    },
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "images": 11
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "images": 10
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "images": 8
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "images": 7
+    },
+    {
+     "library": "OpenSSL 3.0.22",
+     "ready": false,
+     "images": 6
+    },
+    {
+     "library": "BoringSSL",
+     "ready": false,
+     "unknown": true,
+     "images": 5
+    },
+    {
+     "library": "GnuTLS 3.7.3",
+     "ready": false,
+     "unknown": true,
+     "images": 5
+    },
+    {
+     "library": "OpenSSL 3.0.2",
+     "ready": false,
+     "images": 5
+    },
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "images": 4
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "images": 4
+    },
+    {
+     "library": "GnuTLS 3.8.12",
+     "ready": false,
+     "unknown": true,
+     "images": 3
+    },
+    {
+     "library": "OpenSSL 3.5.8",
+     "ready": true,
+     "images": 3
+    },
+    {
+     "library": "OpenSSL 3.5.9",
+     "ready": true,
+     "images": 3
+    },
+    {
+     "library": "GnuTLS 3.8.10",
+     "ready": false,
+     "unknown": true,
+     "images": 2
+    },
+    {
+     "library": "GnuTLS 3.8.3",
+     "ready": false,
+     "unknown": true,
+     "images": 2
+    },
+    {
+     "library": "Go 1.24.13",
+     "ready": true,
+     "images": 2
+    },
+    {
+     "library": "Java 17.0.21.1",
+     "ready": false,
+     "images": 2
+    },
+    {
+     "library": "Java 21.0.13.1",
+     "ready": false,
+     "images": 2
+    },
+    {
+     "library": "OpenSSL 3.0.17",
+     "ready": false,
+     "images": 2
+    },
+    {
+     "library": "OpenSSL 3.0.2 (built against or statically linked)",
+     "ready": false,
+     "images": 2
+    },
+    {
+     "library": "OpenSSL 3.3.7",
+     "ready": false,
+     "images": 2
+    },
+    {
+     "library": "OpenSSL 3.5.7",
+     "ready": true,
+     "images": 2
+    },
+    {
+     "library": "Bouncy Castle 1.0.2.4",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "Bouncy Castle 1.0.7.1",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "Bouncy Castle 1.78.1",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "GnuTLS 3.6.13",
+     "ready": false,
+     "unknown": true,
+     "images": 1
+    },
+    {
+     "library": "Go 1.17",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "Go 1.23.12",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "Go 1.25.9",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "Go 1.27.5",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "Java 11.0.33.1",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "Java 22.0.1",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 1.0.2k",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 1.1.1f",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 1.1.1f (built against or statically linked)",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.0.11 (built against or statically linked)",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.0.13",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.0.15",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.0.16",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.0.16 (built against or statically linked)",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.0.18",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.0.19",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.0.19 (built against or statically linked)",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.1.7",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.1.7 (built against or statically linked)",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.3.0 (built against or statically linked)",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.3.3",
+     "ready": false,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.5.1",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.5.1 (built against or statically linked)",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.5.4",
+     "ready": true,
+     "images": 1
+    },
+    {
+     "library": "OpenSSL 3.5.5 (built against or statically linked)",
+     "ready": true,
+     "images": 1
+    }
+   ]
+  }
+ },
+ "results": [
+  {
+   "image": "alpine",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "busybox",
+   "set": "latest",
+   "status": "none"
+  },
+  {
+   "image": "ubuntu",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/pebble"
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "debian",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "nginx",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.7 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/sbin/nginx"
+    }
+   ]
+  },
+  {
+   "image": "redis",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "postgres",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "python",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "node",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "BoringSSL",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/local/bin/node"
+    },
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/local/bin/node"
+    }
+   ]
+  },
+  {
+   "image": "httpd",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/local/apache2/modules/mod_ssl.so"
+    }
+   ]
+  },
+  {
+   "image": "mysql",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.10",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib64/libgnutls.so.30.40.4"
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.5 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib64/libssh.so.4.9.4"
+    },
+    {
+     "library": "OpenSSL 3.5.8 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/mysqlsh/lib/python3.13/site-packages/cryptography/hazmat/bindings/_rust.abi3.so"
+    }
+   ]
+  },
+  {
+   "image": "mongo",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "BoringSSL",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/bin/mongosh"
+    },
+    {
+     "library": "GnuTLS 3.8.12",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.41.1"
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/bsondump"
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.5 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/mongod"
+    },
+    {
+     "library": "OpenSSL 3.5.9 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/mongosh"
+    }
+   ]
+  },
+  {
+   "image": "memcached",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "traefik",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "Go 1.27.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/local/bin/traefik"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "golang",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "Go 1.27.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/local/go/bin/go"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "mariadb",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/pebble"
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "rabbitmq",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "Go 1.25.0",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/sbin/gosu"
+    },
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/pebble"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "opt/openssl/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "opt/erlang/lib/erlang/lib/crypto-5.11/priv/lib/crypto.so"
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "eclipse-temurin",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/pebble"
+    },
+    {
+     "library": "Java 25.0.5.1",
+     "ready": true,
+     "capability": "ML-KEM and ML-DSA APIs available (JEP 496, 497); TLS key exchange not assessed",
+     "path": "opt/java/openjdk/release"
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "amazoncorretto",
+   "set": "latest",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "Java 1.8.0_514",
+     "ready": false,
+     "capability": "no ML-KEM or ML-DSA in the JDK",
+     "path": "usr/lib/jvm/java-1.8.0-amazon-corretto.x86_64/release"
+    },
+    {
+     "library": "OpenSSL 3.5.8",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib64/libcrypto.so.3.5.8"
+    }
+   ]
+  },
+  {
+   "image": "docker",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "Go 1.27.4",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/local/libexec/docker/cli-plugins/docker-buildx"
+    },
+    {
+     "library": "Go 1.27.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/local/bin/containerd-shim-runc-v2"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.9 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/git"
+    }
+   ]
+  },
+  {
+   "image": "registry",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "Go 1.26.12",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "bin/registry"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "php",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/local/bin/php"
+    }
+   ]
+  },
+  {
+   "image": "wordpress",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/apache2/modules/libphp.so"
+    }
+   ]
+  },
+  {
+   "image": "haproxy",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/local/sbin/haproxy"
+    }
+   ]
+  },
+  {
+   "image": "caddy",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/caddy"
+    },
+    {
+     "library": "OpenSSL 3.5.9",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "ruby",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "tomcat",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/pebble"
+    },
+    {
+     "library": "Java 25.0.5.1",
+     "ready": true,
+     "capability": "ML-KEM and ML-DSA APIs available (JEP 496, 497); TLS key exchange not assessed",
+     "path": "opt/java/openjdk/release"
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "elasticsearch",
+   "set": "latest",
+   "status": "error",
+   "error": "pull failed: Error: GET https://index.docker.io/v2/library/elasticsearch/manifests/latest: MANIFEST_UNKNOWN: manifest unknown; unknown tag=latest"
+  },
+  {
+   "image": "kibana",
+   "set": "latest",
+   "status": "error",
+   "error": "pull failed: Error: GET https://index.docker.io/v2/library/kibana/manifests/latest: MANIFEST_UNKNOWN: manifest unknown; unknown tag=latest"
+  },
+  {
+   "image": "logstash",
+   "set": "latest",
+   "status": "error",
+   "error": "pull failed: Error: GET https://index.docker.io/v2/library/logstash/manifests/latest: MANIFEST_UNKNOWN: manifest unknown; unknown tag=latest"
+  },
+  {
+   "image": "influxdb",
+   "set": "latest",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "Go 1.25.8",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/dasel"
+    },
+    {
+     "library": "Go 1.26.11",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/local/bin/influxd"
+    },
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/local/bin/influx"
+    },
+    {
+     "library": "OpenSSL 3.0.22",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "telegraf",
+   "set": "latest",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "Go 1.27.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/telegraf"
+    },
+    {
+     "library": "OpenSSL 3.0.22",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "cassandra",
+   "set": "latest",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "Java 17.0.21.1",
+     "ready": false,
+     "capability": "no ML-KEM or ML-DSA in the JDK",
+     "path": "opt/java/openjdk/release"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "zookeeper",
+   "set": "latest",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.3",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.31.0"
+    },
+    {
+     "library": "Go 1.18.1",
+     "ready": false,
+     "capability": "no post-quantum TLS key exchange; this Go release is no longer supported",
+     "path": "usr/sbin/gosu"
+    },
+    {
+     "library": "Java 17.0.21.1",
+     "ready": false,
+     "capability": "no ML-KEM or ML-DSA in the JDK",
+     "path": "opt/java/openjdk/release"
+    },
+    {
+     "library": "OpenSSL 3.0.2",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.0.2 (built against or statically linked)",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/lib/x86_64-linux-gnu/libssh.so.4.8.7"
+    }
+   ]
+  },
+  {
+   "image": "nextcloud",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/apache2/modules/libphp.so"
+    }
+   ]
+  },
+  {
+   "image": "sonarqube",
+   "set": "latest",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "Bouncy Castle (unknown version)",
+     "ready": false,
+     "unknown": true,
+     "capability": "Bouncy Castle of unknown version",
+     "path": "opt/sonarqube/lib/scanner/sonar-scanner-engine-community-13.23.0.7057.jar"
+    },
+    {
+     "library": "Bouncy Castle 1.86",
+     "ready": true,
+     "capability": "ML-KEM, ML-DSA and SLH-DSA APIs available (final FIPS 203/204/205); TLS use not assessed",
+     "path": "opt/sonarqube/elasticsearch/lib/tools/security-cli/bcpkix-jdk18on-1.86.jar"
+    },
+    {
+     "library": "GnuTLS 3.8.3",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.37.1"
+    },
+    {
+     "library": "Java 25.0.5.1",
+     "ready": true,
+     "capability": "ML-KEM and ML-DSA APIs available (JEP 496, 497); TLS key exchange not assessed",
+     "path": "opt/java/openjdk/release"
+    },
+    {
+     "library": "OpenSSL 3.0.13",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.0.13 (built against or statically linked)",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/lib/x86_64-linux-gnu/libssh.so.4.9.6"
+    }
+   ]
+  },
+  {
+   "image": "maven",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.12",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.41.1"
+    },
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/pebble"
+    },
+    {
+     "library": "Java 27.0.1.1",
+     "ready": true,
+     "capability": "ML-KEM and ML-DSA APIs available (JEP 496, 497); TLS key exchange not assessed",
+     "path": "opt/java/openjdk/release"
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "gradle",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "Bouncy Castle 1.86",
+     "ready": true,
+     "capability": "ML-KEM, ML-DSA and SLH-DSA APIs available (final FIPS 203/204/205); TLS use not assessed",
+     "path": "opt/gradle/lib/plugins/bcpg-jdk18on-1.86.jar"
+    },
+    {
+     "library": "GnuTLS 3.8.12",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.41.1"
+    },
+    {
+     "library": "Go 1.26.8",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/git-lfs"
+    },
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/pebble"
+    },
+    {
+     "library": "Java 25.0.5.1",
+     "ready": true,
+     "capability": "ML-KEM and ML-DSA APIs available (JEP 496, 497); TLS key exchange not assessed",
+     "path": "opt/java/openjdk/release"
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "rust",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "BoringSSL",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/local/cargo/bin/rustup"
+    },
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.6.3 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available; support end date of OpenSSL 3.6 not in the capability matrix",
+     "path": "usr/local/cargo/bin/rustup"
+    }
+   ]
+  },
+  {
+   "image": "perl",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "amazonlinux",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.5.8",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib64/libcrypto.so.3.5.8"
+    }
+   ]
+  },
+  {
+   "image": "fedora",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.13",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib64/libgnutls.so.30.42.0"
+    },
+    {
+     "library": "OpenSSL 4.0.1 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available; support end date of OpenSSL 4.0 not in the capability matrix",
+     "path": "usr/lib64/libssh.so.4.12.0"
+    },
+    {
+     "library": "OpenSSL 4.0.3",
+     "ready": true,
+     "capability": "post-quantum TLS available; support end date of OpenSSL 4.0 not in the capability matrix",
+     "path": "usr/lib64/libcrypto.so.4.0.3"
+    }
+   ]
+  },
+  {
+   "image": "rockylinux",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.10",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib64/libgnutls.so.30.40.4"
+    },
+    {
+     "library": "OpenSSL 3.5.9",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib64/libcrypto.so.3.5.9"
+    }
+   ]
+  },
+  {
+   "image": "almalinux",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.10",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib64/libgnutls.so.30.40.4"
+    },
+    {
+     "library": "OpenSSL 3.5.9",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib64/libcrypto.so.3.5.9"
+    }
+   ]
+  },
+  {
+   "image": "oraclelinux",
+   "set": "latest",
+   "status": "error",
+   "error": "pull failed: Error: GET https://index.docker.io/v2/library/oraclelinux/manifests/latest: MANIFEST_UNKNOWN: manifest unknown; unknown tag=latest"
+  },
+  {
+   "image": "bash",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "gcc",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "nats",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "Go 1.27.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "nats-server"
+    }
+   ]
+  },
+  {
+   "image": "solr",
+   "set": "latest",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.3",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.37.1"
+    },
+    {
+     "library": "Java 25.0.5.1",
+     "ready": true,
+     "capability": "ML-KEM and ML-DSA APIs available (JEP 496, 497); TLS key exchange not assessed",
+     "path": "opt/java/openjdk/release"
+    },
+    {
+     "library": "OpenSSL 3.0.13",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.0.13 (built against or statically linked)",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/lib/x86_64-linux-gnu/libssh.so.4.9.6"
+    }
+   ]
+  },
+  {
+   "image": "neo4j",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "Java 25.0.5.1",
+     "ready": true,
+     "capability": "ML-KEM and ML-DSA APIs available (JEP 496, 497); TLS key exchange not assessed",
+     "path": "opt/java/openjdk/release"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "couchbase",
+   "set": "latest",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "Bouncy Castle 1.86",
+     "ready": true,
+     "capability": "ML-KEM, ML-DSA and SLH-DSA APIs available (final FIPS 203/204/205); TLS use not assessed",
+     "path": "opt/couchbase/lib/cbas/repo/jars/bcpkix-jdk18on-1.86.jar"
+    },
+    {
+     "library": "GnuTLS 3.8.3",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.37.1"
+    },
+    {
+     "library": "Go 1.26.11",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "opt/couchbase/bin/backup"
+    },
+    {
+     "library": "Java 21.0.13",
+     "ready": false,
+     "capability": "no ML-KEM or ML-DSA in the JDK",
+     "path": "opt/couchbase/lib/cbas/runtime/release"
+    },
+    {
+     "library": "OpenSSL 3.0.13",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.8 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "opt/couchbase/lib/python/interp/bin/python3.14"
+    },
+    {
+     "library": "OpenSSL 3.5.9",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "opt/couchbase/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.9 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "opt/couchbase/bin/cbc"
+    },
+    {
+     "library": "OpenSSL 4.0.3 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available; support end date of OpenSSL 4.0 not in the capability matrix",
+     "path": "opt/couchbase/lib/python/interp/lib/python3.14/site-packages/cryptography/hazmat/bindings/_rust.abi3.so"
+    }
+   ]
+  },
+  {
+   "image": "ghost",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "BoringSSL",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/local/bin/node"
+    },
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/local/bin/node"
+    }
+   ]
+  },
+  {
+   "image": "composer",
+   "set": "latest",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/local/bin/php"
+    },
+    {
+     "library": "OpenSSL 3.5.9 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/git"
+    }
+   ]
+  },
+  {
+   "image": "ubuntu:22.04",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.3",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.31.0"
+    },
+    {
+     "library": "OpenSSL 3.0.2",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "ubuntu:24.04",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.3",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.37.1"
+    },
+    {
+     "library": "OpenSSL 3.0.13",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "debian:12",
+   "set": "pinned",
+   "status": "unknown",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    }
+   ]
+  },
+  {
+   "image": "debian:12-slim",
+   "set": "pinned",
+   "status": "unknown",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    }
+   ]
+  },
+  {
+   "image": "alpine:3.20",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.3.7",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-04-09); no post-quantum algorithms",
+     "path": "lib/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "alpine:3.21",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.3.7",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-04-09); no post-quantum algorithms",
+     "path": "usr/lib/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "amazonlinux:2",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 1.0.2k",
+     "ready": false,
+     "capability": "end of life (support ended before 2024); no post-quantum algorithms",
+     "path": "usr/lib64/libcrypto.so.1.0.2k"
+    }
+   ]
+  },
+  {
+   "image": "amazonlinux:2023",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.5.8",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib64/libcrypto.so.3.5.8"
+    }
+   ]
+  },
+  {
+   "image": "rockylinux:9",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.10",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib64/libgnutls.so.30.40.4"
+    },
+    {
+     "library": "OpenSSL 3.5.9",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "almalinux:9",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.10",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib64/libgnutls.so.30.40.4"
+    },
+    {
+     "library": "OpenSSL 3.5.9",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "node:20",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "OpenSSL 3.0.19",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.0.19 (built against or statically linked)",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/local/bin/node"
+    }
+   ]
+  },
+  {
+   "image": "node:22",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "BoringSSL",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/local/bin/node"
+    },
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "OpenSSL 3.0.22",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/local/bin/node"
+    }
+   ]
+  },
+  {
+   "image": "node:22-bookworm-slim",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "BoringSSL",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/local/bin/node"
+    },
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/local/bin/node"
+    }
+   ]
+  },
+  {
+   "image": "node:22-alpine",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "BoringSSL",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/local/bin/node"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/libcrypto.so.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/local/bin/node"
+    }
+   ]
+  },
+  {
+   "image": "python:3.10",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.7",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "python:3.11",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "python:3.12",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "python:3.12-bookworm",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "OpenSSL 3.0.22",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "python:3.12-slim-bookworm",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "OpenSSL 3.0.22",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "golang:1.23",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "Go 1.23.12",
+     "ready": false,
+     "capability": "pre-standard X25519Kyber768Draft00 only; this Go release is no longer supported",
+     "path": "usr/local/go/bin/go"
+    },
+    {
+     "library": "OpenSSL 3.0.17",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "golang:1.24",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "Go 1.24.13",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/go/bin/go"
+    },
+    {
+     "library": "OpenSSL 3.5.4",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "golang:1.24-bookworm",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "Go 1.24.13",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/go/bin/go"
+    },
+    {
+     "library": "OpenSSL 3.0.18",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "eclipse-temurin:11",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.12",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.41.1"
+    },
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/pebble"
+    },
+    {
+     "library": "Java 11.0.33.1",
+     "ready": false,
+     "capability": "no ML-KEM or ML-DSA in the JDK",
+     "path": "opt/java/openjdk/release"
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "eclipse-temurin:17",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.12",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.41.1"
+    },
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/pebble"
+    },
+    {
+     "library": "Java 17.0.21.1",
+     "ready": false,
+     "capability": "no ML-KEM or ML-DSA in the JDK",
+     "path": "opt/java/openjdk/release"
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "eclipse-temurin:21",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.12",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.41.1"
+    },
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/pebble"
+    },
+    {
+     "library": "Java 21.0.13.1",
+     "ready": false,
+     "capability": "no ML-KEM or ML-DSA in the JDK",
+     "path": "opt/java/openjdk/release"
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "amazoncorretto:17",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "Java 17.0.21.1",
+     "ready": false,
+     "capability": "no ML-KEM or ML-DSA in the JDK",
+     "path": "usr/lib/jvm/java-17-amazon-corretto.x86_64/release"
+    },
+    {
+     "library": "OpenSSL 3.5.8",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib64/libcrypto.so.3.5.8"
+    }
+   ]
+  },
+  {
+   "image": "amazoncorretto:21",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "Java 21.0.13.1",
+     "ready": false,
+     "capability": "no ML-KEM or ML-DSA in the JDK",
+     "path": "usr/lib/jvm/java-21-amazon-corretto.x86_64/release"
+    },
+    {
+     "library": "OpenSSL 3.5.8",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib64/libcrypto.so.3.5.8"
+    }
+   ]
+  },
+  {
+   "image": "openjdk:17",
+   "set": "pinned",
+   "status": "error",
+   "error": "pull failed: Error: GET https://index.docker.io/v2/library/openjdk/manifests/17: MANIFEST_UNKNOWN: manifest unknown; unknown tag=17"
+  },
+  {
+   "image": "php:8.2",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/local/bin/php"
+    }
+   ]
+  },
+  {
+   "image": "php:8.3",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/local/bin/php"
+    }
+   ]
+  },
+  {
+   "image": "ruby:3.2",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "ruby:3.3",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "nginx:1.26",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "OpenSSL 3.0.11 (built against or statically linked)",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/sbin/nginx"
+    },
+    {
+     "library": "OpenSSL 3.0.15",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "nginx:1.26-alpine",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.3.0 (built against or statically linked)",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-04-09); no post-quantum algorithms",
+     "path": "usr/sbin/nginx"
+    },
+    {
+     "library": "OpenSSL 3.3.3",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-04-09); no post-quantum algorithms",
+     "path": "lib/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "httpd:2.4-bookworm",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "OpenSSL 3.0.16",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.0.16 (built against or statically linked)",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/local/apache2/modules/mod_ssl.so"
+    }
+   ]
+  },
+  {
+   "image": "haproxy:2.8",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/local/sbin/haproxy"
+    }
+   ]
+  },
+  {
+   "image": "traefik:v2.11",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "Go 1.27.5",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/local/bin/traefik"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "postgres:14",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "OpenSSL 3.5.7",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "postgres:15",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "postgres:16",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "OpenSSL 3.5.10",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "postgres:16-bookworm",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "OpenSSL 3.0.22",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "mysql:8.0",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.8.3",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib64/libgnutls.so.30.37.1"
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "OpenSSL 3.5.1",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.5.1 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/mysqlsh/lib/python3.13/site-packages/cryptography/hazmat/bindings/_rust.abi3.so"
+    }
+   ]
+  },
+  {
+   "image": "mariadb:10.11",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.3",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.31.0"
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "OpenSSL 3.0.2",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    }
+   ]
+  },
+  {
+   "image": "redis:6",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "OpenSSL 3.0.22",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "redis:7",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "OpenSSL 3.0.22",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "redis:7-alpine",
+   "set": "pinned",
+   "status": "ready",
+   "libraries": [
+    {
+     "library": "OpenSSL 3.5.9",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/lib/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "mongo:6",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "BoringSSL",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/bin/mongosh"
+    },
+    {
+     "library": "GnuTLS 3.7.3",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.31.0"
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "Go 1.25.9",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/bin/bsondump"
+    },
+    {
+     "library": "OpenSSL 3.0.2",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.0.2 (built against or statically linked)",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/lib/x86_64-linux-gnu/libssh.so.4.8.7"
+    },
+    {
+     "library": "OpenSSL 3.5.5 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/mongosh"
+    }
+   ]
+  },
+  {
+   "image": "mongo:7",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "BoringSSL",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/bin/mongosh"
+    },
+    {
+     "library": "GnuTLS 3.7.3",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.31.0"
+    },
+    {
+     "library": "Go 1.24.6",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem); this Go release is no longer supported",
+     "path": "usr/local/bin/gosu"
+    },
+    {
+     "library": "Go 1.27.3",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 on by default; crypto/mlkem)",
+     "path": "usr/bin/bsondump"
+    },
+    {
+     "library": "OpenSSL 3.0.2",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.0.2 (built against or statically linked)",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/lib/x86_64-linux-gnu/libssh.so.4.8.7"
+    },
+    {
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "usr/bin/mongosh"
+    }
+   ]
+  },
+  {
+   "image": "memcached:1.6-bookworm",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.9",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.34.3"
+    },
+    {
+     "library": "OpenSSL 3.0.17",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+    }
+   ]
+  },
+  {
+   "image": "rabbitmq:3.12",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "GnuTLS 3.7.3",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.31.0"
+    },
+    {
+     "library": "Go 1.17",
+     "ready": false,
+     "capability": "no post-quantum TLS key exchange; this Go release is no longer supported",
+     "path": "usr/sbin/gosu"
+    },
+    {
+     "library": "OpenSSL 3.0.2",
+     "ready": false,
+     "capability": "end of life (support ended on 2026-09-07); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.1.7",
+     "ready": false,
+     "capability": "end of life (support ended on 2025-03-14); no post-quantum algorithms",
+     "path": "opt/openssl/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 3.1.7 (built against or statically linked)",
+     "ready": false,
+     "capability": "end of life (support ended on 2025-03-14); no post-quantum algorithms",
+     "path": "opt/erlang/lib/erlang/lib/crypto-5.1.4.3/priv/lib/crypto.so"
+    }
+   ]
+  },
+  {
+   "image": "elasticsearch:8.15.0",
+   "set": "pinned",
+   "status": "not-ready",
+   "libraries": [
+    {
+     "library": "Bouncy Castle 1.0.2.4",
+     "ready": false,
+     "capability": "no final ML-KEM / ML-DSA (FIPS 203/204)",
+     "path": "usr/share/elasticsearch/lib/tools/plugin-cli/bc-fips-1.0.2.4.jar"
+    },
+    {
+     "library": "Bouncy Castle 1.0.7.1",
+     "ready": false,
+     "capability": "no final ML-KEM / ML-DSA (FIPS 203/204)",
+     "path": "usr/share/elasticsearch/lib/tools/plugin-cli/bcpg-fips-1.0.7.1.jar"
+    },
+    {
+     "library": "Bouncy Castle 1.78.1",
+     "ready": false,
+     "capability": "no final ML-KEM / ML-DSA (FIPS 203/204)",
+     "path": "usr/share/elasticsearch/lib/tools/security-cli/bcpkix-jdk18on-1.78.1.jar"
+    },
+    {
+     "library": "GnuTLS 3.6.13",
+     "ready": false,
+     "unknown": true,
+     "capability": "not in the capability matrix: post-quantum support unknown",
+     "path": "usr/lib/x86_64-linux-gnu/libgnutls.so.30.27.0"
+    },
+    {
+     "library": "Java 22.0.1",
+     "ready": false,
+     "capability": "no ML-KEM or ML-DSA in the JDK",
+     "path": "usr/share/elasticsearch/jdk/release"
+    },
+    {
+     "library": "OpenSSL 1.1.1f",
+     "ready": false,
+     "capability": "end of life (support ended before 2024); no post-quantum algorithms",
+     "path": "usr/bin/openssl"
+    },
+    {
+     "library": "OpenSSL 1.1.1f (built against or statically linked)",
+     "ready": false,
+     "capability": "end of life (support ended before 2024); no post-quantum algorithms",
+     "path": "usr/lib/x86_64-linux-gnu/libssh.so.4.8.4"
+    }
+   ]
+  }
+ ]
+}
