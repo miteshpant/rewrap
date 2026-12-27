@@ -15,13 +15,43 @@ uploaded.
 
 **Who it is for:** security, platform and PKI teams that must find their
 quantum-vulnerable cryptography, fix it in order, and show progress: to
-their board, an auditor or, in the U.S. federal government, OMB.
+their board, an auditor or, in the U.S. federal government, OMB. A small
+team or a single developer can start with one repository in five minutes,
+with no server: see [For a small team](#for-a-small-team-five-minutes).
 
 **What you get:** an inventory of where RSA and elliptic-curve
 cryptography is used, ranked by what to fix first; fixes for server
 settings and dependencies as reviewable changes or pull requests; stored
 data upgraded in place and verified; and tickets, trends and reports that
 show the work getting done.
+
+## For a small team: five minutes
+
+No server, no agents, no keys. Run these in your repository:
+
+1. **Find it.** Install, then scan: code, keys, certificates, server
+   settings and dependency files, ranked by what to fix first.
+
+   ```bash
+   brew install miteshpant/tap/rewrap
+   rewrap scan . -o report.html
+   ```
+
+2. **Fix it.** See each change to server settings and dependency files,
+   already re-scanned and tested, then write them, or open them as a pull
+   request with `--pr`.
+
+   ```bash
+   rewrap fix .
+   rewrap fix . --write
+   ```
+
+3. **Keep it fixed.** Add the [GitHub Action](#in-github-actions): every
+   pull request is scanned, and one that brings in critical
+   quantum-vulnerable cryptography fails.
+
+Stored data, certificates, cloud accounts and the shared web UI for a team
+are there when you need them; everything below explains them.
 
 ## See it
 

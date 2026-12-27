@@ -28,6 +28,8 @@ All notable changes to Rewrap. Dates are release dates.
   and older tags people commonly pin (`index/images-pinned.txt`), read
   with `rewrap libs`. Published at
   https://miteshpant.github.io/rewrap/container-index/.
+- **README: "For a small team: five minutes".** Scan, fix and keep it
+  fixed in one repository, with no server, before the team features.
 - **The Quantum Readiness Index adds every U.S. federal `.gov` domain**,
   from CISA's list, as its own sector.
 
