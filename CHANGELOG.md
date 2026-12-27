@@ -24,8 +24,8 @@ All notable changes to Rewrap. Dates are release dates.
   look around or record.
 - **Container Image Index.** A weekly public scorecard of which popular
   container images ship a cryptographic library that can do post-quantum
-  TLS: Docker Hub's 100 most pulled official images at their latest tag,
-  and older tags people commonly pin (`index/images-pinned.txt`), read
+  TLS: widely used official images at their latest tag
+  (`index/images.txt`), and older tags people commonly pin (`index/images-pinned.txt`), read
   with `rewrap libs`. Published at
   https://miteshpant.github.io/rewrap/container-index/.
 - **README: "For a small team: five minutes".** Scan, fix and keep it
@@ -44,12 +44,12 @@ All notable changes to Rewrap. Dates are release dates.
   site went backwards. The chart now draws one line per sector (the four
   largest), and earlier weeks' sector figures are filled in from the
   stored runs.
-- **The Container Image Index can list Docker Hub's most pulled images.**
-  Docker Hub refused its listing ("403 Forbidden"), so the first run used
-  the fallback list: anonymous clients may read only the first page of
-  its listing. The index now asks for that page sorted by pull count
-  (the 100 most pulled), refuses a page that comes back in another
-  order, sends a User-Agent, and logs Docker Hub's reason if it refuses.
+- **The Container Image Index no longer claims to list the most pulled
+  images.** Docker Hub lets anonymous clients read only the first page of
+  its listing, and ignores the request to sort it by pulls. The index
+  refuses such a page rather than call it the most pulled, and the
+  weekly run now uses its public list (`index/images.txt`); the pages
+  say "widely used" instead of "most pulled".
 
 ### Changed
 

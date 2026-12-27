@@ -5,8 +5,8 @@ on:
   workflow_dispatch:
     inputs:
       hub:
-        description: "Check Docker Hub's N most pulled official images"
-        default: "100"
+        description: "Also try Docker Hub's N most pulled official images (anonymous access returns them unsorted, so off by default)"
+        default: "0"
 permissions:
   contents: write
   actions: read
@@ -32,7 +32,7 @@ jobs:
         run: scripts/index-previous.sh image-index-data image-index prev
       - name: Check images
         env:
-          HUB: ${{ github.event.inputs.hub || '100' }}
+          HUB: ${{ github.event.inputs.hub || '0' }}
         run: |
           [[ "$HUB" =~ ^[0-9]+$ ]] || { echo "::error::hub must be a number"; exit 1; }
           # Images are large; /mnt has the runner's spare disk.

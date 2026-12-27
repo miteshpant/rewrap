@@ -661,8 +661,8 @@ Two weekly public scorecards:
   and security vendors) can negotiate post-quantum TLS key exchange. Built
   with `rewrap index`.
 - **[Container Image Index](https://miteshpant.github.io/rewrap/container-index/)**:
-  which of the most pulled official container images, at their latest tag
-  and at older tags people commonly pin, ship a cryptographic library that
+  which widely used official container images, at their latest tag and
+  at older tags people commonly pin, ship a cryptographic library that
   can. Built with `rewrap libs`.
 
 Lists, opt-out and method: [index/](index/).
