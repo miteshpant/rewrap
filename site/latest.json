@@ -1,12 +1,12 @@
 {
-  "date": "2026-12-27T01:26:40.397761784Z",
+  "date": "2026-12-27T15:47:02.709844252Z",
   "tool": "rewrap 0.9.5",
   "summary": {
     "scanned": 2398,
-    "reachable": 1920,
-    "unreachable": 478,
+    "reachable": 1918,
+    "unreachable": 480,
     "post_quantum": 1157,
-    "legacy_tls": 239,
+    "legacy_tls": 238,
     "percent_pq": 60.3,
     "categories": {
       "bank": {
@@ -50,17 +50,17 @@
         "percent_pq": 58.3
       },
       "top": {
-        "reachable": 739,
+        "reachable": 737,
         "post_quantum": 478,
-        "percent_pq": 64.7
+        "percent_pq": 64.9
       }
     },
     "groups": {
-      "ECDH-P256": 211,
-      "ECDH-P384": 440,
+      "ECDH-P256": 210,
+      "ECDH-P384": 438,
       "ECDH-P521": 1,
       "RSA key transport": 3,
-      "X25519": 108,
+      "X25519": 109,
       "X25519MLKEM768": 1157
     }
   },
@@ -2077,7 +2077,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "tls handshake: read tcp 10.1.0.162:35026-\u003e3.5.81.51:443: read: connection reset by peer"
+      "error": "tls handshake: read tcp 10.1.0.112:55080-\u003e3.5.84.1:443: read: connection reset by peer"
     },
     {
       "domain": "amazonvideo.com",
@@ -2942,7 +2942,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "tls handshake: read tcp 10.1.0.162:35068-\u003e80.158.66.24:443: read: connection reset by peer"
+      "error": "tls handshake: read tcp 10.1.0.112:46364-\u003e80.158.66.24:443: read: connection reset by peer"
     },
     {
       "domain": "windows.com",
@@ -3935,7 +3935,7 @@
       "post_quantum": false,
       "group": "ECDH-P256",
       "version": "TLS 1.2",
-      "legacy_tls": false,
+      "legacy_tls": true,
       "cert_key": "RSA-2048"
     },
     {
@@ -4876,7 +4876,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "timed out"
+      "error": "tls handshake: read tcp 10.1.0.112:37928-\u003e16.15.252.116:443: read: connection reset by peer"
     },
     {
       "domain": "ip-api.com",
@@ -4904,12 +4904,10 @@
       "domain": "gnu.org",
       "category": "top",
       "rank": 361,
-      "reachable": true,
+      "reachable": false,
       "post_quantum": false,
-      "group": "ECDH-P384",
-      "version": "TLS 1.3",
-      "legacy_tls": true,
-      "cert_key": "RSA-2048"
+      "legacy_tls": false,
+      "error": "timed out"
     },
     {
       "domain": "bilibili.com",
@@ -5672,7 +5670,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "timed out"
+      "error": "tls handshake: read tcp 10.1.0.112:33580-\u003e16.15.161.93:443: read: connection reset by peer"
     },
     {
       "domain": "firetvcaptiveportal.com",
@@ -5960,9 +5958,9 @@
       "rank": 464,
       "reachable": true,
       "post_quantum": false,
-      "group": "ECDH-P384",
-      "version": "TLS 1.3",
-      "legacy_tls": true,
+      "group": "X25519",
+      "version": "TLS 1.2",
+      "legacy_tls": false,
       "cert_key": "ECDSA-P-256"
     },
     {
@@ -6230,10 +6228,13 @@
       "domain": "kwai.net",
       "category": "top",
       "rank": 490,
-      "reachable": false,
+      "host": "www.kwai.net",
+      "reachable": true,
       "post_quantum": false,
-      "legacy_tls": false,
-      "error": "timed out"
+      "group": "X25519",
+      "version": "TLS 1.2",
+      "legacy_tls": true,
+      "cert_key": "RSA-2048"
     },
     {
       "domain": "share.google",
@@ -7939,7 +7940,7 @@
       "post_quantum": false,
       "group": "X25519",
       "version": "TLS 1.2",
-      "legacy_tls": true,
+      "legacy_tls": false,
       "cert_key": "RSA-2048"
     },
     {
@@ -9784,13 +9785,10 @@
       "domain": "crwdcntrl.net",
       "category": "top",
       "rank": 829,
-      "host": "www.crwdcntrl.net",
-      "reachable": true,
+      "reachable": false,
       "post_quantum": false,
-      "group": "ECDH-P256",
-      "version": "TLS 1.2",
       "legacy_tls": false,
-      "cert_key": "RSA-2048"
+      "error": "timed out"
     },
     {
       "domain": "pexels.com",
@@ -11323,13 +11321,10 @@
       "domain": "inkuai.com",
       "category": "top",
       "rank": 976,
-      "host": "www.inkuai.com",
-      "reachable": true,
+      "reachable": false,
       "post_quantum": false,
-      "group": "X25519",
-      "version": "TLS 1.2",
       "legacy_tls": false,
-      "cert_key": "RSA-2048"
+      "error": "DNS lookup failed"
     },
     {
       "domain": "spamhaus.org",
@@ -11868,7 +11863,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "dial tcp: lookup osde.gov on 127.0.0.53:53: server misbehaving"
+      "error": "dial tcp: lookup osde.gov on 168.63.129.16:53: server misbehaving"
     },
     {
       "domain": "ptf.gov",
@@ -12906,7 +12901,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "tls handshake: read tcp 10.1.0.162:53256-\u003e148.129.75.215:443: read: connection reset by peer"
+      "error": "tls handshake: read tcp 10.1.0.112:39114-\u003e148.129.75.215:443: read: connection reset by peer"
     },
     {
       "domain": "manufacturing.gov",
@@ -16169,7 +16164,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "dial tcp: lookup jcode.gov on 127.0.0.53:53: server misbehaving"
+      "error": "dial tcp: lookup jcode.gov on 168.63.129.16:53: server misbehaving"
     },
     {
       "domain": "justauth.gov",
@@ -16792,7 +16787,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "dial tcp: lookup childreninadversity.gov on 127.0.0.53:53: server misbehaving"
+      "error": "dial tcp: lookup childreninadversity.gov on 168.63.129.16:53: server misbehaving"
     },
     {
       "domain": "devtestfan1.gov",
@@ -16826,7 +16821,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "dial tcp: lookup feedthefuture.gov on 127.0.0.53:53: server misbehaving"
+      "error": "dial tcp: lookup feedthefuture.gov on 168.63.129.16:53: server misbehaving"
     },
     {
       "domain": "foreignassistance.gov",
@@ -16883,7 +16878,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "dial tcp: lookup neglecteddiseases.gov on 127.0.0.53:53: server misbehaving"
+      "error": "dial tcp: lookup neglecteddiseases.gov on 168.63.129.16:53: server misbehaving"
     },
     {
       "domain": "osac.gov",
@@ -16946,7 +16941,7 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "dial tcp: lookup prosperafrica.gov on 127.0.0.53:53: server misbehaving"
+      "error": "dial tcp: lookup prosperafrica.gov on 168.63.129.16:53: server misbehaving"
     },
     {
       "domain": "securitytestfan.gov",
@@ -17372,7 +17367,6 @@
     {
       "domain": "lcrmscp.gov",
       "category": "federal",
-      "host": "www.lcrmscp.gov",
       "reachable": true,
       "post_quantum": false,
       "group": "ECDH-P384",
@@ -19385,7 +19379,7 @@
       "group": "X25519MLKEM768",
       "version": "TLS 1.3",
       "legacy_tls": false,
-      "cert_key": "ECDSA-P-256"
+      "cert_key": "ECDSA-P-384"
     },
     {
       "domain": "transparency.gov",
@@ -19505,7 +19499,7 @@
       "group": "X25519MLKEM768",
       "version": "TLS 1.3",
       "legacy_tls": false,
-      "cert_key": "ECDSA-P-256"
+      "cert_key": "ECDSA-P-384"
     },
     {
       "domain": "exim.gov",
@@ -24151,12 +24145,11 @@
       "reachable": false,
       "post_quantum": false,
       "legacy_tls": false,
-      "error": "tls handshake: read tcp 10.1.0.162:35708-\u003e3.33.130.190:443: read: connection reset by peer"
+      "error": "tls handshake: EOF"
     },
     {
       "domain": "itis.gov",
       "category": "federal",
-      "host": "www.itis.gov",
       "reachable": true,
       "post_quantum": false,
       "group": "ECDH-P384",

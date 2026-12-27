@@ -78,7 +78,7 @@
   {
     "date": "2026-12-27",
     "percent_pq": 60.3,
-    "reachable": 1920,
+    "reachable": 1918,
     "categories": {
       "bank": 71.4,
       "cloud": 86.7,
@@ -88,7 +88,7 @@
       "health": 71.4,
       "security": 84.6,
       "telecom": 58.3,
-      "top": 64.7
+      "top": 64.9
     }
   }
 ]
