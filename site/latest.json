@@ -1,5 +1,5 @@
 {
- "date": "2026-12-27T16:13:43.092058506Z",
+ "date": "2026-12-27T19:11:06.753957903Z",
  "tool": "rewrap 0.9.5",
  "summary": {
   "listed": 104,
@@ -15,7 +15,7 @@
    {
     "library": "OpenSSL 3.5.10",
     "ready": true,
-    "images": 37
+    "images": 38
    },
    {
     "library": "GnuTLS 3.8.9",
@@ -32,7 +32,7 @@
    {
     "library": "OpenSSL 3.5.10 (built against or statically linked)",
     "ready": true,
-    "images": 16
+    "images": 17
    },
    {
     "library": "Go 1.24.6",
@@ -61,11 +61,6 @@
     "images": 8
    },
    {
-    "library": "OpenSSL 3.5.9",
-    "ready": true,
-    "images": 7
-   },
-   {
     "library": "GnuTLS 3.7.3",
     "ready": false,
     "unknown": true,
@@ -90,6 +85,11 @@
    {
     "library": "OpenSSL 3.0.2",
     "ready": false,
+    "images": 6
+   },
+   {
+    "library": "OpenSSL 3.5.9",
+    "ready": true,
     "images": 6
    },
    {
@@ -171,11 +171,6 @@
    },
    {
     "library": "OpenSSL 3.5.7",
-    "ready": true,
-    "images": 2
-   },
-   {
-    "library": "OpenSSL 3.5.8 (built against or statically linked)",
     "ready": true,
     "images": 2
    },
@@ -373,6 +368,11 @@
     "images": 1
    },
    {
+    "library": "OpenSSL 3.5.8 (built against or statically linked)",
+    "ready": true,
+    "images": 1
+   },
+   {
     "library": "OpenSSL 3.6.3 (built against or statically linked)",
     "ready": true,
     "images": 1
@@ -388,7 +388,7 @@
     "images": 1
    },
    {
-    "library": "OpenSSL 4.0.3 (built against or statically linked)",
+    "library": "OpenSSL 4.1.1 (built against or statically linked)",
     "ready": true,
     "images": 1
    }
@@ -409,7 +409,7 @@
     {
      "library": "OpenSSL 3.5.10",
      "ready": true,
-     "images": 27
+     "images": 28
     },
     {
      "library": "GnuTLS 3.8.9",
@@ -425,7 +425,7 @@
     {
      "library": "OpenSSL 3.5.10 (built against or statically linked)",
      "ready": true,
-     "images": 9
+     "images": 10
     },
     {
      "library": "OpenSSL 3.5.5",
@@ -451,11 +451,6 @@
      "library": "BoringSSL",
      "ready": false,
      "unknown": true,
-     "images": 4
-    },
-    {
-     "library": "OpenSSL 3.5.9",
-     "ready": true,
      "images": 4
     },
     {
@@ -498,6 +493,11 @@
      "images": 3
     },
     {
+     "library": "OpenSSL 3.5.9",
+     "ready": true,
+     "images": 3
+    },
+    {
      "library": "Go 1.26.11",
      "ready": true,
      "images": 2
@@ -524,11 +524,6 @@
     },
     {
      "library": "OpenSSL 3.5.8",
-     "ready": true,
-     "images": 2
-    },
-    {
-     "library": "OpenSSL 3.5.8 (built against or statically linked)",
      "ready": true,
      "images": 2
     },
@@ -611,6 +606,11 @@
      "images": 1
     },
     {
+     "library": "OpenSSL 3.5.8 (built against or statically linked)",
+     "ready": true,
+     "images": 1
+    },
+    {
      "library": "OpenSSL 3.6.3 (built against or statically linked)",
      "ready": true,
      "images": 1
@@ -626,7 +626,7 @@
      "images": 1
     },
     {
-     "library": "OpenSSL 4.0.3 (built against or statically linked)",
+     "library": "OpenSSL 4.1.1 (built against or statically linked)",
      "ready": true,
      "images": 1
     }
@@ -2118,27 +2118,27 @@
      "path": "usr/bin/openssl"
     },
     {
-     "library": "OpenSSL 3.5.8 (built against or statically linked)",
-     "ready": true,
-     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
-     "path": "opt/couchbase/lib/python/interp/bin/python3.14"
-    },
-    {
-     "library": "OpenSSL 3.5.9",
+     "library": "OpenSSL 3.5.10",
      "ready": true,
      "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
      "path": "opt/couchbase/bin/openssl"
     },
     {
-     "library": "OpenSSL 3.5.9 (built against or statically linked)",
+     "library": "OpenSSL 3.5.10 (built against or statically linked)",
      "ready": true,
      "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
      "path": "opt/couchbase/bin/cbc"
     },
     {
-     "library": "OpenSSL 4.0.3 (built against or statically linked)",
+     "library": "OpenSSL 3.5.9 (built against or statically linked)",
      "ready": true,
-     "capability": "post-quantum TLS available; support end date of OpenSSL 4.0 not in the capability matrix",
+     "capability": "post-quantum TLS available (X25519MLKEM768 in the default groups; ML-KEM, ML-DSA, SLH-DSA)",
+     "path": "opt/couchbase/lib/erlang/lib/crypto-5.8.3.4/priv/lib/crypto.so"
+    },
+    {
+     "library": "OpenSSL 4.1.1 (built against or statically linked)",
+     "ready": true,
+     "capability": "post-quantum TLS available; support end date of OpenSSL 4.1 not in the capability matrix",
      "path": "opt/couchbase/lib/python/interp/lib/python3.14/site-packages/cryptography/hazmat/bindings/_rust.abi3.so"
     }
    ]

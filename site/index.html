@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Container Image Index: can popular container images do post-quantum TLS?</title>
-<meta name="description" content="Which of the most pulled official container images ship a cryptographic library that can negotiate post-quantum key exchange? Updated weekly by the Rewrap project.">
+<meta name="description" content="Which widely used official container images ship a cryptographic library that can negotiate post-quantum key exchange? Updated weekly by the Rewrap project.">
 <meta property="og:title" content="Container Image Index: can popular container images do post-quantum TLS?">
 <meta property="og:description" content="Latest tags: 40 of 48 post-quantum ready. Commonly pinned older tags: 20 of 48. Updated 2026-12-27.">
 <style>
@@ -41,8 +41,8 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <body>
 <main>
 <div class="eyebrow">Container Image Index · updated 2026-12-27</div>
-<h1>Can the most pulled container images do post-quantum TLS?</h1>
-<p class="muted">A container image brings its own cryptographic libraries. A service built on an image whose OpenSSL is older than 3.5, or whose Java or Go runtime predates ML-KEM, cannot offer a post-quantum key exchange such as <code>X25519MLKEM768</code>, whatever the application does. Traffic it protects today can be recorded and decrypted later, once a large quantum computer exists. This index checks every week the <code>latest</code> tag of 53 of the most pulled official images, and 51 older tags that people commonly pin, such as <code>node:22</code> or <code>ubuntu:24.04</code>.</p>
+<h1>Can widely used container images do post-quantum TLS?</h1>
+<p class="muted">A container image brings its own cryptographic libraries. A service built on an image whose OpenSSL is older than 3.5, or whose Java or Go runtime predates ML-KEM, cannot offer a post-quantum key exchange such as <code>X25519MLKEM768</code>, whatever the application does. Traffic it protects today can be recorded and decrypted later, once a large quantum computer exists. This index checks every week the <code>latest</code> tag of 53 widely used official images, and 51 older tags that people commonly pin, such as <code>node:22</code> or <code>ubuntu:24.04</code>.</p>
 
 <div class="grid sets">
   <div class="card"><div class="eyebrow">Latest tags</div>
@@ -73,21 +73,21 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <table>
 <thead><tr><th>Library</th><th>Post-quantum key exchange</th><th class="num">Images</th></tr></thead>
 <tbody>
-<tr><td><code>OpenSSL 3.5.10</code></td><td><span class="pill yes">yes</span></td><td class="num">37</td></tr>
+<tr><td><code>OpenSSL 3.5.10</code></td><td><span class="pill yes">yes</span></td><td class="num">38</td></tr>
 <tr><td><code>GnuTLS 3.8.9</code></td><td><span class="muted">unknown</span></td><td class="num">25</td></tr>
 <tr><td><code>GnuTLS 3.7.9</code></td><td><span class="muted">unknown</span></td><td class="num">18</td></tr>
-<tr><td><code>OpenSSL 3.5.10 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">16</td></tr>
+<tr><td><code>OpenSSL 3.5.10 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">17</td></tr>
 <tr><td><code>Go 1.24.6</code></td><td><span class="pill yes">yes</span></td><td class="num">14</td></tr>
 <tr><td><code>Go 1.27.3</code></td><td><span class="pill yes">yes</span></td><td class="num">14</td></tr>
 <tr><td><code>OpenSSL 3.5.5</code></td><td><span class="pill yes">yes</span></td><td class="num">12</td></tr>
 <tr><td><code>BoringSSL</code></td><td><span class="muted">unknown</span></td><td class="num">9</td></tr>
 <tr><td><code>OpenSSL 3.0.22</code></td><td><span class="pill no">no</span></td><td class="num">8</td></tr>
-<tr><td><code>OpenSSL 3.5.9</code></td><td><span class="pill yes">yes</span></td><td class="num">7</td></tr>
 <tr><td><code>GnuTLS 3.7.3</code></td><td><span class="muted">unknown</span></td><td class="num">6</td></tr>
 <tr><td><code>GnuTLS 3.8.12</code></td><td><span class="muted">unknown</span></td><td class="num">6</td></tr>
 <tr><td><code>Go 1.27.5</code></td><td><span class="pill yes">yes</span></td><td class="num">6</td></tr>
 <tr><td><code>Java 25.0.5.1</code></td><td><span class="pill yes">yes</span></td><td class="num">6</td></tr>
 <tr><td><code>OpenSSL 3.0.2</code></td><td><span class="pill no">no</span></td><td class="num">6</td></tr>
+<tr><td><code>OpenSSL 3.5.9</code></td><td><span class="pill yes">yes</span></td><td class="num">6</td></tr>
 <tr><td><code>GnuTLS 3.8.10</code></td><td><span class="muted">unknown</span></td><td class="num">5</td></tr>
 <tr><td><code>GnuTLS 3.8.3</code></td><td><span class="muted">unknown</span></td><td class="num">5</td></tr>
 <tr><td><code>OpenSSL 3.5.8</code></td><td><span class="pill yes">yes</span></td><td class="num">5</td></tr>
@@ -104,7 +104,6 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <tr><td><code>OpenSSL 3.0.17</code></td><td><span class="pill no">no</span></td><td class="num">2</td></tr>
 <tr><td><code>OpenSSL 3.3.7</code></td><td><span class="pill no">no</span></td><td class="num">2</td></tr>
 <tr><td><code>OpenSSL 3.5.7</code></td><td><span class="pill yes">yes</span></td><td class="num">2</td></tr>
-<tr><td><code>OpenSSL 3.5.8 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">2</td></tr>
 <tr><td><code>Bouncy Castle (unknown version)</code></td><td><span class="muted">unknown</span></td><td class="num">1</td></tr>
 <tr><td><code>Bouncy Castle 1.0.2.4</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
 <tr><td><code>Bouncy Castle 1.0.7.1</code></td><td><span class="pill no">no</span></td><td class="num">1</td></tr>
@@ -143,10 +142,11 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <tr><td><code>OpenSSL 3.5.1 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
 <tr><td><code>OpenSSL 3.5.4</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
 <tr><td><code>OpenSSL 3.5.7 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
+<tr><td><code>OpenSSL 3.5.8 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
 <tr><td><code>OpenSSL 3.6.3 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
 <tr><td><code>OpenSSL 4.0.1 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
 <tr><td><code>OpenSSL 4.0.3</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr>
-<tr><td><code>OpenSSL 4.0.3 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr></tbody>
+<tr><td><code>OpenSSL 4.1.1 (built against or statically linked)</code></td><td><span class="pill yes">yes</span></td><td class="num">1</td></tr></tbody>
 </table>
 
 
@@ -313,7 +313,7 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <td><span class="muted">GnuTLS 3.8.9</span>, <span class="yes">Java 25.0.5.1</span>, <span class="yes">OpenSSL 3.5.10</span></td></tr>
 <tr data-status="not-ready" data-set="latest"><td><code>couchbase</code></td><td class="muted">latest</td>
 <td><span class="pill no">not yet</span></td>
-<td><span class="yes">Bouncy Castle 1.86</span>, <span class="muted">GnuTLS 3.8.3</span>, <span class="yes">Go 1.26.11</span>, <span class="no">Java 21.0.13</span>, <span class="no">OpenSSL 3.0.13</span>, <span class="yes">OpenSSL 3.5.8 (built against or statically linked)</span>, <span class="yes">OpenSSL 3.5.9</span>, <span class="yes">OpenSSL 3.5.9 (built against or statically linked)</span>, <span class="yes">OpenSSL 4.0.3 (built against or statically linked)</span></td></tr>
+<td><span class="yes">Bouncy Castle 1.86</span>, <span class="muted">GnuTLS 3.8.3</span>, <span class="yes">Go 1.26.11</span>, <span class="no">Java 21.0.13</span>, <span class="no">OpenSSL 3.0.13</span>, <span class="yes">OpenSSL 3.5.10</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span>, <span class="yes">OpenSSL 3.5.9 (built against or statically linked)</span>, <span class="yes">OpenSSL 4.1.1 (built against or statically linked)</span></td></tr>
 <tr data-status="ready" data-set="latest"><td><code>ghost</code></td><td class="muted">latest</td>
 <td><span class="pill yes">ready</span></td>
 <td><span class="muted">BoringSSL</span>, <span class="muted">GnuTLS 3.7.9</span>, <span class="yes">Go 1.24.6</span>, <span class="yes">OpenSSL 3.5.10 (built against or statically linked)</span></td></tr>
@@ -481,7 +481,7 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 
 <h2 id="methodology">Methodology</h2>
 <div class="card">
-<p>Latest tags: each image in <code>index/images.txt</code> is checked at its <code>latest</code> tag. Commonly pinned older tags: a curated list in <code>index/images-pinned.txt</code> of older versions that are still widely deployed, edited by pull request. Every image is checked for <code>linux/amd64</code>. Each image is downloaded and read as files, never run. Rewrap's library scanner finds cryptographic libraries by their contents (OpenSSL and its forks, GnuTLS, wolfSSL, mbed TLS, Java runtimes, Bouncy Castle, Go programs' standard library) and rates each against a capability matrix of the first versions that offer post-quantum key exchange, such as OpenSSL 3.5 and Go 1.24.</p>
+<p>Latest tags: each image in <code>index/images.txt</code>, a public list of widely used official images that anyone can add to by pull request, is checked at its <code>latest</code> tag. Commonly pinned older tags: a curated list in <code>index/images-pinned.txt</code> of older versions that are still widely deployed, edited by pull request. Every image is checked for <code>linux/amd64</code>. Each image is downloaded and read as files, never run. Rewrap's library scanner finds cryptographic libraries by their contents (OpenSSL and its forks, GnuTLS, wolfSSL, mbed TLS, Java runtimes, Bouncy Castle, Go programs' standard library) and rates each against a capability matrix of the first versions that offer post-quantum key exchange, such as OpenSSL 3.5 and Go 1.24.</p>
 <p>An image counts as ready when every library found offers post-quantum key exchange; one library that does not makes it not ready, because the service may use it. Libraries not yet in the capability matrix (such as GnuTLS) are shown as unknown and count neither way. Percentages count images with at least one library found. Version detection can be wrong for distribution builds with backported features, so every finding keeps the version string it was found by.</p>
 <p>Data: <a href="latest.json">latest.json</a> · <a href="history.json">history.json</a> · badge: <a href="badge.json">badge.json</a> · <a href="../readiness/">Quantum Readiness Index for websites</a></p>
 </div>
