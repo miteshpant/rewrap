@@ -2,26 +2,93 @@
   {
     "date": "2026-12-05",
     "percent_pq": 62.6,
-    "reachable": 866
+    "reachable": 866,
+    "categories": {
+      "bank": 64.3,
+      "cloud": 80,
+      "energy": 42.9,
+      "government": 57.9,
+      "health": 57.1,
+      "security": 69.2,
+      "telecom": 58.3,
+      "top": 62.7
+    }
   },
   {
     "date": "2026-12-07",
     "percent_pq": 62.8,
-    "reachable": 865
+    "reachable": 865,
+    "categories": {
+      "bank": 61.9,
+      "cloud": 80,
+      "energy": 42.9,
+      "government": 57.9,
+      "health": 64.3,
+      "security": 69.2,
+      "telecom": 58.3,
+      "top": 62.9
+    }
   },
   {
     "date": "2026-12-15",
     "percent_pq": 64,
-    "reachable": 867
+    "reachable": 867,
+    "categories": {
+      "bank": 66.7,
+      "cloud": 80,
+      "energy": 42.9,
+      "government": 52.6,
+      "health": 64.3,
+      "security": 84.6,
+      "telecom": 58.3,
+      "top": 64
+    }
   },
   {
     "date": "2026-12-21",
     "percent_pq": 64.9,
-    "reachable": 867
+    "reachable": 867,
+    "categories": {
+      "bank": 71.4,
+      "cloud": 86.7,
+      "energy": 42.9,
+      "government": 57.9,
+      "health": 71.4,
+      "security": 84.6,
+      "telecom": 58.3,
+      "top": 64.4
+    }
   },
   {
     "date": "2026-12-26",
     "percent_pq": 61.4,
-    "reachable": 1886
+    "reachable": 1886,
+    "categories": {
+      "bank": 69,
+      "cloud": 86.7,
+      "energy": 46.2,
+      "federal": 57.9,
+      "government": 57.9,
+      "health": 71.4,
+      "security": 84.6,
+      "telecom": 58.3,
+      "top": 65.1
+    }
+  },
+  {
+    "date": "2026-12-27",
+    "percent_pq": 60.3,
+    "reachable": 1920,
+    "categories": {
+      "bank": 71.4,
+      "cloud": 86.7,
+      "energy": 42.9,
+      "federal": 56.2,
+      "government": 57.9,
+      "health": 71.4,
+      "security": 84.6,
+      "telecom": 58.3,
+      "top": 64.7
+    }
   }
 ]
