@@ -58,12 +58,13 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
   <div class="card kpi"><div class="v warn">{{.Summary.LegacyTLS}}</div><div class="l">still accept TLS 1.0 / 1.1</div></div>
 </div>
 
-{{if .Spark}}<h2>Trend</h2>
+{{if .Trends}}<h2>Trend</h2>
 <div class="card"><div class="chart"><div class="axis"><span>100%</span><span>50%</span><span>0%</span></div>
 <svg class="trend" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Percentage of sites with post-quantum key exchange over time">
 <line x1="0" x2="600" y1="10" y2="10"/><line x1="0" x2="600" y1="60" y2="60"/><line x1="0" x2="600" y1="110" y2="110"/>
-<polyline points="{{.Spark}}"/></svg></div>
-<div class="muted" style="font-size:13px">{{(index .History 0).Date}} to {{date .Snapshot}}</div></div>{{end}}
+{{range .Trends}}<polyline points="{{.Points}}" style="stroke:{{.Color}}"/>{{end}}</svg></div>
+<div class="muted" style="font-size:13px">{{(index .History 0).Date}} to {{date .Snapshot}} · {{range $i, $t := .Trends}}{{if $i}} · {{end}}<span style="color:{{$t.Color}}">■</span> {{$t.Name}}{{end}}</div>
+<div class="muted" style="font-size:13px">Each line follows one kind of site, so adding sites to the index does not move it.</div></div>{{end}}
 
 <h2>By sector</h2>
 <div class="card">{{range .Categories}}

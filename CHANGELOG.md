@@ -37,6 +37,15 @@ All notable changes to Rewrap. Dates are release dates.
   runs worked, but their data branch had been deleted, so the page still
   said no scan had been published. A missing data branch is now rebuilt
   from the earlier runs' artifacts, history included.
+- **The Quantum Readiness Index trend compares like with like.** Adding
+  every federal `.gov` site lowered the overall percentage although no
+  site went backwards. The chart now draws one line per sector (the four
+  largest), and earlier weeks' sector figures are filled in from the
+  stored runs.
+- **The Container Image Index can list Docker Hub's most pulled images.**
+  Docker Hub refused its listing ("403 Forbidden"), so the first run used
+  the fallback list. It now sends a User-Agent, tries Docker Hub's newer
+  listing first, and logs Docker Hub's reason if both refuse.
 
 ### Changed
 

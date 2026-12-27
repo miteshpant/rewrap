@@ -133,7 +133,10 @@ func TestWriteSite(t *testing.T) {
 		{Domain: "<script>evil</script>.example", Category: "bank", Rank: 2, Reachable: true, Group: "X25519", Version: "TLS 1.2", LegacyTLS: true},
 	}}
 	snap.Summary = summarize(snap.Results)
-	history := []HistoryPoint{{Date: "2026-11-30", PercentPQ: 40}, {Date: "2026-12-07", PercentPQ: snap.Summary.PercentPQ}}
+	history := AppendHistory([]HistoryPoint{{Date: "2026-11-30", PercentPQ: 40, Categories: map[string]float64{"top": 80}}}, snap)
+	if last := history[len(history)-1]; last.Categories["top"] != 100 || last.Categories["bank"] != 0 {
+		t.Fatalf("history keeps each category: %+v", last)
+	}
 	if err := WriteSite(dir, snap, &Delta{Adopted: []string{"pq.example"}}, history); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +144,7 @@ func TestWriteSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Quantum Readiness Index", "50", "pq.example", "Methodology", "opt-out", "2026-12-07",
+	for _, want := range []string{"Quantum Readiness Index", "50", "pq.example", "Methodology", "opt-out", "2026-12-07", "Top sites", "<polyline points=\"0.0,30.0 600.0,10.0\"",
 		"joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities", "Executive Order 14412"} {
 		if !bytes.Contains(html, []byte(want)) {
 			t.Errorf("dashboard missing %q", want)
@@ -213,5 +216,20 @@ func TestUnreachableSitesAreShown(t *testing.T) {
 		if !bytes.Contains(html, []byte(want)) {
 			t.Errorf("dashboard missing %q", want)
 		}
+	}
+}
+
+func TestTrendsFallBackToOverall(t *testing.T) {
+	snap := &Snapshot{Results: []Result{{Domain: "a.example", Category: "top", Reachable: true}}}
+	snap.Summary = summarize(snap.Results)
+	// Older history without categories: one overall line.
+	got := trends([]HistoryPoint{{Date: "2026-12-05", PercentPQ: 60}, {Date: "2026-12-12", PercentPQ: 62}}, snap)
+	if len(got) != 1 || got[0].Name != "All sites" {
+		t.Fatalf("fallback trend: %+v", got)
+	}
+	// A category needs two points before it gets a line.
+	got = trends([]HistoryPoint{{Date: "2026-12-05", PercentPQ: 60}, {Date: "2026-12-12", PercentPQ: 62, Categories: map[string]float64{"top": 70}}}, snap)
+	if len(got) != 1 || got[0].Name != "All sites" {
+		t.Fatalf("one category point: %+v", got)
 	}
 }

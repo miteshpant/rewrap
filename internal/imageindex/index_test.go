@@ -78,6 +78,15 @@ func TestHubTop(t *testing.T) {
 	now := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("User-Agent") != userAgent {
+			http.Error(w, "who are you", http.StatusForbidden)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/v2/namespaces/") {
+			// The newer listing refuses: the older one is tried next.
+			http.Error(w, `{"message":"forbidden"}`, http.StatusForbidden)
+			return
+		}
 		type rec struct {
 			Name        string `json:"name"`
 			PullCount   int64  `json:"pull_count"`
@@ -149,5 +158,16 @@ func TestWriteSite(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+func TestHubTopReportsWhy(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"blocked by policy"}`, http.StatusForbidden)
+	}))
+	defer srv.Close()
+	_, err := HubTop(context.Background(), srv.Client(), srv.URL, 10, time.Now())
+	if err == nil || !strings.Contains(err.Error(), "403") || !strings.Contains(err.Error(), "blocked by policy") || !strings.Contains(err.Error(), "/v2/namespaces/library/repositories") {
+		t.Fatalf("error should say which listing failed and why: %v", err)
 	}
 }
