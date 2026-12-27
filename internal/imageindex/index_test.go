@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -76,10 +77,18 @@ func TestSummarize(t *testing.T) {
 
 func TestHubTop(t *testing.T) {
 	now := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	type rec struct {
+		Name        string `json:"name"`
+		PullCount   int64  `json:"pull_count"`
+		LastUpdated string `json:"last_updated"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("User-Agent") != userAgent {
 			http.Error(w, "who are you", http.StatusForbidden)
+			return
+		}
+		if r.URL.Query().Get("ordering") != "-pull_count" {
+			http.Error(w, "unsorted request", http.StatusBadRequest)
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/v2/namespaces/") {
@@ -87,28 +96,34 @@ func TestHubTop(t *testing.T) {
 			http.Error(w, `{"message":"forbidden"}`, http.StatusForbidden)
 			return
 		}
-		type rec struct {
-			Name        string `json:"name"`
-			PullCount   int64  `json:"pull_count"`
-			LastUpdated string `json:"last_updated"`
-		}
-		page := map[string]any{}
-		if r.URL.Query().Get("page") == "" {
-			page["next"] = srv.URL + "/v2/repositories/library/?page_size=100&page=2"
-			page["results"] = []rec{{"nginx", 1000, "2026-12-20T00:00:00Z"}, {"centos", 5000, "2023-01-01T00:00:00Z"}}
-		} else {
-			page["results"] = []rec{{"redis", 3000, "2026-12-01T00:00:00Z"}, {"busybox", 2000, ""}}
-		}
-		json.NewEncoder(w).Encode(page)
+		// Only the first page: a next link must not be followed (Docker
+		// Hub refuses later pages to anonymous clients).
+		json.NewEncoder(w).Encode(map[string]any{
+			"next": "http://" + r.Host + "/refused",
+			"results": []rec{{"nginx", 5000, "2026-12-20T00:00:00Z"}, {"centos", 4000, "2023-01-01T00:00:00Z"},
+				{"redis", 3000, "2026-12-01T00:00:00Z"}, {"busybox", 2000, ""}},
+		})
 	}))
 	defer srv.Close()
 	imgs, err := HubTop(context.Background(), srv.Client(), srv.URL, 2, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// centos is left out (not updated in a year); the rest by pulls, top 2.
-	if len(imgs) != 2 || imgs[0].Name != "redis" || imgs[1].Name != "busybox" || imgs[0].Set != SetLatest {
+	// centos is left out (not updated in a year); the top 2 of the rest.
+	if len(imgs) != 2 || imgs[0].Name != "nginx" || imgs[1].Name != "redis" || imgs[0].Set != SetLatest {
 		t.Fatalf("top images: %+v", imgs)
+	}
+}
+
+func TestHubTopRefusesUnsorted(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The sort was ignored: names in alphabetical order.
+		fmt.Fprint(w, `{"results":[{"name":"alpine","pull_count":10},{"name":"busybox","pull_count":900}]}`)
+	}))
+	defer srv.Close()
+	_, err := HubTop(context.Background(), srv.Client(), srv.URL, 10, time.Now())
+	if err == nil || !strings.Contains(err.Error(), "not sorted by pull count") {
+		t.Fatalf("an unsorted listing must be refused: %v", err)
 	}
 }
 
