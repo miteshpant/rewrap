@@ -44,8 +44,10 @@ All notable changes to Rewrap. Dates are release dates.
   stored runs.
 - **The Container Image Index can list Docker Hub's most pulled images.**
   Docker Hub refused its listing ("403 Forbidden"), so the first run used
-  the fallback list. It now sends a User-Agent, tries Docker Hub's newer
-  listing first, and logs Docker Hub's reason if both refuse.
+  the fallback list: anonymous clients may read only the first page of
+  its listing. The index now asks for that page sorted by pull count
+  (the 100 most pulled), refuses a page that comes back in another
+  order, sends a User-Agent, and logs Docker Hub's reason if it refuses.
 
 ### Changed
 

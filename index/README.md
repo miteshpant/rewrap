@@ -38,9 +38,10 @@ rewrap index --list index/sectors.csv --optout index/optout.txt --out /tmp/index
 
 Two sets of images, reported side by side:
 
-- **Latest tags**: Docker Hub's 100 most pulled official images that were
-  updated in the past year, at their `latest` tag. `images.txt` is used
-  instead if Docker Hub's list cannot be fetched.
+- **Latest tags**: of Docker Hub's 100 most pulled official images, those
+  updated in the past year, at their `latest` tag. Docker Hub lets
+  anonymous clients read only the first 100 of its listing, sorted by
+  pulls. `images.txt` is used instead if that listing cannot be fetched.
 - **Commonly pinned older tags**: `images-pinned.txt`, older versions that
   are still widely deployed (`ubuntu:24.04`, `node:22`, `postgres:15` and
   so on). Edit by pull request.
