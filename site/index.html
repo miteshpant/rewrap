@@ -6,7 +6,7 @@
 <title>Container Image Index: can popular container images do post-quantum TLS?</title>
 <meta name="description" content="Which widely used official container images ship a cryptographic library that can negotiate post-quantum key exchange? Updated weekly by the Rewrap project.">
 <meta property="og:title" content="Container Image Index: can popular container images do post-quantum TLS?">
-<meta property="og:description" content="Latest tags: 40 of 48 post-quantum ready. Commonly pinned older tags: 20 of 48. Updated 2026-12-27.">
+<meta property="og:description" content="Latest tags: 40 of 48 post-quantum ready. Commonly pinned older tags: 20 of 48. Updated 2026-12-29.">
 <style>
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1c1c1a;--muted:#5f5f5a;--line:#e4e3de;--yes:#15803d;--no:#b42318;--warn:#a16207;--accent:#3b3b8f;--bar:#3b3b8f}
 @media (prefers-color-scheme:dark){:root{--bg:#121211;--panel:#1b1b19;--ink:#ecebe6;--muted:#a3a29b;--line:#302f2c;--yes:#4ade80;--no:#f87171;--warn:#facc15;--accent:#a5b4fc;--bar:#a5b4fc}}
@@ -40,7 +40,7 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 </head>
 <body>
 <main>
-<div class="eyebrow">Container Image Index · updated 2026-12-27</div>
+<div class="eyebrow">Container Image Index · updated 2026-12-29</div>
 <h1>Can widely used container images do post-quantum TLS?</h1>
 <p class="muted">A container image brings its own cryptographic libraries. A service built on an image whose OpenSSL is older than 3.5, or whose Java or Go runtime predates ML-KEM, cannot offer a post-quantum key exchange such as <code>X25519MLKEM768</code>, whatever the application does. Traffic it protects today can be recorded and decrypted later, once a large quantum computer exists. This index checks every week the <code>latest</code> tag of 53 widely used official images, and 51 older tags that people commonly pin, such as <code>node:22</code> or <code>ubuntu:24.04</code>.</p>
 
@@ -65,9 +65,9 @@ footer{margin-top:44px;color:var(--muted);font-size:13px}
 <div class="card"><div class="chart"><div class="axis"><span>100%</span><span>50%</span><span>0%</span></div>
 <svg class="trend" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Percentage of images that are post-quantum ready over time">
 <line x1="0" x2="600" y1="10" y2="10"/><line x1="0" x2="600" y1="60" y2="60"/><line x1="0" x2="600" y1="110" y2="110"/>
-<polyline points="0.0,26.7 600.0,26.7" style="stroke:ZgotmplZ"/><polyline points="0.0,68.3 600.0,68.3" style="stroke:ZgotmplZ"/></svg></div>
+<polyline points="0.0,26.7 300.0,26.7 600.0,26.7" style="stroke:ZgotmplZ"/><polyline points="0.0,68.3 300.0,68.3 600.0,68.3" style="stroke:ZgotmplZ"/></svg></div>
 <div class="muted" style="font-size:13px"><span style="color:ZgotmplZ">■</span> Latest tags · <span style="color:ZgotmplZ">■</span> Commonly pinned older tags</div>
-<div class="muted" style="font-size:13px">2026-12-26 to 2026-12-27</div></div>
+<div class="muted" style="font-size:13px">2026-12-26 to 2026-12-29</div></div>
 
 <h2>Libraries found</h2>
 <table>
