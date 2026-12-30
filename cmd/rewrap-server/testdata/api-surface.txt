@@ -157,6 +157,7 @@ json plan.Plan.shared
 json plan.Plan.systems
 json plan.Plan.top_risks
 json plan.Plan.totals
+json plan.Plan.traffic
 json plan.Plan.trend
 json plan.Plan.unowned
 json plan.Plan.vendors
@@ -306,6 +307,7 @@ route GET /api/v1/ee/plan/config
 route GET /api/v1/ee/tickets
 route GET /api/v1/ee/tickets/settings
 route GET /api/v1/ee/tokens
+route GET /api/v1/ee/traffic/applications
 route GET /api/v1/ee/trends
 route GET /api/v1/ee/users
 route GET /api/v1/inventory

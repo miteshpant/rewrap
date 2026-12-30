@@ -145,7 +145,15 @@ report from `rewrap traffic --format json` imported on the server. It shows
 the post-quantum share, its trend by day, the paths that may drop the
 larger handshake with the `pqcheck` command for each, services lowest share
 first, and client networks that never used a post-quantum key exchange.
-`GET /api/v1/traffic` returns the same as JSON. A person limited to some
+`GET /api/v1/traffic` returns the same as JSON.
+
+With a migration plan, the page also lists the share **by application**:
+each service is matched to the application that claims it, as findings
+are (a `tls://portal.example.com` pattern, for example), lowest share
+first, with its owner and the paths to check
+(`GET /api/v1/ee/traffic/applications`). The plan's board report gets a
+**Real traffic** section with the overall share, the paths that may drop
+the handshake, and the same table. A person limited to some
 applications sees only their services; client networks and days span
 services, so they are left out for them. The server keeps a report's
 coverage only when its totals add up to its services, so an upload cannot

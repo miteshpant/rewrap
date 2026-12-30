@@ -716,6 +716,10 @@ type Plan struct {
 	// ItemsLimited is set, when it lists the highest priority ones only.
 	ItemsTotal   int  `json:"items_total"`
 	ItemsLimited bool `json:"items_limited,omitempty"`
+	// Traffic is what traffic logs say about real connections (set by the
+	// control plane when it has read any): the post-quantum share overall
+	// and per application.
+	Traffic *TrafficSummary `json:"traffic,omitempty"`
 
 	// What was scanned, for PlaceRescanned.
 	places map[string]uint8 // place (as in Unowned) → evidence bits

@@ -62,6 +62,10 @@ All notable changes to Rewrap. Dates are release dates.
   paths and their `pqcheck` command, services lowest share first and client
   networks that never used it. Uploaded coverage is kept only when its
   totals add up.
+- **Traffic by application.** With a migration plan, the Traffic page lists
+  the post-quantum share per application, with its owner and paths to check
+  (`GET /api/v1/ee/traffic/applications`), and the board report has a **Real
+  traffic** section.
 
 ### Fixed
 

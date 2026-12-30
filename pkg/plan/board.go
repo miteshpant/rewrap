@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -17,6 +18,8 @@ type BoardOptions struct {
 var boardTmpl = template.Must(template.New("board").Funcs(template.FuncMap{
 	"sparkline": sparkline,
 	"date":      func(s string) string { return orDefault(s, "not set") },
+	"pct":       func(f *float64) string { return strconv.FormatFloat(math.Round(*f*10)/10, 'f', -1, 64) + "%" },
+	"add":       func(a, b int) int { return a + b },
 }).Parse(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -52,6 +55,11 @@ th{background:#f6f8fa}.bar{display:inline-block;vertical-align:middle;margin-rig
 {{else}}<tr><td colspan="6">No systems defined yet. Group findings into systems with owners and target dates.</td></tr>{{end}}
 </table>
 
+{{with .P.Traffic}}<h2>Real traffic</h2>
+<p>{{if .Share}}<b>{{pct .Share}}</b> of connections seen in traffic logs used a post-quantum key exchange ({{.PQ}} of {{add .PQ .Classical}} with a known key exchange){{else}}Traffic logs do not say which key exchange connections used{{end}}{{if .Failed}}; {{.Failed}} handshakes failed{{end}}.{{if .SuspectPaths}} <span class="overdue">{{.SuspectPaths}} network path(s) may drop the larger post-quantum handshake</span>: test each with <span class="mono">rewrap pqcheck</span> from that network before switching more traffic over.{{end}}</p>
+{{if .Applications}}<table><tr><th>Application</th><th>Owner</th><th>Post-quantum share</th><th>Connections</th><th>Paths to check</th></tr>
+{{range .Applications}}<tr><td>{{.Name}}</td><td>{{.Owner}}</td><td>{{if .Share}}{{pct .Share}}{{else}}not known{{end}}</td><td>{{.Connections}}</td><td>{{if .SuspectPaths}}<span class="overdue">{{.SuspectPaths}}</span>{{end}}</td></tr>{{end}}
+</table>{{end}}{{end}}
 <h2>Top risks</h2>
 <table><tr><th>Score</th><th>Location</th><th>System</th><th>Why</th></tr>
 {{range .P.TopRisks}}<tr><td>{{.Priority.Score}}</td><td class="mono">{{.Finding.Location}}</td><td>{{or .System "unassigned"}}</td>

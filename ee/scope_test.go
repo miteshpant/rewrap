@@ -505,6 +505,20 @@ func TestScopedTraffic(t *testing.T) {
 	if len(all.Coverage.Services) != 2 || all.Coverage.Total.Connections != 10 || len(all.Coverage.SuspectPaths) != 1 {
 		t.Fatalf("admin: %+v", all.Coverage)
 	}
+	// By application: the admin sees both, the scoped person only theirs;
+	// the board report has the traffic section.
+	var apps, myApps plan.TrafficSummary
+	e.call("GET", "/api/v1/ee/traffic/applications", admin, nil, &apps, 200)
+	e.call("GET", "/api/v1/ee/traffic/applications", sam, nil, &myApps, 200)
+	if len(apps.Applications) != 2 || apps.Applications[0].System != "payroll" || apps.Applications[0].SuspectPaths != 1 {
+		t.Fatalf("applications: %+v", apps.Applications)
+	}
+	if len(myApps.Applications) != 1 || myApps.Applications[0].System != "web" {
+		t.Fatalf("scoped applications: %+v", myApps.Applications)
+	}
+	if board := e.call("GET", "/api/v1/ee/plan?format=html", admin, nil, nil, 200); !strings.Contains(board, "Real traffic") || !strings.Contains(board, "50%</b> of connections") {
+		t.Error("board report lacks the traffic section")
+	}
 	if !mine.Scoped || len(mine.Coverage.Services) != 1 || mine.Coverage.Services[0].Location != "tls://www.example.com:443" ||
 		mine.Coverage.Total != c(4, 1) || len(mine.Coverage.Clients) != 0 || len(mine.Coverage.Days) != 0 || len(mine.Coverage.SuspectPaths) != 0 {
 		t.Fatalf("scoped: %+v", mine.Coverage)

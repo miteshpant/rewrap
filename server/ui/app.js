@@ -794,6 +794,20 @@ views.traffic = async function traffic(v) {
       h('div', { class: 'legend' }, h('span', {}, 'share of connections with a known key exchange, %')),
       seriesChart(days, [{ key: 'share', kind: 'line', cls: 'line' }], { label: 'Post-quantum share of connections per day', max: 100 })));
   }
+  if (hasExt('planning')) {
+    const apps = await api('GET', '/api/v1/ee/traffic/applications').catch(() => null);
+    if (apps && apps.applications.length) {
+      const unowned = apps.unowned.connections ? ` Connections to services no application claims: ${apps.unowned.connections.toLocaleString()} (${pct(apps.unowned)} post-quantum); add them to the plan to see their owner.` : '';
+      v.append(h('h2', {}, 'By application'), h('p', { class: 'muted' }, 'Services are matched to applications as findings are, lowest post-quantum share first.' + unowned), paged([
+        { label: 'Share', render: a => h('strong', {}, pct(a)) },
+        { label: 'Application', render: a => a.name },
+        { label: 'Owner', render: a => a.owner || h('span', { class: 'muted' }, 'none') },
+        { label: 'Services', num: true, render: a => a.services },
+        { label: 'Connections', num: true, render: a => a.connections },
+        { label: 'Paths to check', num: true, render: a => a.suspect_paths ? h('span', { class: 'c-high' }, a.suspect_paths) : '' },
+      ], apps.applications, 'No application has traffic yet.'));
+    }
+  }
   if (c.suspect_paths && c.suspect_paths.length) {
     v.append(h('h2', {}, 'Paths that may drop the post-quantum handshake'),
       h('p', { class: 'muted' }, 'Handshakes from these client networks fail while other networks reach the same service with a post-quantum key exchange: a firewall, proxy or ISP may drop the larger handshake. Confirm each from a machine in that network.'),

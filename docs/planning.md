@@ -305,6 +305,7 @@ source nor findings, such as `{}`) is refused.
 | Route | Role | |
 | --- | --- | --- |
 | `GET /api/v1/ee/plan` | viewer | The plan as JSON; `?format=html` for the board report, `?format=csv` for the work list |
+| `GET /api/v1/ee/traffic/applications` | viewer | The post-quantum share of real connections per application, from traffic logs ([Network logs](traffic.md#in-the-web-ui)); the plan's JSON and board report carry it as `traffic` |
 | `GET /api/v1/ee/plan/config` | viewer | The planning file |
 | `PUT /api/v1/ee/plan/config` | admin | Replace the planning file (validated; audited as `plan.config.update`) |
 | `POST /api/v1/ee/plan/cbom?vendor=<id>` | operator | Import a supplier's CycloneDX CBOM (audited as `scan.import`) |
