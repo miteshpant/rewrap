@@ -57,8 +57,9 @@ th{background:#f6f8fa}.bar{display:inline-block;vertical-align:middle;margin-rig
 
 {{with .P.Traffic}}<h2>Real traffic</h2>
 <p>{{if .Share}}<b>{{pct .Share}}</b> of connections seen in traffic logs used a post-quantum key exchange ({{.PQ}} of {{add .PQ .Classical}} with a known key exchange){{else}}Traffic logs do not say which key exchange connections used{{end}}{{if .Failed}}; {{.Failed}} handshakes failed{{end}}.{{if .SuspectPaths}} <span class="overdue">{{.SuspectPaths}} network path(s) may drop the larger post-quantum handshake</span>: test each with <span class="mono">rewrap pqcheck</span> from that network before switching more traffic over.{{end}}</p>
-{{if .Applications}}<table><tr><th>Application</th><th>Owner</th><th>Post-quantum share</th><th>Connections</th><th>Paths to check</th></tr>
-{{range .Applications}}<tr><td>{{.Name}}</td><td>{{.Owner}}</td><td>{{if .Share}}{{pct .Share}}{{else}}not known{{end}}</td><td>{{.Connections}}</td><td>{{if .SuspectPaths}}<span class="overdue">{{.SuspectPaths}}</span>{{end}}</td></tr>{{end}}
+{{if .BelowTarget}}<p><span class="overdue">{{.BelowTarget}} application(s) below their post-quantum target.</span></p>{{end}}
+{{if .Applications}}<table><tr><th>Application</th><th>Owner</th><th>Post-quantum share</th><th>Target</th><th>Connections</th><th>Paths to check</th></tr>
+{{range .Applications}}<tr><td>{{.Name}}</td><td>{{.Owner}}</td><td>{{if .Share}}{{pct .Share}}{{else}}not known{{end}}</td><td>{{if .Target}}{{if .BelowTarget}}<span class="overdue">below {{pct .Target}}</span>{{else}}{{pct .Target}} met{{end}}{{end}}</td><td>{{.Connections}}</td><td>{{if .SuspectPaths}}<span class="overdue">{{.SuspectPaths}}</span>{{end}}</td></tr>{{end}}
 </table>{{end}}{{end}}
 <h2>Top risks</h2>
 <table><tr><th>Score</th><th>Location</th><th>System</th><th>Why</th></tr>

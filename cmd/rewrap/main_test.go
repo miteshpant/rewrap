@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/keyring"
 	"github.com/miteshpant/rewrap/pkg/sig"
@@ -1324,5 +1325,42 @@ func TestTrafficCoverageCommand(t *testing.T) {
 	}
 	if r := cli(t, "", "traffic", "--coverage", "--since", filepath.Join(dir, "cov.csv"), td+"ssl.log"); r.code == 0 {
 		t.Error("--since with a CSV file was accepted")
+	}
+}
+
+// Phase H7: --min-share fails (exit 3) below the share and when the share
+// is not known, with or without --coverage, after writing the report.
+func TestTrafficMinShare(t *testing.T) {
+	dir := t.TempDir()
+	log := func(name string, curves ...string) string {
+		var b strings.Builder
+		b.WriteString("#separator \\x09\n#path\tssl\n#fields\tts\tid.orig_h\tid.resp_h\tid.resp_p\tversion\tcurve\tserver_name\testablished\n")
+		for i, c := range curves {
+			fmt.Fprintf(&b, "%d\t10.0.0.%d\t192.0.2.1\t443\tTLSv13\t%s\tapp.example.com\tT\n", 1767225600+i, i+1, c)
+		}
+		p := filepath.Join(dir, name)
+		os.WriteFile(p, []byte(b.String()), 0o644)
+		return p
+	}
+	mixed := log("ssl-mixed.log", "X25519MLKEM768", "X25519MLKEM768", "X25519MLKEM768", "x25519") // 75%
+	unknown := log("ssl-unknown.log", "-", "-")
+	for _, c := range []struct {
+		args []string
+		code int
+		msg  string
+	}{
+		{[]string{"traffic", "--coverage", "--min-share", "70", mixed}, 0, ""},
+		{[]string{"traffic", "--coverage", "--min-share", "80", mixed}, 3, "75.0% of connections"},
+		{[]string{"traffic", "--min-share", "80", mixed}, 3, "75.0% of connections"},
+		{[]string{"traffic", "--coverage", "--min-share", "0", unknown}, 3, "not known"},
+		{[]string{"traffic", "--min-share", "120", mixed}, 2, "0 to 100"},
+	} {
+		r := cli(t, "", c.args...)
+		if r.code != c.code || !strings.Contains(r.stderr, c.msg) {
+			t.Errorf("%v: exit %d, stderr %q; want %d with %q", c.args, r.code, r.stderr, c.code, c.msg)
+		}
+		if c.code == 3 && !strings.Contains(r.stdout, "app.example.com") && !strings.Contains(r.stdout, "not known") {
+			t.Errorf("%v: report not written before failing", c.args)
+		}
 	}
 }

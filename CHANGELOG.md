@@ -71,6 +71,12 @@ All notable changes to Rewrap. Dates are release dates.
   and `traffic.suspect_path` audit entries, which reach Splunk or Sentinel
   with the rest of the audit log. Application tickets also show the
   application's real-traffic share and paths to check.
+- **Post-quantum share targets.** `rewrap traffic --min-share 80` exits 3 when
+  under 80% of real connections used a post-quantum key exchange, or when
+  the share is not known. In the plan, `traffic_min_share` (and an
+  application's `min_pq_share`) set targets: the Traffic page and board
+  report show them, and an application below its target gets a ticket even
+  with no findings, closed once it reaches it.
 - **Agent path check** (`"path_check": true`, off by default): an agent
   scanning a `tls://` source also runs the `pqcheck` path test from its own
   network; a broken path is on the finding (at least high) and in the audit

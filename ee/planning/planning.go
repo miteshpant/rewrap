@@ -450,7 +450,7 @@ func (x *Extension) trafficSummary(p *api.Principal, c *plan.Config) *plan.Traff
 	if err != nil || t.Sources == 0 {
 		return nil
 	}
-	return plan.TrafficByApplication(t.Coverage, c.Systems)
+	return plan.TrafficByApplication(t.Coverage, c.Systems, c.TrafficMinShare)
 }
 
 // trafficApps is GET /api/v1/ee/traffic/applications: the post-quantum

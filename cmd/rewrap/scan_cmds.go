@@ -322,6 +322,7 @@ func cmdTraffic(e *env, args []string) error {
 	coverage := fs.Bool("coverage", false, "report the post-quantum share of the connections instead of findings: overall, per service, per client network and per day (--format text, json or csv)")
 	since := fs.String("since", "", "with --coverage: an earlier JSON report (rewrap traffic --format json, or --coverage --format json) to show the change in share since")
 	top := fs.Int("top", 10, "with --coverage: services and client networks listed in text (0: all)")
+	minShare := fs.Float64("min-share", -1, "exit with code 3 if under this percent of connections used a post-quantum key exchange, or if no connection says which key exchange it used (for CI)")
 	fieldsFile := fs.String("fields", "", "JSON file naming the fields a log calls something else, for example {\"group\": [\"tls_grp\"], \"sni\": [\"vhost\"]} (fields: server, port, client, sni, version, group, kex, cipher, enc, error, time, resumed)")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -337,15 +338,37 @@ func cmdTraffic(e *env, args []string) error {
 		}
 	}
 	scan.ToolVersion = rewrap.Version
+	if *minShare != -1 && (*minShare < 0 || *minShare > 100) {
+		return exitError{exitUsage, "--min-share is a percent from 0 to 100"}
+	}
 	res, err := netscan.ImportLogsWith(pos, scan.Options{SecrecyYears: *secrecy}, fields)
 	if err != nil {
 		return err
+	}
+	// gate applies --min-share after the report is written: missing
+	// evidence fails it, as with --fail-on.
+	gate := func(err error) error {
+		if err != nil || *minShare < 0 {
+			return err
+		}
+		var c scan.CoverageCounts
+		if res.TrafficCoverage != nil {
+			c = res.TrafficCoverage.Total
+		}
+		share, ok := c.Share()
+		switch {
+		case !ok:
+			return exitError{exitGate, fmt.Sprintf("--min-share %g: no connection in the logs says which key exchange it used, so the share is not known (exit %d)", *minShare, exitGate)}
+		case share < *minShare:
+			return exitError{exitGate, fmt.Sprintf("--min-share %g: %.1f%% of connections used a post-quantum key exchange (%d of %d) (exit %d)", *minShare, share, c.PQ, c.PQ+c.Classical, exitGate)}
+		}
+		return nil
 	}
 	if !*coverage {
 		if *since != "" {
 			return exitError{exitUsage, "--since goes with --coverage"}
 		}
-		return emitCloud(e, res, *format, *out, *failOn)
+		return gate(emitCloud(e, res, *format, *out, *failOn))
 	}
 	if *failOn != "" {
 		return exitError{exitUsage, "--fail-on rates findings; it does not go with --coverage"}
@@ -387,7 +410,7 @@ func cmdTraffic(e *env, args []string) error {
 		defer of.Close()
 		w = of
 	}
-	return netscan.WriteCoverage(w, netscan.NewCoverageReport(cov, prev), f, *top)
+	return gate(netscan.WriteCoverage(w, netscan.NewCoverageReport(cov, prev), f, *top))
 }
 
 // cmdWindows inventories Windows certificate stores (on Windows) and AD CS

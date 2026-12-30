@@ -126,6 +126,7 @@ json migrate.Report.warnings
 json plan.Config.exceptions
 json plan.Config.organization
 json plan.Config.systems
+json plan.Config.traffic_min_share
 json plan.Config.vendors
 json plan.Exception.approver
 json plan.Exception.expires
@@ -178,6 +179,7 @@ json plan.System.fisma_id
 json plan.System.hosting
 json plan.System.hva
 json plan.System.id
+json plan.System.min_pq_share
 json plan.System.name
 json plan.System.notes
 json plan.System.os

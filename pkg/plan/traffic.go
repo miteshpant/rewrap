@@ -18,6 +18,8 @@ type TrafficSummary struct {
 	Applications []AppTraffic `json:"applications"`
 	// Unowned counts the connections to services no system claims.
 	Unowned scan.CoverageCounts `json:"unowned"`
+	// BelowTarget counts the applications below their target share.
+	BelowTarget int `json:"below_target"`
 }
 
 // AppTraffic is one application's share of post-quantum connections.
@@ -29,6 +31,11 @@ type AppTraffic struct {
 	Share        *float64 `json:"share,omitempty"`
 	Services     int      `json:"services"`
 	SuspectPaths int      `json:"suspect_paths"`
+	// Target is the share this application should reach (its own
+	// min_pq_share, else the plan's traffic_min_share); BelowTarget is set
+	// when its share is lower, or not known.
+	Target      *float64 `json:"target,omitempty"`
+	BelowTarget bool     `json:"below_target,omitempty"`
 }
 
 func shareOf(c scan.CoverageCounts) *float64 {
@@ -49,8 +56,10 @@ func addTo(to *scan.CoverageCounts, c scan.CoverageCounts) {
 
 // TrafficByApplication groups a traffic coverage's services by the system
 // that claims each (as findings are matched), lowest post-quantum share
-// first; applications whose services were not seen are left out.
-func TrafficByApplication(cov *scan.TrafficCoverage, systems []System) *TrafficSummary {
+// first; applications whose services were not seen are left out. minShare
+// (the plan's traffic_min_share, 0 for none) and each system's
+// min_pq_share set the targets.
+func TrafficByApplication(cov *scan.TrafficCoverage, systems []System, minShare float64) *TrafficSummary {
 	if cov == nil {
 		return nil
 	}
@@ -64,6 +73,12 @@ func TrafficByApplication(cov *scan.TrafficCoverage, systems []System) *TrafficS
 		a := apps[sys.ID]
 		if a == nil {
 			a = &AppTraffic{System: sys.ID, Name: sys.Name, Owner: sys.Owner}
+			if t := sys.MinPQShare; t > 0 {
+				a.Target = &t
+			} else if minShare > 0 {
+				t := minShare
+				a.Target = &t
+			}
 			apps[sys.ID] = a
 		}
 		return a
@@ -83,6 +98,12 @@ func TrafficByApplication(cov *scan.TrafficCoverage, systems []System) *TrafficS
 	}
 	for _, a := range apps {
 		a.Share = shareOf(a.CoverageCounts)
+		if a.Target != nil && (a.Share == nil || *a.Share < *a.Target) {
+			// No connection saying which key exchange it used is missing
+			// evidence, not a pass.
+			a.BelowTarget = true
+			sum.BelowTarget++
+		}
 		sum.Applications = append(sum.Applications, *a)
 	}
 	sort.Slice(sum.Applications, func(i, j int) bool {

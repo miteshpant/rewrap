@@ -188,7 +188,7 @@ func (x *Extension) SyncTickets(ctx context.Context, by string, dryRun bool) (*T
 	}
 	groups := col.Groups(pl)
 	if t, terr := x.s.Traffic(nil); terr == nil && t.Sources > 0 {
-		if sum := plan.TrafficByApplication(t.Coverage, c.Systems); sum != nil {
+		if sum := plan.TrafficByApplication(t.Coverage, c.Systems, c.TrafficMinShare); sum != nil {
 			by := map[string]*plan.AppTraffic{}
 			for i := range sum.Applications {
 				by[sum.Applications[i].System] = &sum.Applications[i]

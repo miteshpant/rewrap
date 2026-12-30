@@ -64,6 +64,10 @@ type System struct {
 	// replacement in the federal migration plan (OMB M-26-15).
 	PQCSupport string `json:"pqc_support,omitempty"`
 	TargetDate string `json:"target_date,omitempty"` // YYYY-MM-DD: migration milestone
+	// MinPQShare is the post-quantum share of real connections, in percent,
+	// this application's services should reach (traffic logs); it
+	// overrides the plan's traffic_min_share. 0: the plan's.
+	MinPQShare float64 `json:"min_pq_share,omitempty"`
 	// Platform marks a shared component or platform team (a shared host, a
 	// common library): when its patterns match a place as well as another
 	// system's do, it owns the fix and the other systems see it as shared.
@@ -120,6 +124,10 @@ type Config struct {
 	Systems      []System    `json:"systems"`
 	Exceptions   []Exception `json:"exceptions,omitempty"`
 	Vendors      []Vendor    `json:"vendors,omitempty"`
+	// TrafficMinShare is the post-quantum share of real connections, in
+	// percent, every application should reach; an application below it
+	// gets a ticket even with no findings. 0: no target.
+	TrafficMinShare float64 `json:"traffic_min_share,omitempty"`
 }
 
 const dateLayout = "2006-01-02"
@@ -132,9 +140,15 @@ func validDate(s string) bool {
 // Validate checks a configuration and reports every problem found.
 func (c *Config) Validate() error {
 	var errs []error
+	if c.TrafficMinShare < 0 || c.TrafficMinShare > 100 {
+		errs = append(errs, fmt.Errorf("traffic_min_share: %g is not a percent from 0 to 100", c.TrafficMinShare))
+	}
 	ids := map[string]bool{}
 	for i, s := range c.Systems {
 		where := fmt.Sprintf("systems[%d] (%s)", i, s.ID)
+		if s.MinPQShare < 0 || s.MinPQShare > 100 {
+			errs = append(errs, fmt.Errorf("%s: min_pq_share: %g is not a percent from 0 to 100", where, s.MinPQShare))
+		}
 		if s.ID == "" || s.Name == "" {
 			errs = append(errs, fmt.Errorf("%s: id and name are required", where))
 		}

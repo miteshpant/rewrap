@@ -798,8 +798,10 @@ views.traffic = async function traffic(v) {
     const apps = await api('GET', '/api/v1/ee/traffic/applications').catch(() => null);
     if (apps && apps.applications.length) {
       const unowned = apps.unowned.connections ? ` Connections to services no application claims: ${apps.unowned.connections.toLocaleString()} (${pct(apps.unowned)} post-quantum); add them to the plan to see their owner.` : '';
-      v.append(h('h2', {}, 'By application'), h('p', { class: 'muted' }, 'Services are matched to applications as findings are, lowest post-quantum share first.' + unowned), paged([
-        { label: 'Share', render: a => h('strong', {}, pct(a)) },
+      const tgt = apps.below_target ? ` ${plural(apps.below_target, 'application')} below the target share get a ticket when Jira or ServiceNow is connected.` : '';
+      v.append(h('h2', {}, 'By application'), h('p', { class: 'muted' }, 'Services are matched to applications as findings are, lowest post-quantum share first. Targets come from the plan (traffic_min_share, or an application\'s min_pq_share).' + tgt + unowned), paged([
+        { label: 'Share', render: a => h('strong', { class: a.below_target ? 'c-high' : null }, pct(a)) },
+        { label: 'Target', render: a => a.target === undefined ? h('span', { class: 'muted' }, 'none') : a.below_target ? pill(`below ${a.target}%`, 'c-high') : pill(`${a.target}% met`, 'c-none') },
         { label: 'Application', render: a => a.name },
         { label: 'Owner', render: a => a.owner || h('span', { class: 'muted' }, 'none') },
         { label: 'Services', num: true, render: a => a.services },

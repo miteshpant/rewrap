@@ -453,3 +453,34 @@ func TestRenderTraffic(t *testing.T) {
 		t.Error("traffic changed the ticket's digest")
 	}
 }
+
+// Phase H7: an application with no findings but real traffic below its
+// post-quantum target gets a ticket; an unchanged sync leaves it; reaching
+// the target closes it.
+func TestTrafficBelowTargetTicket(t *testing.T) {
+	ctx := context.Background()
+	f := &trackertest.Jira{Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	j := &Jira{BaseURL: srv.URL, Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	target, low, high := 80.0, 55.0, 90.0
+	group := func(share *float64, below bool) []Group {
+		return []Group{{Key: "rewrap:shop", System: plan.System{ID: "shop", Name: "Shop"}, Evidence: true,
+			Traffic: &plan.AppTraffic{System: "shop", CoverageCounts: scan.CoverageCounts{Connections: 20, PQ: 11, Classical: 9}, Share: share, Target: &target, BelowTarget: below}}}
+	}
+	st := State{}
+	as, err := SyncGroups(ctx, j, group(&low, true), st, Options{})
+	if err != nil || kinds(as) != "create:Shop" || as[0].Reason != "real traffic below its post-quantum target" {
+		t.Fatalf("below target: %v %+v", err, as)
+	}
+	issue := f.Snapshot()[0]
+	if !strings.Contains(issue.Summary, "real traffic below target") || !strings.Contains(fmt.Sprint(issue.Description), "Target: 80% of connections post-quantum") {
+		t.Fatalf("issue: %s\n%s", issue.Summary, issue.Description)
+	}
+	if as, _ = SyncGroups(ctx, j, group(&low, true), st, Options{}); kinds(as) != "" {
+		t.Fatalf("unchanged sync: %s", kinds(as))
+	}
+	if as, _ = SyncGroups(ctx, j, group(&high, false), st, Options{}); kinds(as) != "close:Shop" {
+		t.Fatalf("target reached: %s", kinds(as))
+	}
+}

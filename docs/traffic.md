@@ -129,6 +129,15 @@ report lists them under `suspect_paths` with the logs' error texts. A
 service that fails for every network, or that no network reaches
 post-quantum, is not blamed on one path.
 
+**A gate for CI.** `--min-share 80` exits with code 3 when under 80% of
+connections used a post-quantum key exchange, or when no connection says
+which key exchange it used (missing evidence is not a pass), after
+writing the report. It works with or without `--coverage`:
+
+```bash
+rewrap traffic --coverage --min-share 80 /var/log/zeek/
+```
+
 The share counts only connections whose key exchange is known: resumed
 sessions, connections the log does not describe and failed handshakes are
 shown beside it, not hidden in it. When no connection says which key
@@ -171,6 +180,13 @@ the server writes an audit entry, which the SIEM forwarding sends on
 | `traffic.failures_rose` | failed handshakes rose by 2 points or more of all attempts, and in number |
 | `traffic.suspect_path` | a network path newly looks like it drops the larger handshake (one entry per path, at most 20 a scan) |
 | `traffic.path_broken` | an agent with `path_check` on confirmed it from its network ([Control plane](control-plane.md#the-agent-is-the-security-boundary)) |
+
+**Targets.** In the plan, `"traffic_min_share": 80` sets the post-quantum
+share every application should reach, and an application's own
+`"min_pq_share"` overrides it. The By application table and the board
+report show each target as met or not; an application whose share is
+below it, or not known, gets a ticket even when it has no findings, and
+the ticket closes once its traffic reaches the target.
 
 **Tickets.** With Jira or ServiceNow connected on the Plan page, each
 application's ticket also says what real traffic shows: its post-quantum

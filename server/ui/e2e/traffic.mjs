@@ -56,7 +56,7 @@ res.source = '/var/log/zeek';
 procs.push(spawn(join(bin, 'rewrap-server'), ['--addr', `127.0.0.1:${port}`, '--db', join(work, 'server.db')], { stdio: 'ignore', env: { ...process.env, REWRAP_ADMIN_TOKEN: admin } }));
 for (let i = 0; ; i++) { try { if ((await fetch(url + '/healthz')).ok) break; } catch (_) {} if (i > 100) fail('server'); await new Promise(r => setTimeout(r, 100)); }
 await api('PUT', '/api/v1/setup', { org_name: 'Example Corp', completed: true });
-await api('PUT', '/api/v1/ee/plan/config', { organization: 'Example Corp', systems: [
+await api('PUT', '/api/v1/ee/plan/config', { organization: 'Example Corp', traffic_min_share: 70, systems: [
   { id: 'portal', name: 'Customer portal', owner: 'web@example.com', patterns: ['tls://portal.example.com'] },
   { id: 'api', name: 'Public API', owner: 'api@example.com', patterns: ['tls://api.example.com'] },
   { id: 'billing', name: 'Legacy billing', owner: 'finance-it@example.com', patterns: ['tls://legacy.example.com'] },
@@ -97,6 +97,11 @@ const firstApp = await main.locator('h2:has-text("By application") ~ div tbody t
 if (!firstApp.includes('Legacy billing') || !firstApp.startsWith('0%')) fail('applications not worst first: ' + firstApp);
 const portalCells = await main.locator('h2:has-text("By application") ~ div tbody tr', { hasText: 'Customer portal' }).locator('td').allInnerTexts();
 if (portalCells.at(-1).trim() !== '1') fail('portal row lacks its path to check: ' + portalCells.join(' | '));
+// Target 70%: Legacy billing (0%) and Public API (68.9%) are below it.
+const appsJSON = await api('GET', '/api/v1/ee/traffic/applications');
+if (appsJSON.below_target !== 2) fail('applications below target: ' + appsJSON.below_target);
+await main.getByText('below 70%').first().waitFor();
+await main.getByText('70% met').waitFor();
 const board = await (await fetch(url + '/api/v1/ee/plan?format=html', { headers: { Authorization: 'Bearer ' + admin } })).text();
 if (!board.includes('Real traffic') || !board.includes('Customer portal')) fail('board report lacks the traffic section');
 const firstService = await main.locator('h2:has-text("Services") ~ div tbody tr').first().innerText();

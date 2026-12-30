@@ -182,6 +182,7 @@ with `$ssl_curve`) say what each connection negotiated:
 ```bash
 rewrap traffic --coverage /var/log/zeek/
 rewrap traffic --coverage --since last-week.json /var/log/nginx/access.json
+rewrap traffic --coverage --min-share 80 /var/log/zeek/   # exit 3 below 80%, for CI
 ```
 
 It reports the post-quantum share of connections, the services with the
