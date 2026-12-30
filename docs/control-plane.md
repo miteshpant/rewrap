@@ -212,6 +212,13 @@ testing.
   policy names cannot be redefined.
 - Keys never leave the agent host. Policies come from the server, so a policy
   change in the UI applies to the next migration everywhere.
+- With `"path_check": true` in its local config, an agent scanning a
+  `tls://` source also runs the post-quantum path test (`rewrap pqcheck`)
+  from its own network. The verdict goes on the finding (`path_check`,
+  `path_check_from`); a broken path makes it at least high and writes a
+  `traffic.path_broken` audit entry. Off by default, and only for the
+  `tls://` sources listed in the agent's config. Put an agent in a network
+  the Traffic page flags to confirm what the logs suggest.
 
 ## Jobs
 

@@ -436,3 +436,20 @@ func TestLegacyDigestRefreshedOnce(t *testing.T) {
 		t.Fatalf("refreshed twice: %s", kinds(acts))
 	}
 }
+
+// Phase H6c: a ticket says what traffic logs show for its application,
+// without the traffic changing its digest (so traffic alone does not
+// update the ticket).
+func TestRenderTraffic(t *testing.T) {
+	share := 62.5
+	g := Group{Key: "rewrap:web", System: plan.System{ID: "web", Name: "Web shop"}}
+	plain := Render(g, Options{})
+	g.Traffic = &plan.AppTraffic{System: "web", CoverageCounts: scan.CoverageCounts{Connections: 8, PQ: 5, Classical: 3}, Share: &share, SuspectPaths: 2}
+	c := Render(g, Options{})
+	if !strings.Contains(c.Body, "Real traffic: 62.5% of connections") || !strings.Contains(c.Body, "(5 of 8 with a known key exchange)") || !strings.Contains(c.Body, "2 network path(s) may drop") {
+		t.Errorf("body:\n%s", c.Body)
+	}
+	if c.Digest != plain.Digest {
+		t.Error("traffic changed the ticket's digest")
+	}
+}

@@ -66,6 +66,15 @@ All notable changes to Rewrap. Dates are release dates.
   the post-quantum share per application, with its owner and paths to check
   (`GET /api/v1/ee/traffic/applications`), and the board report has a **Real
   traffic** section.
+- **Traffic events for the SIEM.** A newer scan of a log source writes
+  `traffic.share_dropped` (share down 5 points or more), `traffic.failures_rose`
+  and `traffic.suspect_path` audit entries, which reach Splunk or Sentinel
+  with the rest of the audit log. Application tickets also show the
+  application's real-traffic share and paths to check.
+- **Agent path check** (`"path_check": true`, off by default): an agent
+  scanning a `tls://` source also runs the `pqcheck` path test from its own
+  network; a broken path is on the finding (at least high) and in the audit
+  log as `traffic.path_broken`.
 
 ### Fixed
 

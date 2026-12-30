@@ -190,6 +190,11 @@ may drop the larger handshake**: a client network whose handshakes to a
 service fail while other networks reach it post-quantum. Confirm each with
 `rewrap pqcheck`, run from a machine in that network.
 [Network logs](docs/traffic.md#how-much-traffic-is-post-quantum).
+With the control plane, agents read the logs where they are, the
+**Traffic** page shows the share by application, a drop or a new suspect
+path reaches your SIEM as an audit event, and an agent with
+`"path_check": true` confirms a path from its own network
+([in the web UI](docs/traffic.md#in-the-web-ui)).
 
 ![rewrap traffic --coverage output](docs/assets/cli-traffic-coverage.png)
 

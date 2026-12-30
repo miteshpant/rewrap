@@ -1243,3 +1243,44 @@ func TestTrafficCoverageAPI(t *testing.T) {
 		t.Errorf("clients: %+v", g)
 	}
 }
+
+// Phase H6c: a newer scan of a log source that shows a lower post-quantum
+// share, more failed handshakes or a new suspect path writes audit
+// entries (the SIEM's events); the same again writes none.
+func TestTrafficEvents(t *testing.T) {
+	h := newHarness(t)
+	mk := func(pq, classical, failed int, suspect bool) *scan.Result {
+		c := scan.CoverageCounts{Connections: pq + classical, PQ: pq, Classical: classical, Failed: failed}
+		cov := &scan.TrafficCoverage{Total: c, Services: []scan.ServiceCoverage{{Location: "tls://app.example.com:443", CoverageCounts: c}}}
+		if suspect {
+			cov.SuspectPaths = []scan.SuspectPath{{Client: "10.20.4.0/24", Service: "tls://app.example.com:443", Confidence: "high", CoverageCounts: scan.CoverageCounts{Failed: failed}, Check: "rewrap pqcheck tls://app.example.com:443"}}
+		}
+		return &scan.Result{Source: "/var/log/zeek", TrafficCoverage: cov}
+	}
+	count := func(action string) int {
+		var entries []api.AuditEntry
+		h.json("GET", "/api/v1/audit", admin, nil, &entries, 200)
+		n := 0
+		for _, e := range entries {
+			if e.Action == action {
+				n++
+			}
+		}
+		return n
+	}
+	for _, r := range []*scan.Result{mk(80, 20, 0, false), mk(60, 40, 12, true), mk(60, 40, 12, true), mk(62, 38, 12, true)} {
+		if _, err := h.s.ImportScan("test", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count(ActionTrafficShareDropped) != 1 || count(ActionTrafficFailuresRose) != 1 || count(ActionTrafficSuspectPath) != 1 {
+		t.Fatalf("events: dropped %d, failures %d, suspect %d; want 1 each", count(ActionTrafficShareDropped), count(ActionTrafficFailuresRose), count(ActionTrafficSuspectPath))
+	}
+	var entries []api.AuditEntry
+	h.json("GET", "/api/v1/audit?limit=20", admin, nil, &entries, 200)
+	for _, e := range entries {
+		if e.Action == ActionTrafficShareDropped && !strings.Contains(e.Details, "from 80.0% to 60.0%") {
+			t.Errorf("details: %s", e.Details)
+		}
+	}
+}

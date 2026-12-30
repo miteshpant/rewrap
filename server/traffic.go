@@ -4,6 +4,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sort"
 
@@ -211,4 +212,80 @@ func (s *Server) traffic(w http.ResponseWriter, _ *http.Request, p *api.Principa
 		return
 	}
 	writeJSON(w, 200, t)
+}
+
+// Thresholds for traffic events.
+const (
+	// ShareDropPoints is the fall in post-quantum share, in points, between
+	// two scans of the same log source that is reported.
+	ShareDropPoints = 5.0
+	// FailureRisePoints is the rise in the failed-handshake rate, in
+	// points, that is reported.
+	FailureRisePoints = 2.0
+)
+
+// Audit actions for traffic events. The audit log is what reaches a SIEM.
+const (
+	ActionTrafficShareDropped = "traffic.share_dropped"
+	ActionTrafficFailuresRose = "traffic.failures_rose"
+	ActionTrafficSuspectPath  = "traffic.suspect_path"
+	ActionTrafficPathBroken   = "traffic.path_broken"
+)
+
+// pathCheckEvents writes an audit entry for each endpoint an agent found,
+// with its path check (path_check in the agent config), to drop the
+// larger post-quantum handshake from its network: a confirmed lead.
+func (s *Server) pathCheckEvents(res *scan.Result) {
+	for _, f := range res.Findings {
+		if f.Labels["path_check"] == "broken" {
+			s.Audit("rewrap-server", ActionTrafficPathBroken, f.Location, fmt.Sprintf("from %s, a post-quantum handshake fails where a classical one succeeds: a firewall, proxy or ISP on that path drops the larger handshake", f.Labels["path_check_from"]))
+		}
+	}
+}
+
+func failRate(c scan.CoverageCounts) (float64, bool) {
+	n := c.Connections + c.Failed
+	if n == 0 {
+		return 0, false
+	}
+	return 100 * float64(c.Failed) / float64(n), true
+}
+
+// trafficEvents writes audit entries (and so SIEM events) when a log
+// source's newer scan shows its post-quantum share fell, its failed
+// handshakes rose, or a network path newly looks like it drops the larger
+// handshake. The first scan of a source raises only suspect paths.
+func (s *Server) trafficEvents(source string, prev, cur *scan.TrafficCoverage) {
+	if cur == nil {
+		return
+	}
+	if prev != nil {
+		if a, ok := prev.Total.Share(); ok {
+			if b, ok := cur.Total.Share(); ok && a-b >= ShareDropPoints {
+				s.Audit("rewrap-server", ActionTrafficShareDropped, source, fmt.Sprintf("post-quantum share of connections fell from %.1f%% to %.1f%% (%d of %d connections with a known key exchange)", a, b, cur.Total.PQ, cur.Total.PQ+cur.Total.Classical))
+			}
+		}
+		if a, ok := failRate(prev.Total); ok {
+			if b, ok := failRate(cur.Total); ok && b-a >= FailureRisePoints && cur.Total.Failed > prev.Total.Failed {
+				s.Audit("rewrap-server", ActionTrafficFailuresRose, source, fmt.Sprintf("failed handshakes rose from %.1f%% to %.1f%% of attempts (%d failed)", a, b, cur.Total.Failed))
+			}
+		}
+	}
+	seen := map[[2]string]bool{}
+	if prev != nil {
+		for _, p := range prev.SuspectPaths {
+			seen[[2]string{p.Client, p.Service}] = true
+		}
+	}
+	n := 0
+	for _, p := range cur.SuspectPaths {
+		if seen[[2]string{p.Client, p.Service}] {
+			continue
+		}
+		if n++; n > 20 {
+			s.Audit("rewrap-server", ActionTrafficSuspectPath, source, fmt.Sprintf("and %d more new suspect paths (see the Traffic page)", len(cur.SuspectPaths)-20))
+			break
+		}
+		s.Audit("rewrap-server", ActionTrafficSuspectPath, p.Service, fmt.Sprintf("handshakes from %s fail (%d) while other networks reach this service with a post-quantum key exchange; confidence %s; confirm with: %s", p.Client, p.Failed, p.Confidence, p.Check))
+	}
 }

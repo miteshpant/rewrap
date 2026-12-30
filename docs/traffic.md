@@ -161,6 +161,23 @@ raise the share on its own.
 
 ![Traffic page](assets/traffic.png)
 
+**Events for your SIEM.** When a newer scan of a log source shows a change,
+the server writes an audit entry, which the SIEM forwarding sends on
+([Splunk and Microsoft Sentinel](integrations.md#siem-splunk-and-microsoft-sentinel)):
+
+| Audit action | When |
+| --- | --- |
+| `traffic.share_dropped` | the post-quantum share fell by 5 points or more since the previous scan of the same source |
+| `traffic.failures_rose` | failed handshakes rose by 2 points or more of all attempts, and in number |
+| `traffic.suspect_path` | a network path newly looks like it drops the larger handshake (one entry per path, at most 20 a scan) |
+| `traffic.path_broken` | an agent with `path_check` on confirmed it from its network ([Control plane](control-plane.md#the-agent-is-the-security-boundary)) |
+
+**Tickets.** With Jira or ServiceNow connected on the Plan page, each
+application's ticket also says what real traffic shows: its post-quantum
+share and any paths to check. Traffic numbers do not count as a change to
+the ticket on their own: the line is refreshed when the ticket is next
+updated for its findings.
+
 ## What it reports
 
 One finding per server endpoint: the name the client asked for (SNI), or

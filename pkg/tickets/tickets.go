@@ -16,7 +16,9 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -106,6 +108,11 @@ type Group struct {
 	UnscannedList []string
 	// Names maps system IDs to names, for findings shared with others.
 	Names map[string]string
+
+	// Traffic is what traffic logs say about the application's services,
+	// when any were seen: shown on the ticket, not part of its digest, so
+	// changing traffic alone does not update the ticket.
+	Traffic *plan.AppTraffic
 
 	Own, Shared           []plan.Item // highest priority first, at most the listing limit
 	OwnCount, SharedCount int
@@ -368,6 +375,17 @@ func Render(g Group, o Options) Content {
 		if g.SharedCount > len(shared) {
 			fmt.Fprintf(&b, "- … and %d more (see the full plan)\n", g.SharedCount-len(shared))
 		}
+	}
+	if t := g.Traffic; t != nil {
+		if t.Share != nil {
+			fmt.Fprintf(&b, "\nReal traffic: %s of connections to this application's services used a post-quantum key exchange (%d of %d with a known key exchange)", strconv.FormatFloat(math.Round(*t.Share*10)/10, 'f', -1, 64)+"%", t.PQ, t.PQ+t.Classical)
+		} else {
+			fmt.Fprintf(&b, "\nReal traffic: %d connections, none saying which key exchange it used", t.Connections)
+		}
+		if t.SuspectPaths > 0 {
+			fmt.Fprintf(&b, "; %d network path(s) may drop the larger post-quantum handshake: test each with rewrap pqcheck from that network before enabling it more widely (Traffic page)", t.SuspectPaths)
+		}
+		b.WriteString(".\n")
 	}
 	if o.ReportURL != "" {
 		fmt.Fprintf(&b, "\nFull plan: %s\n", o.ReportURL)

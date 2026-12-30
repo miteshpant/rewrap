@@ -908,6 +908,19 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	if err := tx.QueryRow(`SELECT MAX(finished) FROM scans WHERE agent_id = ? AND location = ?`, j.AgentID, j.Location).Scan(&newest); err != nil {
 		return "", err
 	}
+	// The previous scan's traffic coverage, to say what changed (events).
+	var prevCov *scan.TrafficCoverage
+	if res.TrafficCoverage != nil && newest.Valid {
+		var raw string
+		if tx.QueryRow(`SELECT result FROM scans WHERE agent_id = ? AND location = ? AND finished = ?`, j.AgentID, j.Location, newest.String).Scan(&raw) == nil {
+			var prev struct {
+				TrafficCoverage *scan.TrafficCoverage `json:"traffic_coverage"`
+			}
+			if json.Unmarshal([]byte(raw), &prev) == nil {
+				prevCov = prev.TrafficCoverage
+			}
+		}
+	}
 	fin := nextFinished(res.Finished, newest.String)
 	res.Finished = fin
 	b, err := json.Marshal(res)
@@ -926,6 +939,8 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
+	s.trafficEvents(j.Location, prevCov, res.TrafficCoverage)
+	s.pathCheckEvents(res)
 	// The findings index holds the newest scan of each source only: the
 	// inventory is built from those, and older scans keep their full result.
 	// "Newest" is what the inventory reads as newest, so that scan's rows

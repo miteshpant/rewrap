@@ -34,6 +34,7 @@ import (
 
 	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/agex"
+	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/cmsx"
 	"github.com/miteshpant/rewrap/pkg/k8sscan"
 	"github.com/miteshpant/rewrap/pkg/keyring"
@@ -85,6 +86,12 @@ type Config struct {
 	// InsecureHTTP allows a plain-HTTP server URL (the agent token would be
 	// sent in cleartext). Loopback addresses are always allowed.
 	InsecureHTTP bool `json:"insecure_http,omitempty"`
+	// PathCheck also runs the post-quantum path test (rewrap pqcheck) on
+	// each TLS endpoint this agent scans, from this machine's network: a
+	// small classical handshake and a large post-quantum one. The verdict
+	// goes on the finding. Off by default; the endpoints are still only
+	// the tls:// sources listed here.
+	PathCheck bool `json:"path_check,omitempty"`
 	// AgentWatch reports the AI agents on this machine (off by default).
 	AgentWatch *AgentWatchConfig `json:"agentwatch,omitempty"`
 }
@@ -588,6 +595,9 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 		if res.Summary.Errors > 0 && res.Summary.Findings == 0 {
 			return failed("%s", strings.Join(res.ErrorList, "; "))
 		}
+		if a.cfg.PathCheck {
+			a.pathCheck(ctx, job.Location, res)
+		}
 		return api.Completion{Status: api.StatusDone, Scan: res}
 	}
 	st, err := store.Open(ctx, loc)
@@ -794,4 +804,30 @@ func (a *Agent) call(ctx context.Context, method, path string, in, out any) erro
 		return json.Unmarshal(b, out)
 	}
 	return nil
+}
+
+// pathCheck runs rewrap pqcheck on a TLS endpoint from this machine and
+// records the verdict on the endpoint's findings: whether the network path
+// from here carries the larger post-quantum handshake. A broken path makes
+// the finding at least high, since enabling post-quantum key exchange for
+// clients here would break their connections.
+func (a *Agent) pathCheck(ctx context.Context, loc string, res *scan.Result) {
+	t, err := netscan.ParseTarget(loc)
+	if err != nil || t.Scheme != "tls" {
+		return
+	}
+	r := netscan.Compat(ctx, t)
+	host, _ := os.Hostname()
+	for i := range res.Findings {
+		f := &res.Findings[i]
+		if f.Labels == nil {
+			f.Labels = map[string]string{}
+		}
+		f.Labels["path_check"] = r.Verdict
+		f.Labels["path_check_from"] = host
+		if r.Verdict == netscan.CompatBroken {
+			f.SetMinRisk(algo.RiskHigh)
+			f.Advice = strings.TrimSpace(f.Advice + " From " + host + " the network path drops the larger post-quantum handshake: " + r.Summary)
+		}
+	}
 }

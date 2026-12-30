@@ -186,7 +186,19 @@ func (x *Extension) SyncTickets(ctx context.Context, by string, dryRun bool) (*T
 	if v, _ := x.s.Setting(ticketStateKey); v != "" {
 		json.Unmarshal([]byte(v), &st)
 	}
-	run.Actions, err = tickets.SyncGroups(ctx, tr, col.Groups(pl), st, tickets.Options{DryRun: dryRun, MaxNew: tc.MaxNew, Unassigned: tc.Unassigned, ReportURL: tc.ReportURL, Now: x.Now(), KeepUnchanged: true, PlaceRescanned: pl.PlaceRescanned})
+	groups := col.Groups(pl)
+	if t, terr := x.s.Traffic(nil); terr == nil && t.Sources > 0 {
+		if sum := plan.TrafficByApplication(t.Coverage, c.Systems); sum != nil {
+			by := map[string]*plan.AppTraffic{}
+			for i := range sum.Applications {
+				by[sum.Applications[i].System] = &sum.Applications[i]
+			}
+			for i := range groups {
+				groups[i].Traffic = by[groups[i].System.ID]
+			}
+		}
+	}
+	run.Actions, err = tickets.SyncGroups(ctx, tr, groups, st, tickets.Options{DryRun: dryRun, MaxNew: tc.MaxNew, Unassigned: tc.Unassigned, ReportURL: tc.ReportURL, Now: x.Now(), KeepUnchanged: true, PlaceRescanned: pl.PlaceRescanned})
 	if err != nil {
 		run.Error = err.Error()
 	}
