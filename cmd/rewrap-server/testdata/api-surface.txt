@@ -258,6 +258,7 @@ json scan.Result.source
 json scan.Result.started
 json scan.Result.summary
 json scan.Result.tool
+json scan.Result.traffic_coverage
 json scan.Result.truncated
 json scan.Result.version
 json scan.Summary.by_format
