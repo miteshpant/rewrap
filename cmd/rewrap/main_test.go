@@ -1291,3 +1291,38 @@ func TestKeygenNeverOverwrites(t *testing.T) {
 		t.Fatal("the link's target was written")
 	}
 }
+
+// Phase H3: rewrap traffic --coverage reports the post-quantum share, the
+// change since an earlier JSON report, and refuses flags that do not apply.
+func TestTrafficCoverageCommand(t *testing.T) {
+	td := "../../pkg/netscan/testdata/traffic/"
+	dir := t.TempDir()
+	prev := filepath.Join(dir, "prev.json")
+	if r := cli(t, "", "traffic", "--format", "json", "-o", prev, td+"ssl.log"); r.code != 0 {
+		t.Fatalf("full JSON report: %+v", r)
+	}
+	r := cli(t, "", "traffic", "--coverage", "--since", prev, td+"ssl.log", td+"decryption.csv")
+	if r.code != 0 || !strings.Contains(r.stdout, "Post-quantum key exchange: ") || !strings.Contains(r.stdout, "Change since the previous report: ") ||
+		!strings.Contains(r.stdout, "Services, lowest post-quantum share first:") {
+		t.Fatalf("coverage text: %+v", r)
+	}
+	csvPath := filepath.Join(dir, "cov.csv")
+	if r := cli(t, "", "traffic", "--coverage", "-o", csvPath, td+"ssl.log"); r.code != 0 {
+		t.Fatalf("coverage CSV: %+v", r)
+	}
+	if b, _ := os.ReadFile(csvPath); !strings.HasPrefix(string(b), "kind,name,share_percent,") {
+		t.Errorf("CSV by extension:\n%s", b)
+	}
+	for _, bad := range [][]string{
+		{"traffic", "--since", prev, td + "ssl.log"},
+		{"traffic", "--coverage", "--fail-on", "high", td + "ssl.log"},
+		{"traffic", "--coverage", "--format", "sarif", td + "ssl.log"},
+	} {
+		if r := cli(t, "", bad...); r.code != 2 {
+			t.Errorf("%v: exit %d, want 2 (%s)", bad, r.code, r.stderr)
+		}
+	}
+	if r := cli(t, "", "traffic", "--coverage", "--since", filepath.Join(dir, "cov.csv"), td+"ssl.log"); r.code == 0 {
+		t.Error("--since with a CSV file was accepted")
+	}
+}

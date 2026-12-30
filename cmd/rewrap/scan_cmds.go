@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
@@ -318,6 +319,9 @@ func cmdTraffic(e *env, args []string) error {
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	coverage := fs.Bool("coverage", false, "report the post-quantum share of the connections instead of findings: overall, per service, per client network and per day (--format text, json or csv)")
+	since := fs.String("since", "", "with --coverage: an earlier JSON report (rewrap traffic --format json, or --coverage --format json) to show the change in share since")
+	top := fs.Int("top", 10, "with --coverage: services and client networks listed in text (0: all)")
 	fieldsFile := fs.String("fields", "", "JSON file naming the fields a log calls something else, for example {\"group\": [\"tls_grp\"], \"sni\": [\"vhost\"]} (fields: server, port, client, sni, version, group, kex, cipher, enc, error, time, resumed)")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -337,7 +341,53 @@ func cmdTraffic(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	return emitCloud(e, res, *format, *out, *failOn)
+	if !*coverage {
+		if *since != "" {
+			return exitError{exitUsage, "--since goes with --coverage"}
+		}
+		return emitCloud(e, res, *format, *out, *failOn)
+	}
+	if *failOn != "" {
+		return exitError{exitUsage, "--fail-on rates findings; it does not go with --coverage"}
+	}
+	f := *format
+	if f == "" && *out != "" {
+		switch strings.ToLower(filepath.Ext(*out)) {
+		case ".json":
+			f = "json"
+		case ".csv":
+			f = "csv"
+		}
+	}
+	if f != "" && f != "text" && f != "json" && f != "csv" {
+		return exitError{exitUsage, "--coverage writes text, json or csv"}
+	}
+	var prev *scan.TrafficCoverage
+	if *since != "" {
+		pf, err := os.Open(*since)
+		if err != nil {
+			return err
+		}
+		prev, err = netscan.ReadCoverage(pf)
+		pf.Close()
+		if err != nil {
+			return fmt.Errorf("%s: %w", *since, err)
+		}
+	}
+	cov := res.TrafficCoverage
+	if cov == nil {
+		cov = &scan.TrafficCoverage{}
+	}
+	w := e.stdout
+	if *out != "" {
+		of, err := os.Create(*out)
+		if err != nil {
+			return err
+		}
+		defer of.Close()
+		w = of
+	}
+	return netscan.WriteCoverage(w, netscan.NewCoverageReport(cov, prev), f, *top)
 }
 
 // cmdWindows inventories Windows certificate stores (on Windows) and AD CS

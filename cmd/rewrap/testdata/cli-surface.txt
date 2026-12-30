@@ -342,11 +342,14 @@ rewrap tickets sync -state
 rewrap tickets sync -table
 rewrap tickets sync -unassigned
 rewrap traffic
+rewrap traffic -coverage
 rewrap traffic -fail-on
 rewrap traffic -fields
 rewrap traffic -format
 rewrap traffic -o
 rewrap traffic -secrecy-years
+rewrap traffic -since
+rewrap traffic -top
 rewrap up
 rewrap up -dir
 rewrap up -image

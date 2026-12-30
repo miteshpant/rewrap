@@ -40,6 +40,11 @@ All notable changes to Rewrap. Dates are release dates.
   `traffic_coverage` section: post-quantum, classical, unknown, resumed and
   failed connections overall, per service, per client network (IPv4 /24,
   IPv6 /64, so no single address is kept) and per day.
+- **`rewrap traffic --coverage`** reports the post-quantum share of real
+  connections: overall, the services with the lowest share, the client
+  networks that never used a post-quantum key exchange, and per day, as text,
+  JSON or CSV. `--since` shows the change in points since an earlier JSON
+  report.
 
 ### Fixed
 

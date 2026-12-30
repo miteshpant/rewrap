@@ -82,6 +82,43 @@ before the built-in ones, and also apply to CSV columns. A line needs a
 server name or address, and a TLS version, cipher or group. Without a port,
 443 is assumed.
 
+## How much traffic is post-quantum
+
+`--coverage` answers the question across all services at once: the share of
+connections that used a post-quantum key exchange, the services with the
+lowest share, the client networks that never used one, and the share per
+day.
+
+```bash
+rewrap traffic --coverage /var/log/nginx/access.json
+rewrap traffic --coverage --format json -o week1.json logs/week1/
+rewrap traffic --coverage --since week1.json logs/week2/   # change in points
+rewrap traffic --coverage -o coverage.csv logs/              # one row per service, network and day
+```
+
+```text
+Post-quantum key exchange: 75% of connections (12 of 16 with a known key exchange)
+Change since the previous report: +15 points (60% then)
+2026-12-29 to 2026-12-30 · 16 connections · 0 resumed · 0 with an unknown key exchange · 0 failed handshakes
+
+Services, lowest post-quantum share first:
+SHARE  POST-QUANTUM  CLASSICAL  UNKNOWN  FAILED  SERVICE
+60%    6             4          0        0       tls://api.example.com:443
+100%   6             0          0        0       tls://shop.example.com:443
+
+Client networks that never used a post-quantum key exchange (clients to update):
+NETWORK      CLASSICAL  FAILED
+10.9.9.0/24  4          0
+```
+
+The share counts only connections whose key exchange is known: resumed
+sessions, connections the log does not describe and failed handshakes are
+shown beside it, not hidden in it. When no connection says which key
+exchange it used, the report says the share is not known rather than 0%.
+Text lists the 10 lowest services and networks (`--top 0` lists all); JSON
+and CSV always have everything. `--since` takes an earlier report written
+with `--format json`, with or without `--coverage`.
+
 ## What it reports
 
 One finding per server endpoint: the name the client asked for (SNI), or

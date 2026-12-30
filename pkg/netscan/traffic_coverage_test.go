@@ -100,3 +100,65 @@ func TestClientGroup(t *testing.T) {
 		}
 	}
 }
+
+// Phase H3: the coverage report's text, JSON and CSV carry the same numbers
+// as the model, the JSON reads back for --since, and CSV cells cannot run
+// as spreadsheet formulas.
+func TestCoverageReport(t *testing.T) {
+	c := &scan.TrafficCoverage{
+		Total: scan.CoverageCounts{Connections: 16, PQ: 12, Classical: 4},
+		Services: []scan.ServiceCoverage{
+			{Location: "tls://api.example.com:443", CoverageCounts: scan.CoverageCounts{Connections: 10, PQ: 6, Classical: 4}},
+			{Location: "tls://shop.example.com:443", CoverageCounts: scan.CoverageCounts{Connections: 6, PQ: 6}},
+		},
+		Clients: []scan.ClientCoverage{
+			{Group: "=cmd|' /C calc'!A0", CoverageCounts: scan.CoverageCounts{Connections: 4, Classical: 4}, NeverPQ: true},
+			{Group: "10.0.0.0/24", CoverageCounts: scan.CoverageCounts{Connections: 12, PQ: 12}},
+		},
+		Days: []scan.DayCoverage{{Date: "2026-12-29", CoverageCounts: scan.CoverageCounts{Connections: 10, PQ: 6, Classical: 4}}, {Date: "2026-12-30", CoverageCounts: scan.CoverageCounts{Connections: 6, PQ: 6}}},
+	}
+	prev := &scan.TrafficCoverage{Total: scan.CoverageCounts{Connections: 10, PQ: 6, Classical: 4}}
+	r := NewCoverageReport(c, prev)
+	var text, js, csvOut strings.Builder
+	if err := WriteCoverage(&text, r, "text", 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"75% of connections (12 of 16", "+15 points (60% then)", "60%    6", "tls://api.example.com:443", "… and 1 more", "never used a post-quantum", "2026-12-30  100%"} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("text lacks %q:\n%s", want, text.String())
+		}
+	}
+	if strings.Contains(text.String(), "shop.example.com") {
+		t.Error("--top 1 listed a second service")
+	}
+	if err := WriteCoverage(&js, r, "json", 0); err != nil {
+		t.Fatal(err)
+	}
+	back, err := ReadCoverage(strings.NewReader(js.String()))
+	if err != nil || back.Total != c.Total || len(back.Services) != 2 {
+		t.Fatalf("JSON does not read back: %v %+v", err, back)
+	}
+	if !strings.Contains(js.String(), `"change_points": 15`) || !strings.Contains(js.String(), `"share": 75`) {
+		t.Errorf("JSON lacks share or change:\n%s", js.String())
+	}
+	if err := WriteCoverage(&csvOut, r, "csv", 0); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(csvOut.String(), "total,all,75,16,12,4,0,0,0,") || !strings.Contains(csvOut.String(), "client_network,'=cmd") {
+		t.Errorf("CSV:\n%s", csvOut.String())
+	}
+	// A report with no known key exchange says so, not 0%.
+	var none strings.Builder
+	WriteCoverage(&none, NewCoverageReport(&scan.TrafficCoverage{Total: scan.CoverageCounts{Connections: 3, Unknown: 3}}, nil), "text", 10)
+	if !strings.Contains(none.String(), "not known") || strings.Contains(none.String(), "0%") {
+		t.Errorf("unknown share: %s", none.String())
+	}
+	// The full scan report (rewrap traffic --format json) reads too.
+	full := `{"tool":"rewrap","findings":[],"traffic_coverage":{"total":{"connections":4,"post_quantum":1,"classical":3}}}`
+	if got, err := ReadCoverage(strings.NewReader(full)); err != nil || got.Total.PQ != 1 {
+		t.Errorf("full report: %v %+v", err, got)
+	}
+	if _, err := ReadCoverage(strings.NewReader(`{"tool":"rewrap","findings":[]}`)); err == nil {
+		t.Error("a report without coverage was accepted")
+	}
+}

@@ -231,6 +231,7 @@ their part ([why separate programs](docs/binaries.md)).
 | AWS, Azure and Google Cloud keys, certificates and TLS policies | `rewrap-scanner aws`, `azure`, `gcp` | [Scanning](docs/scanning.md) |
 | Kubernetes Secrets, Ingress TLS, cert-manager, mesh mTLS | `rewrap-scanner k8s` | [Kubernetes](docs/kubernetes.md) |
 | What real traffic negotiates, from Zeek, firewall and proxy access logs | `rewrap-scanner traffic` | [Network logs](docs/traffic.md) |
+| How much real traffic is post-quantum, per service and client network | `rewrap-scanner traffic --coverage` | [Network logs](docs/traffic.md#how-much-traffic-is-post-quantum) |
 | Windows certificate stores and AD CS templates | `rewrap-scanner windows` | [Windows and AD CS](docs/windows.md) |
 | Cryptographic libraries in binaries and container images | `rewrap-scanner libs` | [Supply chain](docs/supply-chain.md) |
 | A supplier's CycloneDX CBOM, as a scan | `rewrap-scanner import-cbom` | [Supply chain](docs/supply-chain.md) |
