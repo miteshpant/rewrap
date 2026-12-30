@@ -760,11 +760,44 @@ func (s *Server) ImportScan(actor string, res *scan.Result) (string, error) {
 	// text: /srv/./x and /srv/x must be one source, or every other spelling
 	// would add a source and escape the limit on scans kept (review SRV-5).
 	res.Source = normalSource(res.Source)
+	classifyNames(res)
 	id, err := s.storeScan(api.Job{AgentID: ImportAgent, Location: res.Source}, res)
 	if err == nil {
 		s.Audit(actor, "scan.import", res.Source, fmt.Sprintf("%d findings", len(res.Findings)))
 	}
 	return id, err
+}
+
+// classifyNames fills in what an imported scan left out when it names an
+// algorithm only ({"name": "RSA-2048"}): its kind, whether it is
+// quantum-vulnerable, its risk and advice, as the scanner would have
+// written them. Without this the Plan page (which reclassifies names) and
+// the agility drill (which reads the stored verdict) disagreed about the
+// same finding (review UI-4). What the importer did say is kept; a finding
+// is only ever marked more at risk, never less.
+func classifyNames(res *scan.Result) {
+	for i := range res.Findings {
+		f := &res.Findings[i]
+		for j, a := range f.Algorithms {
+			if a.Kind != "" || a.Name == "" {
+				continue
+			}
+			c := algo.Classify(a.Name)
+			c.Name = a.Name
+			if a.QuantumVulnerable {
+				c.QuantumVulnerable = true
+			}
+			c.Risk = max(c.Risk, a.Risk)
+			if a.Advice != "" {
+				c.Advice = a.Advice
+			}
+			f.Algorithms[j] = c
+			if c.QuantumVulnerable {
+				f.QuantumVulnerable = true
+			}
+			f.Risk = max(f.Risk, c.Risk)
+		}
+	}
 }
 
 func (s *Server) importScan(w http.ResponseWriter, r *http.Request, p *api.Principal) {

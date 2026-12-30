@@ -44,6 +44,13 @@ All notable changes to Rewrap. Dates are release dates.
   Newer and Older, instead of up to 1,000 at once. `GET /api/v1/audit`
   takes `limit` and `before` (an entry number) to page; without them it
   answers as before. [UI-3]
+- A scan imported through the API that names its algorithms only
+  (`{"name": "RSA-2048"}`) is now classified by the server on import: the
+  kind, quantum-vulnerable verdict, risk and advice are filled in as the
+  scanner would write them. Before, such findings counted on the Plan page
+  but dropped out of the agility drill. What the importer did say is kept,
+  and a finding is only ever marked more at risk, never less. Scans from
+  `rewrap-scanner` were not affected. [UI-4]
 - **The Quantum Readiness Index's results now reach its page.** Its weekly
   runs worked, but their data branch had been deleted, so the page still
   said no scan had been published. A missing data branch is now rebuilt
