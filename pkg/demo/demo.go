@@ -41,7 +41,10 @@ type Layout struct {
 	Services string
 	Keyring  string // Rewrap keyring with legacy and PQ keys
 	PGPKey   string // armored OpenPGP private key for the .gpg archives
-	Files    []string
+	// Logs holds three days of sample network sensor logs (zeek/ssl.log)
+	// for rewrap traffic; see TrafficLog.
+	Logs  string
+	Files []string
 }
 
 // Generate writes the demo environment under dir.
@@ -51,6 +54,7 @@ func Generate(dir string) (*Layout, error) {
 		Services: filepath.Join(dir, "services"),
 		Keyring:  filepath.Join(dir, "keys", "keyring.json"),
 		PGPKey:   filepath.Join(dir, "keys", "pgp-private.asc"),
+		Logs:     filepath.Join(dir, "logs"),
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "keys"), 0o700); err != nil {
 		return nil, err
@@ -176,6 +180,14 @@ func Generate(dir string) (*Layout, error) {
 		return nil, err
 	}
 	if err := writeServices(l.Services); err != nil {
+		return nil, err
+	}
+	// Sample traffic logs, dated the last three days so the coverage
+	// report reads as current.
+	if err := os.MkdirAll(filepath.Join(l.Logs, "zeek"), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(l.Logs, "zeek", "ssl.log"), TrafficLog(time.Now().AddDate(0, 0, -3)), 0o644); err != nil {
 		return nil, err
 	}
 	return l, nil

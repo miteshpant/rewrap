@@ -16,6 +16,20 @@ rewrap traffic /var/log/nginx/access.json            # a proxy access log
 The question it answers for each endpoint: **how much of its traffic is
 already protected by a post-quantum key exchange, and which clients are not?**
 
+**Try it in a minute**, with no logs of your own: `rewrap demo` writes three
+days of sample Zeek logs next to its other demo files.
+
+```bash
+rewrap demo
+rewrap traffic --coverage rewrap-demo/logs
+```
+
+56.7% of 321 connections used a post-quantum key exchange, a legacy service
+never did, and a branch network (`10.20.4.0/24`) is listed as a path that
+may drop the larger handshake. To see that path break for real, the test
+corpus's `corpus serve` runs a middlebox that drops large ClientHellos
+([testing every command](testing-every-command.md), steps 2.4 and 2.6).
+
 ## What it reads
 
 | Log | Format | Where it comes from |

@@ -71,6 +71,12 @@ All notable changes to Rewrap. Dates are release dates.
   and `traffic.suspect_path` audit entries, which reach Splunk or Sentinel
   with the rest of the audit log. Application tickets also show the
   application's real-traffic share and paths to check.
+- **Try traffic coverage in a minute.** `rewrap demo` also writes three days
+  of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
+  branch network behind a middlebox. The test corpus has the same logs, and
+  `corpus serve` runs a middlebox that drops large ClientHellos, so
+  `rewrap pqcheck` shows a broken path for real (testing every command,
+  steps 2.4 and 2.6).
 - **Post-quantum share targets.** `rewrap traffic --min-share 80` exits 3 when
   under 80% of real connections used a post-quantum key exchange, or when
   the share is not known. In the plan, `traffic_min_share` (and an

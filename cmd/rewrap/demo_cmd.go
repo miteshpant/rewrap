@@ -56,7 +56,10 @@ Server settings and dependency files, in %[7]s:
   %[3]s scan %[7]s
   %[4]s fix %[7]s                                    # shows each change and its checks
   %[4]s fix %[7]s --write                            # writes them
-`, len(l.Files), l.Data, scanner, progName, l.Keyring, l.PGPKey, l.Services)
+
+Three days of network logs, in %[8]s:
+  %[3]s traffic --coverage %[8]s                      # how much real traffic is post-quantum?
+`, len(l.Files), l.Data, scanner, progName, l.Keyring, l.PGPKey, l.Services, l.Logs)
 	return nil
 }
 

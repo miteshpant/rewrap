@@ -198,6 +198,19 @@ rewrap pqcheck $(grep '^tls' $C/endpoints/targets.txt | head -2)
 `ok` for both: the path carries the larger ClientHello and the server
 negotiated X25519MLKEM768.
 
+The same server, as a branch office reaches it through a middlebox that
+drops large ClientHellos (`corpus serve` runs one in front of it):
+
+```bash
+rewrap pqcheck $(cat $C/endpoints/direct-path.txt) $(cat $C/endpoints/branch-path.txt)
+```
+<!-- expect: broken -->
+<!-- exit: 3 -->
+
+`ok` direct, `broken` through the middlebox: a classical ClientHello of
+about 350 bytes passes, the post-quantum one of about 1,500 does not. Exit
+code 3, as in CI.
+
 ### 2.5 Kubernetes
 
 ```bash
@@ -226,6 +239,22 @@ connection made. `pq.example.com` negotiated X25519MLKEM768 and an SSH
 session used ML-KEM; `mixed.example.com` and `fw.example.com` negotiated
 post-quantum with some clients and classical with others, so they stay
 `critical`; the rest is classical.
+
+How much of the traffic is post-quantum, from three days of a sensor's
+log with known numbers:
+
+```bash
+rewrap traffic --coverage $C/traffic/coverage
+rewrap traffic $C/traffic/coverage -o scan-coverage.json --format json
+rewrap traffic --coverage --min-share 80 $C/traffic/coverage
+```
+<!-- expect: 56.7% of connections -->
+<!-- exit: 3 -->
+
+56.7% of connections (182 of 321) used a post-quantum key exchange; the
+legacy service never did; and `10.20.4.0/24` is listed as a path that may
+drop the larger handshake, with the `pqcheck` command to confirm it. The
+last command fails with exit code 3, since 56.7% is under 80%.
 
 ### 2.7 AD CS certificate templates
 
@@ -621,7 +650,7 @@ Open http://127.0.0.1:8090 and sign in with the admin token it printed.
 ### 6.2 Send the corpus scans to the server
 
 ```bash
-for f in scan-files scan-endpoints scan-k8s scan-traffic scan-windows scan-libs scan-misuse scan-acme; do
+for f in scan-files scan-endpoints scan-k8s scan-traffic scan-coverage scan-windows scan-libs scan-misuse scan-acme; do
   curl -sf -X POST -H "Authorization: Bearer $TOKEN" $API/scans/import --data-binary @$f.json >/dev/null && echo "imported $f"
 done
 ```
@@ -631,6 +660,9 @@ done
   the top risks are the corpus's.
 - **Inventory**: filter by risk, search `k8s://`, `adcs://` or `libcrypto`;
   each finding says how to fix it.
+- **Traffic**: the post-quantum share of the two log reports together, by
+  day, `10.20.4.0/24` as a path that may drop the larger handshake with its
+  `pqcheck` command, and services lowest share first.
 
 ### 6.3 The corpus's applications, owners and supplier
 
