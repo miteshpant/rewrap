@@ -318,15 +318,22 @@ func cmdTraffic(e *env, args []string) error {
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	fieldsFile := fs.String("fields", "", "JSON file naming the fields a log calls something else, for example {\"group\": [\"tls_grp\"], \"sni\": [\"vhost\"]} (fields: server, port, client, sni, version, group, kex, cipher, enc, error, time, resumed)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) == 0 {
-		return exitError{exitUsage, "traffic needs log files or folders: Zeek ssl.log, ssh.log and x509.log (TSV or JSON, .gz too), or a firewall TLS/decryption log exported as CSV with a header row"}
+		return exitError{exitUsage, "traffic needs log files or folders: Zeek ssl.log, ssh.log and x509.log (TSV or JSON, .gz too), a firewall TLS/decryption log exported as CSV with a header row, or a proxy access log (JSON or key=value lines, such as nginx with $ssl_curve)"}
+	}
+	var fields map[string][]string
+	if *fieldsFile != "" {
+		if fields, err = readFieldFile(*fieldsFile); err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
 	}
 	scan.ToolVersion = rewrap.Version
-	res, err := netscan.ImportLogs(pos, scan.Options{SecrecyYears: *secrecy})
+	res, err := netscan.ImportLogsWith(pos, scan.Options{SecrecyYears: *secrecy}, fields)
 	if err != nil {
 		return err
 	}
@@ -501,4 +508,34 @@ func cmdLibs(e *env, args []string) error {
 		return err
 	}
 	return nil
+}
+
+// readFieldFile reads a traffic field file: per field, one name or a list
+// of names the logs use for it.
+func readFieldFile(path string) (map[string][]string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, fmt.Errorf("%s: %v", path, err)
+	}
+	out := map[string][]string{}
+	for k, v := range raw {
+		if !netscan.LogField(k) {
+			return nil, fmt.Errorf("%s: unknown field %q (fields: %s)", path, k, strings.Join(netscan.LogFields(), ", "))
+		}
+		var one string
+		if json.Unmarshal(v, &one) == nil {
+			out[k] = []string{one}
+			continue
+		}
+		var list []string
+		if err := json.Unmarshal(v, &list); err != nil {
+			return nil, fmt.Errorf("%s: %q must be a name or a list of names", path, k)
+		}
+		out[k] = list
+	}
+	return out, nil
 }

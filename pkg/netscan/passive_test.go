@@ -3,10 +3,13 @@ package netscan
 import (
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -226,5 +229,83 @@ func TestTrafficQAFindings(t *testing.T) {
 	}
 	if w, ok := weakSSH["diffie-hellman-group-exchange-sha1"]; !ok || w.Risk < algo.RiskHigh {
 		t.Error("diffie-hellman-group-exchange-sha1 is not listed as weak")
+	}
+}
+
+// Phase H1: the same planted traffic, written as a Zeek ssl.log, a
+// firewall CSV, an nginx JSON access log and a key=value access log whose
+// fields are named in a field file, gives the same per-endpoint counts.
+func TestAccessLogsMatchZeekAndFirewall(t *testing.T) {
+	type conn struct{ client, sni, port, version, group, cipher string }
+	var conns []conn
+	add := func(n int, c conn) {
+		for i := 0; i < n; i++ {
+			c.client = "10.0.0." + strconv.Itoa(len(conns)%7+1)
+			conns = append(conns, c)
+		}
+	}
+	add(3, conn{sni: "pq.example.com", port: "443", version: "TLSv1.3", group: "X25519MLKEM768", cipher: "TLS_AES_128_GCM_SHA256"})
+	add(2, conn{sni: "mixed.example.com", port: "443", version: "TLSv1.3", group: "X25519MLKEM768", cipher: "TLS_AES_256_GCM_SHA384"})
+	add(2, conn{sni: "mixed.example.com", port: "443", version: "TLSv1.3", group: "x25519", cipher: "TLS_AES_256_GCM_SHA384"})
+	add(4, conn{sni: "legacy.example.com", port: "8443", version: "TLSv1.2", group: "secp256r1", cipher: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"})
+	dir := t.TempDir()
+	write := func(name, s string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	var zeek, fw, nginx, kv strings.Builder
+	zeek.WriteString("#separator \\x09\n#path\tssl\n#fields\tts\tid.orig_h\tid.resp_h\tid.resp_p\tversion\tcipher\tcurve\tserver_name\testablished\n")
+	fw.WriteString("Receive Time,Source address,Destination address,Destination Port,Server Name Indication,TLS Version,Elliptic Curve,Cipher Suite\n")
+	for i, c := range conns {
+		ts := 1767225600 + i
+		fmt.Fprintf(&zeek, "%d\t%s\t192.0.2.10\t%s\t%s\t%s\t%s\t%s\tT\n", ts, c.client, c.port, strings.Replace(c.version, "v", "v", 1), c.cipher, c.group, c.sni)
+		fmt.Fprintf(&fw, "%s,%s,192.0.2.10,%s,%s,%s,%s,%s\n", time.Unix(int64(ts), 0).UTC().Format("2006/01/02 15:04:05"), c.client, c.port, c.sni, c.version, c.group, c.cipher)
+		fmt.Fprintf(&nginx, `{"time_iso8601":"%s","remote_addr":"%s","server_addr":"192.0.2.10","server_port":"%s","ssl_server_name":"%s","ssl_protocol":"%s","ssl_curve":"%s","ssl_cipher":"%s","ssl_session_reused":".","status":200}`+"\n",
+			time.Unix(int64(ts), 0).UTC().Format(time.RFC3339), c.client, c.port, c.sni, c.version, c.group, c.cipher)
+		fmt.Fprintf(&kv, `at=%d peer=%s vhost=%s listen=%s proto=%s grp=%s suite="%s"`+"\n", ts, c.client, c.sni, c.port, c.version, c.group, c.cipher)
+	}
+	counts := func(fields map[string][]string, path string) map[string]string {
+		t.Helper()
+		res, err := ImportLogsWith([]string{path}, scan.Options{SecrecyYears: 10}, fields)
+		if err != nil {
+			t.Fatalf("%s: %v", filepath.Base(path), err)
+		}
+		out := map[string]string{}
+		for _, f := range res.Findings {
+			out[f.Location] = f.Labels["pq_connections"] + " / clients " + f.Labels["observed_clients"]
+		}
+		return out
+	}
+	want := counts(nil, write("ssl.log", zeek.String()))
+	if len(want) != 3 || want["tls://pq.example.com:443"] != "3 of 3 / clients 3" || want["tls://mixed.example.com:443"] != "2 of 4 / clients 4" || want["tls://legacy.example.com:8443"] != "0 of 4 / clients 4" {
+		t.Fatalf("zeek baseline: %v", want)
+	}
+	fields := map[string][]string{"time": {"at"}, "client": {"peer"}, "sni": {"vhost"}, "port": {"listen"}, "version": {"proto"}, "group": {"grp"}, "cipher": {"suite"}}
+	for name, got := range map[string]map[string]string{
+		"firewall CSV":         counts(nil, write("decrypt.csv", fw.String())),
+		"nginx JSON":           counts(nil, write("access.json", nginx.String())),
+		"key=value with names": counts(fields, write("edge-access.log", kv.String())),
+	} {
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s: %v\nwant %v", name, got, want)
+		}
+	}
+	// A folder holding all four reads each once: every connection counted
+	// four times, nothing skipped.
+	res, err := ImportLogsWith([]string{dir}, scan.Options{SecrecyYears: 10}, fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range res.Findings {
+		if f.Location == "tls://pq.example.com:443" && f.Labels["pq_connections"] != "12 of 12" {
+			t.Errorf("folder of four logs: %s", f.Labels["pq_connections"])
+		}
+	}
+	// Without the field file the key=value log is refused with a hint.
+	if _, err := ImportLogs([]string{filepath.Join(dir, "edge-access.log")}, scan.Options{}); err == nil || !strings.Contains(err.Error(), "--fields") {
+		t.Errorf("unnamed key=value fields: %v", err)
 	}
 }

@@ -7,7 +7,11 @@ package netscan
 //     tab-separated format or as JSON lines, plain or gzip-compressed;
 //   - firewall TLS / decryption logs exported as CSV with a header row
 //     (for example PAN-OS Monitor > Logs > Decryption); columns are matched
-//     by name, so other vendors' exports with similar columns work too.
+//     by name, so other vendors' exports with similar columns work too;
+//   - proxy and load balancer access logs, one connection or request per
+//     line, as JSON or key=value pairs (nginx with $ssl_curve, for
+//     example). Fields are matched by name like CSV columns; a field file
+//     (Observer.Fields) names fields a log calls something else.
 //
 // Records are grouped by server endpoint (the name the client asked for,
 // else the server address, and the port). One finding per endpoint says
@@ -55,6 +59,11 @@ type Observer struct {
 	Records int // TLS and SSH records used
 	Skipped int // records without enough information
 	errs    []string
+
+	// Fields names, per field (server, port, client, sni, version, group,
+	// kex, cipher, enc, error, time, resumed), the names a log uses for
+	// it, tried before the built-in ones. Set it before reading.
+	Fields map[string][]string
 }
 
 type endpointKey struct{ host, port string }
@@ -179,7 +188,7 @@ func (o *Observer) ReadPath(path string) error {
 		return nil
 	})
 	if err == nil && n == 0 {
-		err = fmt.Errorf("%s: no ssl, ssh, x509 or CSV logs in this folder", path)
+		err = fmt.Errorf("%s: no ssl, ssh, x509, access or CSV logs in this folder", path)
 	}
 	return err
 }
@@ -189,10 +198,13 @@ func logName(name string) bool {
 	if strings.HasSuffix(n, ".csv") {
 		return true
 	}
+	if strings.HasSuffix(n, ".jsonl") {
+		return true
+	}
 	if !strings.HasSuffix(n, ".log") && !strings.HasSuffix(n, ".json") {
 		return false
 	}
-	return strings.HasPrefix(n, "ssl") || strings.HasPrefix(n, "ssh") || strings.HasPrefix(n, "x509")
+	return strings.HasPrefix(n, "ssl") || strings.HasPrefix(n, "ssh") || strings.HasPrefix(n, "x509") || strings.Contains(n, "access")
 }
 
 func (o *Observer) readFile(path string) error {
@@ -229,6 +241,8 @@ func (o *Observer) Read(name string, r io.Reader) error {
 		return o.readZeekJSON(br, name)
 	case trimmed == "":
 		return nil
+	case kvLine(trimmed):
+		return o.readKV(br, name)
 	}
 	return o.readCSV(br)
 }
@@ -316,6 +330,10 @@ func (o *Observer) readZeekJSON(r *bufio.Reader, name string) error {
 		rec := map[string]string{}
 		flatten("", m, rec)
 		path := rec["_path"]
+		if path == "" && rec["id.resp_h"] == "" && rec["id.orig_h"] == "" && o.accessRecord(rec) {
+			o.addMapped(func(field string) string { return o.lookup(rec, field) }, "access log", false)
+			continue
+		}
 		if path == "" {
 			switch {
 			case strings.HasPrefix(base, "ssl"), rec["cipher"] != "" || rec["curve"] != "" || rec["server_name"] != "":
@@ -395,7 +413,7 @@ func zeekTime(s string) time.Time {
 }
 
 func parseTime(s string) time.Time {
-	for _, layout := range []string{time.RFC3339Nano, "2006/01/02 15:04:05", "2006-01-02 15:04:05", "2006-01-02T15:04:05"} {
+	for _, layout := range []string{time.RFC3339Nano, "2006/01/02 15:04:05", "2006-01-02 15:04:05", "2006-01-02T15:04:05", "02/Jan/2006:15:04:05 -0700"} {
 		if t, err := time.Parse(layout, strings.TrimSpace(s)); err == nil {
 			return t.UTC()
 		}
@@ -436,17 +454,183 @@ func (o *Observer) addCert(rec map[string]string) {
 // csvColumns maps a field to the header names it may have (lower case,
 // letters and digits only). PAN-OS names first, then common SIEM names.
 var csvColumns = map[string][]string{
-	"server":  {"destinationaddress", "destinationip", "dst", "dstip", "dstaddr", "destination", "serverip", "serveraddress", "idresph"},
-	"port":    {"destinationport", "dport", "dstport", "serverport", "port", "idrespp"},
-	"client":  {"sourceaddress", "sourceip", "src", "srcip", "srcaddr", "source", "clientip", "clientaddress", "idorigh"},
-	"sni":     {"servernameindication", "sni", "servername", "tlssni"},
-	"version": {"tlsversion", "sslversion", "protocolversion", "version"},
+	// Proxy access log names follow the firewall ones: nginx's variables
+	// ($ssl_curve, $ssl_protocol, $ssl_server_name, $server_port,
+	// $remote_addr, $time_iso8601, $ssl_session_reused) and common
+	// spellings in other proxies' JSON logs.
+	"server":  {"destinationaddress", "destinationip", "dst", "dstip", "dstaddr", "destination", "serverip", "serveraddress", "idresph", "serveraddr", "localaddr"},
+	"port":    {"destinationport", "dport", "dstport", "serverport", "port", "idrespp", "localport"},
+	"client":  {"sourceaddress", "sourceip", "src", "srcip", "srcaddr", "source", "clientip", "clientaddress", "idorigh", "remoteaddr", "clientaddr", "downstreamremoteaddress"},
+	"sni":     {"servernameindication", "sni", "servername", "tlssni", "sslservername", "requestedservername", "tlsservername"},
+	"version": {"tlsversion", "sslversion", "protocolversion", "version", "sslprotocol", "tlsprotocol"},
 	"kex":     {"tlskeyexchange", "keyexchangealgorithm", "keyexchange", "tlskeyxchg", "kex"},
-	"group":   {"ellipticcurve", "negotiatedeccurve", "eccurve", "tlseccurve", "curve", "namedgroup", "keyexchangegroup", "group"},
-	"cipher":  {"ciphersuite", "tlsciphersuite", "cipher"},
+	"group":   {"ellipticcurve", "negotiatedeccurve", "eccurve", "tlseccurve", "curve", "namedgroup", "keyexchangegroup", "group", "sslcurve", "sslgroup", "tlsgroup", "tlscurve", "sslcurves"},
+	"cipher":  {"ciphersuite", "tlsciphersuite", "cipher", "sslcipher", "tlscipher"},
 	"enc":     {"tlsencryptionalgorithm", "encryptionalgorithm", "tlsenc", "encryption"},
 	"error":   {"error", "errorcode", "errormessage", "tlserror"},
-	"time":    {"receivetime", "generatedtime", "timegenerated", "time", "timestamp", "ts"},
+	"time":    {"receivetime", "generatedtime", "timegenerated", "time", "timestamp", "ts", "timeiso8601", "msec", "starttime"},
+	"resumed": {"sslsessionreused", "tlssessionreused", "resumed", "sessionreused"},
+}
+
+// LogFields lists the fields a field file may name.
+func LogFields() []string {
+	out := make([]string, 0, len(csvColumns))
+	for k := range csvColumns {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// LogField reports whether name is a field a field file may name.
+func LogField(name string) bool {
+	_, ok := csvColumns[name]
+	return ok
+}
+
+// names lists the names a log may use for a field: those in the field file
+// first, then the built-in ones.
+func (o *Observer) names(field string) []string {
+	var out []string
+	for _, n := range o.Fields[field] {
+		out = append(out, headerKey(n))
+	}
+	return append(out, csvColumns[field]...)
+}
+
+// lookup reads a field from a record keyed by the log's own names.
+func (o *Observer) lookup(rec map[string]string, field string) string {
+	if len(rec) == 0 {
+		return ""
+	}
+	keyed := make(map[string]string, len(rec))
+	for k, v := range rec {
+		hk := headerKey(k)
+		if _, dup := keyed[hk]; !dup {
+			keyed[hk] = v
+		}
+	}
+	for _, n := range o.names(field) {
+		if v, ok := keyed[n]; ok {
+			v = strings.TrimSpace(v)
+			if v == "" || v == "-" || strings.EqualFold(v, "none") || strings.EqualFold(v, "n/a") {
+				return ""
+			}
+			return v
+		}
+	}
+	return ""
+}
+
+// accessRecord reports whether a JSON or key=value record is a proxy access
+// log line: it names a TLS key exchange group or version under a field
+// Rewrap reads, and a server or server name.
+func (o *Observer) accessRecord(rec map[string]string) bool {
+	if o.lookup(rec, "group") == "" && o.lookup(rec, "version") == "" && o.lookup(rec, "cipher") == "" {
+		return false
+	}
+	return o.lookup(rec, "sni") != "" || o.lookup(rec, "server") != ""
+}
+
+// addMapped adds one connection read through the field names. Access logs
+// write a line for a request on an established connection, so a line is a
+// successful handshake unless it carries an error field.
+func (o *Observer) addMapped(get func(string) string, source string, defaultPort bool) {
+	errText := get("error")
+	if strings.EqualFold(errText, "0") || strings.EqualFold(errText, "false") {
+		errText = ""
+	}
+	rec := tlsRecord{
+		server: get("server"), port: get("port"), client: get("client"), sni: get("sni"),
+		version: get("version"), cipher: get("cipher"), group: get("group"), kex: get("kex"),
+		enc: get("enc"), established: errText == "", ts: zeekTime(get("time")), source: source,
+		errText: errText, resumed: reused(get("resumed")),
+	}
+	if rec.port == "" {
+		rec.port = "443"
+	}
+	o.addTLS(rec)
+}
+
+// reused reads a session-resumption flag: nginx writes "r" (reused) or ".",
+// others true/false, yes/no, T/F or 1/0.
+func reused(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "r", "true", "yes", "t", "1":
+		return true
+	}
+	return false
+}
+
+// ---------------------------------------------------------------- key=value
+
+// kvLine reports whether a log's first line is key=value pairs
+// (key=value key2="value with spaces"), as proxies write with a
+// key=value log format.
+func kvLine(first string) bool {
+	line, _, _ := strings.Cut(first, "\n")
+	return len(parseKV(strings.TrimSpace(line))) >= 2
+}
+
+// parseKV splits key=value pairs; values may be double-quoted.
+func parseKV(line string) map[string]string {
+	out := map[string]string{}
+	for i := 0; i < len(line); {
+		for i < len(line) && line[i] == ' ' {
+			i++
+		}
+		eq := strings.IndexByte(line[i:], '=')
+		if eq <= 0 {
+			break
+		}
+		key := line[i : i+eq]
+		if strings.ContainsAny(key, " \t\"") {
+			return nil
+		}
+		i += eq + 1
+		var val string
+		if i < len(line) && line[i] == '"' {
+			end := strings.IndexByte(line[i+1:], '"')
+			if end < 0 {
+				return nil
+			}
+			val, i = line[i+1:i+1+end], i+end+2
+		} else {
+			end := strings.IndexByte(line[i:], ' ')
+			if end < 0 {
+				end = len(line) - i
+			}
+			val, i = line[i:i+end], i+end
+		}
+		out[key] = val
+	}
+	return out
+}
+
+func (o *Observer) readKV(r io.Reader, name string) error {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	bad := 0
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		rec := parseKV(line)
+		if rec == nil || !o.accessRecord(rec) {
+			bad++
+			o.Skipped++
+			continue
+		}
+		o.addMapped(func(field string) string { return o.lookup(rec, field) }, "access log", true)
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	if bad > 0 && o.Records == 0 {
+		return fmt.Errorf("key=value log: none of %d line(s) names a server and a TLS version, cipher or key exchange group (name the fields with --fields)", bad)
+	}
+	return nil
 }
 
 func headerKey(s string) string {
@@ -474,8 +658,8 @@ func (o *Observer) readCSV(r io.Reader) error {
 			pos[headerKey(h)] = i
 		}
 	}
-	for field, names := range csvColumns {
-		for _, n := range names {
+	for field := range csvColumns {
+		for _, n := range o.names(field) {
 			if i, ok := pos[n]; ok {
 				idx[field] = i
 				break
@@ -512,8 +696,8 @@ func (o *Observer) readCSV(r io.Reader) error {
 		rec := tlsRecord{
 			server: get(row, "server"), port: get(row, "port"), client: get(row, "client"), sni: get(row, "sni"),
 			version: get(row, "version"), cipher: get(row, "cipher"), group: get(row, "group"), kex: get(row, "kex"),
-			enc: get(row, "enc"), established: errText == "", ts: parseTime(get(row, "time")), source: "firewall log",
-			errText: errText,
+			enc: get(row, "enc"), established: errText == "", ts: zeekTime(get(row, "time")), source: "firewall log",
+			errText: errText, resumed: reused(get(row, "resumed")),
 		}
 		if rec.port == "" {
 			rec.port = "443"
@@ -988,7 +1172,14 @@ func (o *Observer) sshFinding(k endpointKey, a *sshAgg, opt scan.Options) *scan.
 
 // ImportLogs reads log files or folders and returns one result.
 func ImportLogs(paths []string, opt scan.Options) (*scan.Result, error) {
+	return ImportLogsWith(paths, opt, nil)
+}
+
+// ImportLogsWith is ImportLogs with a field file: per field, the names the
+// logs use for it (see Observer.Fields).
+func ImportLogsWith(paths []string, opt scan.Options, fields map[string][]string) (*scan.Result, error) {
 	o := NewObserver()
+	o.Fields = fields
 	for _, p := range paths {
 		if err := o.ReadPath(p); err != nil {
 			o.errs = append(o.errs, err.Error())

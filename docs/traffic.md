@@ -10,6 +10,7 @@ and what each connection negotiated. Nothing is contacted.
 rewrap traffic /opt/zeek/logs/2026-12-01/            # a folder of Zeek logs
 rewrap traffic ssl.log ssh.log x509.log -o traffic.html
 rewrap traffic decryption.csv --format json > traffic.json
+rewrap traffic /var/log/nginx/access.json            # a proxy access log
 ```
 
 The question it answers for each endpoint: **how much of its traffic is
@@ -23,9 +24,11 @@ already protected by a post-quantum key exchange, and which clients are not?**
 | Zeek `ssh.log` | the same | the same |
 | Zeek `x509.log` (optional) | the same | Adds the server certificate's key type and size, joined on `cert_chain_fps` |
 | Firewall TLS / decryption log | CSV with a header row | For example PAN-OS **Monitor → Logs → Decryption**, exported to CSV, or the same fields from your SIEM |
+| Proxy or load balancer access log | JSON lines or `key=value` lines, plain or `.gz` | nginx with the log format below, or any proxy that can log the negotiated key exchange group |
 
-In a folder, files named `ssl*`, `ssh*` or `x509*` (`.log`, `.json`, `.gz`)
-and `*.csv` are read; others are ignored. Zeek's rotated archives can be
+In a folder, files named `ssl*`, `ssh*` or `x509*` (`.log`, `.json`, `.gz`),
+files whose name contains `access` (`.log`, `.json`), `*.jsonl` and `*.csv`
+are read; others are ignored. Zeek's rotated archives can be
 read directly.
 
 CSV columns are matched by name, so exports from other firewalls or a SIEM
@@ -36,6 +39,48 @@ elliptic curve. It understands, for example, `Destination address` or
 `TLS Version` or `tls_version`, `Elliptic Curve` or `ec_curve`, a key
 exchange column (`TLS Key Exchange`, `tls_keyxchg`), an encryption column,
 and `Error`.
+
+## Proxy access logs
+
+Most proxies do not write the key exchange group to their access log by
+default, so add it. nginx can log it today with `$ssl_curve`; a JSON log
+format with the fields Rewrap reads by name:
+
+```nginx
+log_format rewrap escape=json '{"time_iso8601":"$time_iso8601",'
+  '"remote_addr":"$remote_addr","server_addr":"$server_addr",'
+  '"server_port":"$server_port","ssl_server_name":"$ssl_server_name",'
+  '"ssl_protocol":"$ssl_protocol","ssl_curve":"$ssl_curve",'
+  '"ssl_cipher":"$ssl_cipher","ssl_session_reused":"$ssl_session_reused"}';
+access_log /var/log/nginx/access.json rewrap;
+```
+
+```bash
+rewrap traffic /var/log/nginx/access.json
+```
+
+An access log line is a request on an established connection, so access
+logs show what clients negotiated but not handshakes that failed; Zeek and
+firewall logs show both. A resumed session (`ssl_session_reused` is `r`)
+reuses an earlier key exchange and is not counted again.
+
+**Other proxies, or other field names.** Fields are matched by name, as CSV
+columns are, so many JSON and `key=value` logs work as they are. When a log
+calls a field something Rewrap does not know, name it in a field file:
+
+```json
+{"group": "tls_grp", "sni": ["vhost", "host"], "client": "peer", "version": "proto"}
+```
+
+```bash
+rewrap traffic --fields fields.json /var/log/edge/access.log
+```
+
+The fields are `server`, `port`, `client`, `sni`, `version`, `group`, `kex`,
+`cipher`, `enc`, `error`, `time` and `resumed`. Names in the file are tried
+before the built-in ones, and also apply to CSV columns. A line needs a
+server name or address, and a TLS version, cipher or group. Without a port,
+443 is assumed.
 
 ## What it reports
 

@@ -230,7 +230,7 @@ their part ([why separate programs](docs/binaries.md)).
 | TLS, SSH, STARTTLS and database endpoints: post-quantum key exchange | `rewrap-scanner scan tls://… ssh://…` | [Scanning](docs/scanning.md) |
 | AWS, Azure and Google Cloud keys, certificates and TLS policies | `rewrap-scanner aws`, `azure`, `gcp` | [Scanning](docs/scanning.md) |
 | Kubernetes Secrets, Ingress TLS, cert-manager, mesh mTLS | `rewrap-scanner k8s` | [Kubernetes](docs/kubernetes.md) |
-| What real traffic negotiates, from Zeek and firewall logs | `rewrap-scanner traffic` | [Network logs](docs/traffic.md) |
+| What real traffic negotiates, from Zeek, firewall and proxy access logs | `rewrap-scanner traffic` | [Network logs](docs/traffic.md) |
 | Windows certificate stores and AD CS templates | `rewrap-scanner windows` | [Windows and AD CS](docs/windows.md) |
 | Cryptographic libraries in binaries and container images | `rewrap-scanner libs` | [Supply chain](docs/supply-chain.md) |
 | A supplier's CycloneDX CBOM, as a scan | `rewrap-scanner import-cbom` | [Supply chain](docs/supply-chain.md) |

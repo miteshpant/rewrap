@@ -32,6 +32,10 @@ All notable changes to Rewrap. Dates are release dates.
   fixed in one repository, with no server, before the team features.
 - **The Quantum Readiness Index adds every U.S. federal `.gov` domain**,
   from CISA's list, as its own sector.
+- **`rewrap traffic` reads proxy access logs.** JSON or `key=value` lines,
+  such as nginx logging `$ssl_curve` (docs/traffic.md has the log format),
+  give the same per-endpoint post-quantum counts as Zeek and firewall logs.
+  A new `--fields` file names fields a log calls something else.
 
 ### Fixed
 
