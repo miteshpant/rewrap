@@ -765,6 +765,67 @@ function sparkline(values) {
   return svg;
 }
 
+// The post-quantum share of real traffic, from Zeek, firewall and proxy
+// access logs (rewrap traffic, or an agent with a logs source).
+views.traffic = async function traffic(v) {
+  const t = await api('GET', '/api/v1/traffic');
+  const c = t.coverage, tot = c.total;
+  const pct = x => { const n = x.post_quantum + x.classical; return n ? Math.round(1000 * x.post_quantum / n) / 10 + '%' : 'n/a'; };
+  v.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Traffic'),
+    h('div', { class: 'muted' }, 'What real connections negotiated, from network sensor, firewall and proxy logs' + (t.sources ? ` (${plural(t.sources, 'log source')}` + (c.from && !c.from.startsWith('0001') ? `, ${c.from.slice(0, 10)} to ${c.to.slice(0, 10)}` : '') + ')' : '') + (t.scoped ? ': your applications only.' : '.')))));
+  if (!t.sources) {
+    v.append(h('div', { class: 'card empty' },
+      h('p', {}, 'No traffic logs read yet.'),
+      h('p', {}, 'Add a logs source to an agent (a folder of Zeek, firewall or proxy access logs), or import a report from ', h('code', {}, 'rewrap traffic --format json'), ' on the Jobs page.')));
+    return;
+  }
+  const failedPart = tot.failed_handshakes ? `, ${tot.failed_handshakes.toLocaleString()} failed handshakes` : '';
+  v.append(h('div', { class: 'grid' },
+    h('div', { class: 'card kpi score headline', style: 'grid-column:span 2' },
+      t.share === undefined ? h('div', { class: 'v c-critical' }, '?') : h('div', { class: 'v' }, pct(tot)),
+      h('div', { class: 'l' }, t.share === undefined ? 'Not known: no connection says which key exchange it used. This is not a clean result.'
+        : `of connections used a post-quantum key exchange (${tot.post_quantum.toLocaleString()} of ${(tot.post_quantum + tot.classical).toLocaleString()} with a known key exchange)`)),
+    h('div', { class: 'card kpi' }, h('div', { class: 'v' }, tot.connections.toLocaleString()), h('div', { class: 'l' }, `connections${failedPart}`)),
+    h('div', { class: 'card kpi' }, h('div', { class: 'v' }, c.services.length.toLocaleString()), h('div', { class: 'l' }, 'services seen')),
+    h('div', { class: 'card kpi' }, h('div', { class: 'v' + (c.suspect_paths && c.suspect_paths.length ? ' c-high' : '') }, (c.suspect_paths || []).length), h('div', { class: 'l' }, 'paths that may drop the handshake'))));
+  const days = c.days.filter(d => d.post_quantum + d.classical > 0).map(d => ({ date: d.date, share: Math.round(1000 * d.post_quantum / (d.post_quantum + d.classical)) / 10 }));
+  if (days.length > 1) {
+    v.append(h('div', { class: 'card', style: 'margin-top:12px' }, h('strong', {}, 'Post-quantum share by day'),
+      h('div', { class: 'legend' }, h('span', {}, 'share of connections with a known key exchange, %')),
+      seriesChart(days, [{ key: 'share', kind: 'line', cls: 'line' }], { label: 'Post-quantum share of connections per day', max: 100 })));
+  }
+  if (c.suspect_paths && c.suspect_paths.length) {
+    v.append(h('h2', {}, 'Paths that may drop the post-quantum handshake'),
+      h('p', { class: 'muted' }, 'Handshakes from these client networks fail while other networks reach the same service with a post-quantum key exchange: a firewall, proxy or ISP may drop the larger handshake. Confirm each from a machine in that network.'),
+      paged([
+        { label: 'Confidence', render: p => pill(p.confidence, p.confidence === 'high' ? 'c-high' : 'c-medium') },
+        { label: 'Client network', render: p => h('code', {}, p.client_network) },
+        { label: 'Service', cls: 'wrap', render: p => h('code', {}, p.service) },
+        { label: 'Failed', num: true, render: p => p.failed_handshakes },
+        { label: 'Classical', num: true, render: p => p.classical },
+        { label: 'Check', cls: 'wrap', render: p => p.check ? h('code', {}, p.check) : 'test by hand (SSH)' },
+      ], c.suspect_paths, 'None.'));
+  }
+  v.append(h('h2', {}, 'Services'), h('p', { class: 'muted' }, 'Lowest post-quantum share first.'), paged([
+    { label: 'Share', render: x => h('strong', {}, pct(x)) },
+    { label: 'Service', cls: 'wrap', render: x => h('code', {}, x.location) },
+    { label: 'Post-quantum', num: true, render: x => x.post_quantum },
+    { label: 'Classical', num: true, render: x => x.classical },
+    { label: 'Unknown', num: true, render: x => x.unknown },
+    { label: 'Failed', num: true, render: x => x.failed_handshakes },
+  ], c.services, 'No services.'));
+  const never = c.clients.filter(x => x.never_post_quantum);
+  if (!t.scoped) {
+    v.append(h('h2', {}, 'Client networks that never used a post-quantum key exchange'),
+      h('p', { class: 'muted' }, 'Clients to update. Addresses are grouped by network (IPv4 /24, IPv6 /64).'),
+      paged([
+        { label: 'Network', render: x => h('code', {}, x.group) },
+        { label: 'Classical', num: true, render: x => x.classical },
+        { label: 'Failed', num: true, render: x => x.failed_handshakes },
+      ], never, 'Every client network used a post-quantum key exchange at least once.'));
+  }
+};
+
 views.trends = async function trends(v) {
   const days = +(new URLSearchParams(location.hash.split('?')[1] || '').get('days') || 90);
   const t = await api('GET', '/api/v1/ee/trends?days=' + days);

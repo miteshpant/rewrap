@@ -193,6 +193,18 @@ type Setup struct {
 }
 
 // Overview aggregates the latest scan of every source.
+// Traffic is GET /api/v1/traffic: the post-quantum share of the
+// connections seen in traffic logs, merged from the newest scan of every
+// log source.
+type Traffic struct {
+	Sources  int                   `json:"sources"` // log sources with coverage
+	Share    *float64              `json:"share,omitempty"`
+	Coverage *scan.TrafficCoverage `json:"coverage"`
+	// Scoped is set for a person limited to some applications: only their
+	// services, and no client networks or days, which span services.
+	Scoped bool `json:"scoped,omitempty"`
+}
+
 type Overview struct {
 	Score       int    `json:"score"`
 	ScoreReason string `json:"score_reason,omitempty"` // what holds the score down`

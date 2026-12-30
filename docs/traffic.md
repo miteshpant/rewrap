@@ -137,6 +137,22 @@ Text lists the 10 lowest services and networks (`--top 0` lists all); JSON
 and CSV always have everything. `--since` takes an earlier report written
 with `--format json`, with or without `--coverage`.
 
+## In the web UI
+
+The **Traffic** page of the control plane shows the same coverage across
+every log source: the newest scan of each agent's `logs` source, and any
+report from `rewrap traffic --format json` imported on the server. It shows
+the post-quantum share, its trend by day, the paths that may drop the
+larger handshake with the `pqcheck` command for each, services lowest share
+first, and client networks that never used a post-quantum key exchange.
+`GET /api/v1/traffic` returns the same as JSON. A person limited to some
+applications sees only their services; client networks and days span
+services, so they are left out for them. The server keeps a report's
+coverage only when its totals add up to its services, so an upload cannot
+raise the share on its own.
+
+![Traffic page](assets/traffic.png)
+
 ## What it reports
 
 One finding per server endpoint: the name the client asked for (SNI), or

@@ -51,6 +51,7 @@ func (s *Server) routes() {
 	// Users.
 	s.RouteScoped("GET /api/v1/me", api.RoleViewer, func(w http.ResponseWriter, _ *http.Request, p *api.Principal) { writeJSON(w, 200, p) })
 	s.RouteScoped("GET /api/v1/overview", api.RoleViewer, s.overview)
+	s.RouteScoped("GET /api/v1/traffic", api.RoleViewer, s.traffic)
 	s.RouteScoped("GET /api/v1/setup", api.RoleViewer, s.getSetup)
 	s.Route("PUT /api/v1/setup", api.RoleAdmin, s.putSetup)
 	s.RouteScoped("GET /api/v1/agents", api.RoleViewer, s.listAgents)
@@ -894,6 +895,7 @@ func nextFinished(now time.Time, newest string) time.Time {
 
 func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	normalize(res)
+	checkCoverage(res)
 	id := newID("scan_")
 	sm := res.Summary
 	sumJSON, _ := json.Marshal(sm)

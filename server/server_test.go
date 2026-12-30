@@ -1198,3 +1198,48 @@ func TestAuditPaging(t *testing.T) {
 		h.json("GET", "/api/v1/audit?"+bad, admin, nil, nil, 400)
 	}
 }
+
+// Phase H6: GET /api/v1/traffic merges the coverage of the newest scan of
+// each log source; a coverage that does not add up is not stored.
+func TestTrafficCoverageAPI(t *testing.T) {
+	h := newHarness(t)
+	cov := func(svc string, pq, classical, failed int, day string) *scan.TrafficCoverage {
+		c := scan.CoverageCounts{Connections: pq + classical, PQ: pq, Classical: classical, Failed: failed}
+		return &scan.TrafficCoverage{Total: c,
+			Services: []scan.ServiceCoverage{{Location: svc, CoverageCounts: c}},
+			Clients:  []scan.ClientCoverage{{Group: "10.0.0.0/24", CoverageCounts: c, NeverPQ: pq == 0 && classical > 0}},
+			Days:     []scan.DayCoverage{{Date: day, CoverageCounts: c}}}
+	}
+	imp := func(src string, c *scan.TrafficCoverage) {
+		res := &scan.Result{Source: src, TrafficCoverage: c}
+		if _, err := h.s.ImportScan("test", res); err != nil {
+			t.Fatal(err)
+		}
+	}
+	imp("/logs/zeek", cov("tls://a.example.com:443", 3, 1, 0, "2026-12-01"))
+	imp("/logs/nginx", cov("tls://b.example.com:443", 0, 4, 2, "2026-12-02"))
+	imp("/logs/old", cov("tls://c.example.com:443", 9, 0, 0, "2026-11-01"))
+	imp("/logs/old", cov("tls://c.example.com:443", 1, 1, 0, "2026-12-03")) // newer scan replaces the older
+	// Forged: a total its services do not add up to.
+	bad := cov("tls://d.example.com:443", 0, 5, 0, "2026-12-04")
+	bad.Total.PQ, bad.Total.Classical = 5, 0
+	imp("/logs/forged", bad)
+
+	var tr api.Traffic
+	h.json("GET", "/api/v1/traffic", admin, nil, &tr, 200)
+	if tr.Sources != 3 || tr.Coverage.Total != (scan.CoverageCounts{Connections: 10, PQ: 4, Classical: 6, Failed: 2}) {
+		t.Fatalf("merged: %d sources, %+v", tr.Sources, tr.Coverage.Total)
+	}
+	if tr.Share == nil || int(*tr.Share) != 40 {
+		t.Fatalf("share %v", tr.Share)
+	}
+	if tr.Coverage.Services[0].Location != "tls://b.example.com:443" || len(tr.Coverage.Services) != 3 {
+		t.Errorf("services: %+v", tr.Coverage.Services)
+	}
+	if len(tr.Coverage.Days) != 3 || tr.Coverage.Days[0].Date != "2026-12-01" {
+		t.Errorf("days: %+v", tr.Coverage.Days)
+	}
+	if g := tr.Coverage.Clients; len(g) != 1 || g[0].PQ != 4 || g[0].NeverPQ {
+		t.Errorf("clients: %+v", g)
+	}
+}

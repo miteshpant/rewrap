@@ -57,6 +57,11 @@ All notable changes to Rewrap. Dates are release dates.
 - `rewrap-finder discover --azure` also lists the host names Azure
   Application Gateways serve over HTTPS, and `--from-scan` adds the hosts
   each Kubernetes Ingress serves over TLS (from a `rewrap k8s` scan).
+- **Traffic page** in the web UI and `GET /api/v1/traffic`: the post-quantum
+  share of real connections across every log source, by day, with suspect
+  paths and their `pqcheck` command, services lowest share first and client
+  networks that never used it. Uploaded coverage is kept only when its
+  totals add up.
 
 ### Fixed
 

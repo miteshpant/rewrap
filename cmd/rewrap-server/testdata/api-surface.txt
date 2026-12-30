@@ -98,6 +98,10 @@ json api.Setup.agents_online
 json api.Setup.completed
 json api.Setup.org_name
 json api.Setup.scans
+json api.Traffic.coverage
+json api.Traffic.scoped
+json api.Traffic.share
+json api.Traffic.sources
 json api.TrendPoint.location
 json api.TrendPoint.score
 json api.TrendPoint.time
@@ -313,6 +317,7 @@ route GET /api/v1/scans
 route GET /api/v1/scans/{id}
 route GET /api/v1/scans/{id}/report
 route GET /api/v1/setup
+route GET /api/v1/traffic
 route GET /scim/v2/Groups
 route GET /scim/v2/Groups/{id}
 route GET /scim/v2/ResourceTypes

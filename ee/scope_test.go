@@ -475,3 +475,38 @@ func TestSCIMAdoptsExistingAccount(t *testing.T) {
 		t.Fatal("a sign-in deprovisioned a SCIM account")
 	}
 }
+
+// Phase H6: a person limited to some applications sees only their
+// services on the Traffic page, with totals from those, and no client
+// networks or days (which span services).
+func TestScopedTraffic(t *testing.T) {
+	e := newScopeEnv(t, Config{})
+	e.call("PUT", "/api/v1/ee/plan/config", admin, plan.Config{Systems: []plan.System{
+		{ID: "web", Name: "Website", BusinessUnit: "Marketing", Patterns: []string{"/data/web/", "tls://www.example.com"}},
+		{ID: "payroll", Name: "Payroll", BusinessUnit: "Finance", Patterns: []string{"tls://pay.example.com"}},
+	}}, nil, 200)
+	c := func(pq, classical int) scan.CoverageCounts {
+		return scan.CoverageCounts{Connections: pq + classical, PQ: pq, Classical: classical}
+	}
+	e.call("POST", "/api/v1/scans/import", admin, &scan.Result{Tool: "rewrap", Source: "/var/log/zeek", TrafficCoverage: &scan.TrafficCoverage{
+		Total: c(5, 5),
+		Services: []scan.ServiceCoverage{
+			{Location: "tls://www.example.com:443", CoverageCounts: c(4, 1)},
+			{Location: "tls://pay.example.com:443", CoverageCounts: c(1, 4)},
+		},
+		Clients:      []scan.ClientCoverage{{Group: "10.0.0.0/24", CoverageCounts: c(5, 5)}},
+		Days:         []scan.DayCoverage{{Date: "2026-12-30", CoverageCounts: c(5, 5)}},
+		SuspectPaths: []scan.SuspectPath{{Client: "10.9.0.0/24", Service: "tls://pay.example.com:443", Confidence: "high", Check: "rewrap pqcheck tls://pay.example.com:443"}},
+	}}, nil, 201)
+	sam := e.person("sam@example.com", "viewer", &api.Scope{Systems: []string{"web"}})
+	var all, mine api.Traffic
+	e.call("GET", "/api/v1/traffic", admin, nil, &all, 200)
+	e.call("GET", "/api/v1/traffic", sam, nil, &mine, 200)
+	if len(all.Coverage.Services) != 2 || all.Coverage.Total.Connections != 10 || len(all.Coverage.SuspectPaths) != 1 {
+		t.Fatalf("admin: %+v", all.Coverage)
+	}
+	if !mine.Scoped || len(mine.Coverage.Services) != 1 || mine.Coverage.Services[0].Location != "tls://www.example.com:443" ||
+		mine.Coverage.Total != c(4, 1) || len(mine.Coverage.Clients) != 0 || len(mine.Coverage.Days) != 0 || len(mine.Coverage.SuspectPaths) != 0 {
+		t.Fatalf("scoped: %+v", mine.Coverage)
+	}
+}

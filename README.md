@@ -555,6 +555,9 @@ is one page from install to the first tickets. From there:
 <td><b>Crypto-agility drill</b><br><img src="docs/assets/drill-page.png" alt="Agility drill page: score 94/100, time to switch, critical path through a supplier's committed date, work by owner"></td>
 <td><b>Drill board report</b> (<a href="https://miteshpant.github.io/rewrap/drill-report.html">sample</a>)<br><img src="docs/assets/drill-report.png" alt="Drill board report: score, critical path, systems with a late one, work by owner"></td>
 </tr>
+<tr>
+<td colspan="2"><b>Traffic</b>: the post-quantum share of real connections, from Zeek, firewall and proxy logs, with the network paths that may drop the larger handshake (<a href="docs/traffic.md#in-the-web-ui">how</a>)<br><img src="docs/assets/traffic.png" alt="Traffic page: 56.7% of connections post-quantum, rising by day; one branch network whose post-quantum handshakes fail, with the pqcheck command to confirm it; services worst first"></td>
+</tr>
 </table>
 
 The screenshots show a sample company with 156 servers and 25 applications.
