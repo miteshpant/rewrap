@@ -1011,3 +1011,45 @@ func TestDrillCountsImportedNames(t *testing.T) {
 		t.Fatalf("drill leaves out the imported findings: %d %s", code, body)
 	}
 }
+
+// Review UI-5: the drill named the organization from the planning file
+// only, the Plan page from the planning file or else the setup guide, so
+// with no name in the planning file they disagreed. Both now use one name.
+func TestOneOrganizationName(t *testing.T) {
+	_, hs := setup(t, Config{})
+	seedScan(t, hs)
+	send := func(method, path, body string) {
+		req, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+admin)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s %s: %d", method, path, resp.StatusCode)
+		}
+	}
+	names := func() (planName, drillName string) {
+		var pl, dr struct {
+			Organization string `json:"organization"`
+		}
+		_, b := get(t, hs.URL+"/api/v1/ee/plan")
+		json.Unmarshal([]byte(b), &pl)
+		_, b = get(t, hs.URL+"/api/v1/ee/drill?scenario=quantum")
+		json.Unmarshal([]byte(b), &dr)
+		return pl.Organization, dr.Organization
+	}
+	send("PUT", "/api/v1/setup", `{"org_name":"Setup Co"}`)
+	send("PUT", "/api/v1/ee/plan/config", `{"systems":[{"id":"archive","name":"Archive","owner":"sec@example.com","patterns":["/data/"]}]}`)
+	if p, d := names(); p != "Setup Co" || d != "Setup Co" {
+		t.Fatalf("no name in the planning file: plan %q, drill %q, want the setup guide's on both", p, d)
+	}
+	if _, b := get(t, hs.URL+"/api/v1/ee/drill?scenario=quantum&format=html"); !strings.Contains(b, "Setup Co") {
+		t.Fatal("drill report lacks the setup guide's name")
+	}
+	send("PUT", "/api/v1/ee/plan/config", `{"organization":"File Co","systems":[{"id":"archive","name":"Archive","owner":"sec@example.com","patterns":["/data/"]}]}`)
+	if p, d := names(); p != "File Co" || d != "File Co" {
+		t.Fatalf("named in the planning file: plan %q, drill %q, want %q on both", p, d, "File Co")
+	}
+}

@@ -51,6 +51,10 @@ All notable changes to Rewrap. Dates are release dates.
   but dropped out of the agility drill. What the importer did say is kept,
   and a finding is only ever marked more at risk, never less. Scans from
   `rewrap-scanner` were not affected. [UI-4]
+- The agility drill and its board report now name the organization the
+  way the Plan page does: the planning file's `organization`, or the name
+  given in the setup guide when the planning file has none. Before, the
+  drill read the planning file only, so the two pages could disagree. [UI-5]
 - **The Quantum Readiness Index's results now reach its page.** Its weekly
   runs worked, but their data branch had been deleted, so the page still
   said no scan had been published. A missing data branch is now rebuilt

@@ -82,6 +82,19 @@ func (x *Extension) config() (*plan.Config, error) {
 	return c, err
 }
 
+// orgName is the organization's name on every page and report: the
+// planning file's "organization", or, when it names none, the one given in
+// the setup guide. The Plan page already chose it this way; the drill read
+// the planning file only, so with no name there the two pages disagreed
+// (review UI-5).
+func (x *Extension) orgName(c *plan.Config) string {
+	if strings.TrimSpace(c.Organization) != "" {
+		return c.Organization
+	}
+	v, _ := x.s.Setting("org_name") // named in the setup guide
+	return v
+}
+
 func (x *Extension) getConfig(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
 	c, err := x.config()
 	if err != nil {
@@ -316,10 +329,7 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 		return
 	}
 	pl := *v.(*plan.Plan) // a copy: the cached plan is shared
-	pl.Organization = c.Organization
-	if pl.Organization == "" {
-		pl.Organization, _ = x.s.Setting("org_name") // named in the setup guide
-	}
+	pl.Organization = x.orgName(c)
 	if m != nil {
 		pl.Trend = nil // the organization's trend: see /api/v1/ee/trends for theirs
 	} else if pl.Trend, err = x.trend(); err != nil {
