@@ -397,6 +397,8 @@ jobs:
         run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/trends.mjs "$RUNNER_TEMP/bin"
       - name: Agility drill, end to end
         run: SCREENSHOTS="$RUNNER_TEMP/shots" node server/ui/e2e/drill.mjs "$RUNNER_TEMP/bin"
+      - name: Long lists (Overview, Inventory, Audit log), end to end
+        run: node server/ui/e2e/paging.mjs "$RUNNER_TEMP/bin"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

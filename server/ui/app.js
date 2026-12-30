@@ -71,6 +71,29 @@ function table(cols, rows, empty) {
     h('tbody', {}, rows.map(r => h('tr', {}, cols.map(c => h('td', { class: [c.num ? 'num' : '', c.cls || ''].join(' ').trim() || null }, c.render(r)))))));
 }
 
+// paged shows rows a page at a time under one table, with Previous and
+// Next and a "1–25 of 160" count. A list that fits on one page is shown
+// as a plain table.
+function paged(cols, rows, empty, size = 25) {
+  const box = h('div');
+  let page = 0;
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const draw = () => {
+    const from = page * size, to = Math.min(rows.length, from + size);
+    const kids = [table(cols, rows.slice(from, to), empty)];
+    if (pages > 1) {
+      const go = d => { page += d; draw(); box.scrollIntoView({ block: 'nearest' }); };
+      kids.push(h('div', { class: 'pager' },
+        h('span', { class: 'muted' }, `${(from + 1).toLocaleString()}–${to.toLocaleString()} of ${rows.length.toLocaleString()}`),
+        h('button', { class: 'btn small', disabled: page === 0, onclick: () => go(-1) }, 'Previous'),
+        h('button', { class: 'btn small', disabled: page === pages - 1, onclick: () => go(1) }, 'Next')));
+    }
+    box.replaceChildren(...kids);
+  };
+  draw();
+  return box;
+}
+
 function riskBar(byRisk) {
   const total = RISKS.reduce((n, r) => n + (byRisk[r] || 0), 0);
   return h('div', {},
@@ -169,7 +192,9 @@ const views = {
         h('div', { style: 'margin-top:12px' }, h('strong', {}, 'How to fix'),
           ...Object.entries(ov.by_migrate).map(([k, n]) => h('div', { class: 'legend', style: 'justify-content:space-between;margin-top:4px' },
             h('span', {}, { rewrap: 'Header-only rewrap', 'decrypt-reencrypt': 'Decrypt & re-encrypt (needs key)', manual: 'Manual (rotate / reissue)' }[k] || k), h('span', {}, n)))))));
-    v.append(h('h2', {}, 'Sources'), table([
+    // Worst first: the sources to look at come before the clean ones.
+    const worst = ov.latest.slice().sort((a, b) => a.score - b.score || b.critical - a.critical || b.quantum_vulnerable - a.quantum_vulnerable || a.location.localeCompare(b.location));
+    v.append(h('h2', {}, 'Sources'), h('p', { class: 'muted' }, 'Lowest score first.'), paged([
       { label: 'Score', render: s => h('strong', { class: 'c-' + scoreClass(s.score) }, s.score) },
       { label: 'Location', cls: 'wrap', render: s => h('code', {}, s.location) },
       { label: 'Agent', render: s => s.agent_name },
@@ -178,7 +203,7 @@ const views = {
       { label: 'Critical', num: true, render: s => s.critical },
       { label: 'Scanned', render: s => ago(s.finished) },
       { label: '', render: s => h('button', { class: 'btn small', onclick: () => openReport(s.id) }, 'Report') },
-    ], ov.latest));
+    ], worst));
   },
 
   async inventory(v) {
