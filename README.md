@@ -173,6 +173,26 @@ rewrap scan demo/data                  # score after
 Scan again. Fixed findings drop out and the score goes up. To keep it that
 way, run the scanner in CI.
 
+### Is your real traffic post-quantum?
+
+Turning on X25519MLKEM768 on a server does not mean clients use it. The logs
+you already keep (Zeek, firewall decryption logs, or an nginx access log
+with `$ssl_curve`) say what each connection negotiated:
+
+```bash
+rewrap traffic --coverage /var/log/zeek/
+rewrap traffic --coverage --since last-week.json /var/log/nginx/access.json
+```
+
+It reports the post-quantum share of connections, the services with the
+lowest share, client networks that never use it, and **network paths that
+may drop the larger handshake**: a client network whose handshakes to a
+service fail while other networks reach it post-quantum. Confirm each with
+`rewrap pqcheck`, run from a machine in that network.
+[Network logs](docs/traffic.md#how-much-traffic-is-post-quantum).
+
+![rewrap traffic --coverage output](docs/assets/cli-traffic-coverage.png)
+
 ### In GitHub Actions
 
 Add this file to any repository as `.github/workflows/rewrap.yml`. On every

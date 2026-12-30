@@ -84,6 +84,8 @@ server name or address, and a TLS version, cipher or group. Without a port,
 
 ## How much traffic is post-quantum
 
+![rewrap traffic --coverage output](assets/cli-traffic-coverage.png)
+
 `--coverage` answers the question across all services at once: the share of
 connections that used a post-quantum key exchange, the services with the
 lowest share, the client networks that never used one, and the share per
@@ -110,6 +112,22 @@ Client networks that never used a post-quantum key exchange (clients to update):
 NETWORK      CLASSICAL  FAILED
 10.9.9.0/24  4          0
 ```
+
+**Paths that may drop the larger handshake.** A post-quantum ClientHello
+is about 1.2 kB bigger, and some firewalls, proxies and ISPs drop it. Logs
+cannot show which handshake a middlebox dropped, so Rewrap compares
+networks: a client network is listed when its handshakes to a service fail,
+none of its connections to that service is post-quantum, other networks do
+reach the same service post-quantum (so the server supports it), and it
+fails more often than they do. Confidence is **high** when classical
+handshakes from that network succeed (only the larger one fails) and
+**medium** when every handshake from it fails. Each path is a lead, not a
+verdict: confirm it with the `rewrap pqcheck` command listed, run from a
+machine in that network ([Safe rollout](rollout.md)). The endpoint's
+finding carries the same paths in a `suspect_paths` label, and the JSON
+report lists them under `suspect_paths` with the logs' error texts. A
+service that fails for every network, or that no network reaches
+post-quantum, is not blamed on one path.
 
 The share counts only connections whose key exchange is known: resumed
 sessions, connections the log does not describe and failed handshakes are

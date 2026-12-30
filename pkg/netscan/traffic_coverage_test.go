@@ -3,11 +3,15 @@
 package netscan
 
 import (
+	"context"
+	"crypto/tls"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/miteshpant/rewrap/pkg/scan"
 )
@@ -160,5 +164,108 @@ func TestCoverageReport(t *testing.T) {
 	}
 	if _, err := ReadCoverage(strings.NewReader(`{"tool":"rewrap","findings":[]}`)); err == nil {
 		t.Error("a report without coverage was accepted")
+	}
+}
+
+// Phase H4: in a lab, clients in one network reach a post-quantum server
+// directly; clients in another go through a middlebox that drops a first
+// flight over 1,200 bytes (a Go client's ClientHello with X25519MLKEM768 is
+// about 1,300 bytes, a classical one about 250), so their post-quantum
+// handshakes fail and only classical ones work. A log written from the real outcomes flags that
+// network's path (and not the direct one), and pqcheck through the
+// middlebox confirms it as broken.
+func TestSuspectPathFromRealHandshakes(t *testing.T) {
+	srv := tlsServer(t, nil)
+	addr := strings.TrimPrefix(srv, "tls://")
+	mb := brokenMiddlebox(t, addr, 1200)
+	dial := func(to string, curves []tls.CurveID) (group string, ok bool) {
+		d := &net.Dialer{Timeout: 3 * time.Second}
+		c, err := tls.DialWithDialer(d, "tcp", to, &tls.Config{InsecureSkipVerify: true, ServerName: "app.example.com", CurvePreferences: curves, MinVersion: tls.VersionTLS13})
+		if err != nil {
+			return "", false
+		}
+		defer c.Close()
+		return c.ConnectionState().CurveID.String(), true
+	}
+	var b strings.Builder
+	b.WriteString("#separator \\x09\n#path\tssl\n#fields\tts\tid.orig_h\tid.resp_h\tid.resp_p\tversion\tcurve\tserver_name\testablished\n")
+	ts := 1767225600
+	logConn := func(client string, group string, ok bool) {
+		ts++
+		est := "T"
+		if !ok {
+			est, group = "F", ""
+		}
+		fmt.Fprintf(&b, "%d\t%s\t192.0.2.10\t443\tTLSv13\t%s\tapp.example.com\t%s\n", ts, client, group, est)
+	}
+	pq := []tls.CurveID{tls.X25519MLKEM768, tls.X25519}
+	for i := 1; i <= 4; i++ { // the office: direct
+		g, ok := dial(addr, pq)
+		if !ok || g != "X25519MLKEM768" {
+			t.Fatalf("direct post-quantum handshake: %q %v", g, ok)
+		}
+		logConn(fmt.Sprintf("10.10.0.%d", i), g, ok)
+	}
+	for i := 1; i <= 3; i++ { // the branch: through the middlebox, then a classical retry
+		g, ok := dial(mb, pq)
+		if ok {
+			t.Fatalf("the middlebox let a post-quantum handshake through (%s)", g)
+		}
+		logConn(fmt.Sprintf("10.20.0.%d", i), g, ok)
+		g, ok = dial(mb, []tls.CurveID{tls.X25519})
+		if !ok {
+			t.Fatal("classical handshake through the middlebox failed")
+		}
+		logConn(fmt.Sprintf("10.20.0.%d", i), g, ok)
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ssl.log"), []byte(b.String()), 0o600)
+	res, err := ImportLogs([]string{dir}, scan.Options{SecrecyYears: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := res.TrafficCoverage.SuspectPaths
+	if len(sp) != 1 || sp[0].Client != "10.20.0.0/24" || sp[0].Service != "tls://app.example.com:443" || sp[0].Confidence != "high" ||
+		sp[0].Failed != 3 || sp[0].Classical != 3 || sp[0].ServicePQ != 4 || sp[0].Check != "rewrap pqcheck tls://app.example.com:443" {
+		t.Fatalf("suspect paths: %+v", sp)
+	}
+	var f scan.Finding
+	for _, x := range res.Findings {
+		if x.Location == "tls://app.example.com:443" {
+			f = x
+		}
+	}
+	if !strings.Contains(f.Labels["suspect_paths"], "10.20.0.0/24 (3 failed, classical works)") || !strings.Contains(f.Advice, "rewrap pqcheck") {
+		t.Errorf("finding: %v / %s", f.Labels, f.Advice)
+	}
+	var text strings.Builder
+	WriteCoverage(&text, NewCoverageReport(res.TrafficCoverage, nil), "text", 10)
+	if !strings.Contains(text.String(), "Paths that may drop the post-quantum handshake") || !strings.Contains(text.String(), "high        10.20.0.0/24") {
+		t.Errorf("report:\n%s", text.String())
+	}
+	// pqcheck, run "from the branch" (through the middlebox), confirms it;
+	// from the office (direct) the path is fine.
+	if r := Compat(context.Background(), target(t, "tls://"+mb)); r.Verdict != CompatBroken {
+		t.Errorf("pqcheck through the middlebox: %s", r.Verdict)
+	}
+	if r := Compat(context.Background(), target(t, srv)); r.Verdict != CompatOK {
+		t.Errorf("pqcheck direct: %s", r.Verdict)
+	}
+}
+
+// A service that fails for everyone, or that no network reaches
+// post-quantum, is not blamed on one path.
+func TestSuspectPathNeedsContrast(t *testing.T) {
+	cov := newCoverage()
+	at := time.Unix(1767225600, 0)
+	for i := 0; i < 3; i++ {
+		cov.note("tls://down.example.com:443", "10.1.0.1", at, outFailed, "reset")
+		cov.note("tls://down.example.com:443", "10.2.0.1", at, outFailed, "reset")
+		cov.note("tls://down.example.com:443", "10.2.0.1", at, outPQ, "")
+		cov.note("tls://classic.example.com:443", "10.3.0.1", at, outFailed, "reset")
+		cov.note("tls://classic.example.com:443", "10.4.0.1", at, outClassical, "")
+	}
+	if sp := cov.result().SuspectPaths; len(sp) != 1 || sp[0].Client != "10.1.0.0/24" || sp[0].Confidence != "medium" || !strings.Contains(sp[0].Errors, "reset (3)") {
+		t.Fatalf("%+v", sp)
 	}
 }

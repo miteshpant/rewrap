@@ -5,6 +5,7 @@ package netscan
 import (
 	"net"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -28,11 +29,19 @@ type coverage struct {
 	services map[string]*scan.CoverageCounts
 	clients  map[string]*scan.CoverageCounts
 	days     map[string]*scan.CoverageCounts
+	paths    map[pathKey]*pathAgg
 	from, to time.Time
 }
 
+type pathKey struct{ client, service string }
+
+type pathAgg struct {
+	scan.CoverageCounts
+	errors counter
+}
+
 func newCoverage() *coverage {
-	return &coverage{services: map[string]*scan.CoverageCounts{}, clients: map[string]*scan.CoverageCounts{}, days: map[string]*scan.CoverageCounts{}}
+	return &coverage{services: map[string]*scan.CoverageCounts{}, clients: map[string]*scan.CoverageCounts{}, days: map[string]*scan.CoverageCounts{}, paths: map[pathKey]*pathAgg{}}
 }
 
 func bump(c *scan.CoverageCounts, outcome string) {
@@ -67,11 +76,25 @@ func bucket(m map[string]*scan.CoverageCounts, key string) *scan.CoverageCounts 
 	return c
 }
 
-// note records one connection to service from client at ts.
-func (c *coverage) note(service, client string, ts time.Time, outcome string) {
+// note records one connection to service from client at ts; errText is
+// the log's error for a failed handshake.
+func (c *coverage) note(service, client string, ts time.Time, outcome, errText string) {
 	bump(&c.total, outcome)
 	bump(bucket(c.services, service), outcome)
-	bump(bucket(c.clients, clientGroup(client)), outcome)
+	group := clientGroup(client)
+	bump(bucket(c.clients, group), outcome)
+	k := pathKey{group, service}
+	p := c.paths[k]
+	if p == nil && len(c.paths) < 4*maxGroups {
+		p = &pathAgg{errors: counter{}}
+		c.paths[k] = p
+	}
+	if p != nil {
+		bump(&p.CoverageCounts, outcome)
+		if errText != "" && len(p.errors) < 10 {
+			p.errors.add(printable(errText, 120))
+		}
+	}
 	if !ts.IsZero() {
 		bump(bucket(c.days, ts.UTC().Format("2006-01-02")), outcome)
 		if c.from.IsZero() || ts.Before(c.from) {
@@ -120,6 +143,57 @@ func (c *coverage) result() *scan.TrafficCoverage {
 		out.Days = append(out.Days, scan.DayCoverage{Date: k, CoverageCounts: *v})
 	}
 	sort.Slice(out.Days, func(i, j int) bool { return out.Days[i].Date < out.Days[j].Date })
+	out.SuspectPaths = c.suspects()
+	return out
+}
+
+// suspects finds client networks whose handshakes to a service fail while
+// other networks reach the same service with a post-quantum key exchange,
+// and fail more often than those networks do. The server supports
+// post-quantum key exchange, so the path (a firewall, proxy or ISP) is the
+// suspect. A log cannot say which handshake was dropped, so each is a lead
+// for pqcheck, run from that network, to confirm.
+func (c *coverage) suspects() []scan.SuspectPath {
+	var out []scan.SuspectPath
+	for k, p := range c.paths {
+		if p.Failed == 0 || p.PQ > 0 || k.client == "other" {
+			continue
+		}
+		svc := c.services[k.service]
+		if svc == nil {
+			continue
+		}
+		elsePQ := svc.PQ - p.PQ
+		elseFailed, elseTried := svc.Failed-p.Failed, svc.Connections+svc.Failed-p.Connections-p.Failed
+		if elsePQ == 0 || elseTried <= 0 {
+			continue
+		}
+		if float64(p.Failed)/float64(p.Connections+p.Failed) <= float64(elseFailed)/float64(elseTried) {
+			continue // fails no more than everyone else: the server, not this path
+		}
+		conf := "medium"
+		if p.Classical > 0 {
+			conf = "high"
+		}
+		check := "rewrap pqcheck " + k.service
+		if strings.HasPrefix(k.service, "ssh://") {
+			check = "" // pqcheck tests TLS paths
+		}
+		out = append(out, scan.SuspectPath{Client: k.client, Service: k.service, CoverageCounts: p.CoverageCounts,
+			ServicePQ: elsePQ, Confidence: conf, Errors: p.errors.sorted(), Check: check})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Confidence != out[j].Confidence {
+			return out[i].Confidence == "high"
+		}
+		if out[i].Failed != out[j].Failed {
+			return out[i].Failed > out[j].Failed
+		}
+		if out[i].Client != out[j].Client {
+			return out[i].Client < out[j].Client
+		}
+		return out[i].Service < out[j].Service
+	})
 	return out
 }
 

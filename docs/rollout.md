@@ -32,6 +32,11 @@ a partner's network, a CI runner. A path that works from one place may not
 from another. `--json` gives the measured ClientHello sizes and handshake
 times.
 
+**Which paths to test?** If you keep Zeek, firewall or proxy access logs,
+`rewrap traffic --coverage` lists the client networks whose handshakes fail
+while other networks reach the same service post-quantum, each with the
+`pqcheck` command to run from there ([Network logs](traffic.md#how-much-traffic-is-post-quantum)).
+
 ## 2. Change the configuration: `rewrap remediate`
 
 ```bash

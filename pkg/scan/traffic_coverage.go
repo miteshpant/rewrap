@@ -17,6 +17,11 @@ type TrafficCoverage struct {
 	// no single person's address is kept.
 	Clients []ClientCoverage `json:"clients"`
 	Days    []DayCoverage    `json:"days"`
+	// SuspectPaths are client networks whose handshakes to a service fail
+	// while other networks reach it with a post-quantum key exchange: a
+	// firewall, proxy or ISP on that path may drop the larger handshake.
+	// Each is a lead to confirm with Check, not a verdict.
+	SuspectPaths []SuspectPath `json:"suspect_paths,omitempty"`
 }
 
 // CoverageCounts counts connections by what their key exchange was.
@@ -60,4 +65,20 @@ type ClientCoverage struct {
 type DayCoverage struct {
 	Date string `json:"date"` // YYYY-MM-DD
 	CoverageCounts
+}
+
+// SuspectPath is one client network to one service where the post-quantum
+// handshake may be dropped on the way.
+type SuspectPath struct {
+	Client  string `json:"client_network"`
+	Service string `json:"service"`
+	CoverageCounts
+	// ServicePQ counts post-quantum connections to the service from other
+	// networks: the server supports it, so the path is the suspect.
+	ServicePQ int `json:"service_post_quantum_elsewhere"`
+	// Confidence is high when classical handshakes succeed on this path
+	// (only the larger one fails), medium when everything from here fails.
+	Confidence string `json:"confidence"`
+	Errors     string `json:"errors,omitempty"` // the logs' error texts, most frequent first
+	Check      string `json:"check"`            // the command to confirm it, run from a machine in the client network
 }

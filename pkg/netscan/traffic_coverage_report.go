@@ -160,6 +160,24 @@ func writeCoverageText(w io.Writer, r CoverageReport, top int) error {
 		fmt.Fprintln(w, "\nEvery client network used a post-quantum key exchange at least once.")
 	}
 
+	if len(r.SuspectPaths) > 0 {
+		n = list("Paths that may drop the post-quantum handshake (other networks get through; confirm from a machine in that network):", len(r.SuspectPaths))
+		tw = tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "CONFIDENCE\tNETWORK\tFAILED\tCLASSICAL\tSERVICE\tCHECK")
+		for _, p := range r.SuspectPaths[:n] {
+			check := p.Check
+			if check == "" {
+				check = "(SSH: test by hand)"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%s\t%s\n", p.Confidence, printable(p.Client, 100), p.Failed, p.Classical, printable(p.Service, 200), check)
+		}
+		tw.Flush()
+		if n < len(r.SuspectPaths) {
+			fmt.Fprintf(w, "… and %d more\n", len(r.SuspectPaths)-n)
+		}
+		fmt.Fprintln(w, "High: classical handshakes from that network succeed, only some fail. Medium: every handshake from it fails.")
+	}
+
 	if len(r.Days) > 1 {
 		fmt.Fprintln(w, "\nBy day:")
 		tw = tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
@@ -200,6 +218,9 @@ func writeCoverageCSV(w io.Writer, r CoverageReport) error {
 	}
 	for _, d := range r.Days {
 		row("day", d.Date, d.CoverageCounts, "")
+	}
+	for _, p := range r.SuspectPaths {
+		row("suspect_path", p.Client+" -> "+p.Service+" ("+p.Confidence+")", p.CoverageCounts, "")
 	}
 	cw.Flush()
 	return cw.Error()

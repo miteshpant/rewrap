@@ -730,7 +730,7 @@ func (o *Observer) addTLS(r tlsRecord) {
 	}
 	k := endpointKey{host, r.port}
 	outcome := outUnknown
-	defer func() { o.cov.note("tls://"+net.JoinHostPort(k.host, k.port), r.client, r.ts, outcome) }()
+	defer func() { o.cov.note("tls://"+net.JoinHostPort(k.host, k.port), r.client, r.ts, outcome, r.errText) }()
 	a := o.tls[k]
 	if a == nil {
 		a = &tlsAgg{seen: newSeen(), groups: counter{}, classical: map[string]bool{}, versions: counter{}, ciphers: counter{}, certs: map[string]bool{}, errorNotes: counter{}, unknownGroups: counter{}}
@@ -940,7 +940,7 @@ func (o *Observer) addSSH(rec map[string]string) {
 			a.pq++
 		}
 	}
-	o.cov.note("ssh://"+net.JoinHostPort(host, port), rec["id.orig_h"], zeekTime(rec["ts"]), outcome)
+	o.cov.note("ssh://"+net.JoinHostPort(host, port), rec["id.orig_h"], zeekTime(rec["ts"]), outcome, "")
 }
 
 // ---------------------------------------------------------------- results
@@ -958,8 +958,25 @@ func (o *Observer) Result(source string, opt scan.Options) *scan.Result {
 		keys = append(keys, k)
 	}
 	sortKeys(keys)
+	var cov *scan.TrafficCoverage
+	if o.cov.total.Connections+o.cov.total.Failed > 0 {
+		cov = o.cov.result()
+	}
+	suspects := map[string][]string{}
+	if cov != nil {
+		for _, p := range cov.SuspectPaths {
+			suspects[p.Service] = append(suspects[p.Service], fmt.Sprintf("%s (%d failed, %s)", p.Client, p.Failed, map[string]string{"high": "classical works", "medium": "nothing works"}[p.Confidence]))
+		}
+	}
 	for _, k := range keys {
 		if f := o.tlsFinding(k, o.tls[k], opt); f != nil {
+			if sp := suspects[f.Location]; len(sp) > 0 {
+				// Other networks reach this service post-quantum; these
+				// fail: a firewall, proxy or ISP may drop the larger
+				// handshake. Rewrap pqcheck, run from there, confirms it.
+				f.Labels["suspect_paths"] = strings.Join(sp, "; ")
+				f.Advice = strings.TrimSpace(f.Advice + " Handshakes from " + strings.Join(sp, ", ") + " fail while other networks reach this service with a post-quantum key exchange: run `rewrap pqcheck " + f.Location + "` from a machine there to test whether the path drops the larger handshake.")
+			}
 			res.Add(*f, algo.RiskNone)
 		}
 	}
@@ -972,9 +989,7 @@ func (o *Observer) Result(source string, opt scan.Options) *scan.Result {
 		res.Add(*o.sshFinding(k, o.ssh[k], opt), algo.RiskNone)
 	}
 	res.Finish()
-	if o.cov.total.Connections+o.cov.total.Failed > 0 {
-		res.TrafficCoverage = o.cov.result()
-	}
+	res.TrafficCoverage = cov
 	return res
 }
 

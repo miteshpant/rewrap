@@ -45,6 +45,12 @@ All notable changes to Rewrap. Dates are release dates.
   networks that never used a post-quantum key exchange, and per day, as text,
   JSON or CSV. `--since` shows the change in points since an earlier JSON
   report.
+- **Paths that may drop the post-quantum handshake.** `rewrap traffic`
+  flags client networks whose handshakes to a service fail while other
+  networks reach it with a post-quantum key exchange (high confidence when
+  classical handshakes from there work), with the `rewrap pqcheck` command
+  to confirm it from that network: in the coverage report, the JSON
+  (`suspect_paths`) and a `suspect_paths` label on the endpoint's finding.
 
 ### Fixed
 
