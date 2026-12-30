@@ -36,6 +36,10 @@ All notable changes to Rewrap. Dates are release dates.
   such as nginx logging `$ssl_curve` (docs/traffic.md has the log format),
   give the same per-endpoint post-quantum counts as Zeek and firewall logs.
   A new `--fields` file names fields a log calls something else.
+- **Traffic coverage.** `rewrap traffic`'s JSON report has a new
+  `traffic_coverage` section: post-quantum, classical, unknown, resumed and
+  failed connections overall, per service, per client network (IPv4 /24,
+  IPv6 /64, so no single address is kept) and per day.
 
 ### Fixed
 

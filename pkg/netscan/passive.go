@@ -64,6 +64,8 @@ type Observer struct {
 	// kex, cipher, enc, error, time, resumed), the names a log uses for
 	// it, tried before the built-in ones. Set it before reading.
 	Fields map[string][]string
+
+	cov *coverage // post-quantum share per service, client group and day
 }
 
 type endpointKey struct{ host, port string }
@@ -159,7 +161,7 @@ type sshAgg struct {
 
 // NewObserver returns an empty observer.
 func NewObserver() *Observer {
-	return &Observer{tls: map[endpointKey]*tlsAgg{}, ssh: map[endpointKey]*sshAgg{}, certs: map[string]certInfo{}}
+	return &Observer{tls: map[endpointKey]*tlsAgg{}, ssh: map[endpointKey]*sshAgg{}, certs: map[string]certInfo{}, cov: newCoverage()}
 }
 
 // ReadPath reads a log file, or every log in a directory tree: files named
@@ -727,6 +729,8 @@ func (o *Observer) addTLS(r tlsRecord) {
 		return
 	}
 	k := endpointKey{host, r.port}
+	outcome := outUnknown
+	defer func() { o.cov.note("tls://"+net.JoinHostPort(k.host, k.port), r.client, r.ts, outcome) }()
 	a := o.tls[k]
 	if a == nil {
 		a = &tlsAgg{seen: newSeen(), groups: counter{}, classical: map[string]bool{}, versions: counter{}, ciphers: counter{}, certs: map[string]bool{}, errorNotes: counter{}, unknownGroups: counter{}}
@@ -735,6 +739,7 @@ func (o *Observer) addTLS(r tlsRecord) {
 	o.Records++
 	a.note(r.client, r.server, r.source, r.ts)
 	if !r.established {
+		outcome = outFailed
 		a.failed++
 		if r.errText != "" {
 			a.errorNotes.add(r.errText)
@@ -752,6 +757,7 @@ func (o *Observer) addTLS(r tlsRecord) {
 		a.certs[r.cert] = true
 	}
 	if r.resumed {
+		outcome = outResumed
 		a.resumed++ // a resumed session reuses an earlier key exchange
 		return
 	}
@@ -774,8 +780,12 @@ func (o *Observer) addTLS(r tlsRecord) {
 	a.kexKnown++
 	a.groups.add(group)
 	if postQuantum(group) {
+		outcome = outPQ
 		a.pq++
-	} else if r.client != "" && len(a.classical) < 20 {
+		return
+	}
+	outcome = outClassical
+	if r.client != "" && len(a.classical) < 20 {
 		a.classical[r.client] = true
 	}
 }
@@ -922,9 +932,15 @@ func (o *Observer) addSSH(rec map[string]string) {
 	a.ciphers.add(rec["cipher_alg"])
 	a.macs.add(rec["mac_alg"])
 	a.servers.add(rec["server"])
-	if i, ok := sshKex[rec["kex_alg"]]; ok && !i.QuantumVulnerable {
-		a.pq++
+	outcome := outUnknown
+	if i, ok := sshKex[rec["kex_alg"]]; ok {
+		outcome = outClassical
+		if !i.QuantumVulnerable {
+			outcome = outPQ
+			a.pq++
+		}
 	}
+	o.cov.note("ssh://"+net.JoinHostPort(host, port), rec["id.orig_h"], zeekTime(rec["ts"]), outcome)
 }
 
 // ---------------------------------------------------------------- results
@@ -956,8 +972,14 @@ func (o *Observer) Result(source string, opt scan.Options) *scan.Result {
 		res.Add(*o.sshFinding(k, o.ssh[k], opt), algo.RiskNone)
 	}
 	res.Finish()
+	if o.cov.total.Connections+o.cov.total.Failed > 0 {
+		res.TrafficCoverage = o.cov.result()
+	}
 	return res
 }
+
+// Coverage is the post-quantum share of the connections read so far.
+func (o *Observer) Coverage() *scan.TrafficCoverage { return o.cov.result() }
 
 func sortKeys(k []endpointKey) {
 	sort.Slice(k, func(i, j int) bool {

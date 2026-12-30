@@ -67,6 +67,9 @@ type Result struct {
 	// ExcludedDirs lists directories left out by name (.git,
 	// node_modules, vendor and similar), unless --all-dirs.
 	ExcludedDirs []string `json:"excluded_dirs,omitempty"`
+	// TrafficCoverage is set by traffic log imports: the post-quantum share
+	// of the connections seen (see TrafficCoverage).
+	TrafficCoverage *TrafficCoverage `json:"traffic_coverage,omitempty"`
 }
 
 // ToolVersion is reported in scan results; the CLI overrides it.

@@ -99,6 +99,17 @@ owners and plans match them the same way.
 | `failed_handshakes` | handshakes that did not complete, with the firewall's error |
 | `unknown_groups` | key exchange groups Rewrap does not recognise, with counts. These connections are not counted as post-quantum or classical, and the endpoint is rated at least medium until you check them |
 
+**Coverage.** The JSON report (`--format json`) also has a
+`traffic_coverage` section: how many connections used a post-quantum key
+exchange, overall, per service, per client network and per day. Each
+count splits connections into `post_quantum`, `classical`, `unknown` (the
+log did not say, or named a group Rewrap does not know), `resumed` (a
+resumed session reuses an earlier key exchange) and `failed_handshakes`.
+Clients are grouped by network (IPv4 /24, IPv6 /64), so no single
+address is kept; a group with classical connections and no post-quantum
+one is marked `never_post_quantum`. Services and client groups are listed
+lowest share first.
+
 Groups can be written by name (`X25519MLKEM768`, `x25519_mlkem768`), by
 IANA code point (`0x11EC`, `4588`, `unknown-4588`) or both
 (`X25519MLKEM768 (0x11EC)`).
