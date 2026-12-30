@@ -255,6 +255,10 @@ database (`<db>.audit-key`, mode 0600), so editing, deleting or truncating
 entries is detected by `GET /api/v1/audit/verify`. Someone holding both the
 database and the key can still rewrite history: forward the log to a SIEM
 (see [Team features](team-features.md)) to keep an independent copy.
+`GET /api/v1/audit` lists entries newest first, at most 1,000 at a time;
+`?limit=N` sets a smaller page and `?before=SEQ` returns the entries older
+than entry SEQ, which is how the web UI's Audit log pages back 100 at a
+time.
 Deleting the whole log together with its sealed head cannot be told from a
 database that never logged anything; when the server starts and finds the
 log and its head missing in a database that already holds data, it logs a

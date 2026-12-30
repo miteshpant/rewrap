@@ -1163,3 +1163,38 @@ func TestSearchToken(t *testing.T) {
 		}
 	}
 }
+
+// Review UI-3: the audit log pages newest first, so the web UI never loads
+// a long chain whole.
+func TestAuditPaging(t *testing.T) {
+	h := newHarness(t)
+	for i := 0; i < 30; i++ {
+		h.s.Audit("tester", "test.entry", fmt.Sprintf("t%d", i), "")
+	}
+	var all, page1, page2 []api.AuditEntry
+	h.json("GET", "/api/v1/audit", admin, nil, &all, 200)
+	if len(all) < 30 {
+		t.Fatalf("listed %d entries", len(all))
+	}
+	h.json("GET", "/api/v1/audit?limit=10", admin, nil, &page1, 200)
+	if len(page1) != 10 || page1[0].Seq != all[0].Seq {
+		t.Fatalf("first page: %d entries from #%d, want 10 from #%d", len(page1), page1[0].Seq, all[0].Seq)
+	}
+	h.json("GET", fmt.Sprintf("/api/v1/audit?limit=10&before=%d", page1[9].Seq), admin, nil, &page2, 200)
+	if len(page2) != 10 || page2[0].Seq != page1[9].Seq-1 {
+		t.Fatalf("second page starts at #%d, want #%d", page2[0].Seq, page1[9].Seq-1)
+	}
+	for i := 1; i < len(page2); i++ {
+		if page2[i].Seq >= page2[i-1].Seq {
+			t.Fatalf("not newest first: %d after %d", page2[i].Seq, page2[i-1].Seq)
+		}
+	}
+	var last []api.AuditEntry
+	h.json("GET", "/api/v1/audit?before=1", admin, nil, &last, 200)
+	if len(last) != 0 {
+		t.Fatalf("entries before #1: %d", len(last))
+	}
+	for _, bad := range []string{"limit=0", "limit=x", "before=0", "before=-3"} {
+		h.json("GET", "/api/v1/audit?"+bad, admin, nil, nil, 400)
+	}
+}

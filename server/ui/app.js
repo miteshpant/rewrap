@@ -371,12 +371,17 @@ const views = {
   },
 
   async audit(v) {
-    const [entries, verify] = await Promise.all([api('GET', '/api/v1/audit'), api('GET', '/api/v1/audit/verify')]);
-    v.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Audit log'),
-      h('div', { class: 'muted' }, 'Hash-chained: editing or deleting any entry breaks every later hash.')),
-      verify.valid ? (verify.resealed ? pill(`re-sealed ${new Date(verify.resealed_at).toLocaleString()}: earlier entries may have been erased`, 'c-high')
-        : pill('chain verified', 'c-none')) : pill(`chain broken at #${verify.first_invalid_seq}`, 'c-critical')),
-      table([
+    // A page of 100 entries, newest first, fetched from the server a page at
+    // a time: a long chain is never loaded whole. One extra entry tells
+    // whether an older page exists.
+    const size = 100, cursors = [];
+    const verify = await api('GET', '/api/v1/audit/verify');
+    const list = h('div');
+    const load = async before => {
+      const rows = await api('GET', `/api/v1/audit?limit=${size + 1}` + (before ? `&before=${before}` : ''));
+      const more = rows.length > size, shown = rows.slice(0, size);
+      const go = async b => { await load(b); list.scrollIntoView({ block: 'nearest' }); };
+      list.replaceChildren(table([
         { label: '#', num: true, render: e => e.seq },
         { label: 'Time', render: e => new Date(e.time).toLocaleString() },
         { label: 'Actor', render: e => e.actor },
@@ -384,7 +389,18 @@ const views = {
         { label: 'Target', cls: 'wrap', render: e => e.target },
         { label: 'Details', cls: 'wrap', render: e => e.details },
         { label: 'Hash', render: e => h('code', { title: e.hash }, e.hash.slice(0, 12) + '…') },
-      ], entries, 'No entries.'),
+      ], shown, 'No entries.'),
+      cursors.length || more ? h('div', { class: 'pager' },
+        h('span', { class: 'muted' }, shown.length ? `Entries #${shown[0].seq.toLocaleString()} to #${shown.at(-1).seq.toLocaleString()}, newest first` : ''),
+        h('button', { class: 'btn small', disabled: !cursors.length, onclick: () => { cursors.pop(); go(cursors.at(-1)); } }, 'Newer'),
+        h('button', { class: 'btn small', disabled: !more, onclick: () => { cursors.push(shown.at(-1).seq); go(shown.at(-1).seq); } }, 'Older')) : null);
+    };
+    await load();
+    v.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Audit log'),
+      h('div', { class: 'muted' }, 'Hash-chained: editing or deleting any entry breaks every later hash.')),
+      verify.valid ? (verify.resealed ? pill(`re-sealed ${new Date(verify.resealed_at).toLocaleString()}: earlier entries may have been erased`, 'c-high')
+        : pill('chain verified', 'c-none')) : pill(`chain broken at #${verify.first_invalid_seq}`, 'c-critical')),
+      list,
       hasExt('audit-export') ? h('div', { class: 'actions', style: 'margin-top:12px' },
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/audit/export?format=jsonl', 'rewrap-audit.jsonl') }, 'Export JSON lines'),
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/audit/export?format=cef', 'rewrap-audit.cef') }, 'Export CEF')) : null);

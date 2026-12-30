@@ -40,6 +40,10 @@ All notable changes to Rewrap. Dates are release dates.
   alphabetically on one long page. [UI-1]
 - Web UI: the Inventory shows its findings 50 at a time (highest risk
   first, as before); changing a filter starts again at the first page. [UI-2]
+- Web UI: the Audit log shows 100 entries a page, newest first, with
+  Newer and Older, instead of up to 1,000 at once. `GET /api/v1/audit`
+  takes `limit` and `before` (an entry number) to page; without them it
+  answers as before. [UI-3]
 - **The Quantum Readiness Index's results now reach its page.** Its weekly
   runs worked, but their data branch had been deleted, so the page still
   said no scan had been published. A missing data branch is now rebuilt

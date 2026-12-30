@@ -1433,8 +1433,30 @@ func (s *Server) putPolicies(w http.ResponseWriter, r *http.Request, p *api.Prin
 	writeJSON(w, 200, ps)
 }
 
-func (s *Server) listAudit(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
-	rows, err := s.db.Query(`SELECT seq, ts, actor, action, COALESCE(target,''), COALESCE(details,''), hash FROM audit ORDER BY seq DESC LIMIT 1000`)
+// listAudit returns audit entries newest first. limit (1 to 1000, default
+// 1000) caps the page; before=SEQ returns only entries older than SEQ, so a
+// client pages back through the chain without loading it whole.
+func (s *Server) listAudit(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
+	q := r.URL.Query()
+	limit := 1000
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			writeErr(w, 400, "limit must be a positive number")
+			return
+		}
+		limit = min(n, 1000)
+	}
+	where, args := "", []any{}
+	if v := q.Get("before"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 {
+			writeErr(w, 400, "before must be an entry number (seq)")
+			return
+		}
+		where, args = ` WHERE seq < ?`, append(args, n)
+	}
+	rows, err := s.db.Query(`SELECT seq, ts, actor, action, COALESCE(target,''), COALESCE(details,''), hash FROM audit`+where+` ORDER BY seq DESC LIMIT `+strconv.Itoa(limit), args...)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return

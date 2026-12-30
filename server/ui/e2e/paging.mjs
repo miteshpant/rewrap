@@ -3,7 +3,7 @@
 // End-to-end test of the long lists in the web UI, in a real browser
 // against a real server: 60 sources with different scores. The Overview
 // lists sources worst first, a page at a time; the Inventory pages its
-// findings and keeps its filters. Fails on console errors.
+// findings and keeps its filters; the Audit log pages newest first. Fails on console errors.
 //
 //   node server/ui/e2e/paging.mjs <bin-dir>
 import { createRequire } from 'node:module';
@@ -39,7 +39,9 @@ const finding = (src, i, risk) => ({ location: `${src}/key${i}.pem`, format: 'Pr
 for (let n = 0; n < 60; n++) {
   const src = `/srv/src-${String(n).padStart(2, '0')}`;
   const risk = n === 0 ? 'none' : n % 7 === 0 ? 'critical' : n % 3 === 0 ? 'high' : 'low';
-  await api('POST', '/api/v1/scans/import', { source: src, findings: Array.from({ length: 1 + (n % 4) }, (_, i) => finding(src, i, risk)) });
+  // Each source is scanned twice (the same findings), so the audit log
+  // holds more than one page.
+  for (let k = 0; k < 2; k++) await api('POST', '/api/v1/scans/import', { source: src, findings: Array.from({ length: 1 + (n % 4) }, (_, i) => finding(src, i, risk)) });
 }
 
 const browser = await chromium.launch();
@@ -87,6 +89,20 @@ if (crit > 50) fail('test data: too many critical findings for one page');
 if (await page.getByRole('button', { name: 'Next' }).count()) fail('pager shown for one page of results');
 await page.selectOption('#risk', 'low');
 await page.getByText(`1–50 of ${inv.length}`).waitFor();
+
+// UI-3: the Audit log, 100 entries a page, newest first, paged on the
+// server. 120 imports and the setup wrote over 100 entries.
+const newest = (await api('GET', '/api/v1/audit?limit=1'))[0].seq;
+if (newest <= 100) fail(`test data: only ${newest} audit entries`);
+await page.click('nav >> text=Audit log');
+await page.getByRole('heading', { name: 'Audit log' }).waitFor();
+await page.getByText(`Entries #${newest} to #${newest - 99}, newest first`).waitFor();
+if (await page.locator('main tbody tr').count() !== 100) fail('audit page 1 is not 100 rows');
+if (!(await page.getByRole('button', { name: 'Newer' }).isDisabled())) fail('Newer enabled on the newest page');
+await page.getByRole('button', { name: 'Older' }).click();
+await page.getByText(`Entries #${newest - 100} to `).waitFor();
+await page.getByRole('button', { name: 'Newer' }).click();
+await page.getByText(`Entries #${newest} to #${newest - 99}, newest first`).waitFor();
 
 await browser.close();
 if (errors.length) fail('console errors: ' + errors.join('; '));
