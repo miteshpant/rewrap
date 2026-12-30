@@ -2,7 +2,8 @@
 //
 // End-to-end test of the long lists in the web UI, in a real browser
 // against a real server: 60 sources with different scores. The Overview
-// lists sources worst first, a page at a time. Fails on console errors.
+// lists sources worst first, a page at a time; the Inventory pages its
+// findings and keeps its filters. Fails on console errors.
 //
 //   node server/ui/e2e/paging.mjs <bin-dir>
 import { createRequire } from 'node:module';
@@ -69,6 +70,23 @@ await sources.getByText('51–60 of 60').waitFor();
 if (!(await sources.getByRole('button', { name: 'Next' }).isDisabled())) fail('Next enabled on the last page');
 await sources.getByRole('button', { name: 'Previous' }).click();
 await sources.getByText('26–50 of 60').waitFor();
+
+// UI-2: the Inventory, 50 a page; a filter starts again at page 1.
+await page.click('nav >> text=Inventory');
+await page.getByRole('heading', { name: 'Inventory' }).waitFor();
+const inv = await api('GET', '/api/v1/inventory?risk=low&limit=500');
+await page.getByText(`1–50 of ${inv.length}`).waitFor();
+if (await page.locator('main tbody tr').count() !== 50) fail('inventory page 1 is not 50 rows');
+if ((await page.locator('main tbody tr').first().innerText()).indexOf('critical') < 0) fail('inventory does not start with a critical finding');
+await page.getByRole('button', { name: 'Next' }).click();
+await page.getByText(`51–100 of ${inv.length}`).waitFor();
+await page.selectOption('#risk', 'critical');
+const crit = inv.filter(f => f.risk === 'critical').length;
+await page.getByText(`${crit} findings`, { exact: true }).waitFor();
+if (crit > 50) fail('test data: too many critical findings for one page');
+if (await page.getByRole('button', { name: 'Next' }).count()) fail('pager shown for one page of results');
+await page.selectOption('#risk', 'low');
+await page.getByText(`1–50 of ${inv.length}`).waitFor();
 
 await browser.close();
 if (errors.length) fail('console errors: ' + errors.join('; '));

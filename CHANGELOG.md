@@ -38,6 +38,8 @@ All notable changes to Rewrap. Dates are release dates.
 - Web UI: the Overview lists sources worst first (lowest score, then most
   critical findings) and 25 at a time, instead of every source
   alphabetically on one long page. [UI-1]
+- Web UI: the Inventory shows its findings 50 at a time (highest risk
+  first, as before); changing a filter starts again at the first page. [UI-2]
 - **The Quantum Readiness Index's results now reach its page.** Its weekly
   runs worked, but their data branch had been deleted, so the page still
   said no scan had been published. A missing data branch is now rebuilt

@@ -214,14 +214,14 @@ const views = {
       const qs = new URLSearchParams({ risk: state.risk, q: state.q, limit });
       if (state.qv) qs.set('quantum_vulnerable', 'true');
       const rows = await api('GET', '/api/v1/inventory?' + qs);
-      const count = rows.length < limit ? `${rows.length} findings` : `The ${limit} highest-risk findings shown; search or filter to narrow them down, or download a source's report for all of them.`;
-      results.replaceChildren(h('p', { class: 'muted' }, count), table([
+      const count = rows.length < limit ? plural(rows.length, 'finding') : `The ${limit} highest-risk findings; search or filter to narrow them down, or download a source's report for all of them.`;
+      results.replaceChildren(h('p', { class: 'muted' }, count), paged([
         { label: 'Risk', render: f => [pill(f.risk, 'c-' + f.risk), f.quantum_vulnerable ? h('div', { class: 'muted', style: 'font-size:12px' }, 'quantum-vulnerable') : null] },
         { label: 'Location', cls: 'wrap', render: f => [h('code', {}, f.location), f.detail ? h('div', { class: 'muted', style: 'font-size:12px' }, f.detail) : null] },
         { label: 'Format', render: f => f.format },
         { label: 'Algorithms', render: f => algos(f) },
         { label: 'Fix', render: f => [f.migrate, f.advice ? h('div', { class: 'muted', style: 'font-size:12px' }, f.advice) : null] },
-      ], rows, 'No findings match.'));
+      ], rows, 'No findings match.', 50));
     };
     const q = h('input', { type: 'search', placeholder: 'Search location, algorithm…', 'aria-label': 'Search', oninput: e => { state.q = e.target.value; clearTimeout(q._t); q._t = setTimeout(load, 250); } });
     v.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Inventory'), h('div', { class: 'muted' }, 'Findings from the latest scan of every source.'))),
