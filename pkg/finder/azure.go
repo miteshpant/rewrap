@@ -87,6 +87,32 @@ func (f *Finder) Azure(ctx context.Context, o AzureOptions) error {
 		if err != nil {
 			fail("list web apps", err)
 		}
+		// Application Gateways: each HTTPS listener's host names, the
+		// endpoints clients reach, so the scanner and pqcheck test what
+		// they negotiate rather than only the configured TLS policy.
+		err = azurePages(get, base+"Microsoft.Network/applicationGateways?api-version=2023-09-01", func(r azureResource) {
+			for _, li := range r.Properties.HTTPListeners {
+				if !strings.EqualFold(li.Properties.Protocol, "Https") {
+					continue
+				}
+				hosts := li.Properties.HostNames
+				if li.Properties.HostName != "" {
+					hosts = append(hosts, li.Properties.HostName)
+				}
+				for _, h := range hosts {
+					if h == "" || strings.Contains(h, "*") {
+						continue // a wildcard listener names no host to test
+					}
+					l := labels()
+					l["azure-resource"] = r.Name
+					l["listener"] = li.Name
+					f.Add(sources.Source{Type: sources.TypeTLS, Location: "tls://" + net.JoinHostPort(strings.ToLower(h), "443"), FoundBy: "azure", Labels: l})
+				}
+			}
+		})
+		if err != nil {
+			fail("list application gateways", err)
+		}
 		storage := 0
 		if err := azurePages(get, base+"Microsoft.Storage/storageAccounts?api-version=2023-01-01", func(azureResource) { storage++ }); err != nil {
 			fail("list storage accounts", err)
@@ -106,6 +132,16 @@ type azureResource struct {
 		FullyQualifiedDomainName string   `json:"fullyQualifiedDomainName"`
 		DefaultHostName          string   `json:"defaultHostName"`
 		HostNames                []string `json:"hostNames"`
+		// Application Gateway listeners: the host names served over HTTPS.
+		HTTPListeners []struct {
+			Name       string `json:"name"`
+			Properties struct {
+				Protocol  string   `json:"protocol"`
+				HostName  string   `json:"hostName"`
+				HostNames []string `json:"hostNames"`
+				Port      int      `json:"frontendPortNumber"`
+			} `json:"properties"`
+		} `json:"httpListeners"`
 	} `json:"properties"`
 }
 

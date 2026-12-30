@@ -55,6 +55,23 @@ func TestFromScan(t *testing.T) {
 	}
 }
 
+// Phase H5: the hosts a Kubernetes Ingress serves over TLS (rewrap k8s)
+// become TLS endpoints, so pqcheck and the scanner test what clients get.
+func TestFromScanIngressHosts(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "k8s.json")
+	os.WriteFile(p, []byte(`{"findings":[
+		{"location":"k8s://prod/shop/ingress/web","format":"Kubernetes Ingress TLS","labels":{"hosts":"Shop.Example.com,*.cdn.example.com","secret":"web-tls"}},
+		{"location":"k8s://prod/shop/ingress/old","format":"Kubernetes Ingress without TLS","labels":{"hosts":"plain.example.com"}}]}`), 0o644)
+	f := New()
+	if err := f.FromScan(p); err != nil {
+		t.Fatal(err)
+	}
+	got := byLocation(f.List("test"))
+	if s := got["tls://shop.example.com:443"]; s.FoundBy != "scan-lead" || s.Labels["lead-from"] != "k8s://prod/shop/ingress/web" || len(got) != 1 {
+		t.Fatalf("%v", got)
+	}
+}
+
 func TestReconcile(t *testing.T) {
 	cmdb := []byte("Application,Owner,Host name,S3 bucket\nPay,Ana,pay.example.com,pay-archive\nHR,Tom,hr.example.com,\nLake,Li,,lake-raw\n")
 	l := &sources.List{Version: 1, Sources: []sources.Source{

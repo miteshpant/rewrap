@@ -32,6 +32,17 @@ a partner's network, a CI runner. A path that works from one place may not
 from another. `--json` gives the measured ClientHello sizes and handshake
 times.
 
+**Every endpoint the finder found.** `--sources` tests every TLS endpoint in
+a source list: the load balancers, CloudFront distributions, Application
+Gateway listeners, web apps and Ingress hosts that discovery found in cloud
+inventory, whose TLS policy the cloud scan reads but whose real handshake
+it does not try.
+
+```bash
+rewrap-finder discover --aws-organization --azure --from-scan k8s.json -o found.json
+rewrap pqcheck --sources found.json
+```
+
 **Which paths to test?** If you keep Zeek, firewall or proxy access logs,
 `rewrap traffic --coverage` lists the client networks whose handshakes fail
 while other networks reach the same service post-quantum, each with the

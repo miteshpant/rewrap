@@ -47,6 +47,13 @@ func TestAzure(t *testing.T) {
 			map[string]any{"name": "portal", "properties": map[string]any{"hostNames": []string{"portal.azurewebsites.net", "Portal.Example.com"}}},
 		}},
 		"/subscriptions/sub-a/providers/Microsoft.Storage/storageAccounts": map[string]any{"value": []any{map[string]any{"name": "s1"}, map[string]any{"name": "s2"}}},
+		"/subscriptions/sub-a/providers/Microsoft.Network/applicationGateways": map[string]any{"value": []any{
+			map[string]any{"name": "edge-gw", "properties": map[string]any{"httpListeners": []any{
+				map[string]any{"name": "shop-https", "properties": map[string]any{"protocol": "Https", "hostName": "Shop.Example.com"}},
+				map[string]any{"name": "multi", "properties": map[string]any{"protocol": "Https", "hostNames": []string{"a.example.com", "*.wild.example.com"}}},
+				map[string]any{"name": "plain", "properties": map[string]any{"protocol": "Http", "hostName": "insecure.example.com"}},
+			}}},
+		}},
 	})
 	f := New()
 	if err := f.Azure(context.Background(), AzureOptions{ManagementGroup: "corp", Token: token, ARMBase: srv.URL}); err != nil {
@@ -57,10 +64,19 @@ func TestAzure(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := byLocation(l)
-	for _, want := range []string{"azure://sub-a", "postgres://paydb.postgres.database.azure.com:5432/", "tls://portal.azurewebsites.net:443", "tls://portal.example.com:443"} {
+	for _, want := range []string{"azure://sub-a", "postgres://paydb.postgres.database.azure.com:5432/", "tls://portal.azurewebsites.net:443", "tls://portal.example.com:443",
+		"tls://shop.example.com:443", "tls://a.example.com:443"} {
 		if _, ok := got[want]; !ok {
 			t.Errorf("missing %s in %v", want, got)
 		}
+	}
+	for _, not := range []string{"tls://insecure.example.com:443", "tls://*.wild.example.com:443"} {
+		if _, ok := got[not]; ok {
+			t.Errorf("listed %s (an HTTP or wildcard listener)", not)
+		}
+	}
+	if gw := got["tls://shop.example.com:443"]; gw.Labels["listener"] != "shop-https" || gw.Labels["azure-resource"] != "edge-gw" {
+		t.Errorf("gateway source labels: %v", gw.Labels)
 	}
 	if _, ok := got["azure://child-mg"]; ok {
 		t.Error("a management group was listed as a subscription")

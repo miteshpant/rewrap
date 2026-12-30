@@ -387,6 +387,7 @@ data is not in it at all.
 
 ```bash
 rewrap-scanner scan --sources sources.json -o report.html
+rewrap-scanner pqcheck --sources found.json   # will each endpoint found carry a post-quantum handshake?
 ```
 
 ![Step 2: rewrap-scanner scans the source list, and has no migrate command](docs/assets/step-2-scanner.png)

@@ -274,6 +274,7 @@ rewrap policies -policies
 rewrap pqcheck
 rewrap pqcheck -json
 rewrap pqcheck -sni
+rewrap pqcheck -sources
 rewrap pqcheck -timeout
 rewrap reconcile
 rewrap reconcile -cmdb

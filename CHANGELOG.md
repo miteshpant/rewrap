@@ -51,6 +51,12 @@ All notable changes to Rewrap. Dates are release dates.
   classical handshakes from there work), with the `rewrap pqcheck` command
   to confirm it from that network: in the coverage report, the JSON
   (`suspect_paths`) and a `suspect_paths` label on the endpoint's finding.
+- **`pqcheck --sources found.json`** tests every TLS endpoint in a source
+  list, such as the load balancers, gateways and Ingress hosts discovery
+  found in cloud inventory, whose real handshake the cloud scans did not try.
+- `rewrap-finder discover --azure` also lists the host names Azure
+  Application Gateways serve over HTTPS, and `--from-scan` adds the hosts
+  each Kubernetes Ingress serves over TLS (from a `rewrap k8s` scan).
 
 ### Fixed
 
