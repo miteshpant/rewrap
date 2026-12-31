@@ -499,6 +499,11 @@ func SyncGroups(ctx context.Context, tr Tracker, groups []Group, st State, o Opt
 			continue // nothing to do, nothing open
 		case !g.needed() && forTraffic && o.TrafficUnknown:
 			a.Kind, a.Reason = "unchanged", "traffic data is not available right now, so the ticket opened for low post-quantum traffic stays open"
+		case !g.needed() && forTraffic && g.Traffic == nil:
+			// Its own traffic is gone from the data (its log source went
+			// stale or was removed): that is no evidence it was fixed
+			// (review HR-20).
+			a.Kind, a.Reason = "unchanged", "no traffic data for this application now, so the ticket opened for low post-quantum traffic stays open"
 		case !g.needed() && trafficOnly && trafficMet && g.Total() == 0:
 			// Opened for traffic alone: traffic meeting the target is what
 			// closes it, scanned or not.

@@ -522,3 +522,26 @@ func TestTrafficTicketEdges(t *testing.T) {
 		t.Fatalf("reopen: %+v", as)
 	}
 }
+
+// Review HR-20: when an application's own traffic disappears (a stale or
+// removed source) while other traffic is known, its traffic ticket stays
+// open instead of closing as "no findings at risk".
+func TestTrafficTicketTrafficVanishes(t *testing.T) {
+	ctx := context.Background()
+	f := &trackertest.Jira{Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	j := &Jira{BaseURL: srv.URL, Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	target, low := 80.0, 10.0
+	g := Group{Key: "rewrap:shop", System: plan.System{ID: "shop", Name: "Shop"}, Evidence: true,
+		Traffic: &plan.AppTraffic{System: "shop", CoverageCounts: scan.CoverageCounts{Connections: 10, PQ: 1, Classical: 9}, Share: &low, Target: &target, BelowTarget: true}}
+	st := State{}
+	if as, _ := SyncGroups(ctx, j, []Group{g}, st, Options{}); kinds(as) != "create:Shop" {
+		t.Fatalf("create: %s", kinds(as))
+	}
+	g.Traffic = nil
+	as, _ := SyncGroups(ctx, j, []Group{g}, st, Options{KeepUnchanged: true})
+	if len(as) != 1 || as[0].Kind != "unchanged" || !strings.Contains(as[0].Reason, "no traffic data for this application") {
+		t.Fatalf("vanished traffic: %+v", as)
+	}
+}

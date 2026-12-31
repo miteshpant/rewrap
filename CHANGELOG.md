@@ -138,6 +138,9 @@ All notable changes to Rewrap. Dates are release dates.
   address to a host someone else reports; services must be written as
   `tls://host:port` in lower case; client networks and days are added only
   from sources whose figures are used. [HR-19]
+- A ticket opened for low post-quantum traffic also stays open when that
+  application's own traffic disappears from the data (its log source went
+  stale or was removed). [HR-20]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and
