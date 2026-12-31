@@ -12,6 +12,15 @@ deploy the part that holds keys to fewer machines.
 | `rewrap-agentwatch` | Finds the AI agents on a machine: who has them, which run, which MCP servers they start ([agentwatch.md](agentwatch.md)) | Reads agent configuration files and the process list. Keeps metadata only: no arguments, secret values or prompts. Changes nothing. |
 | `rewrap` | Every command of the others, plus planning (`board`, `owners`, `tickets`), `up` and `index` | Everything above |
 
+**Tested: the finder and scanner write nothing but their output.**
+`scripts/test-writes-nothing.sh`, run in CI, scans a planted folder (keys,
+an archive, a compressed file, a symlink out of the folder, a named pipe,
+unreadable and read-only files) with both programs, traced with `strace`.
+No file is opened for writing, created, renamed, removed or re-moded
+anywhere but the output folder, and the scanned data, `HOME` and `TMPDIR`
+are unchanged. A planted writer checks that the test can see a write. What each program reads, connects to and
+sends is on one page for security reviewers: [security-review.md](security-review.md).
+
 `rewrap` stays the all-in-one binary for individual users, demos and existing
 scripts: no command changes. The finder and scanner meet in a source list
 ([spec/SOURCES-v1.md](https://github.com/miteshpant/rewrap/blob/main/spec/SOURCES-v1.md)),

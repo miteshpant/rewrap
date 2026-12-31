@@ -182,6 +182,11 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- New test: `rewrap-finder` and `rewrap-scanner` write nothing outside their
+  output file. A CI job traces both with `strace` on a planted folder and
+  checks the scanned data, `HOME` and `TMPDIR` are unchanged; a one-page
+  note for security reviewers (docs/security-review.md) lists what each
+  reads, connects to, sends and writes. [D15]
 - The upgrade test no longer fails on release day: it tests against the
   newest release whose archive and checksums are published, not "latest",
   whose files may still be uploading.
