@@ -287,12 +287,12 @@ func cmdRemediate(e *env, args []string) error {
 		for _, p := range remediate.Platforms() {
 			fmt.Fprintf(e.stdout, "  %-14s %s\n", p.ID, p.Name)
 		}
-		fmt.Fprintln(e.stdout, "\nRun 'rewrap remediate <platform>' for the configuration.")
+		fmt.Fprintf(e.stdout, "\nRun '%s remediate <platform>' for the configuration.\n", progName)
 		return nil
 	}
 	p, ok := remediate.Get(pos[0])
 	if !ok {
-		return exitError{exitUsage, "unknown platform " + pos[0] + " (run 'rewrap remediate' for the list)"}
+		return exitError{exitUsage, "unknown platform " + pos[0] + " (run '" + progName + " remediate' for the list)"}
 	}
 	if *jsonOut {
 		return json.NewEncoder(e.stdout).Encode(p)
@@ -301,7 +301,7 @@ func cmdRemediate(e *env, args []string) error {
 	if p.Notes != "" {
 		fmt.Fprintf(e.stdout, "\n%s\n", strings.Join(wrapText(p.Notes, 100), "\n"))
 	}
-	fmt.Fprintf(e.stdout, "\nVerify:\n%s\n", p.Verify)
+	fmt.Fprintf(e.stdout, "\nVerify:\n%s\n", hint(p.Verify))
 	return nil
 }
 

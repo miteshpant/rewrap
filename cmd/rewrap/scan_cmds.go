@@ -410,6 +410,9 @@ func cmdTraffic(e *env, args []string) error {
 		defer of.Close()
 		w = of
 	}
+	for i := range cov.SuspectPaths {
+		cov.SuspectPaths[i].Check = hint(cov.SuspectPaths[i].Check)
+	}
 	return gate(netscan.WriteCoverage(w, netscan.NewCoverageReport(cov, prev), f, *top))
 }
 

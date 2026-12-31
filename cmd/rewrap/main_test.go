@@ -20,8 +20,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -1413,5 +1413,22 @@ func TestBoardRealTraffic(t *testing.T) {
 	r := cli(t, "", "board", "--format", "json", scanFile)
 	if r.code != 0 || strings.Contains(r.stdout, `"traffic"`) {
 		t.Fatalf("board without a traffic scan has a traffic section: %+v", r)
+	}
+}
+
+// TR-9: a hint names the program that runs it: this one when it has the
+// command, rewrap-scanner (which has pqcheck and scan) when it does not.
+func TestHintNamesTheProgram(t *testing.T) {
+	if got := hint("check: rewrap pqcheck tls://a:443"); got != "check: "+progName+" pqcheck tls://a:443" {
+		t.Fatalf("hint = %q", got)
+	}
+	saved := commands["pqcheck"]
+	delete(commands, "pqcheck")
+	defer func() { commands["pqcheck"] = saved }()
+	if got := hint("rewrap pqcheck tls://a:443"); got != "rewrap-scanner pqcheck tls://a:443" {
+		t.Fatalf("without pqcheck: %q", got)
+	}
+	if got := hint("see rewrap-scanner and rewrap scanning"); got != "see rewrap-scanner and rewrap scanning" {
+		t.Fatalf("rewrote a name that is not a hint: %q", got)
 	}
 }

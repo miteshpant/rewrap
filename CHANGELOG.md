@@ -32,6 +32,9 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - A server configuration that offers post-quantum key exchange is reported
   at risk none ("offers X25519MLKEM768"), so fixed files stay in the
   inventory instead of the scan saying "0 with cryptography".
+- Hints name the program you ran: the coverage report's `pqcheck` command
+  and `remediate`'s Verify lines say `rewrap-scanner pqcheck` from
+  `rewrap-scanner`, and `rewrap-scanner scan` from a program without `scan`.
 
 ## v0.9.6
 
