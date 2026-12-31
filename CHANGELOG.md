@@ -16,6 +16,9 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - `rewrap board` has the Real traffic section when it is given a saved
   traffic scan, merged by the same rules as the control plane (it was
   silently left out).
+- `rewrap-agent` counts the keys its own scans found in an AI agent's
+  reach, as `rewrap-agentwatch agents --with` does: the AI agents page no
+  longer misses keys outside the well-known credential files.
 
 ## v0.9.6
 

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/agentwatch"
+	"github.com/miteshpant/rewrap/pkg/scan"
 )
 
 // The fast path: between full reports, what the agents' logs show is sent
@@ -191,5 +192,69 @@ func TestAgentwatchProtectedFromServer(t *testing.T) {
 	defer mu.Unlock()
 	if len(events) != 1 || events[0].Kind != agentwatch.ProtectedFileKind || filepath.Base(events[0].Path) != "customers.csv" {
 		t.Fatalf("events: %+v", events)
+	}
+}
+
+// TR-4: a key this agent's own scan found outside the known credential
+// locations is in an AI agent's reach in the next report, as with
+// rewrap agents --with.
+func TestAgentwatchUsesOwnScan(t *testing.T) {
+	var mu sync.Mutex
+	var last []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/api/v1/agent/agentwatch":
+			var b strings.Builder
+			json.NewDecoder(teeTo(r, &b)).Decode(&struct{}{})
+			last = []byte(b.String())
+		case "/api/v1/agent/agentwatch/families":
+			w.WriteHeader(404)
+			return
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	h := t.TempDir()
+	os.MkdirAll(filepath.Join(h, ".claude"), 0o700)
+	os.WriteFile(filepath.Join(h, ".claude", "settings.json"), []byte(`{}`), 0o600)
+	key := filepath.Join(h, "deploy", "site.key")
+	os.MkdirAll(filepath.Dir(key), 0o700)
+	os.WriteFile(key, []byte("x"), 0o600)
+	a, err := newWithToken(Config{Server: srv.URL, Sources: []string{h}, StateDir: t.TempDir(),
+		AgentWatch: &AgentWatchConfig{Enabled: true, Homes: []string{"ana=" + h}}}, "tok", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reaches := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		var rep agentwatch.Report
+		if err := json.Unmarshal(last, &rep); err != nil {
+			t.Fatalf("report: %v", err)
+		}
+		for _, ag := range rep.Agents {
+			for _, r := range ag.Reach {
+				if r.Path == key {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	t0 := time.Now()
+	if err := a.watch(context.Background(), t0); err != nil {
+		t.Fatal(err)
+	}
+	if reaches() {
+		t.Fatal("site.key in reach before any scan found it")
+	}
+	a.watchState.noteScan(h, &scan.Result{Findings: []scan.Finding{{Location: key, Format: "Private key", Labels: map[string]string{"key_unencrypted": "yes"}}}})
+	if err := a.watch(context.Background(), t0.Add(7*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if !reaches() {
+		t.Fatalf("the key the agent's scan found is not in reach: %s", last)
 	}
 }

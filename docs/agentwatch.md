@@ -186,6 +186,8 @@ Agentwatch crosses each agent's capabilities with where the keys are:
   Private keys, SSH and PuTTY keys, age identities, unencrypted OpenPGP
   keys and keystores count; certificates and public keys do not. A scan of
   another machine is refused.
+  `rewrap-agent` does this by itself: the keys its own newest scan of each
+  of its sources found count in the next report.
 - **Well-known credential files**, found by name in each home: SSH keys,
   AWS, Google Cloud and Azure CLI credentials, kubeconfig, Docker and
   npm/PyPI registry credentials, `.netrc`, `.git-credentials`, the GitHub
