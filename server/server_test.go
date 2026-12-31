@@ -1558,3 +1558,30 @@ func TestPathCheckJobLocationForms(t *testing.T) {
 		}
 	}
 }
+
+// Review HR-22: a report whose key exchange is not known hides a host's
+// measured share. This is kept on purpose: preferring a known share would
+// let a forged report raise a host whose real logs do not record the key
+// exchange. It fails safe (a share not known is below any target), and the
+// per-source list shows both reports. Pinned here; stated in docs/traffic.md.
+func TestTrafficUnknownReportFailsSafe(t *testing.T) {
+	h := newHarness(t)
+	mk := func(pq, classical, unknown int) *scan.TrafficCoverage {
+		c := scan.CoverageCounts{Connections: pq + classical + unknown, PQ: pq, Classical: classical, Unknown: unknown}
+		return &scan.TrafficCoverage{Total: c, Services: []scan.ServiceCoverage{{Location: "tls://pay.example.com:443", CoverageCounts: c}}}
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/real", TrafficCoverage: mk(900, 100, 0)})
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/blank", TrafficCoverage: mk(0, 0, 1)})
+	tr, _ := h.s.Traffic(nil)
+	if tr.Share != nil || len(tr.Reports) != 2 {
+		t.Fatalf("share %v reports %d", tr.Share, len(tr.Reports))
+	}
+	// And the other way round: a forged known share does not replace a
+	// real report whose key exchange is not known.
+	h = newHarness(t)
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/real", TrafficCoverage: mk(0, 0, 50)})
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/forged", TrafficCoverage: mk(1000, 0, 0)})
+	if tr, _ = h.s.Traffic(nil); tr.Share != nil {
+		t.Fatalf("a forged known share replaced an unknown one: %v", *tr.Share)
+	}
+}

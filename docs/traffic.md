@@ -202,7 +202,11 @@ added up only from the sources whose figures are used for some host.
 What this cannot stop: an upload can report a host no other source
 reports, and it can lower a host's figures (being the most cautious).
 Both show in the per-source list, and lowering a share keeps tickets open
-rather than closing them. The page lists each source's own figures, so a source
+rather than closing them. A share that is not known counts as the most
+cautious, so a report whose logs do not record the key exchange hides
+another source's measured share for that host; preferring a known share
+instead would let a forged report raise a host whose real logs do not
+record it. The per-source list shows which source each figure came from. The page lists each source's own figures, so a source
 that claims an odd share stands out. The same report sent from two
 sources (the same logs read by an agent and also imported) counts once,
 and a source whose logs end more than 30 days before the newest source's

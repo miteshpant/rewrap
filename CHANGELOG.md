@@ -144,6 +144,10 @@ All notable changes to Rewrap. Dates are release dates.
 - `traffic.path_broken` fires whatever way the agent's job names the
   endpoint (`tls://host`, `https://host`, `host:port`), not only
   `tls://host:port`. [HR-21]
+- Documented and pinned in a test: a report whose key exchange is not known
+  hides another source's measured share for that host (it fails safe, below
+  any target), because preferring a known share would let a forged report
+  raise a host whose real logs do not record it. [HR-22]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and
