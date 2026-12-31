@@ -484,3 +484,41 @@ func TestTrafficBelowTargetTicket(t *testing.T) {
 		t.Fatalf("target reached: %s", kinds(as))
 	}
 }
+
+// Review HR-11: a ticket opened for traffic alone stays open while traffic
+// data is missing, closes once traffic meets its target even when the
+// application has no scan evidence, and a reopen says traffic, not
+// "0 finding(s)".
+func TestTrafficTicketEdges(t *testing.T) {
+	ctx := context.Background()
+	f := &trackertest.Jira{Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	j := &Jira{BaseURL: srv.URL, Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	target, low, high := 80.0, 55.0, 90.0
+	group := func(share *float64, below bool, traffic bool) []Group {
+		g := Group{Key: "rewrap:shop", System: plan.System{ID: "shop", Name: "Shop"}} // no scan evidence
+		if traffic {
+			g.Traffic = &plan.AppTraffic{System: "shop", CoverageCounts: scan.CoverageCounts{Connections: 20, PQ: 11, Classical: 9}, Share: share, Target: &target, BelowTarget: below}
+		}
+		return []Group{g}
+	}
+	st := State{}
+	if as, _ := SyncGroups(ctx, j, group(&low, true, true), st, Options{}); kinds(as) != "create:Shop" {
+		t.Fatalf("create: %s", kinds(as))
+	}
+	// Traffic data missing: stays open.
+	as, _ := SyncGroups(ctx, j, group(nil, false, false), st, Options{TrafficUnknown: true, KeepUnchanged: true})
+	if len(as) != 1 || as[0].Kind != "unchanged" || !strings.Contains(as[0].Reason, "traffic data is not available") {
+		t.Fatalf("missing data: %+v", as)
+	}
+	// Traffic meets the target, no scan evidence: closes.
+	if as, _ = SyncGroups(ctx, j, group(&high, false, true), st, Options{}); kinds(as) != "close:Shop" {
+		t.Fatalf("target met without evidence: %+v", as)
+	}
+	// Below again: reopened, worded for traffic.
+	as, _ = SyncGroups(ctx, j, group(&low, true, true), st, Options{})
+	if len(as) != 1 || as[0].Kind != "reopen" || strings.Contains(as[0].Reason, "finding") || !strings.Contains(as[0].Reason, "traffic is still below") {
+		t.Fatalf("reopen: %+v", as)
+	}
+}

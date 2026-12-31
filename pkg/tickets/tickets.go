@@ -75,10 +75,14 @@ type Action struct {
 
 // Options control a sync.
 type Options struct {
-	DryRun     bool
-	MaxNew     int    // most tickets to open in one sync (default 25): a misconfigured plan cannot flood a queue
-	Unassigned bool   // also open tickets for places no application claims (one per host or bucket)
-	ReportURL  string // link to the Rewrap plan, if the server is reachable by ticket readers
+	DryRun bool
+	// TrafficUnknown is set when traffic data could not be read this time
+	// (or there is none): a ticket opened for traffic below target then
+	// stays as it is instead of closing as fixed (review HR-11).
+	TrafficUnknown bool
+	MaxNew         int    // most tickets to open in one sync (default 25): a misconfigured plan cannot flood a queue
+	Unassigned     bool   // also open tickets for places no application claims (one per host or bucket)
+	ReportURL      string // link to the Rewrap plan, if the server is reachable by ticket readers
 	// PlaceRescanned reports whether an unowned place (host:NAME,
 	// bucket:NAME or a folder) was covered by complete scans: a ticket
 	// for an unowned place that no longer appears is closed only then.
@@ -285,6 +289,12 @@ func (d digestSum) String() string {
 	return "v2-" + hex.EncodeToString(h[:8])
 }
 
+// trafficBelow marks a digest written while real traffic was below
+// target; emptyDigest is the digest of no findings.
+const trafficBelow = "-traffic-below"
+
+var emptyDigest = digestSum{}.String()
+
 // Digest identifies a set of findings as a group's digest does.
 func Digest(items []plan.Item) string {
 	var d digestSum
@@ -425,7 +435,7 @@ func Render(g Group, o Options) Content {
 	if g.belowTarget() {
 		// Crossing the target changes the ticket; moving traffic numbers
 		// alone do not.
-		digest += "-traffic-below"
+		digest += trafficBelow
 	}
 	return Content{Key: g.Key, Summary: sum, Body: b.String(), Owner: g.System.Owner, Team: g.System.Team, Priority: prio, Digest: digest}
 }
@@ -479,9 +489,23 @@ func SyncGroups(ctx context.Context, tr Tracker, groups []Group, st State, o Opt
 			a.Ticket, a.URL = t.Ref, t.URL
 		}
 		last := st[g.Key]
+		// The ticket was last written for traffic below target, and for
+		// that alone when no finding was at risk.
+		forTraffic := strings.HasSuffix(last.Digest, trafficBelow) || (t != nil && strings.HasSuffix(t.Digest, trafficBelow))
+		trafficOnly := last.Digest == emptyDigest+trafficBelow || (t != nil && t.Digest == emptyDigest+trafficBelow)
+		trafficMet := g.Traffic != nil && !g.Traffic.BelowTarget
 		switch {
 		case !g.needed() && (t == nil || !t.Open):
 			continue // nothing to do, nothing open
+		case !g.needed() && forTraffic && o.TrafficUnknown:
+			a.Kind, a.Reason = "unchanged", "traffic data is not available right now, so the ticket opened for low post-quantum traffic stays open"
+		case !g.needed() && trafficOnly && trafficMet && g.Total() == 0:
+			// Opened for traffic alone: traffic meeting the target is what
+			// closes it, scanned or not.
+			a.Kind, a.Reason = "close", "real traffic now meets its post-quantum target"
+			if !o.DryRun {
+				err = tr.Close(ctx, t, fmt.Sprintf("Rewrap: resolved automatically. Real traffic to %s now meets its post-quantum target (%s).", g.System.Name, o.Now.UTC().Format("2006-01-02 15:04 UTC")))
+			}
 		case !g.needed() && !g.Evidence:
 			a.Kind, a.Reason = "unchanged", "no scan covers this application yet, so the ticket stays open"
 		case !g.needed() && g.Unscanned > 0:
@@ -504,6 +528,10 @@ func SyncGroups(ctx context.Context, tr Tracker, groups []Group, st State, o Opt
 			if t != nil {
 				a.Kind, a.Reason = "reopen", fmt.Sprintf("%s was closed, but %d finding(s) are still at risk", t.Ref, g.Total())
 				c.Body = fmt.Sprintf("Follows %s, which was closed while findings remained.\n\n", t.Ref) + c.Body
+				if g.Total() == 0 {
+					a.Reason = fmt.Sprintf("%s was closed, but real traffic is still below its post-quantum target", t.Ref)
+					c.Body = fmt.Sprintf("Follows %s, which was closed while real traffic was still below its post-quantum target.\n\n", t.Ref) + strings.TrimPrefix(c.Body, fmt.Sprintf("Follows %s, which was closed while findings remained.\n\n", t.Ref))
+				}
 			}
 			if !o.DryRun {
 				var nt *Ticket

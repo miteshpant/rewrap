@@ -110,6 +110,11 @@ All notable changes to Rewrap. Dates are release dates.
   connection number (nginx `$connection` or `$connection_requests`, a
   connection ID); otherwise the report, the JSON (`per_request`) and the
   Traffic page say how many requests were counted as handshakes. [HR-10]
+- A ticket opened because real traffic was below target stays open while
+  traffic data is missing (it no longer closes as "no findings at risk"),
+  closes when traffic meets the target even for an application without
+  scan evidence, and a reopen says traffic is still below target instead
+  of "0 finding(s) are still at risk". [HR-11]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and
