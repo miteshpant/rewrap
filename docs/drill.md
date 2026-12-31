@@ -191,7 +191,8 @@ score: each part needs its own work, and the same people do it.
 
 - **Agility score** (0 to 100): the share of affected findings, weighted by
   [priority](planning.md), whose slowest estimate ends within 30 days (the
-  window is a setting). Work with no estimate never counts. It measures how
+  window is a setting). Work with no estimate never counts, and neither
+  does work no system claims: nobody owns it yet. It measures how
   fast you could switch, not how exposed you are: the exposure score in
   `rewrap scan` says how much is at risk today. A high agility score with
   a low exposure score means a lot is at risk but it is quick to fix.

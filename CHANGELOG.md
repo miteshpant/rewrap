@@ -19,6 +19,9 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - `rewrap-agent` counts the keys its own scans found in an AI agent's
   reach, as `rewrap-agentwatch agents --with` does: the AI agents page no
   longer misses keys outside the well-known credential files.
+- The drill's agility score no longer counts work no system claims as
+  ready: nobody owns it yet. A drill whose affected findings are all
+  unassigned scores 0, not 100, and says why.
 
 ## v0.9.6
 

@@ -41,12 +41,21 @@ func (r *Report) Headline() []string {
 	if named == 0 {
 		where = "none of them assigned to a system (no application in the planning file claims them, or none was given with --config)"
 	}
+	score := fmt.Sprintf("Agility score: %d/100 (the share of affected usage, weighted by priority, that could switch within %d days", r.Score, r.WindowDays)
+	if r.Unassigned > 0 {
+		// TR-5: work nobody owns is not counted as ready.
+		score += "; findings no system claims do not count: nobody owns that work yet"
+	}
 	lines := []string{
 		fmt.Sprintf("Affected: %d of %s, %s.", r.Affected, plural(r.Scanned, "finding", "findings"), where),
-		fmt.Sprintf("Agility score: %d/100 (the share of affected usage, weighted by priority, that could switch within %d days).", r.Score, r.WindowDays),
+		score + ").",
 	}
 	if r.Median > 0 || r.P90 > 0 {
-		lines = append(lines, fmt.Sprintf("Time to switch: half within %g days, 90%% within %g days; the slowest system takes up to %g days.", r.Median, r.P90, r.Slowest))
+		slowest := fmt.Sprintf("the slowest system takes up to %g days", r.Slowest)
+		if r.CriticalSystem == "" {
+			slowest = fmt.Sprintf("the slowest work, which no system claims, takes up to %g days", r.Slowest)
+		}
+		lines = append(lines, fmt.Sprintf("Time to switch: half within %g days, 90%% within %g days; %s.", r.Median, r.P90, slowest))
 	}
 	if r.Unknown > 0 {
 		lines = append(lines, fmt.Sprintf("No estimate: %s (a supplier without a date, or a format nobody has looked at).", plural(r.Unknown, "finding", "findings")))
