@@ -37,6 +37,7 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
   `rewrap-scanner`, and `rewrap-scanner scan` from a program without `scan`.
 - `report` says "Converted the scan of" and `import-cbom` says "Imported",
   not "Scanned": neither scans anything.
+- `k8s` lists findings riskiest first, as every other scan does.
 
 ## v0.9.6
 
