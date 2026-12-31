@@ -328,3 +328,50 @@ func TestMoreLibraries(t *testing.T) {
 		t.Errorf("HS256: %+v", f)
 	}
 }
+
+// Review (exact line numbers): the finding's line is its riskiest call,
+// not the first line naming any algorithm.
+func TestCodeLineIsRiskiestCall(t *testing.T) {
+	src := `package main
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/mlkem"
+	"crypto/rand"
+	"crypto/sha256"
+)
+
+func main() {
+	dk, _ := mlkem.GenerateKey768()
+	_ = dk
+	h := sha256.Sum256([]byte("x"))
+	_ = h
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	_ = k
+}
+`
+	f := Detect("main.go", []byte(src), Options{})
+	if f == nil {
+		t.Fatal("no finding")
+	}
+	if f.Line != 16 {
+		t.Errorf("line %d, want 16 (the ECDSA call); detail %s", f.Line, f.Detail)
+	}
+	if f.Labels["operation"] != "" {
+		t.Errorf("a file with calls marked name-only: %v", f.Labels)
+	}
+}
+
+// Review (algorithm named, no operation): a file that only names an
+// algorithm (a constant), with no call, is marked; one with a call is not.
+func TestCodeNamedOnly(t *testing.T) {
+	named := Detect("keys.c", []byte("#include <openssl/evp.h>\nint kind = EVP_PKEY_RSA;\n"), Options{})
+	if named == nil || named.Labels["operation"] != "none" || !strings.Contains(named.Detail, "no operation") {
+		t.Fatalf("named only: %+v", named)
+	}
+	called := Detect("keys.c", []byte("#include <openssl/rsa.h>\nRSA *r = RSA_generate_key(2048, 65537, NULL, NULL);\n"), Options{})
+	if called == nil || called.Labels["operation"] != "" {
+		t.Fatalf("a call marked name-only: %+v", called)
+	}
+}

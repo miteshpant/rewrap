@@ -132,6 +132,13 @@ harmless files cannot make real problems look small. Every report prints the
 reason next to the score, for example "Held below 40 by 10 critical
 findings".
 
+**Which line a code finding names.** A source file with several calls is
+one finding; its line is the riskiest call (a quantum-vulnerable one
+first), and every call is listed in the detail. A file that only names an
+algorithm (a constant such as `EVP_PKEY_RSA`, or a type) with no call using
+it is labelled `operation: none` and says so: weaker evidence, still
+reported.
+
 **Test code is listed, not scored.** A source code finding in a test file
 (a `test` or `tests` folder, `*_test.go`, `*Test.java` and the like) is
 labelled `test_code` and reported, but it does not lower the score. Keys,

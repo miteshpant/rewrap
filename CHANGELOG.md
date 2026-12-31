@@ -185,6 +185,9 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- A source code finding's line is now its riskiest call (a quantum-vulnerable
+  one first), not the first line naming any algorithm; a file that only
+  names an algorithm, with no call using it, is labelled `operation: none`.
 - Source code findings in test code no longer lower the score (keys and
   certificates still count wherever they are): they are still listed
   (labelled `test_code`) and counted in `test_code_by_risk`, in reports,
