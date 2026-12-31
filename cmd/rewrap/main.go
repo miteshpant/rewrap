@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -45,6 +46,21 @@ type command func(e *env, args []string) error
 var commands = map[string]command{}
 
 func register(name string, c command) { commands[name] = c }
+
+var reHint = regexp.MustCompile(`\brewrap (pqcheck|scan|remediate)\b`)
+
+// hint rewrites "rewrap <command>" in a hint for the program that runs it:
+// this one when it has the command, else rewrap-scanner, which has pqcheck
+// and scan (TR-9).
+func hint(s string) string {
+	return reHint.ReplaceAllStringFunc(s, func(m string) string {
+		cmd := strings.TrimPrefix(m, "rewrap ")
+		if _, ok := commands[cmd]; ok {
+			return progName + " " + cmd
+		}
+		return "rewrap-scanner " + cmd
+	})
+}
 
 type exitError struct {
 	code int

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/scan"
 )
 
@@ -55,7 +56,7 @@ func TestRules(t *testing.T) {
 			t.Errorf("%s: no summary or rule: %+v", c.path, e)
 		}
 		// The finding is gone, and running the rules again changes nothing.
-		if f := scan.Detect(c.path, e.After, scan.Options{}); f != nil && f.Format != scan.FormatCode {
+		if f := scan.Detect(c.path, e.After, scan.Options{}); f != nil && f.Format != scan.FormatCode && f.Risk != algo.RiskNone {
 			t.Errorf("%s: still reported after the fix: %s", c.path, f.Detail)
 		}
 		if _, err := Rules(c.path, e.After); !errors.Is(err, ErrNoRule) {

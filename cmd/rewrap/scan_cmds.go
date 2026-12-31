@@ -168,7 +168,7 @@ func cmdReport(e *env, args []string) error {
 	if f == "" {
 		f = report.FormatForPath(*out)
 	}
-	return emit(e, &res, f, *out)
+	return emitAs(e, &res, f, *out, "Converted the scan of")
 }
 
 func cmdImportCBOM(e *env, args []string) error {
@@ -215,7 +215,7 @@ func cmdImportCBOM(e *env, args []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", pos[0], err)
 	}
-	return emit(e, res, *format, *out)
+	return emitAs(e, res, *format, *out, "Imported")
 }
 
 func cmdAWS(e *env, args []string) error {
@@ -409,6 +409,9 @@ func cmdTraffic(e *env, args []string) error {
 		}
 		defer of.Close()
 		w = of
+	}
+	for i := range cov.SuspectPaths {
+		cov.SuspectPaths[i].Check = hint(cov.SuspectPaths[i].Check)
 	}
 	return gate(netscan.WriteCoverage(w, netscan.NewCoverageReport(cov, prev), f, *top))
 }

@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -180,6 +181,10 @@ func TestRanges(t *testing.T) {
 	}
 	if len(got) != 1 {
 		t.Errorf("a closed port was listed: %v", got)
+	}
+	// TR-19: one address, in the singular.
+	if !slices.Contains(f.notes, "ranges: tried 1 address on 2 ports") {
+		t.Errorf("notes: %q", f.notes)
 	}
 }
 

@@ -2,6 +2,77 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## v0.9.7
+
+Fixes from testing 0.9.6 on a Mac, one command at a time. The lab restarts
+what an upgrade changed; `migrate` says when it kept OpenPGP originals;
+`rewrap board` shows real traffic; `rewrap-agent` counts the keys its own
+scans found in an AI agent's reach, so the AI agents page agrees with the
+command; work nobody owns no longer counts toward the agility score; and
+wolfSSL and Mbed TLS are rated from their release notes. Two outputs
+change for scripts: `inspect` writes `type` and `kid`, and a server
+setting that offers post-quantum key exchange is now a finding at risk
+none.
+
+- `scripts/local-lab.sh up` restarts a server, agent or test Jira whose
+  program changed since it started, so after an upgrade the lab no longer
+  keeps serving the old version.
+- `migrate` says when OpenPGP files were imported next to their originals:
+  each such file's note reads "original kept", and a warning says the
+  originals are still quantum-vulnerable (the next scan counts them) and
+  names `--replace-original`.
+- `rewrap board` has the Real traffic section when it is given a saved
+  traffic scan, merged by the same rules as the control plane (it was
+  silently left out).
+- `rewrap-agent` counts the keys its own scans found in an AI agent's
+  reach, as `rewrap-agentwatch agents --with` does: the AI agents page no
+  longer misses keys outside the well-known credential files.
+- The drill's agility score no longer counts work no system claims as
+  ready: nobody owns it yet. A drill whose affected findings are all
+  unassigned scores 0, not 100, and says why.
+- The rehearsal summary's counts add up: findings tried but not applicable
+  are counted as skipped, and the stored-data line says the files were
+  copied into the sandbox (there can be more files than findings).
+- `rewrap libs` rates wolfSSL and Mbed TLS from the capability matrix
+  instead of "support unknown": wolfSSL has hybrid ML-KEM TLS key exchange
+  since 5.8.0 (ML-KEM on by default since 5.9.1); no Mbed TLS release has
+  ML-KEM yet (checked through 4.3.0).
+- A server configuration that offers post-quantum key exchange is reported
+  at risk none ("offers X25519MLKEM768"), so fixed files stay in the
+  inventory instead of the scan saying "0 with cryptography".
+- Hints name the program you ran: the coverage report's `pqcheck` command
+  and `remediate`'s Verify lines say `rewrap-scanner pqcheck` from
+  `rewrap-scanner`, and `rewrap-scanner scan` from a program without `scan`.
+- `report` says "Converted the scan of" and `import-cbom` says "Imported",
+  not "Scanned": neither scans anything.
+- `k8s` lists findings riskiest first, as every other scan does.
+- The in-place migration warning no longer says Rewrap "does not decrypt"
+  a format it has just decrypted to migrate: it opens such files only to
+  migrate them and has no command to decrypt them for you.
+- The migration guide explains in one place which migrations keep the
+  originals (OpenPGP to RWP) and which replace them (an upgrade in the
+  same format), and why.
+- `encrypt -o file` says what it wrote and with which policy (nothing is
+  added when the encrypted data goes to standard output).
+- `inspect` writes each recipient's `type` and `kid` in lower case, like
+  its other keys and the RWP header (they were `Type` and `KID`; a script
+  that read those names needs the new ones).
+- `tickets sync --apply` ends with what it did ("jira: 4 created."), as the
+  dry run ends with what it would do.
+- The web UI wraps long locations after a `/` instead of in the middle of
+  a word (Inventory, Overview, Jobs, Agents, Plan, Audit log).
+- The AI agents page counts computers, not reports: two agents on one
+  computer are one machine.
+- `discover --range` says "tried 1 address", not "1 addresses".
+- `assign` says clearly why a source is unassigned and what to do with it.
+- The traffic summary says "traffic logs in 4 locations: 4 log files" instead of "4 log locations: 4 log files".
+- `misuse` says "for misuse in Go, Python and Java: 1 source file", not "1 source file (Go, Python, Java)".
+- ZIP migration notes say "(was ZipCrypto)" for one entry and "(before: ...)" for several.
+- `fix` says "fixed (by rules)" for each file, not "fixed rules".
+- The audit log says "1 finding" for an import of one finding.
+- `corpus serve` names the endpoint behind the middlebox instead of "the endpoint above it".
+- The testing guide gives the counts the commands print and says `~/src/rewrap` stands for your clone.
+
 ## v0.9.6
 
 How much real traffic is post-quantum, and evidence that cannot be gamed.

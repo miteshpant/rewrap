@@ -6,7 +6,7 @@ filesystems and `docker save` images, and uses this table to say what each
 version can do.
 
 Only facts stated in each project's own release notes or enhancement proposals
-are listed. Last verified: 2026-12-05. Corrections are welcome as issues with a
+are listed. Last verified: 2026-12-31. Corrections are welcome as issues with a
 link to the source.
 
 | Library or platform | Since | Post-quantum capability | Source |
@@ -16,6 +16,9 @@ link to the source.
 | Go | 1.23 | X25519Kyber768Draft00 (pre-standard draft) on by default in crypto/tls | Go 1.23 release notes |
 | Bouncy Castle (Java) | 1.79 | ML-KEM, ML-DSA and SLH-DSA per the final FIPS 203, 204 and 205 | Bouncy Castle 1.79 release notes |
 | Java (JDK) | 24 | ML-KEM (JEP 496) and ML-DSA (JEP 497) APIs | JEP 496, JEP 497 |
+| wolfSSL | 5.9.1 | ML-KEM (FIPS 203) on by default | wolfSSL ChangeLog, 5.9.1 |
+| wolfSSL | 5.8.0 | Hybrid ML-KEM TLS key exchange with X25519, compatible with Chromium and Firefox (ML-KEM a build option until 5.9.1) | wolfSSL ChangeLog, 5.8.0 |
+| Mbed TLS | none | No ML-KEM in any release through 4.3.0; TF-PSA-Crypto 1.3.0 exposes no post-quantum algorithm to applications | Mbed TLS and TF-PSA-Crypto release notes |
 
 ## Support status
 

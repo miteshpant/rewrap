@@ -767,7 +767,7 @@ func (s *Server) ImportScan(actor string, res *scan.Result) (string, error) {
 	}
 	id, err := s.storeScan(api.Job{AgentID: ImportAgent, Location: res.Source}, res)
 	if err == nil {
-		s.Audit(actor, "scan.import", res.Source, fmt.Sprintf("%d findings", len(res.Findings)))
+		s.Audit(actor, "scan.import", res.Source, findingsCount(len(res.Findings)))
 	}
 	return id, err
 }
@@ -1622,4 +1622,12 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request, _ *api.Princi
 		out = append(out, e)
 	}
 	writeJSON(w, 200, out)
+}
+
+// findingsCount is "1 finding" or "N findings", for the audit log (TR-25).
+func findingsCount(n int) string {
+	if n == 1 {
+		return "1 finding"
+	}
+	return fmt.Sprintf("%d findings", n)
 }

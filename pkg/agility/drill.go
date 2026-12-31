@@ -684,7 +684,9 @@ func score(rep *Report) {
 			rep.Unknown += it.Findings
 			continue
 		}
-		if it.End[1] <= float64(rep.WindowDays) {
+		// Work no system claims has nobody to do it: it is estimated, but
+		// never counts as switchable within the window (TR-5).
+		if it.System != "" && it.End[1] <= float64(rep.WindowDays) {
 			inWindow += it.Weight
 		}
 		pts = append(pts, point{(it.End[0] + it.End[1]) / 2, it.Findings})

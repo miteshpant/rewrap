@@ -219,9 +219,13 @@ func (r *runner) otherRecipients(h *rwp.Header) []string {
 // copy of the same format, which older readers cannot open.
 var inPlaceUpgrade = map[string]bool{ActionUpgradePGP: true, ActionUpgradeAge: true, ActionUpgradeCMS: true}
 
+// KeptOriginalsWarning is the report warning when OpenPGP files were
+// imported to RWP next to their originals.
+const KeptOriginalsWarning = "%d OpenPGP original(s) kept next to the new .rwp copies, for rollback: they are still quantum-vulnerable and the next scan still counts them. Once every reader can open the .rwp copies, delete the originals or migrate again with --replace-original"
+
 // InPlaceWarning is the report warning when OpenPGP, age or CMS files are
 // replaced by post-quantum copies (REM-5).
-const InPlaceWarning = "%d %s file(s) replaced in place by post-quantum copies: only software with post-quantum support for this format can open them (older versions cannot, and Rewrap does not decrypt this format itself). Check that every reader can open one before migrating the rest, or pass --keep-original to write the copies next to the originals"
+const InPlaceWarning = "%d %s file(s) replaced in place by post-quantum copies: only software with post-quantum support for this format can open them (older versions cannot; Rewrap opens these files only to migrate them and has no command to decrypt them for you). Check that every reader can open one before migrating the rest, or pass --keep-original to write the copies next to the originals"
 
 // NotPostQuantumWarning is the report warning for a target policy that is
 // not post-quantum.
@@ -336,6 +340,20 @@ func Run(ctx context.Context, st store.Store, c *rewrap.Client, o Options) (*Rep
 	wg.Wait()
 	if r.zipSamePassword {
 		r.rep.Warnings = append(r.rep.Warnings, ZipSamePasswordWarning)
+	}
+	if !o.ReplaceOriginal {
+		// TR-2: an imported OpenPGP file keeps its original next to the new
+		// .rwp copy (for rollback); the original stays quantum-vulnerable
+		// and the next scan still counts it, so say so.
+		n := 0
+		for _, it := range r.rep.Items {
+			if (it.Status == StatusDone || it.Status == StatusPlanned) && it.Action == ActionImportPGP {
+				n++
+			}
+		}
+		if n > 0 {
+			r.rep.Warnings = append(r.rep.Warnings, fmt.Sprintf(KeptOriginalsWarning, n))
+		}
 	}
 	if !o.KeepOriginal {
 		n := 0
@@ -677,6 +695,9 @@ func (r *runner) importPGP(ctx context.Context, it Item) Item {
 		} else if err != nil {
 			it.Reason = "imported, but deleting the original failed: " + err.Error()
 		}
+	}
+	if !r.o.ReplaceOriginal && it.Reason == "" {
+		it.Reason = "original kept"
 	}
 	it.Status, it.Output = StatusDone, r.st.URL(out)
 	return it
@@ -1350,7 +1371,15 @@ func (r *runner) upgradeZip(ctx context.Context, it Item) Item {
 	if res.Upgraded == 1 {
 		entries = "entry"
 	}
-	it.Reason = fmt.Sprintf("%d %s re-encrypted with AES-256 (were %s)", res.Upgraded, entries, strings.Join(was, ", "))
+	// TR-23: "(was ZipCrypto)" for one entry, "(before: 2 ZipCrypto,
+	// 1 AES-128)" for several, not "(were 1 ZipCrypto)".
+	before := "before: " + strings.Join(was, ", ")
+	if len(res.Before) == 1 {
+		for _, k := range res.Before {
+			before = "was " + k
+		}
+	}
+	it.Reason = fmt.Sprintf("%d %s re-encrypted with AES-256 (%s)", res.Upgraded, entries, before)
 	if kinds[zipx.KindZipCrypto] > 0 && bytes.Equal(newPass, r.o.ZipPassword) {
 		it.Reason += "; " + zipSamePasswordNote
 		r.noteZipSamePassword()

@@ -100,7 +100,9 @@ func listAll[T any](ctx context.Context, c *client, path string) ([]T, error) {
 func Scan(ctx context.Context, cfg *Config, o Options) *scan.Result {
 	res := &scan.Result{Tool: "rewrap", Version: scan.ToolVersion, Source: "k8s://" + cfg.Name, Started: time.Now().UTC(), Secrecy: o.SecrecyYears,
 		Summary: scan.Summary{ByRisk: map[string]int{}, ByFormat: map[string]int{}, ByMigrate: map[string]int{}}}
-	defer func() { res.Finished = time.Now().UTC() }()
+	// Finish sorts the findings riskiest first, as other scans are (TR-11),
+	// and computes the assessment and score.
+	defer res.Finish()
 	c, err := newClient(cfg)
 	if err != nil {
 		res.AddError(err.Error())

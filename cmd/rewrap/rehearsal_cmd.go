@@ -145,8 +145,13 @@ func writeRehearsal(w io.Writer, rep *agility.Report, r *rehearsal.Report) {
 	fmt.Fprintf(w, "Crypto-agility rehearsal: %s\n", rep.Scenario.Name)
 	fmt.Fprintf(w, "Staging: %s. Nothing in use was changed.\n\n", strings.Join(r.Staging, ", "))
 	tried := r.Counts[rehearsal.Pass] + r.Counts[rehearsal.Break] + r.Counts[rehearsal.Unreachable]
-	fmt.Fprintf(w, "Rehearsed: %d of %d affected findings: %d passed, %d broke, %d unreachable.\n", tried, len(r.Results),
-		r.Counts[rehearsal.Pass], r.Counts[rehearsal.Break], r.Counts[rehearsal.Unreachable])
+	// Every affected finding is in one count, so they add up (TR-7).
+	skipped := ""
+	if n := r.Counts[rehearsal.Skipped]; n > 0 {
+		skipped = fmt.Sprintf("; %d skipped (tried, but not applicable: see below)", n)
+	}
+	fmt.Fprintf(w, "Rehearsed: %d of %d affected findings: %d passed, %d broke, %d unreachable%s.\n", tried, len(r.Results),
+		r.Counts[rehearsal.Pass], r.Counts[rehearsal.Break], r.Counts[rehearsal.Unreachable], skipped)
 	if tried > 0 {
 		fmt.Fprintf(w, "Live score: %d/100 of what was rehearsed works the new way (tabletop agility score: %d/100).\n", r.LiveScore, r.TabletopScore)
 	}
@@ -164,7 +169,7 @@ func writeRehearsal(w io.Writer, rep *agility.Report, r *rehearsal.Report) {
 		if r.DataMillis > 0 {
 			rate = fmt.Sprintf(" (%.1f MB/s)", float64(r.DataBytes)/1e6/(float64(r.DataMillis)/1000))
 		}
-		fmt.Fprintf(w, "Stored data: %d file(s), %d bytes, migrated in a sandbox in %d ms%s and verified by the migration.\n", r.DataFiles, r.DataBytes, r.DataMillis, rate)
+		fmt.Fprintf(w, "Stored data: %d file(s), %d bytes, copied into a sandbox; the migration ran there in %d ms%s and verified what it changed.\n", r.DataFiles, r.DataBytes, r.DataMillis, rate)
 		state := "unchanged (same SHA-256 before and after)"
 		if !r.OriginalsUnchanged {
 			state = "CHANGED: check them"

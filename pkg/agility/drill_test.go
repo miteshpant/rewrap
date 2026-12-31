@@ -388,3 +388,26 @@ func TestScoreNotGamedBySplitting(t *testing.T) {
 	}
 	t.Logf("one system %d, split %d, split by owners in one team %d", a.Score, b.Score, c.Score)
 }
+
+// TR-5: work no system claims has nobody to do it, so it never counts as
+// switchable: with no planning file the score is 0, not 100, and the
+// summary says why and does not call the slowest work a system.
+func TestUnassignedWorkDoesNotCount(t *testing.T) {
+	results, _ := sample()
+	sc, _ := Builtin("quantum")
+	r, err := Run(slices.Values(results), nil, sc, Options{Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Affected == 0 || r.Unassigned != r.Affected || r.Score != 0 {
+		t.Fatalf("affected %d, unassigned %d, score %d; want every affected finding unassigned and score 0", r.Affected, r.Unassigned, r.Score)
+	}
+	h := strings.Join(r.Headline(), "\n")
+	if !strings.Contains(h, "nobody owns that work") || strings.Contains(h, "slowest system") {
+		t.Fatalf("headline:\n%s", h)
+	}
+	// With the planning file, assigned work counts again.
+	if a := run(t, "quantum", Options{}); a.Score == 0 {
+		t.Fatalf("score %d with the planning file", a.Score)
+	}
+}

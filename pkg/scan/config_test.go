@@ -55,7 +55,8 @@ func TestServerConfigAndManifests(t *testing.T) {
 	} {
 		f := Detect(c.name, []byte(c.src), Options{})
 		if c.format == "" {
-			if f != nil {
+			// A post-quantum setting is reported at risk none (TR-8).
+			if f != nil && (f.Risk != algo.RiskNone || f.QuantumVulnerable) {
 				t.Errorf("%s %q: reported %s %+v", c.name, c.src, f.Format, f.Algorithms)
 			}
 			continue
@@ -223,7 +224,15 @@ func TestServerConfigForms(t *testing.T) {
 		"gen_conf.py":  "CONF = \"\"\"\nKexAlgorithms curve25519-sha256\n\"\"\"\n",
 		"gen.js":       "const c = `\nssl_ecdh_curve X25519;\n`;\n",
 	} {
-		if f := detectServerConfig(name, []byte(src), Options{}); f != nil {
+		f := detectServerConfig(name, []byte(src), Options{})
+		if strings.HasPrefix(name, "ok.") {
+			// TR-8: a post-quantum setting is cryptography, at risk none.
+			if f == nil || f.Risk != algo.RiskNone || f.QuantumVulnerable || !strings.Contains(f.Detail, "X25519MLKEM768") {
+				t.Errorf("%s: %+v", name, f)
+			}
+			continue
+		}
+		if f != nil {
 			t.Errorf("%s: %+v", name, f)
 		}
 	}

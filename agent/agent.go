@@ -614,6 +614,7 @@ func (a *Agent) execute(ctx context.Context, job api.Job) api.Completion {
 		if err != nil {
 			return failed("scan: %v", err)
 		}
+		a.watchState.noteScan(job.Location, res)
 		return api.Completion{Status: api.StatusDone, Scan: res}
 	case api.JobPlan, api.JobMigrate:
 		if job.Kind == api.JobMigrate && !a.cfg.AllowClassicalTargets {

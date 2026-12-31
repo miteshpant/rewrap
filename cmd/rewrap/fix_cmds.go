@@ -241,6 +241,14 @@ func cmdEncrypt(e *env, args []string) error {
 	if cerr := commit(err == nil); err == nil {
 		err = cerr
 	}
+	if err == nil && *out != "" && *out != "-" {
+		// TR-14: say what was written (only to a file: stdout is the data).
+		src := "standard input"
+		if len(pos) > 0 && pos[0] != "-" {
+			src = pos[0]
+		}
+		fmt.Fprintf(e.stderr, "Encrypted %s to %s with policy %q.\n", src, *out, name)
+	}
 	return err
 }
 
@@ -287,12 +295,12 @@ func cmdRemediate(e *env, args []string) error {
 		for _, p := range remediate.Platforms() {
 			fmt.Fprintf(e.stdout, "  %-14s %s\n", p.ID, p.Name)
 		}
-		fmt.Fprintln(e.stdout, "\nRun 'rewrap remediate <platform>' for the configuration.")
+		fmt.Fprintf(e.stdout, "\nRun '%s remediate <platform>' for the configuration.\n", progName)
 		return nil
 	}
 	p, ok := remediate.Get(pos[0])
 	if !ok {
-		return exitError{exitUsage, "unknown platform " + pos[0] + " (run 'rewrap remediate' for the list)"}
+		return exitError{exitUsage, "unknown platform " + pos[0] + " (run '" + progName + " remediate' for the list)"}
 	}
 	if *jsonOut {
 		return json.NewEncoder(e.stdout).Encode(p)
@@ -301,7 +309,7 @@ func cmdRemediate(e *env, args []string) error {
 	if p.Notes != "" {
 		fmt.Fprintf(e.stdout, "\n%s\n", strings.Join(wrapText(p.Notes, 100), "\n"))
 	}
-	fmt.Fprintf(e.stdout, "\nVerify:\n%s\n", p.Verify)
+	fmt.Fprintf(e.stdout, "\nVerify:\n%s\n", hint(p.Verify))
 	return nil
 }
 
@@ -440,7 +448,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 		}
 		if !*keep && (format == policy.FormatOpenPGP || format == policy.FormatAge || format == policy.FormatCMS) {
 			// REM-5: the new files need post-quantum-capable readers.
-			fmt.Fprintf(e.stderr, "Files are replaced in place: only software with post-quantum support for this format can open the new copies, and Rewrap does not decrypt it. Pass --keep-original to keep the originals.\n")
+			fmt.Fprintf(e.stderr, "Files are replaced in place: only software with post-quantum support for this format can open the new copies (Rewrap opens them only to migrate them, and has no command to decrypt them for you). Pass --keep-original to keep the originals.\n")
 		}
 		verb := "Upgrade"
 		if !pq {

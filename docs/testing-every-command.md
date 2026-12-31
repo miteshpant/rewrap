@@ -16,7 +16,7 @@ what it prints, so the page and the binaries are tested together.
 
 You need:
 
-- Rewrap 0.9.6 or later (`brew install miteshpant/tap/rewrap`, or the
+- Rewrap 0.9.7 or later (`brew install miteshpant/tap/rewrap`, or the
   release archives): `rewrap`, `rewrap-agentwatch`, `rewrap-server`,
   `rewrap-agent`.
 - A clone of the repository and Go, to write the corpus and run the lab.
@@ -32,11 +32,13 @@ rewrap version
 ```
 <!-- expect: rewrap v?(0\.(8\.([7-9]|[1-9][0-9])|9\.[0-9]+|[1-9][0-9]+\.[0-9]+)|[1-9][0-9]*\.[0-9]+\.[0-9]+) -->
 
-You should see `rewrap v0.9.6` (or later) and the FIPS mode line.
+You should see `rewrap v0.9.7` (or later) and the FIPS mode line.
 
 ### 0.2 Write the corpus
 
-From your clone of the repository (here `~/src/rewrap`):
+From your clone of the repository. The commands on this page assume it is
+at `~/src/rewrap`: if yours is elsewhere, use its path wherever
+`~/src/rewrap` appears.
 
 ```bash
 cd ~/src/rewrap
@@ -279,8 +281,10 @@ rewrap libs $C/libs/rootfs -o scan-libs.json --format json
 ```
 <!-- expect: Report: scan-libs.json -->
 
-OpenSSL 1.0.2k, 1.1.1k and 3.0.9, wolfSSL and mbed TLS, each with its
-post-quantum status. The README that mentions OpenSSL is not reported.
+OpenSSL 1.0.2k, 1.1.1k and 3.0.9, wolfSSL 5.6.6 and mbed TLS 3.5.1, each
+with its post-quantum status: all five are quantum-vulnerable (wolfSSL
+has hybrid ML-KEM key exchange only from 5.8.0; no mbed TLS release has
+ML-KEM yet). The README that mentions OpenSSL is not reported.
 
 ```bash
 rewrap libs --matrix
@@ -566,8 +570,8 @@ rewrap-agentwatch agents --no-processes "${H[@]}" \
 <!-- expect: protected-touched -->
 
 Now six agents: the families file adds Acme Assist, cara's in-house agent.
-Each has an owner from `people.csv`, and the policy finds about 18
-violations, including:
+Each has an owner from `people.csv`, and the policy finds 21 violations,
+including:
 
 - `protected-touched` (critical): ana's log shows Claude Code read the
   protected `deploy/site.key` and the SSH key;
@@ -660,8 +664,9 @@ done
   the top risks are the corpus's.
 - **Inventory**: filter by risk, search `k8s://`, `adcs://` or `libcrypto`;
   each finding says how to fix it.
-- **Traffic**: the post-quantum share of the two log reports together, by
-  day, `10.20.4.0/24` as a path that may drop the larger handshake with its
+- **Traffic**: the post-quantum share of the two log reports together
+  (56.5% of 331 connections: the three days of coverage logs and the
+  Zeek and firewall logs of 2.6), by day, `10.20.4.0/24` as a path that may drop the larger handshake with its
   `pqcheck` command, and services lowest share first.
 
 ### 6.3 The corpus's applications, owners and supplier

@@ -356,7 +356,9 @@ scripts/local-lab.sh down
 ```
 
 stops everything and keeps the data; `scripts/local-lab.sh up` starts it
-again as you left it.
+again as you left it. After an upgrade (`brew upgrade`), run `up` again: it
+restarts any part whose program changed, so the lab never keeps serving the
+old version.
 
 ```bash
 scripts/local-lab.sh reset

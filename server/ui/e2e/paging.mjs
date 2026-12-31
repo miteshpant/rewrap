@@ -80,6 +80,12 @@ const inv = await api('GET', '/api/v1/inventory?risk=low&limit=500');
 await page.getByText(`1–50 of ${inv.length}`).waitFor();
 if (await page.locator('main tbody tr').count() !== 50) fail('inventory page 1 is not 50 rows');
 if ((await page.locator('main tbody tr').first().innerText()).indexOf('critical') < 0) fail('inventory does not start with a critical finding');
+// TR-17: a location wraps after a "/", never inside a word.
+{
+  const loc = page.locator('main tbody tr').first().locator('code.path');
+  if (await loc.count() !== 1 || await loc.locator('wbr').count() < 2) fail('inventory location has no line-break opportunities after "/"');
+  if (await loc.evaluate(e => getComputedStyle(e).wordBreak) === 'break-all') fail('inventory location breaks inside words');
+}
 await page.getByRole('button', { name: 'Next' }).click();
 await page.getByText(`51–100 of ${inv.length}`).waitFor();
 await page.selectOption('#risk', 'critical');

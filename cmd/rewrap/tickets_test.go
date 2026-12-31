@@ -65,6 +65,10 @@ func TestTicketsSyncAcme(t *testing.T) {
 		t.Fatalf("apply: %s %s", r.stdout, r.stderr)
 	}
 	creates := strings.Count(r.stdout, "create ")
+	// TR-16: an applied sync ends with what it did.
+	if !strings.Contains(r.stdout, fmt.Sprintf("servicenow: %d created", creates)) {
+		t.Fatalf("no closing summary:\n%s", r.stdout)
+	}
 	sn.Lock()
 	records := len(sn.Records)
 	var shadow int

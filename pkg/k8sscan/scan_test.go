@@ -144,6 +144,15 @@ func TestScanCluster(t *testing.T) {
 	if len(res.ErrorList) != 0 {
 		t.Fatalf("errors: %v", res.ErrorList)
 	}
+	// TR-11: riskiest first, as every other scan, with a score.
+	for i := 1; i < len(res.Findings); i++ {
+		if res.Findings[i].Risk > res.Findings[i-1].Risk {
+			t.Fatalf("finding %d (%s, %v) after a less risky one (%v)", i, res.Findings[i].Location, res.Findings[i].Risk, res.Findings[i-1].Risk)
+		}
+	}
+	if res.Assessment == "" || res.Finished.IsZero() {
+		t.Fatalf("result not finished: assessment %q", res.Assessment)
+	}
 	f := byLoc(res)
 	shop := f["k8s://prod/shop/secret/shop-tls/tls.crt"]
 	if shop.Format != scan.FormatCertificate || !shop.QuantumVulnerable || shop.Labels["secret_type"] != "kubernetes.io/tls" {

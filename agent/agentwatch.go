@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/agentwatch"
+	"github.com/miteshpant/rewrap/pkg/scan"
 )
 
 // AgentWatchConfig turns on the AI agent inventory on this machine
@@ -43,6 +45,44 @@ type AgentWatchConfig struct {
 type watchState struct {
 	interval, logsSince, alertEvery time.Duration
 	last, lastAlert                 time.Time
+
+	// secrets are the keys and keystores this agent's own newest scan of
+	// each location found: agentwatch counts them in an AI agent's reach,
+	// as rewrap agents --with does (TR-4).
+	mu      sync.Mutex
+	secrets map[string][]agentwatch.Secret
+}
+
+// noteScan keeps the keys a scan of location found, for agentwatch.
+func (w *watchState) noteScan(location string, res *scan.Result) {
+	if w == nil || res == nil {
+		return
+	}
+	b, err := json.Marshal(res)
+	if err != nil {
+		return
+	}
+	s, err := agentwatch.ParseScan(b, "")
+	if err != nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.secrets == nil {
+		w.secrets = map[string][]agentwatch.Secret{}
+	}
+	w.secrets[location] = s
+}
+
+// scanSecrets is every key the newest scans found.
+func (w *watchState) scanSecrets() []agentwatch.Secret {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []agentwatch.Secret
+	for _, s := range w.secrets {
+		out = append(out, s...)
+	}
+	return out
 }
 
 func parseWatch(c *AgentWatchConfig) (*watchState, error) {
@@ -115,6 +155,7 @@ func (a *Agent) watch(ctx context.Context, now time.Time) error {
 		}
 	}
 	o.Protected = a.protectedPaths(ctx)
+	o.Secrets = w.scanSecrets()
 	rep, err := agentwatch.Scan(o)
 	if err != nil {
 		return fmt.Errorf("agentwatch: %w", err)

@@ -78,12 +78,23 @@ func LoadScan(path, host string) ([]Secret, error) {
 	if err != nil {
 		return nil, err
 	}
+	out, err := ParseScan(b, host)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return out, nil
+}
+
+// ParseScan reads the secrets in a Rewrap scan result (JSON) found on host
+// (all of them when the scan names no host). rewrap-agent passes it its own
+// scans, so the AI agents page sees the keys they found (TR-4).
+func ParseScan(b []byte, host string) ([]Secret, error) {
 	var s scanFile
 	if err := json.Unmarshal(b, &s); err != nil {
-		return nil, fmt.Errorf("%s: not a Rewrap scan result: %v", path, err)
+		return nil, fmt.Errorf("not a Rewrap scan result: %v", err)
 	}
 	if s.Host != "" && host != "" && !strings.EqualFold(s.Host, host) {
-		return nil, fmt.Errorf("%s is a scan of %s, not of this machine (%s)", path, s.Host, host)
+		return nil, fmt.Errorf("a scan of %s, not of this machine (%s)", s.Host, host)
 	}
 	var out []Secret
 	for _, f := range s.Findings {

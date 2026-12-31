@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/keyring"
+	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/sig"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -64,11 +66,14 @@ func TestKeygenEncryptDecrypt(t *testing.T) {
 	in := filepath.Join(dir, "plain.txt")
 	os.WriteFile(in, []byte("top secret"), 0o644)
 	enc := filepath.Join(dir, "plain.txt.rwp")
-	if r := cli(t, "", "encrypt", "--keyring", kr, "-p", "pq-hybrid-25y", "-o", enc, in); r.code != 0 {
+	// TR-14: a file written says so; data on stdout stays clean.
+	if r := cli(t, "", "encrypt", "--keyring", kr, "-p", "pq-hybrid-25y", "-o", enc, in); r.code != 0 ||
+		!strings.Contains(r.stderr, "Encrypted "+in+" to "+enc+` with policy "pq-hybrid-25y".`) {
 		t.Fatalf("encrypt: %+v", r)
 	}
 	r := cli(t, "", "inspect", enc)
-	if r.code != 0 || !strings.Contains(r.stdout, "pq-hybrid-25y") || !strings.Contains(r.stdout, "X25519MLKEM768") {
+	if r.code != 0 || !strings.Contains(r.stdout, "pq-hybrid-25y") || !strings.Contains(r.stdout, `"type": "X25519MLKEM768"`) ||
+		!strings.Contains(r.stdout, `"kid": "rk_`) || strings.Contains(r.stdout, `"KID"`) {
 		t.Fatalf("inspect: %+v", r)
 	}
 	// decrypt to stdout, flags after the positional argument
@@ -78,7 +83,7 @@ func TestKeygenEncryptDecrypt(t *testing.T) {
 	}
 	// stdin -> stdout pipeline
 	r = cli(t, "piped", "encrypt", "--keyring", kr)
-	if r.code != 0 || !strings.HasPrefix(r.stdout, "RWP\x01") {
+	if r.code != 0 || !strings.HasPrefix(r.stdout, "RWP\x01") || strings.Contains(r.stderr, "Encrypted") {
 		t.Fatalf("encrypt stdin: code=%d", r.code)
 	}
 	r2 := cli(t, r.stdout, "decrypt", "--keyring", kr)
@@ -966,7 +971,7 @@ func TestMigrateZip(t *testing.T) {
 	pw := filepath.Join(dir, "pw.txt")
 	os.WriteFile(pw, []byte("hunter2\n"), 0o600)
 	r = cli(t, "", "migrate", data, "--policy", "zip-aes256", "--zip-password-file", pw, "--yes")
-	if r.code != 0 || !strings.Contains(r.stdout, "1 done") || !strings.Contains(r.stdout, "1 entry re-encrypted with AES-256 (were 1 ZipCrypto)") {
+	if r.code != 0 || !strings.Contains(r.stdout, "1 done") || !strings.Contains(r.stdout, "1 entry re-encrypted with AES-256 (was ZipCrypto)") {
 		t.Fatalf("migrate zip: %+v", r)
 	}
 	// QA CRYPTO-8: a broken ZipCrypto copy can reveal the password, which
@@ -1155,6 +1160,24 @@ func TestRehearsalCommand(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Fatal("the rehearsal changed an original")
 	}
+	// TR-7: the text summary's counts add up to the affected findings.
+	r = cli(t, "", "rehearsal", "--staging", filepath.ToSlash(data)+"/", "--keyring", filepath.Join(dir, "keys", "keyring.json"),
+		"--pgp-key", filepath.Join(dir, "keys", "pgp-private.asc"), scanFile)
+	var tried, total, passed, broke, unreach, notR, outside int
+	m := regexp.MustCompile(`Rehearsed: (\d+) of (\d+) affected findings: (\d+) passed, (\d+) broke, (\d+) unreachable(?:; (\d+) skipped)?`).FindStringSubmatch(r.stdout)
+	n := regexp.MustCompile(`Not rehearsed: (\d+) .*Outside staging: (\d+)`).FindStringSubmatch(r.stdout)
+	if m == nil || n == nil {
+		t.Fatalf("summary lines missing:\n%s", r.stdout)
+	}
+	atoi := func(s string) int { v, _ := strconv.Atoi(s); return v }
+	tried, total, passed, broke, unreach = atoi(m[1]), atoi(m[2]), atoi(m[3]), atoi(m[4]), atoi(m[5])
+	notR, outside = atoi(n[1]), atoi(n[2])
+	if tried != passed+broke+unreach || tried+atoi(m[6])+notR+outside != total {
+		t.Fatalf("counts do not add up (%d tried, %s skipped, %d not rehearsed, %d outside, of %d):\n%s", tried, m[6], notR, outside, total, r.stdout)
+	}
+	if !strings.Contains(r.stdout, "copied into a sandbox") {
+		t.Fatalf("stored-data line does not say the files were copied:\n%s", r.stdout)
+	}
 	// Without keys, stored data is reported, not tried.
 	r = cli(t, "", "rehearsal", "--staging", filepath.ToSlash(data)+"/", scanFile)
 	if r.code != 0 || !strings.Contains(r.stdout, "Rehearsed: 0 of") || !strings.Contains(r.stdout, "no keys given") {
@@ -1222,7 +1245,7 @@ func TestSummaryWording(t *testing.T) {
 	}
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "ok.go"), []byte("package ok\n\nfunc F() int { return 1 }\n"), 0o644)
-	if r := cli(t, "", "misuse", dir); !strings.Contains(r.stdout, "1 source file (Go, Python, Java), 0 findings") {
+	if r := cli(t, "", "misuse", dir); !strings.Contains(r.stdout, "for misuse in Go, Python and Java: 1 source file, 0 findings") {
 		t.Errorf("misuse summary:\n%s", r.stdout)
 	}
 }
@@ -1363,5 +1386,86 @@ func TestTrafficMinShare(t *testing.T) {
 		if c.code == 3 && !strings.Contains(r.stdout, "app.example.com") && !strings.Contains(r.stdout, "not known") {
 			t.Errorf("%v: report not written before failing", c.args)
 		}
+	}
+}
+
+// TR-3: rewrap board, given a traffic scan, has the Real traffic section the
+// control plane's board report has, with the same merged share; without
+// one it has none.
+func TestBoardRealTraffic(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "demo")
+	if r := cli(t, "", "demo", data); r.code != 0 {
+		t.Fatalf("demo: %+v", r)
+	}
+	scanFile := filepath.Join(dir, "scan.json")
+	if r := cli(t, "", "scan", filepath.Join(data, "data"), "--format", "json", "-o", scanFile); r.code != 0 && r.code != 3 {
+		t.Fatalf("scan: %+v", r)
+	}
+	traffic := filepath.Join(dir, "traffic.json")
+	if r := cli(t, "", "traffic", filepath.Join(data, "logs"), "--format", "json", "-o", traffic); r.code != 0 && r.code != 3 {
+		t.Fatalf("traffic: %+v", r)
+	}
+	html := filepath.Join(dir, "board.html")
+	if r := cli(t, "", "board", "-o", html, scanFile, traffic); r.code != 0 {
+		t.Fatalf("board: %+v", r)
+	}
+	b, _ := os.ReadFile(html)
+	if !strings.Contains(string(b), "Real traffic") || !strings.Contains(string(b), "56.7%") {
+		t.Fatal("board report with a traffic scan has no Real traffic section, or not the 56.7% share")
+	}
+	r := cli(t, "", "board", "--format", "json", scanFile)
+	if r.code != 0 || strings.Contains(r.stdout, `"traffic"`) {
+		t.Fatalf("board without a traffic scan has a traffic section: %+v", r)
+	}
+}
+
+// TR-9: a hint names the program that runs it: this one when it has the
+// command, rewrap-scanner (which has pqcheck and scan) when it does not.
+func TestHintNamesTheProgram(t *testing.T) {
+	if got := hint("check: rewrap pqcheck tls://a:443"); got != "check: "+progName+" pqcheck tls://a:443" {
+		t.Fatalf("hint = %q", got)
+	}
+	saved := commands["pqcheck"]
+	delete(commands, "pqcheck")
+	defer func() { commands["pqcheck"] = saved }()
+	if got := hint("rewrap pqcheck tls://a:443"); got != "rewrap-scanner pqcheck tls://a:443" {
+		t.Fatalf("without pqcheck: %q", got)
+	}
+	if got := hint("see rewrap-scanner and rewrap scanning"); got != "see rewrap-scanner and rewrap scanning" {
+		t.Fatalf("rewrote a name that is not a hint: %q", got)
+	}
+}
+
+// TR-10: report converts and import-cbom imports; neither says it scanned.
+func TestReportAndImportDoNotSayScanned(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "demo")
+	if r := cli(t, "", "demo", data); r.code != 0 {
+		t.Fatalf("demo: %+v", r)
+	}
+	scanFile := filepath.Join(dir, "scan.json")
+	if r := cli(t, "", "scan", filepath.Join(data, "data"), "--format", "json", "-o", scanFile); r.code != 0 && r.code != 3 {
+		t.Fatalf("scan: %+v", r)
+	}
+	r := cli(t, "", "report", scanFile, "-o", filepath.Join(dir, "r.html"))
+	if r.code != 0 || !strings.HasPrefix(r.stderr, "Converted the scan of ") || strings.Contains(r.stderr, "Scanned ") {
+		t.Fatalf("report: %+v", r)
+	}
+	cbom := filepath.Join(dir, "c.json")
+	os.WriteFile(cbom, []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"type":"cryptographic-asset","name":"RSA-2048","cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"pke","parameterSetIdentifier":"2048"}}}]}`), 0o600)
+	r = cli(t, "", "import-cbom", "--vendor", "acme", cbom)
+	if r.code != 0 || !strings.HasPrefix(r.stdout, "Imported ") || strings.Contains(r.stdout, "Scanned ") {
+		t.Fatalf("import-cbom: %+v", r)
+	}
+}
+
+// TR-21: traffic from several log locations does not say "log locations:
+// N log files".
+func TestTrafficSummaryLocations(t *testing.T) {
+	var b strings.Builder
+	summary(&b, &scan.Result{Source: "traffic logs: 4 log locations", Summary: scan.Summary{Objects: 4, Findings: 11}})
+	if got := strings.SplitN(b.String(), "\n", 2)[0]; got != "Scanned traffic logs in 4 locations: 4 log files, 11 findings, 0 quantum-vulnerable" {
+		t.Fatalf("summary: %q", got)
 	}
 }

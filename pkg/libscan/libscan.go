@@ -153,8 +153,20 @@ func Inspect(name string, data []byte, o Options) []scan.Finding {
 			if len(m) > 1 && len(m[1]) > 0 {
 				lib += " " + string(m[1])
 			}
-			c := capability{algo.RiskMedium, false, "not in the capability matrix: post-quantum support unknown",
-				"Check this library version's post-quantum support (hybrid ML-KEM key exchange) in its release notes, or replace it with one that has it."}
+			v := ""
+			if len(m) > 1 {
+				v = string(m[1])
+			}
+			var c capability
+			switch {
+			case l.name == "wolfSSL" && v != "":
+				c = wolfSSLCapability(v)
+			case l.name == "mbed TLS":
+				c = mbedTLSCapability(v)
+			default:
+				c = capability{algo.RiskMedium, false, "not in the capability matrix: post-quantum support unknown",
+					"Check this library version's post-quantum support (hybrid ML-KEM key exchange) in its release notes, or replace it with one that has it."}
+			}
 			out = append(out, finding(name, lib, "string \""+string(m[0])+"\"", "low", c))
 		}
 	}

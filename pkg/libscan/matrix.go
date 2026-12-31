@@ -18,7 +18,7 @@ type Entry struct {
 }
 
 // MatrixVerified is when the matrix was last checked against its sources.
-const MatrixVerified = "2026-12-05"
+const MatrixVerified = "2026-12-31"
 
 // Matrix returns the capability matrix. Only facts stated in each project's
 // own release notes or enhancement proposals are listed; documented in
@@ -30,6 +30,9 @@ func Matrix() []Entry {
 		{"Go", "1.23", "X25519Kyber768Draft00 (pre-standard draft) on by default in crypto/tls", "Go 1.23 release notes"},
 		{"Bouncy Castle (Java)", "1.79", "ML-KEM, ML-DSA and SLH-DSA per the final FIPS 203, 204 and 205", "Bouncy Castle 1.79 release notes"},
 		{"Java (JDK)", "24", "ML-KEM (JEP 496) and ML-DSA (JEP 497) APIs", "JEP 496, JEP 497"},
+		{"wolfSSL", "5.9.1", "ML-KEM (FIPS 203) on by default", "wolfSSL ChangeLog, 5.9.1"},
+		{"wolfSSL", "5.8.0", "Hybrid ML-KEM TLS key exchange with X25519, compatible with Chromium and Firefox (ML-KEM a build option until 5.9.1)", "wolfSSL ChangeLog, 5.8.0"},
+		{"Mbed TLS", "none", "No ML-KEM in any release through 4.3.0; TF-PSA-Crypto 1.3.0 exposes no post-quantum algorithm to applications", "Mbed TLS and TF-PSA-Crypto release notes"},
 	}
 }
 
@@ -168,4 +171,27 @@ func javaCapability(v string) capability {
 	}
 	return capability{algo.RiskMedium, true, "no ML-KEM or ML-DSA in the JDK",
 		"JDK 24 and later add ML-KEM and ML-DSA (JEP 496, 497). Until then, use a provider such as Bouncy Castle 1.79+."}
+}
+
+// wolfSSLCapability rates a wolfSSL version (TR-6): hybrid ML-KEM TLS key
+// exchange since 5.8.0, ML-KEM on by default since 5.9.1.
+func wolfSSLCapability(v string) capability {
+	switch {
+	case atLeast(v, "5.9.1"):
+		return capability{algo.RiskLow, false, "ML-KEM on by default; hybrid ML-KEM TLS key exchange available",
+			"Check that the application enables a hybrid ML-KEM group (such as X25519MLKEM768) for TLS."}
+	case atLeast(v, "5.8.0"):
+		return capability{algo.RiskMedium, true, "hybrid ML-KEM TLS key exchange available only when built with ML-KEM",
+			"Check the build enables ML-KEM, or upgrade to wolfSSL 5.9.1 or later, where it is on by default."}
+	default:
+		return capability{algo.RiskHigh, true, "no hybrid ML-KEM TLS key exchange",
+			"Upgrade to wolfSSL 5.8.0 or later (5.9.1 or later for ML-KEM on by default)."}
+	}
+}
+
+// mbedTLSCapability rates an Mbed TLS version (TR-6): no release offers
+// ML-KEM yet.
+func mbedTLSCapability(v string) capability {
+	return capability{algo.RiskHigh, true, "no post-quantum key exchange in any Mbed TLS release (checked through 4.3.0)",
+		"Mbed TLS has no ML-KEM yet: move TLS to a library with hybrid ML-KEM key exchange (OpenSSL 3.5 or later, wolfSSL 5.8.0 or later) or follow the Mbed TLS roadmap."}
 }

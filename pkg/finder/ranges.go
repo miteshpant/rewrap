@@ -177,6 +177,13 @@ feed:
 	if stopped {
 		f.Skip("ranges: stopped before every address was tried")
 	}
-	f.Note(fmt.Sprintf("ranges: tried %d addresses on %d ports", total, len(o.Ports)))
+	addrs, ports := "addresses", "ports"
+	if total == 1 {
+		addrs = "address"
+	}
+	if len(o.Ports) == 1 {
+		ports = "port"
+	}
+	f.Note(fmt.Sprintf("ranges: tried %d %s on %d %s", total, addrs, len(o.Ports), ports))
 	return nil
 }

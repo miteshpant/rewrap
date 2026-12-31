@@ -350,6 +350,12 @@ func TestImportScan(t *testing.T) {
 	if len(inv) != 1 {
 		t.Fatalf("imported finding not in the inventory: %+v", inv)
 	}
+	// TR-25: the audit entry says "1 finding", not "1 findings".
+	var entries []api.AuditEntry
+	h.json("GET", "/api/v1/audit", admin, nil, &entries, 200)
+	if a := fmt.Sprint(entries); !strings.Contains(a, "1 finding") || strings.Contains(a, "1 findings") {
+		t.Fatalf("audit: %s", a)
+	}
 	// Source is required, and importing is not for viewers or agents.
 	h.json("POST", "/api/v1/scans/import", admin, scan.Result{}, nil, 400)
 }

@@ -632,7 +632,7 @@ func serve(dir string) error {
 		return err
 	}
 	defer stopMB()
-	fmt.Fprintf(&notes, "%-28s %s\n", "tls://"+mb, "the endpoint above it, through a middlebox that drops large ClientHellos (branch-path.txt)")
+	fmt.Fprintf(&notes, "%-28s %s\n", "tls://"+mb, middleboxNote(eps[1].Target))
 	os.MkdirAll(filepath.Join(dir, "endpoints"), 0o755)
 	os.WriteFile(filepath.Join(dir, "endpoints", "branch-path.txt"), []byte("tls://"+mb+"\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "endpoints", "direct-path.txt"), []byte(eps[1].Target+"\n"), 0o644)
@@ -662,4 +662,10 @@ func serve(dir string) error {
 	signal.Notify(sig, os.Interrupt)
 	<-sig
 	return nil
+}
+
+// middleboxNote names the endpoint the middlebox fronts: it is listed
+// after the SSH endpoints, so "the endpoint above it" was wrong (TR-26).
+func middleboxNote(direct string) string {
+	return direct + " through a middlebox that drops large ClientHellos (branch-path.txt)"
 }
