@@ -186,7 +186,10 @@ are (a `tls://portal.example.com` pattern, for example), lowest share
 first, with its owner and the paths to check
 (`GET /api/v1/ee/traffic/applications`). The plan's board report gets a
 **Real traffic** section with the overall share, the paths that may drop
-the handshake, and the same table. A person limited to some
+the handshake, and the same table. So does `rewrap board` when it is given
+a saved traffic scan (`rewrap traffic logs/ --format json -o traffic.json`,
+then `rewrap board --config plan.json scan.json traffic.json`): several
+traffic scans are merged by the same rules as on the server. A person limited to some
 applications sees only their services; client networks and days span
 services, so they are left out for them.
 

@@ -18,6 +18,7 @@ import (
 
 	"github.com/miteshpant/rewrap/pkg/plan"
 	"github.com/miteshpant/rewrap/pkg/readiness"
+	"github.com/miteshpant/rewrap/pkg/trafficmerge"
 )
 
 func init() {
@@ -54,6 +55,18 @@ func cmdBoard(e *env, args []string) error {
 	}
 	p := plan.Build(results, cfg.Systems, cfg.Exceptions, time.Now(), cfg.Vendors...)
 	p.Organization = cfg.Organization
+	// Traffic scans (rewrap traffic -o scan.json) give the board its Real
+	// traffic section, merged as the control plane merges them (TR-3).
+	var srcs []trafficmerge.Source
+	for _, r := range results {
+		if r.TrafficCoverage != nil {
+			srcs = append(srcs, trafficmerge.Source{Cov: r.TrafficCoverage, Host: r.Host, Location: r.Source})
+		}
+	}
+	if len(srcs) > 0 {
+		t := trafficmerge.Merge(srcs, nil, time.Now())
+		p.Traffic = plan.TrafficByApplication(t.Coverage, cfg.Systems, cfg.TrafficMinShare)
+	}
 	if *org != "" {
 		p.Organization = *org
 	}

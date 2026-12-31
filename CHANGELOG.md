@@ -13,6 +13,9 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
   each such file's note reads "original kept", and a warning says the
   originals are still quantum-vulnerable (the next scan counts them) and
   names `--replace-original`.
+- `rewrap board` has the Real traffic section when it is given a saved
+  traffic scan, merged by the same rules as the control plane (it was
+  silently left out).
 
 ## v0.9.6
 

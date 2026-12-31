@@ -1365,3 +1365,34 @@ func TestTrafficMinShare(t *testing.T) {
 		}
 	}
 }
+
+// TR-3: rewrap board, given a traffic scan, has the Real traffic section the
+// control plane's board report has, with the same merged share; without
+// one it has none.
+func TestBoardRealTraffic(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "demo")
+	if r := cli(t, "", "demo", data); r.code != 0 {
+		t.Fatalf("demo: %+v", r)
+	}
+	scanFile := filepath.Join(dir, "scan.json")
+	if r := cli(t, "", "scan", filepath.Join(data, "data"), "--format", "json", "-o", scanFile); r.code != 0 && r.code != 3 {
+		t.Fatalf("scan: %+v", r)
+	}
+	traffic := filepath.Join(dir, "traffic.json")
+	if r := cli(t, "", "traffic", filepath.Join(data, "logs"), "--format", "json", "-o", traffic); r.code != 0 && r.code != 3 {
+		t.Fatalf("traffic: %+v", r)
+	}
+	html := filepath.Join(dir, "board.html")
+	if r := cli(t, "", "board", "-o", html, scanFile, traffic); r.code != 0 {
+		t.Fatalf("board: %+v", r)
+	}
+	b, _ := os.ReadFile(html)
+	if !strings.Contains(string(b), "Real traffic") || !strings.Contains(string(b), "56.7%") {
+		t.Fatal("board report with a traffic scan has no Real traffic section, or not the 56.7% share")
+	}
+	r := cli(t, "", "board", "--format", "json", scanFile)
+	if r.code != 0 || strings.Contains(r.stdout, `"traffic"`) {
+		t.Fatalf("board without a traffic scan has a traffic section: %+v", r)
+	}
+}
