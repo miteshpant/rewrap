@@ -49,6 +49,8 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - `inspect` writes each recipient's `type` and `kid` in lower case, like
   its other keys and the RWP header (they were `Type` and `KID`; a script
   that read those names needs the new ones).
+- `tickets sync --apply` ends with what it did ("jira: 4 created."), as the
+  dry run ends with what it would do.
 
 ## v0.9.6
 

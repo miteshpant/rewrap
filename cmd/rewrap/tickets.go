@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -151,6 +152,25 @@ func cmdTickets(e *env, args []string) error {
 	}
 	if !*apply && len(actions) > 0 {
 		fmt.Fprintf(e.stdout, "\nNothing was changed in %s. Run again with --apply to make these changes.\n", tr.Name())
+	}
+	if *apply && len(actions) > 0 {
+		// TR-16: a closing line, as the dry run has.
+		done := map[string]int{}
+		for _, a := range actions {
+			if a.Error == "" {
+				done[a.Kind]++
+			}
+		}
+		var parts []string
+		for _, k := range []struct{ kind, past string }{{"create", "created"}, {"update", "updated"}, {"close", "closed"}, {"reopen", "reopened"}, {"skip", "left for the next sync"}, {"unchanged", "unchanged"}} {
+			if n := done[k.kind]; n > 0 {
+				parts = append(parts, fmt.Sprintf("%d %s", n, k.past))
+			}
+		}
+		if failed > 0 {
+			parts = append(parts, fmt.Sprintf("%d failed", failed))
+		}
+		fmt.Fprintf(e.stdout, "\n%s: %s.\n", tr.Name(), strings.Join(parts, ", "))
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d ticket(s) could not be written", failed)
