@@ -1346,22 +1346,34 @@ func (o *Observer) Endpoints() []Endpoint {
 // Errors lists the files that could not be read.
 func (o *Observer) Errors() []string { return o.errs }
 
-// ValidHost reports whether s is a DNS host name (letters, digits, hyphens,
-// underscores and dots, at most 253 characters) or an IP address: safe to
-// put in a location and in a command line.
+// ValidHost reports whether s is an IP address (without a zone) or a DNS
+// host name: dot-separated labels of 1 to 63 letters, digits, hyphens and
+// underscores, not starting or ending with a hyphen, at most 253
+// characters, with at least one letter (so "_", "a..b", "foo-" and
+// "12345" are not names) (review HR-23). Safe in a location and a command.
 func ValidHost(s string) bool {
 	if s == "" || len(s) > 253 {
 		return false
 	}
-	if net.ParseIP(s) != nil {
-		return true
+	if ip := net.ParseIP(s); ip != nil {
+		return !strings.Contains(s, "%")
 	}
-	for _, r := range s {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == '_') {
+	letter := false
+	for _, label := range strings.Split(s, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' || strings.Trim(label, "_") == "" {
 			return false
 		}
+		for _, r := range label {
+			switch {
+			case r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z':
+				letter = true
+			case r >= '0' && r <= '9' || r == '-' || r == '_':
+			default:
+				return false
+			}
+		}
 	}
-	return !strings.HasPrefix(s, "-") && !strings.HasPrefix(s, ".")
+	return letter
 }
 
 // PQCheckCommand is the rewrap pqcheck command that tests a tls:// service,

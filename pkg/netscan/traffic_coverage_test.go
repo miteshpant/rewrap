@@ -317,3 +317,17 @@ func TestImpossibleLogTimes(t *testing.T) {
 		}
 	}
 }
+
+// Review HR-23: ValidHost takes real host names and IP addresses only.
+func TestValidHostStrict(t *testing.T) {
+	for _, ok := range []string{"pay.example.com", "a-b.example.com", "_dmarc.example.com", "xn--bcher-kva.example", "10.0.0.1", "2001:db8::1", "localhost"} {
+		if !ValidHost(ok) {
+			t.Errorf("%q refused", ok)
+		}
+	}
+	for _, bad := range []string{"_", "a..b", "foo-", "-foo", "12345", "1.2.3", ".example.com", strings.Repeat("a", 64) + ".com", "fe80::1%eth0", "a b", "x$(id)"} {
+		if ValidHost(bad) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

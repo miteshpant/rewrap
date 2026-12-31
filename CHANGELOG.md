@@ -148,6 +148,10 @@ All notable changes to Rewrap. Dates are release dates.
   hides another source's measured share for that host (it fails safe, below
   any target), because preferring a known share would let a forged report
   raise a host whose real logs do not record it. [HR-22]
+- Server names in traffic logs count as host names only when they are real
+  DNS names (labels of 1 to 63 characters, at least one letter) or IP
+  addresses: `_`, `a..b`, `foo-` and all-digit names fall back to the
+  server address. [HR-23]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and
