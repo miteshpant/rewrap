@@ -331,3 +331,25 @@ func TestLongKeyValueLines(t *testing.T) {
 		t.Fatalf("coverage: %+v", res.TrafficCoverage)
 	}
 }
+
+// Review HR-5: nginx logs both server_name (the configured one, often "_")
+// and ssl_server_name; the TLS name wins. Logstash's @version is not a
+// TLS version, and @timestamp is a time.
+func TestAccessLogFieldPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	kv := `server_name=_ ssl_server_name=shop.example.com server_port=443 remote_addr=10.0.0.1 ssl_protocol=TLSv1.3 ssl_curve=X25519MLKEM768` + "\n"
+	js := `{"@version":"1","@timestamp":"2026-12-30T10:00:00Z","server_name":"_","ssl_server_name":"shop.example.com","server_port":"443","remote_addr":"10.0.0.2","ssl_protocol":"TLSv1.3","ssl_curve":"x25519"}` + "\n"
+	os.WriteFile(filepath.Join(dir, "a-access.log"), []byte(kv), 0o644)
+	os.WriteFile(filepath.Join(dir, "b-access.json"), []byte(js), 0o644)
+	res, err := ImportLogs([]string{dir}, scan.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := res.TrafficCoverage
+	if len(c.Services) != 1 || c.Services[0].Location != "tls://shop.example.com:443" || c.Total.Unknown != 0 || c.Total.PQ != 1 || c.Total.Classical != 1 {
+		t.Fatalf("services %+v total %+v", c.Services, c.Total)
+	}
+	if c.From.IsZero() || c.From.Year() != 2026 {
+		t.Errorf("@timestamp not read: %v", c.From)
+	}
+}

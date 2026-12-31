@@ -467,14 +467,16 @@ var csvColumns = map[string][]string{
 	"server":  {"destinationaddress", "destinationip", "dst", "dstip", "dstaddr", "destination", "serverip", "serveraddress", "idresph", "serveraddr", "localaddr"},
 	"port":    {"destinationport", "dport", "dstport", "serverport", "port", "idrespp", "localport"},
 	"client":  {"sourceaddress", "sourceip", "src", "srcip", "srcaddr", "source", "clientip", "clientaddress", "idorigh", "remoteaddr", "clientaddr", "downstreamremoteaddress"},
-	"sni":     {"servernameindication", "sni", "servername", "tlssni", "sslservername", "requestedservername", "tlsservername"},
+	// The TLS server name before a plain "server_name": nginx logs both,
+	// and its server_name is the configured one, often "_" (review HR-5).
+	"sni":     {"servernameindication", "sni", "sslservername", "requestedservername", "tlsservername", "tlssni", "servername"},
 	"version": {"tlsversion", "sslversion", "protocolversion", "version", "sslprotocol", "tlsprotocol"},
 	"kex":     {"tlskeyexchange", "keyexchangealgorithm", "keyexchange", "tlskeyxchg", "kex"},
 	"group":   {"ellipticcurve", "negotiatedeccurve", "eccurve", "tlseccurve", "curve", "namedgroup", "keyexchangegroup", "group", "sslcurve", "sslgroup", "tlsgroup", "tlscurve", "sslcurves"},
 	"cipher":  {"ciphersuite", "tlsciphersuite", "cipher", "sslcipher", "tlscipher"},
 	"enc":     {"tlsencryptionalgorithm", "encryptionalgorithm", "tlsenc", "encryption"},
 	"error":   {"error", "errorcode", "errormessage", "tlserror"},
-	"time":    {"receivetime", "generatedtime", "timegenerated", "time", "timestamp", "ts", "timeiso8601", "msec", "starttime"},
+	"time":    {"receivetime", "generatedtime", "timegenerated", "time", "timestamp", "ts", "timeiso8601", "msec", "starttime", "attimestamp"},
 	"resumed": {"sslsessionreused", "tlssessionreused", "resumed", "sessionreused"},
 }
 
@@ -512,6 +514,11 @@ func (o *Observer) lookup(rec map[string]string, field string) string {
 	keyed := make(map[string]string, len(rec))
 	for k, v := range rec {
 		hk := headerKey(k)
+		if strings.HasPrefix(k, "@") {
+			// Logstash's own fields (@version, @timestamp) keep their
+			// mark, so @version is not read as the TLS version (HR-5).
+			hk = "at" + hk
+		}
 		if _, dup := keyed[hk]; !dup {
 			keyed[hk] = v
 		}

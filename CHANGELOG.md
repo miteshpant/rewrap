@@ -91,6 +91,9 @@ All notable changes to Rewrap. Dates are release dates.
 - Key=value access logs whose lines run past 512 bytes (with a user agent,
   for example) are read as key=value instead of being refused as a CSV.
   [HR-4]
+- Access logs: the TLS server name (`ssl_server_name`) wins over nginx's
+  configured `server_name` (often `_`), and Logstash's `@version` is no
+  longer read as the TLS version (`@timestamp` is read as the time). [HR-5]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and
