@@ -17,7 +17,7 @@ jobs:
       # Pin the commit of a release (v0.2.0 or later; v0.1.0 has no Action)
       - uses: miteshpant/rewrap@d2ae765f8f066d292addca2dc73c76f6d9bd913a # v0.9.6
         with:
-          version: v0.9.5        # the release that commit belongs to
+          version: v0.9.6        # the release that commit belongs to
           fail-on: critical
           comment: true
 ```
