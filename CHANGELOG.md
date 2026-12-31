@@ -22,6 +22,9 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - The drill's agility score no longer counts work no system claims as
   ready: nobody owns it yet. A drill whose affected findings are all
   unassigned scores 0, not 100, and says why.
+- The rehearsal summary's counts add up: findings tried but not applicable
+  are counted as skipped, and the stored-data line says the files were
+  copied into the sandbox (there can be more files than findings).
 
 ## v0.9.6
 

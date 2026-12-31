@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"runtime"
 	"strings"
 	"testing"
@@ -1154,6 +1155,24 @@ func TestRehearsalCommand(t *testing.T) {
 	after, _ := os.ReadFile(filepath.Join(data, "archive", "finance-2018.tar.gpg"))
 	if !bytes.Equal(before, after) {
 		t.Fatal("the rehearsal changed an original")
+	}
+	// TR-7: the text summary's counts add up to the affected findings.
+	r = cli(t, "", "rehearsal", "--staging", filepath.ToSlash(data)+"/", "--keyring", filepath.Join(dir, "keys", "keyring.json"),
+		"--pgp-key", filepath.Join(dir, "keys", "pgp-private.asc"), scanFile)
+	var tried, total, passed, broke, unreach, notR, outside int
+	m := regexp.MustCompile(`Rehearsed: (\d+) of (\d+) affected findings: (\d+) passed, (\d+) broke, (\d+) unreachable(?:; (\d+) skipped)?`).FindStringSubmatch(r.stdout)
+	n := regexp.MustCompile(`Not rehearsed: (\d+) .*Outside staging: (\d+)`).FindStringSubmatch(r.stdout)
+	if m == nil || n == nil {
+		t.Fatalf("summary lines missing:\n%s", r.stdout)
+	}
+	atoi := func(s string) int { v, _ := strconv.Atoi(s); return v }
+	tried, total, passed, broke, unreach = atoi(m[1]), atoi(m[2]), atoi(m[3]), atoi(m[4]), atoi(m[5])
+	notR, outside = atoi(n[1]), atoi(n[2])
+	if tried != passed+broke+unreach || tried+atoi(m[6])+notR+outside != total {
+		t.Fatalf("counts do not add up (%d tried, %s skipped, %d not rehearsed, %d outside, of %d):\n%s", tried, m[6], notR, outside, total, r.stdout)
+	}
+	if !strings.Contains(r.stdout, "copied into a sandbox") {
+		t.Fatalf("stored-data line does not say the files were copied:\n%s", r.stdout)
 	}
 	// Without keys, stored data is reported, not tried.
 	r = cli(t, "", "rehearsal", "--staging", filepath.ToSlash(data)+"/", scanFile)
