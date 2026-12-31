@@ -105,17 +105,19 @@ await page.getByRole('button', { name: 'Newer' }).click();
 await page.getByText(`Entries #${newest} to #${newest - 99}, newest first`).waitFor();
 
 // Review HR-17: a source not assessed (nothing read, score 0) comes after
-// the sources at risk, shown as "?", and before the clean one.
+// the sources at risk, shown as "?", and before the clean one. Review HR-26:
+// a source with a high finding that is not quantum-vulnerable is at risk too.
 await api('POST', '/api/v1/scans/import', { source: '/srv/unread', findings: [] });
+await api('POST', '/api/v1/scans/import', { source: '/srv/weak-hash', findings: [{ location: '/srv/weak-hash/app.conf', format: 'Config', risk: 'high', quantum_vulnerable: false, algorithms: [{ name: 'MD5', kind: 'hash', quantum_vulnerable: false }] }] });
 await page.click('nav >> text=Overview');
 await page.getByRole('heading', { name: 'Overview' }).waitFor();
 const src2 = page.locator('h2:has-text("Sources") ~ div').first();
-await src2.getByText('1–25 of 61').waitFor();
+await src2.getByText('1–25 of 62').waitFor();
 const firstRow = await src2.locator('tbody tr td:first-child').first().innerText();
 if (firstRow === '?') fail('a source not assessed sorts first');
 await src2.getByRole('button', { name: 'Next' }).click();
 await src2.getByRole('button', { name: 'Next' }).click();
-await src2.getByText('51–61 of 61').waitFor();
+await src2.getByText('51–62 of 62').waitFor();
 const tail = await src2.locator('tbody tr td:first-child').allInnerTexts();
 if (tail.at(-2) !== '?' || tail.at(-1) !== '100') fail('not assessed should come after the sources at risk and before the clean one: ' + tail.join(','));
 

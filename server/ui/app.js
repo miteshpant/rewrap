@@ -192,10 +192,11 @@ const views = {
         h('div', { style: 'margin-top:12px' }, h('strong', {}, 'How to fix'),
           ...Object.entries(ov.by_migrate).map(([k, n]) => h('div', { class: 'legend', style: 'justify-content:space-between;margin-top:4px' },
             h('span', {}, { rewrap: 'Header-only rewrap', 'decrypt-reencrypt': 'Decrypt & re-encrypt (needs key)', manual: 'Manual (rotate / reissue)' }[k] || k), h('span', {}, n)))))));
-    // Worst first: sources with quantum-vulnerable findings, lowest score
-    // first; then those not assessed (score 0 means nothing was read, not
-    // the worst result); then the clean ones (review HR-17).
-    const rank = s => s.assessment === 'none' ? 1 : s.quantum_vulnerable > 0 ? 0 : 2;
+    // Worst first: assessed sources below 100 (anything at risk, quantum-
+    // vulnerable or not), lowest score first; then those not assessed (score
+    // 0 means nothing was read, not the worst result); then the clean ones
+    // (reviews HR-17, HR-26).
+    const rank = s => s.assessment === 'none' ? 1 : s.score < 100 ? 0 : 2;
     const worst = ov.latest.slice().sort((a, b) => rank(a) - rank(b) || a.score - b.score || b.critical - a.critical || b.quantum_vulnerable - a.quantum_vulnerable || a.location.localeCompare(b.location));
     v.append(h('h2', {}, 'Sources'), h('p', { class: 'muted' }, 'Sources with findings at risk first, lowest score first; then sources not assessed yet; then clean ones.'), paged([
       { label: 'Score', render: s => s.assessment === 'none' ? h('strong', { class: 'c-critical', title: 'Not assessed: nothing could be read' }, '?') : h('strong', { class: 'c-' + scoreClass(s.score) }, s.score) },
