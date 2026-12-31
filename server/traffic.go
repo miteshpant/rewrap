@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -125,7 +127,19 @@ func coverageService(loc string) bool {
 	if loc == netscan.OtherGroup {
 		return true // the services past the first 5,000, counted together (review HR-14)
 	}
-	return (strings.HasPrefix(loc, "tls://") || strings.HasPrefix(loc, "ssh://")) && coverageText(loc)
+	// Written as the reader writes it: scheme://host:port with a lower-case
+	// host name or IP address and a port, so one host cannot be reported
+	// again under another spelling (review HR-19).
+	scheme, rest, ok := strings.Cut(loc, "://")
+	if !ok || (scheme != "tls" && scheme != "ssh") {
+		return false
+	}
+	h, port, err := net.SplitHostPort(rest)
+	if err != nil || h != strings.ToLower(h) || !netscan.ValidHost(h) {
+		return false
+	}
+	p, err := strconv.Atoi(port)
+	return err == nil && p >= 1 && p <= 65535 && strconv.Itoa(p) == port
 }
 
 // coverageText reports whether s is short printable text, with no control
@@ -250,7 +264,15 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 	}
 	seen := map[string]bool{}
 	cov := &scan.TrafficCoverage{}
-	services := map[string]*scan.CoverageCounts{}
+	// Per host, the figures of one source: the most cautious. Another
+	// source cannot add a port, a differently written address or extra
+	// connections to a host someone else reports (review HR-19).
+	type hostFigures struct {
+		sum      scan.CoverageCounts
+		services map[string]scan.CoverageCounts
+		from     *scan.TrafficCoverage // the source the figures come from
+	}
+	hosts := map[string]*hostFigures{}
 	clients := map[string]*scan.ClientCoverage{}
 	days := map[string]*scan.CoverageCounts{}
 	paths := map[[2]string]*scan.SuspectPath{}
@@ -282,15 +304,23 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 			}
 			continue
 		}
+		mine := map[string]*hostFigures{}
 		for _, x := range c.Services {
 			if sc != nil && !sc.Finding(x.Location, host) {
 				continue
 			}
 			addCounts(&rep.CoverageCounts, x.CoverageCounts)
 			rep.Services++
-			if have := services[x.Location]; have == nil || cautious(x.CoverageCounts, *have) {
-				v := x.CoverageCounts
-				services[x.Location] = &v
+			hk := serviceHost(x.Location)
+			if mine[hk] == nil {
+				mine[hk] = &hostFigures{services: map[string]scan.CoverageCounts{}, from: c}
+			}
+			addCounts(&mine[hk].sum, x.CoverageCounts)
+			mine[hk].services[x.Location] = x.CoverageCounts
+		}
+		for hk, f := range mine {
+			if have := hosts[hk]; have == nil || cautious(f.sum, have.sum) {
+				hosts[hk] = f
 			}
 		}
 		if sh, ok := rep.CoverageCounts.Share(); ok {
@@ -336,7 +366,20 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 		if sc != nil {
 			continue
 		}
-		for _, x := range c.Clients {
+	}
+	// Client networks and days are added up only from the sources whose
+	// figures are used for at least one host: a report that changes no
+	// host's figures adds nothing, so it cannot clear a network's
+	// never-post-quantum mark (review HR-19).
+	used := map[*scan.TrafficCoverage]bool{}
+	for _, f := range hosts {
+		used[f.from] = true
+	}
+	for _, src := range sources {
+		if sc != nil || !used[src.cov] {
+			continue
+		}
+		for _, x := range src.cov.Clients {
 			q := clients[x.Group]
 			if q == nil {
 				q = &scan.ClientCoverage{Group: x.Group}
@@ -344,7 +387,7 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 			}
 			addCounts(&q.CoverageCounts, x.CoverageCounts)
 		}
-		for _, d := range c.Days {
+		for _, d := range src.cov.Days {
 			if days[d.Date] == nil {
 				days[d.Date] = &scan.CoverageCounts{}
 			}
@@ -352,9 +395,11 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 		}
 	}
 	cov.Services, cov.Clients, cov.Days = []scan.ServiceCoverage{}, []scan.ClientCoverage{}, []scan.DayCoverage{}
-	for k, v := range services {
-		cov.Services = append(cov.Services, scan.ServiceCoverage{Location: k, CoverageCounts: *v})
-		addCounts(&cov.Total, *v)
+	for _, f := range hosts {
+		for k, v := range f.services {
+			cov.Services = append(cov.Services, scan.ServiceCoverage{Location: k, CoverageCounts: v})
+			addCounts(&cov.Total, v)
+		}
 	}
 	sort.Slice(cov.Services, func(i, j int) bool {
 		return worseCounts(cov.Services[i].CoverageCounts, cov.Services[j].CoverageCounts, cov.Services[i].Location, cov.Services[j].Location)
@@ -388,6 +433,19 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 		out.Share = &sh
 	}
 	return out, nil
+}
+
+// serviceHost is the host of a tls:// or ssh:// location ("other" for the
+// overflow row), so a host's services are taken from one source.
+func serviceHost(loc string) string {
+	rest := loc
+	if i := strings.Index(rest, "://"); i >= 0 {
+		rest = rest[i+3:]
+	}
+	if h, _, err := net.SplitHostPort(rest); err == nil {
+		return h
+	}
+	return rest
 }
 
 // cautious reports whether a's figures for a service are more cautious

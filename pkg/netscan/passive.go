@@ -782,13 +782,13 @@ type tlsRecord struct {
 
 func (o *Observer) addTLS(r tlsRecord) {
 	host := strings.ToLower(strings.TrimSuffix(r.sni, "."))
-	if !validHost(host) {
+	if !ValidHost(host) {
 		// The server name is whatever the client sent: only a real host
 		// name becomes part of a location (and of a suggested command);
 		// anything else falls back to the server address (review HR-3).
 		host = r.server
 	}
-	if host != "" && !validHost(host) && net.ParseIP(host) == nil {
+	if host != "" && !ValidHost(host) && net.ParseIP(host) == nil {
 		o.Skipped++
 		return
 	}
@@ -1346,10 +1346,10 @@ func (o *Observer) Endpoints() []Endpoint {
 // Errors lists the files that could not be read.
 func (o *Observer) Errors() []string { return o.errs }
 
-// validHost reports whether s is a DNS host name (letters, digits, hyphens,
+// ValidHost reports whether s is a DNS host name (letters, digits, hyphens,
 // underscores and dots, at most 253 characters) or an IP address: safe to
 // put in a location and in a command line.
-func validHost(s string) bool {
+func ValidHost(s string) bool {
 	if s == "" || len(s) > 253 {
 		return false
 	}
@@ -1373,7 +1373,7 @@ func PQCheckCommand(service string) string {
 		return ""
 	}
 	host, port, err := net.SplitHostPort(rest)
-	if err != nil || !validHost(host) {
+	if err != nil || !ValidHost(host) {
 		return ""
 	}
 	if p, err := strconv.Atoi(port); err != nil || p < 1 || p > 65535 {

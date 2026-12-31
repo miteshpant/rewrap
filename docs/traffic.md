@@ -190,11 +190,19 @@ the handshake, and the same table. A person limited to some
 applications sees only their services; client networks and days span
 services, so they are left out for them.
 
-**One report cannot raise another's figures.** A service that several log
-sources report is counted once, from the most cautious report (the lowest
-post-quantum share): the same logs read twice are not counted twice, and
-a second upload claiming more post-quantum connections for a service
-changes nothing. The page lists each source's own figures, so a source
+**One report cannot raise another's figures.** A host that several log
+sources report is counted once, from the most cautious source (the lowest
+post-quantum share across that host's services): the same logs read twice
+are not counted twice, and a second upload claiming more post-quantum
+connections for a host, on any port, changes nothing. Services must be
+written as the reader writes them (`tls://host:port`, lower case), so a
+host cannot come back under another spelling. Client networks and days are
+added up only from the sources whose figures are used for some host.
+
+What this cannot stop: an upload can report a host no other source
+reports, and it can lower a host's figures (being the most cautious).
+Both show in the per-source list, and lowering a share keeps tickets open
+rather than closing them. The page lists each source's own figures, so a source
 that claims an odd share stands out. The same report sent from two
 sources (the same logs read by an agent and also imported) counts once,
 and a source whose logs end more than 30 days before the newest source's

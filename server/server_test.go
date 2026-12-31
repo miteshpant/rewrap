@@ -1501,3 +1501,39 @@ func TestTrafficFutureReportRefused(t *testing.T) {
 		t.Fatalf("sources %d share %v reports %+v", tr.Sources, *tr.Share, tr.Reports)
 	}
 }
+
+// Review HR-19: a second upload cannot add to a host another source
+// reports (another spelling, another port), and adds no client networks or
+// days unless its own figures are used.
+func TestTrafficPerHostFromOneSource(t *testing.T) {
+	h := newHarness(t)
+	mk := func(group string, svcs map[string][2]int) *scan.TrafficCoverage {
+		cov := &scan.TrafficCoverage{}
+		for loc, n := range svcs {
+			c := scan.CoverageCounts{Connections: n[0] + n[1], PQ: n[0], Classical: n[1]}
+			cov.Services = append(cov.Services, scan.ServiceCoverage{Location: loc, CoverageCounts: c})
+			addCounts(&cov.Total, c)
+		}
+		cov.Clients = []scan.ClientCoverage{{Group: group, CoverageCounts: cov.Total}}
+		return cov
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/real", TrafficCoverage: mk("10.0.0.0/24", map[string][2]int{"tls://pay.example.com:443": {0, 1000}})})
+	spelled := &scan.Result{Source: "/logs/spelled", TrafficCoverage: mk("10.0.0.0/24", map[string][2]int{"tls://PAY.example.com:443": {1_000_000, 0}})}
+	h.s.ImportScan("test", spelled)
+	if spelled.TrafficCoverage != nil {
+		t.Error("an upper-case address was stored")
+	}
+	for _, bad := range []string{"tls://pay.example.com:443 x", "tls://pay.example.com:0443", "tls://pay.example.com", "https://pay.example.com:443"} {
+		if coverageService(bad) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/port", TrafficCoverage: mk("10.0.0.0/24", map[string][2]int{"tls://pay.example.com:8443": {1_000_000, 0}})})
+	tr, _ := h.s.Traffic(nil)
+	if tr.Coverage.Total.PQ != 0 || len(tr.Coverage.Services) != 1 || tr.Coverage.Services[0].Location != "tls://pay.example.com:443" {
+		t.Fatalf("another port added to the host: %+v", tr.Coverage.Services)
+	}
+	if g := tr.Coverage.Clients; len(g) != 1 || !g[0].NeverPQ || g[0].PQ != 0 {
+		t.Fatalf("a report whose figures are not used changed client networks: %+v", g)
+	}
+}

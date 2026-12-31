@@ -133,6 +133,11 @@ All notable changes to Rewrap. Dates are release dates.
   and never measures staleness past its own clock, so a report dated in the
   future (or a log with a wrong clock) cannot make every other source look
   stale. [HR-18]
+- Traffic coverage is merged per host from a single source, the most
+  cautious, so another upload cannot add a port or a differently written
+  address to a host someone else reports; services must be written as
+  `tls://host:port` in lower case; client networks and days are added only
+  from sources whose figures are used. [HR-19]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and
