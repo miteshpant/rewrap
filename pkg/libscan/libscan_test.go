@@ -436,3 +436,21 @@ func TestImageLargeAndZstdLayers(t *testing.T) {
 		t.Fatalf("large gzip layer skipped: %s %v", libraries(res), res.ErrorList)
 	}
 }
+
+// TR-6: wolfSSL and Mbed TLS are rated from the matrix, not "unknown".
+func TestWolfSSLAndMbedTLS(t *testing.T) {
+	for v, want := range map[string]algo.Risk{"5.6.6": algo.RiskHigh, "5.7.6": algo.RiskHigh, "5.8.0": algo.RiskMedium, "5.9.0": algo.RiskMedium, "5.9.1": algo.RiskLow, "5.9.6": algo.RiskLow} {
+		if c := wolfSSLCapability(v); c.risk != want || c.qv != (want != algo.RiskLow) {
+			t.Errorf("wolfSSL %s: %+v, want %v", v, c, want)
+		}
+	}
+	for _, tc := range []struct{ name, data, lib string }{
+		{"opt/app/lib/libwolfssl.so", "\x7fELF pad wolfSSL 5.6.6 pad", "wolfSSL 5.6.6"},
+		{"opt/app/lib/libmbedtls.so", "\x7fELF pad mbed TLS 3.5.1 pad", "mbed TLS 3.5.1"},
+	} {
+		f := find(t, Inspect(tc.name, []byte(tc.data), Options{}), tc.name)
+		if f.Labels["library"] != tc.lib || f.Risk != algo.RiskHigh || !f.QuantumVulnerable || strings.Contains(f.Detail, "unknown") {
+			t.Errorf("%s: %+v", tc.lib, f)
+		}
+	}
+}

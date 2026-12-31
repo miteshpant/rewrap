@@ -25,6 +25,10 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - The rehearsal summary's counts add up: findings tried but not applicable
   are counted as skipped, and the stored-data line says the files were
   copied into the sandbox (there can be more files than findings).
+- `rewrap libs` rates wolfSSL and Mbed TLS from the capability matrix
+  instead of "support unknown": wolfSSL has hybrid ML-KEM TLS key exchange
+  since 5.8.0 (ML-KEM on by default since 5.9.1); no Mbed TLS release has
+  ML-KEM yet (checked through 4.3.0).
 
 ## v0.9.6
 
