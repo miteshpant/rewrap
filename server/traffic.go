@@ -146,6 +146,47 @@ func addCounts(to *scan.CoverageCounts, c scan.CoverageCounts) {
 	to.Failed += c.Failed
 }
 
+// trafficSource is one log source's newest stored coverage.
+type trafficSource struct {
+	cov                            *scan.TrafficCoverage
+	host, location, agentID, agent string
+}
+
+// trafficSources reads and decodes the newest coverage of every log source
+// once per change to the inventory; the Plan page, board report, tickets
+// and Traffic page then merge it in memory instead of reading every
+// stored scan result on each request (review HR-8).
+func (s *Server) trafficSources() ([]trafficSource, error) {
+	v, _, _, err := s.Analyze("traffic-sources", "", func(*Latest) (any, error) {
+		rows, err := s.db.Query(`SELECT s.result, COALESCE(s.host,''), s.location, s.agent_id, COALESCE(a.name,'') FROM scans s LEFT JOIN agents a ON a.id = s.agent_id WHERE ` + latestCond + ` AND s.result LIKE '%"traffic_coverage"%' ORDER BY s.location`)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := []trafficSource{}
+		for rows.Next() {
+			var raw string
+			var t trafficSource
+			if err := rows.Scan(&raw, &t.host, &t.location, &t.agentID, &t.agent); err != nil {
+				return nil, err
+			}
+			var res struct {
+				TrafficCoverage *scan.TrafficCoverage `json:"traffic_coverage"`
+			}
+			if json.Unmarshal([]byte(raw), &res) != nil || res.TrafficCoverage == nil || coverageProblem(res.TrafficCoverage) != "" {
+				continue // stored before reports were checked: left out
+			}
+			t.cov = res.TrafficCoverage
+			out = append(out, t)
+		}
+		return out, rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.([]trafficSource), nil
+}
+
 // Traffic merges the traffic coverage of the newest scan of every log
 // source: what real connections negotiated, across the estate. sc, when
 // set, keeps only the services in scope (and the totals and suspect paths
@@ -158,28 +199,17 @@ func addCounts(to *scan.CoverageCounts, c scan.CoverageCounts) {
 // the services so chosen.
 func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 	out := api.Traffic{Scoped: sc != nil, Reports: []api.TrafficReport{}}
-	rows, err := s.db.Query(`SELECT s.result, COALESCE(s.host,''), s.location, s.agent_id, COALESCE(a.name,'') FROM scans s LEFT JOIN agents a ON a.id = s.agent_id WHERE ` + latestCond + ` AND s.result LIKE '%"traffic_coverage"%' ORDER BY s.location`)
+	sources, err := s.trafficSources()
 	if err != nil {
 		return out, err
 	}
-	defer rows.Close()
 	cov := &scan.TrafficCoverage{}
 	services := map[string]*scan.CoverageCounts{}
 	clients := map[string]*scan.ClientCoverage{}
 	days := map[string]*scan.CoverageCounts{}
 	paths := map[[2]string]*scan.SuspectPath{}
-	for rows.Next() {
-		var raw, host, location, agentID, agent string
-		if err := rows.Scan(&raw, &host, &location, &agentID, &agent); err != nil {
-			return out, err
-		}
-		var res struct {
-			TrafficCoverage *scan.TrafficCoverage `json:"traffic_coverage"`
-		}
-		if json.Unmarshal([]byte(raw), &res) != nil || res.TrafficCoverage == nil || coverageProblem(res.TrafficCoverage) != "" {
-			continue // stored before reports were checked: left out
-		}
-		c := res.TrafficCoverage
+	for _, src := range sources {
+		c, host, location, agentID, agent := src.cov, src.host, src.location, src.agentID, src.agent
 		out.Sources++
 		rep := api.TrafficReport{Source: location, Agent: agent, From: c.From, To: c.To}
 		if agentID == ImportAgent {
@@ -244,9 +274,6 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 			}
 			addCounts(days[d.Date], d.CoverageCounts)
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return out, err
 	}
 	cov.Services, cov.Clients, cov.Days = []scan.ServiceCoverage{}, []scan.ClientCoverage{}, []scan.DayCoverage{}
 	for k, v := range services {

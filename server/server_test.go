@@ -1364,3 +1364,23 @@ func TestImportedPathCheckIsIgnored(t *testing.T) {
 		}
 	}
 }
+
+// Review HR-8: stored coverage is read once per change to the inventory,
+// and a new upload is still seen at once.
+func TestTrafficSourcesCached(t *testing.T) {
+	h := newHarness(t)
+	c := scan.CoverageCounts{Connections: 2, PQ: 1, Classical: 1}
+	cov := func(svc string) *scan.TrafficCoverage {
+		return &scan.TrafficCoverage{Total: c, Services: []scan.ServiceCoverage{{Location: svc, CoverageCounts: c}}}
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/a", TrafficCoverage: cov("tls://a.example.com:443")})
+	a, _ := h.s.trafficSources()
+	b, _ := h.s.trafficSources()
+	if len(a) != 1 || &a[0] != &b[0] {
+		t.Fatal("not served from the cache")
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/b", TrafficCoverage: cov("tls://b.example.com:443")})
+	if tr, _ := h.s.Traffic(nil); tr.Sources != 2 {
+		t.Fatalf("new upload not seen: %d sources", tr.Sources)
+	}
+}
