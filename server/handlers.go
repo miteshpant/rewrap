@@ -762,11 +762,89 @@ func (s *Server) ImportScan(actor string, res *scan.Result) (string, error) {
 	// would add a source and escape the limit on scans kept (review SRV-5).
 	res.Source = normalSource(res.Source)
 	classifyNames(res)
+	if err := s.keepAgentEvidence(res); err != nil {
+		return "", err
+	}
 	id, err := s.storeScan(api.Job{AgentID: ImportAgent, Location: res.Source}, res)
 	if err == nil {
 		s.Audit(actor, "scan.import", res.Source, fmt.Sprintf("%d findings", len(res.Findings)))
 	}
 	return id, err
+}
+
+// keepAgentEvidence drops the imported findings that rate a file as less at
+// risk than an agent's newest scan of it does. An import may add findings
+// and raise a risk, but never make what an agent saw look fixed: otherwise
+// an operator could import "safe" for a file an agent still finds at risk,
+// and the source would show as fixed, with progress to match (review
+// FND-7). What was dropped is said under skipped.
+func (s *Server) keepAgentEvidence(res *scan.Result) error {
+	if len(res.Findings) == 0 {
+		return nil
+	}
+	// Paths are compared as written by the scanner, whatever the importer's
+	// spelling: /srv/a//x.gpg and /srv/a/./x.gpg are /srv/a/x.gpg, and case
+	// is ignored, so a different spelling of the same file is not a different
+	// file (review PF-2). The imported finding keeps the clean spelling.
+	locs := make([]string, 0, len(res.Findings))
+	seen := map[string]bool{}
+	for i := range res.Findings {
+		res.Findings[i].Location = normalSource(res.Findings[i].Location)
+		k := strings.ToLower(res.Findings[i].Location)
+		if !seen[k] {
+			seen[k] = true
+			locs = append(locs, k)
+		}
+	}
+	agent := map[string]algo.Risk{}
+	for i := 0; i < len(locs); i += 500 {
+		chunk := locs[i:min(i+500, len(locs))]
+		args := []any{ImportAgent}
+		for _, l := range chunk {
+			args = append(args, l)
+		}
+		rows, err := s.db.Query(`SELECT LOWER(f.location), MAX(f.risk) FROM findings f JOIN scans s ON s.id = f.scan_id
+			WHERE s.agent_id != ? AND LOWER(f.location) IN (`+strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")+`) GROUP BY LOWER(f.location)`, args...)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var loc string
+			var r int
+			if err := rows.Scan(&loc, &r); err != nil {
+				rows.Close()
+				return err
+			}
+			agent[loc] = algo.Risk(r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	if len(agent) == 0 {
+		return nil
+	}
+	kept := res.Findings[:0]
+	dropped := 0
+	for _, f := range res.Findings {
+		if r, ok := agent[strings.ToLower(f.Location)]; ok && f.Risk < r {
+			dropped++
+			continue
+		}
+		kept = append(kept, f)
+	}
+	res.Findings = kept
+	if dropped > 0 {
+		// The import's own summary may still count what was dropped (a
+		// claimed count above the listing is otherwise kept): it is set
+		// aside, and the stored counts come from the findings kept alone
+		// (review PF-1).
+		res.Summary.Findings, res.Summary.QuantumVulnerable = 0, 0
+		res.Summary.ByRisk, res.Summary.ByFormat, res.Summary.ByMigrate, res.Summary.TestCode = nil, nil, nil, nil
+		res.Skipped = append(res.Skipped, fmt.Sprintf("%d imported finding(s) left out: they rate a file as less at risk than an agent's newest scan of it, and an import cannot mark an agent's finding fixed", dropped))
+	}
+	return nil
 }
 
 // classifyNames fills in what an imported scan left out when it names an
@@ -837,6 +915,7 @@ func normalize(res *scan.Result) {
 	for _, f := range res.Findings {
 		sm.Findings++
 		sm.ByRisk[f.Risk.String()]++
+		sm.CountTest(f, res.Source)
 		sm.ByFormat[f.Format]++
 		sm.ByMigrate[f.Migrate]++
 		if f.QuantumVulnerable {
@@ -1303,6 +1382,7 @@ func (s *Server) Overview() (api.Overview, error) {
 		for k, v := range sm.ByRisk {
 			ov.ByRisk[k] += v
 		}
+		total.AddTest(sm.TestCode)
 		for k, v := range sm.ByFormat {
 			ov.ByFormat[k] += v
 		}

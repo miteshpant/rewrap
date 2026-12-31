@@ -314,13 +314,16 @@ func detectCode(name string, data []byte, o Options) *Finding {
 		line  int
 		names []string
 		match string
+		// op: the hit is an operation (a call, a key in the code, a TLS
+		// setting), not only an algorithm's name (a constant or type).
+		op bool
 	}
 	var hits []hit
 	if syntaxAware[lang] {
 		// Comments and strings are skipped, imports resolved and key sizes,
 		// curves and modes read from the arguments (pkg/srcan).
 		for _, h := range srcan.Analyze(lang, src) {
-			hits = append(hits, hit{line: h.Line, names: h.Names, match: h.Match})
+			hits = append(hits, hit{line: h.Line, names: h.Names, match: h.Match, op: true})
 		}
 	}
 	// Pattern languages: comments are blanked out and a match that starts
@@ -342,7 +345,8 @@ func detectCode(name string, data []byte, o Options) *Finding {
 					m = append(m, src[idx[i]:idx[i+1]])
 				}
 			}
-			hits = append(hits, hit{line: 1 + strings.Count(src[:idx[0]], "\n"), names: r.algo(m), match: strings.TrimSpace(m[0])})
+			match := strings.TrimSpace(m[0])
+			hits = append(hits, hit{line: 1 + strings.Count(src[:idx[0]], "\n"), names: r.algo(m), match: match, op: isOperation(code, idx[0], idx[1])})
 		}
 	}
 	// Go: an explicit tls.Config CurvePreferences without the hybrid group
@@ -361,7 +365,7 @@ func detectCode(name string, data []byte, o Options) *Finding {
 				}
 			}
 			if len(names) > 0 {
-				hits = append(hits, hit{line: 1 + strings.Count(src[:m[0]], "\n"), names: names, match: "tls.Config CurvePreferences without X25519MLKEM768"})
+				hits = append(hits, hit{line: 1 + strings.Count(src[:m[0]], "\n"), names: names, match: "tls.Config CurvePreferences without X25519MLKEM768", op: true})
 			}
 		}
 	}
@@ -378,7 +382,7 @@ func detectCode(name string, data []byte, o Options) *Finding {
 			kind = src[idx[2]:idx[3]]
 		}
 		names := map[string][]string{"RSA": {"RSA"}, "EC": {"ECDSA"}, "DSA": {"DSA"}}[kind]
-		hits = append(hits, hit{line: 1 + strings.Count(src[:idx[0]], "\n"), names: names, match: "hardcoded private key"})
+		hits = append(hits, hit{line: 1 + strings.Count(src[:idx[0]], "\n"), names: names, match: "hardcoded private key", op: true})
 		hardcoded++
 	}
 	if len(hits) == 0 {
@@ -430,6 +434,45 @@ func detectCode(name string, data []byte, o Options) *Finding {
 		}
 	}
 	f.Detail = strings.Join(lines, "; ")
+	// The finding's line is the line of its riskiest hit, an operation
+	// before a mere name, not the first line that names any algorithm: a
+	// file whose ML-KEM call comes before its ECDSA call is reported at the
+	// ECDSA call (review: exact line numbers).
+	// Ranked by: an operation, then quantum-vulnerable, then risk; the
+	// earliest such hit wins a tie.
+	rank := func(h hit) int {
+		r, qv := algo.RiskNone, 0
+		for _, n := range h.names {
+			if n == "" || (hybrid && classicalKeyAgreement[n]) || (hybridSig && (strings.HasPrefix(n, "Ed25519") || strings.HasPrefix(n, "Ed448") || strings.HasPrefix(n, "ECDSA"))) {
+				continue
+			}
+			c := algo.Classify(n)
+			r = max(r, c.Risk)
+			if c.QuantumVulnerable {
+				qv = 1
+			}
+		}
+		op := 0
+		if h.op {
+			op = 1
+		}
+		return op*1000 + qv*100 + int(r)
+	}
+	best, bestRank, anyOp := hits[0].line, -1, false
+	for _, h := range hits {
+		anyOp = anyOp || h.op
+		if r := rank(h); r > bestRank {
+			best, bestRank = h.line, r
+		}
+	}
+	f.Line = best
+	// Only names, no operation: a constant or type that names an algorithm
+	// (EVP_PKEY_RSA, kSecAttrKeyTypeRSA) is weaker evidence than a call.
+	// Marked, not hidden (review: algorithm named, no operation).
+	if !anyOp {
+		f.label("operation", "none")
+		f.Detail += "; the algorithm is named here, but no operation using it was found"
+	}
 	for _, h := range hits {
 		if len(f.Lines) == 0 || f.Lines[len(f.Lines)-1] != h.line {
 			f.Lines = append(f.Lines, h.line)
@@ -445,4 +488,50 @@ func detectCode(name string, data []byte, o Options) *Finding {
 		f.Advice = "Private key embedded in source code: remove it, rotate it, and load keys from a KMS or secret store."
 	}
 	return f
+}
+
+// isOperation reports whether the pattern match code[start:end] uses an
+// algorithm rather than only naming it (review PF-5): a call
+// (RSA_generate_key(...), new RSACryptoServiceProvider(2048)), a method or
+// member reached through it (OpenSSL::PKey::RSA.new, Digest::MD5.hexdigest,
+// P256.Signing.PrivateKey(), SigningKey::random), or a constant passed to a
+// call or set as a value in a key's attributes (EVP_PKEY_CTX_new_id(
+// EVP_PKEY_RSA, NULL), kSecAttrKeyType: kSecAttrKeyTypeRSA). A constant
+// that is compared (t == EVP_PKEY_RSA) or only assigned to a variable is a
+// name.
+func isOperation(code string, start, end int) bool {
+	match := code[start:end]
+	after := strings.TrimLeft(code[end:], " \t")
+	before := strings.TrimRight(code[:start], " \t")
+	if strings.HasPrefix(after, "==") || strings.HasPrefix(after, "!=") || strings.HasSuffix(before, "==") || strings.HasSuffix(before, "!=") {
+		return false
+	}
+	if strings.Contains(match, "(") {
+		return true
+	}
+	if strings.HasPrefix(after, "(") || strings.HasPrefix(after, ".") || strings.HasPrefix(after, "::") || strings.HasPrefix(after, "{") {
+		return true
+	}
+	if strings.HasSuffix(before, "new") || strings.HasSuffix(before, ",") || (strings.HasSuffix(before, ":") && !strings.HasSuffix(before, "::")) {
+		return true
+	}
+	if strings.HasSuffix(before, "(") {
+		// An argument of a call, not a parenthesised expression after a
+		// keyword (return (x), if (x)).
+		b := strings.TrimRight(before[:len(before)-1], " \t")
+		i := len(b)
+		for i > 0 && (isIdent(b[i-1])) {
+			i--
+		}
+		switch b[i:] {
+		case "", "return", "if", "while", "switch", "case", "sizeof", "assert":
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+func isIdent(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }

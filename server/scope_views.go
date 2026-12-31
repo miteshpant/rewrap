@@ -38,6 +38,7 @@ func FilterResult(res *scan.Result, sc Scoper) *scan.Result {
 	for _, f := range out.Findings {
 		out.Summary.Findings++
 		out.Summary.ByRisk[f.Risk.String()]++
+		out.Summary.CountTest(f, res.Source)
 		out.Summary.ByFormat[f.Format]++
 		out.Summary.ByMigrate[f.Migrate]++
 		if f.QuantumVulnerable {
@@ -83,6 +84,7 @@ func (s *Server) scopedView(sc Scoper) (*scopedView, error) {
 			for k, n := range f.Summary.ByRisk {
 				ov.ByRisk[k] += n
 			}
+			total.AddTest(f.Summary.TestCode)
 			for k, n := range f.Summary.ByFormat {
 				ov.ByFormat[k] += n
 			}

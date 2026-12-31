@@ -270,3 +270,69 @@ func TestJSONListsNotNull(t *testing.T) {
 		t.Errorf("no findings: %s", b)
 	}
 }
+
+// Review SCF-16: findings in test code are counted and listed but never
+// scored; the reason says so. Adversarial: a test-code finding cannot lift
+// a score that real findings hold down, and a summary claiming more
+// test-code findings than it has cannot raise the score past them.
+func TestTestCodeNotScored(t *testing.T) {
+	r := NewResult("/repo", Options{})
+	crit := Finding{Location: "/repo/src/test/java/KeyTest.java", Format: "Source code", Risk: algo.RiskCritical, QuantumVulnerable: true, Labels: map[string]string{"test_code": "yes"}}
+	r.Add(crit, algo.RiskNone)
+	if r.Summary.ByRisk["critical"] != 1 || r.Summary.TestCode["critical"] != 1 || len(r.Findings) != 1 {
+		t.Fatalf("summary %+v", r.Summary)
+	}
+	if s := Score(r.Summary); s != 100 {
+		t.Errorf("score with only test-code findings: %d", s)
+	}
+	if !strings.Contains(ScoreReason(r.Summary), "test code") {
+		t.Errorf("reason: %q", ScoreReason(r.Summary))
+	}
+	r.Add(Finding{Location: "/repo/src/main/java/Crypto.java", Format: "Source code", Risk: algo.RiskHigh, QuantumVulnerable: true}, algo.RiskNone)
+	if s := Score(r.Summary); s >= 70 || s == 0 {
+		t.Errorf("a real high finding must still hold the score below 70: %d", s)
+	}
+	forged := Summary{ByRisk: map[string]int{"critical": 1}, TestCode: map[string]int{"critical": 5}}
+	if Score(forged) != 100 || Score(Summary{ByRisk: map[string]int{"critical": 2}, TestCode: map[string]int{"critical": 1}}) >= 40 {
+		t.Error("test-code counts are not bounded by the findings they describe")
+	}
+}
+
+// Review SCF-16: only source code in tests is exempt; a key in a folder
+// named "test" (maybe production: /data/test-env) still counts.
+func TestTestCodeOnlySourceCode(t *testing.T) {
+	r := NewResult("/data", Options{})
+	r.Add(Finding{Location: "/data/test-env/server.key", Format: "Private key", Risk: algo.RiskCritical, QuantumVulnerable: true, Labels: map[string]string{"test_code": "yes"}}, algo.RiskNone)
+	if s := Score(r.Summary); s >= 40 {
+		t.Errorf("a key in a test-named folder was exempt: score %d", s)
+	}
+}
+
+// Review PF-4: only the path below the scanned root decides test code, and
+// the Java test-class rule applies to Java and Kotlin only.
+func TestTestCodeRelativeToRoot(t *testing.T) {
+	code := func(loc string) Finding {
+		return Finding{Location: loc, Format: FormatCode, Risk: algo.RiskHigh, QuantumVulnerable: true, Labels: map[string]string{"test_code": "yes"}}
+	}
+	for root, loc := range map[string]string{
+		"/srv/ab-testing":                     "/srv/ab-testing/app/keys.rb",
+		"/home/runner/work/payments-e2e/repo": "/home/runner/work/payments-e2e/repo/lib/sign.rb",
+		"/srv/mock-bank-gateway":              "/srv/mock-bank-gateway/lib/sign.rb",
+		"/srv/app":                            "/srv/app/lib/TestHarness.rb",
+		`C:\Testing\App`:                      `C:\Testing\App\sign.rb`,
+	} {
+		if IsTestCode(code(loc), root) {
+			t.Errorf("%s under %s counted as test code", loc, root)
+		}
+	}
+	for root, loc := range map[string]string{
+		"/repo":      "/repo/src/test/java/KeyTest.java",
+		"/repo/":     "/repo/pkg/x/sign_test.go",
+		"/srv/app":   "/srv/app/spec/handlers_spec.rb",
+		"/srv/other": "/elsewhere/KeyTest.java", // not under root: its file name
+	} {
+		if !IsTestCode(code(loc), root) {
+			t.Errorf("%s under %s not counted as test code", loc, root)
+		}
+	}
+}

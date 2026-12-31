@@ -44,6 +44,14 @@ jobs:
         run: make split
       - name: rewrap-agentwatch commands in the README and docs
         run: scripts/test-agentwatch-docs.sh
+      - name: The finder and scanner write nothing outside their output
+        # Traced with strace: no file opened for writing, created, renamed,
+        # removed or re-moded outside the output folder; the scanned data,
+        # HOME and TMPDIR unchanged.
+        run: |
+          sudo apt-get update && sudo apt-get install -y strace
+          make build
+          REWRAP_REQUIRE_STRACE=1 scripts/test-writes-nothing.sh bin
       - name: Every command in docs/testing-every-command.md, on its corpus
         # Under zsh, macOS's shell: it does not split "$VAR" into words.
         run: |

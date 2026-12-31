@@ -328,3 +328,83 @@ func TestMoreLibraries(t *testing.T) {
 		t.Errorf("HS256: %+v", f)
 	}
 }
+
+// Review (exact line numbers): the finding's line is its riskiest call,
+// not the first line naming any algorithm.
+func TestCodeLineIsRiskiestCall(t *testing.T) {
+	src := `package main
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/mlkem"
+	"crypto/rand"
+	"crypto/sha256"
+)
+
+func main() {
+	dk, _ := mlkem.GenerateKey768()
+	_ = dk
+	h := sha256.Sum256([]byte("x"))
+	_ = h
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	_ = k
+}
+`
+	f := Detect("main.go", []byte(src), Options{})
+	if f == nil {
+		t.Fatal("no finding")
+	}
+	if f.Line != 16 {
+		t.Errorf("line %d, want 16 (the ECDSA call); detail %s", f.Line, f.Detail)
+	}
+	if f.Labels["operation"] != "" {
+		t.Errorf("a file with calls marked name-only: %v", f.Labels)
+	}
+}
+
+// Review (algorithm named, no operation): a file that only names an
+// algorithm (a constant), with no call, is marked; one with a call is not.
+func TestCodeNamedOnly(t *testing.T) {
+	named := Detect("keys.c", []byte("#include <openssl/evp.h>\nint kind = EVP_PKEY_RSA;\n"), Options{})
+	if named == nil || named.Labels["operation"] != "none" || !strings.Contains(named.Detail, "no operation") {
+		t.Fatalf("named only: %+v", named)
+	}
+	called := Detect("keys.c", []byte("#include <openssl/rsa.h>\nRSA *r = RSA_generate_key(2048, 65537, NULL, NULL);\n"), Options{})
+	if called == nil || called.Labels["operation"] != "" {
+		t.Fatalf("a call marked name-only: %+v", called)
+	}
+}
+
+// Review PF-5: real uses are operations whatever the pattern captures; a
+// compared or assigned constant is only a name.
+func TestCodeOperationsAcrossLanguages(t *testing.T) {
+	ops := map[string]string{
+		"keys.rb":    "key = OpenSSL::PKey::RSA.new(2048)\n",
+		"gen.rb":     "key = OpenSSL::PKey::RSA.generate(2048)\n",
+		"digest.rb":  "h = Digest::MD5.hexdigest(data)\n",
+		"keygen.c":   "EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);\nEVP_PKEY_keygen(ctx, &pkey);\n",
+		"Crypto.cs":  "var rsa = new RSACryptoServiceProvider(2048);\n",
+		"Keys.swift": "let attrs: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeRSA]\nlet key = SecKeyCreateRandomKey(attrs as CFDictionary, nil)\n",
+		"Sign.swift": "let k = P256.Signing.PrivateKey()\n",
+	}
+	for name, src := range ops {
+		f := Detect(name, []byte(src), Options{})
+		if f == nil {
+			t.Errorf("%s: no finding", name)
+			continue
+		}
+		if f.Labels["operation"] == "none" {
+			t.Errorf("%s: a real use marked as a name only: %s", name, f.Detail)
+		}
+	}
+	names := map[string]string{
+		"cmp.c":    "int is_rsa(int t) { return (t == EVP_PKEY_RSA); }\n",
+		"assign.c": "int kind = EVP_PKEY_RSA;\n",
+	}
+	for name, src := range names {
+		if f := Detect(name, []byte(src), Options{}); f == nil || f.Labels["operation"] != "none" {
+			t.Errorf("%s: a constant not marked as a name only: %+v", name, f)
+		}
+	}
+}

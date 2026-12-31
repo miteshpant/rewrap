@@ -20,14 +20,17 @@ person with a text editor. The Go implementation is `pkg/sources`.
 ## Document
 
 A UTF-8 JSON object. Readers MUST reject unknown members, a second JSON
-value after the first, and documents over 64 MiB.
+value after the first, and documents over 64 MiB. Member names are
+case-sensitive and matched exactly: `LOCATION` is an unknown member, not
+`location`. Readers MUST reject an object (the document, a source, its
+labels) that has the same member name twice.
 
 | Member | Type | Meaning |
 | --- | --- | --- |
 | `version` | number | `1`. Readers MUST reject other versions. |
 | `generator` | string, optional | The tool that wrote the list. At most 256 printable characters. |
 | `generated` | string, optional | When it was written, RFC 3339. |
-| `sources` | array | The sources, at most 1,000,000. |
+| `sources` | array, optional | The sources, at most 1,000,000. Absent means none. |
 
 ## Source
 
@@ -36,9 +39,9 @@ value after the first, and documents over 64 MiB.
 | `id` | string, optional | Unique within the list: letters, digits and `._:/@-`, starting with a letter or digit, at most 128. Copied onto findings as the `source_id` label. |
 | `type` | string | One of the types below. |
 | `location` | string | Where it is, in the form its type requires. At most 4,096 printable characters. |
-| `system` | string, optional | The application or system it belongs to. Copied onto findings as the `system` label. |
-| `owner` | string, optional | A person or team. |
-| `labels` | object, optional | Up to 32 string values, keyed by lower-case letters, digits and `._/-` (at most 63). Conventional keys: `zone`, `account`, `region`, `cluster`. |
+| `system` | string, optional | The application or system it belongs to, at most 256 printable characters. Copied onto findings as the `system` label. |
+| `owner` | string, optional | A person or team, at most 256 printable characters. |
+| `labels` | object, optional | Up to 32 string values of at most 256 printable characters, keyed by lower-case letters, digits and `._/-` (at most 63). Conventional keys: `zone`, `account`, `region`, `cluster`. |
 | `credential` | string, optional | A **reference** to a secret: `env:NAME` (an environment variable) or `file:/absolute/path`. Never the secret itself. |
 | `found_by` | string, optional | How the source was discovered, for example `cmdb`, `dns`, `ct-log`, `traffic`, `aws-organizations`. |
 
@@ -69,7 +72,8 @@ result's `errors`, which makes the assessment partial.
 
 - A location MUST NOT hold a password (`user:password@`) or a secret query
   parameter (`password`, `pass`, `pwd`, `sslpassword`, `token`, `secret`,
-  `sig`, `x-amz-signature`). Readers MUST reject such a list.
+  `sig`, `x-amz-signature`, matched without regard to case). Readers MUST
+  reject such a list.
 - `credential` MUST be `env:NAME` (`NAME` matching `[A-Za-z_][A-Za-z0-9_]*`,
   at most 128) or `file:` followed by an absolute path. Readers MUST reject
   anything else, so a secret pasted into the field is refused, not used.
@@ -95,6 +99,16 @@ result's `errors`, which makes the assessment partial.
   ]
 }
 ```
+
+## Test vectors
+
+[`vectors/sources-v1.json`](vectors/sources-v1.json) holds documents a
+reader must accept (with the number of sources each holds) and documents it
+must reject: wrong versions, unknown members, members in another case or
+given twice, a second JSON value, unknown types, passwords and every secret
+query parameter in locations, secrets pasted as credentials, bad IDs and
+labels, duplicate IDs, every length limit, and control characters. The reference reader passes all of them
+(`go test ./pkg/sources`).
 
 ## Writing
 

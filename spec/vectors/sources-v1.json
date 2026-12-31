@@ -1,0 +1,239 @@
+{
+  "format": "Source lists v1",
+  "note": "Hand-written cases for spec/SOURCES-v1.md. A reader must accept every valid document (with the number of sources given) and reject every invalid one. A reason, when given, is a word the reference implementation's error contains; other readers need only reject.",
+  "valid": [
+    {
+      "name": "minimal",
+      "document": "{\"version\":1,\"sources\":[]}",
+      "sources": 0
+    },
+    {
+      "name": "every member",
+      "document": "{\"version\":1,\"generator\":\"rewrap-finder\",\"generated\":\"2026-12-19T10:00:00Z\",\"sources\":[{\"id\":\"payroll-db\",\"type\":\"postgres\",\"location\":\"postgres://scanner@db.internal:5432/payroll\",\"system\":\"payroll\",\"owner\":\"dba@example.com\",\"labels\":{\"zone\":\"dc-east\",\"region\":\"eu-west-1\"},\"credential\":\"env:PAYROLL_DB_PASSWORD\",\"found_by\":\"cmdb\"}]}",
+      "sources": 1
+    },
+    {
+      "name": "each type",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/srv/data\"},{\"type\":\"repo\",\"location\":\"/src/app\"},{\"type\":\"s3\",\"location\":\"s3://corp-backups/payroll/\"},{\"type\":\"mysql\",\"location\":\"mysql://scanner@db:3306/app\"},{\"type\":\"tls\",\"location\":\"tls://api.example.com:443\"},{\"type\":\"tls\",\"location\":\"https://www.example.com\"},{\"type\":\"tls\",\"location\":\"api.example.com:8443\"},{\"type\":\"ssh\",\"location\":\"ssh://bastion.example.com:22\"},{\"type\":\"aws\",\"location\":\"aws://123456789012/eu-west-1\"},{\"type\":\"azure\",\"location\":\"azure://00000000-0000-0000-0000-000000000000\"},{\"type\":\"gcp\",\"location\":\"gcp://my-project\"},{\"type\":\"k8s\",\"location\":\"k8s://arn:aws:eks:eu-west-1:123456789012:cluster/prod\"},{\"type\":\"logs\",\"location\":\"/var/log/zeek\"},{\"type\":\"image\",\"location\":\"/images/app.tar\"},{\"type\":\"windows\",\"location\":\"windows://dc01\"}]}",
+      "sources": 15
+    },
+    {
+      "name": "no sources member (an empty list)",
+      "document": "{\"version\": 1}",
+      "sources": 0
+    },
+    {
+      "name": "credential file reference",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner@db:5432/app\",\"credential\":\"file:/run/secrets/db\"}]}",
+      "sources": 1
+    }
+  ],
+  "invalid": [
+    {
+      "name": "version 2",
+      "document": "{\"version\": 2, \"sources\": []}",
+      "reason": "version"
+    },
+    {
+      "name": "no version",
+      "document": "{\"sources\": []}",
+      "reason": "version"
+    },
+    {
+      "name": "unknown member",
+      "document": "{\"version\": 1, \"sources\": [], \"extra\": 1}",
+      "reason": "unknown"
+    },
+    {
+      "name": "unknown source member",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"color\":\"red\"}]}",
+      "reason": "unknown"
+    },
+    {
+      "name": "a second JSON value",
+      "document": "{\"version\":1,\"sources\":[]} {}"
+    },
+    {
+      "name": "not JSON",
+      "document": "version: 1"
+    },
+    {
+      "name": "unknown type",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"ftp\",\"location\":\"ftp://x\"}]}",
+      "reason": "type"
+    },
+    {
+      "name": "empty location",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"\"}]}",
+      "reason": "location"
+    },
+    {
+      "name": "password in location",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner:hunter2@db:5432/app\"}]}",
+      "reason": "password"
+    },
+    {
+      "name": "secret query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"s3\",\"location\":\"s3://bucket/x?X-Amz-Signature=abc\"}]}"
+    },
+    {
+      "name": "token query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"tls\",\"location\":\"https://api.example.com/?token=abc\"}]}"
+    },
+    {
+      "name": "secret pasted as credential",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner@db:5432/app\",\"credential\":\"hunter2\"}]}",
+      "reason": "credential"
+    },
+    {
+      "name": "relative credential file",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner@db:5432/app\",\"credential\":\"file:secrets/db\"}]}",
+      "reason": "credential"
+    },
+    {
+      "name": "bad env name",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner@db:5432/app\",\"credential\":\"env:1BAD\"}]}",
+      "reason": "credential"
+    },
+    {
+      "name": "id with a space",
+      "document": "{\"version\":1,\"sources\":[{\"id\":\"bad id\",\"type\":\"path\",\"location\":\"/x\"}]}",
+      "reason": "id"
+    },
+    {
+      "name": "id starting with a dash",
+      "document": "{\"version\":1,\"sources\":[{\"id\":\"-x\",\"type\":\"path\",\"location\":\"/x\"}]}",
+      "reason": "id"
+    },
+    {
+      "name": "upper-case label key",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"labels\":{\"Zone\":\"a\"}}]}",
+      "reason": "label"
+    },
+    {
+      "name": "33 labels",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"labels\":{\"k0\":\"v\",\"k1\":\"v\",\"k2\":\"v\",\"k3\":\"v\",\"k4\":\"v\",\"k5\":\"v\",\"k6\":\"v\",\"k7\":\"v\",\"k8\":\"v\",\"k9\":\"v\",\"k10\":\"v\",\"k11\":\"v\",\"k12\":\"v\",\"k13\":\"v\",\"k14\":\"v\",\"k15\":\"v\",\"k16\":\"v\",\"k17\":\"v\",\"k18\":\"v\",\"k19\":\"v\",\"k20\":\"v\",\"k21\":\"v\",\"k22\":\"v\",\"k23\":\"v\",\"k24\":\"v\",\"k25\":\"v\",\"k26\":\"v\",\"k27\":\"v\",\"k28\":\"v\",\"k29\":\"v\",\"k30\":\"v\",\"k31\":\"v\",\"k32\":\"v\"}}]}",
+      "reason": "label"
+    },
+    {
+      "name": "control character in location",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\\u0007y\"}]}"
+    },
+    {
+      "name": "generator with a newline",
+      "document": "{\"version\": 1, \"generator\": \"a\\nb\", \"sources\": []}",
+      "reason": "generator"
+    },
+    {
+      "name": "generated not RFC 3339",
+      "document": "{\"version\": 1, \"generated\": \"yesterday\", \"sources\": []}",
+      "reason": "time"
+    },
+    {
+      "name": "s3 location without the scheme",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"s3\",\"location\":\"corp-backups/payroll\"}]}"
+    },
+    {
+      "name": "duplicate id",
+      "document": "{\"version\":1,\"sources\":[{\"id\":\"a\",\"type\":\"path\",\"location\":\"/x\"},{\"id\":\"a\",\"type\":\"path\",\"location\":\"/y\"}]}",
+      "reason": "id"
+    },
+    {
+      "name": "location over 4,096 characters",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}",
+      "reason": "location"
+    },
+    {
+      "name": "label value with a newline",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"labels\":{\"zone\":\"a\\nb\"}}]}",
+      "reason": "label"
+    },
+    {
+      "name": "sources not an array",
+      "document": "{\"version\": 1, \"sources\": {}}"
+    },
+    {
+      "name": "member name in another case",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"LOCATION\":\"/etc\"}]}",
+      "reason": "member"
+    },
+    {
+      "name": "type in another case",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"Type\":\"s3\",\"location\":\"/x\"}]}",
+      "reason": "member"
+    },
+    {
+      "name": "top-level member in another case",
+      "document": "{\"VERSION\":1,\"sources\":[]}",
+      "reason": "member"
+    },
+    {
+      "name": "member twice",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"location\":\"/etc\"}]}",
+      "reason": "twice"
+    },
+    {
+      "name": "label twice",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"labels\":{\"zone\":\"a\",\"zone\":\"b\"}}]}",
+      "reason": "twice"
+    },
+    {
+      "name": "id over 128 characters",
+      "document": "{\"version\":1,\"sources\":[{\"id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"type\":\"path\",\"location\":\"/x\"}]}",
+      "reason": "id"
+    },
+    {
+      "name": "label key over 63 characters",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"labels\":{\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\":\"v\"}}]}",
+      "reason": "label"
+    },
+    {
+      "name": "label value over 256 characters",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"labels\":{\"zone\":\"vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\"}}]}",
+      "reason": "label"
+    },
+    {
+      "name": "generator over 256 characters",
+      "document": "{\"version\": 1, \"generator\": \"ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg\", \"sources\": []}",
+      "reason": "generator"
+    },
+    {
+      "name": "environment name over 128 characters",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner@db:5432/app\",\"credential\":\"env:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}]}",
+      "reason": "credential"
+    },
+    {
+      "name": "password query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner@db:5432/app?password=x\"}]}"
+    },
+    {
+      "name": "pass query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner@db:5432/app?pass=x\"}]}"
+    },
+    {
+      "name": "pwd query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"mysql\",\"location\":\"mysql://scanner@db:3306/app?pwd=x\"}]}"
+    },
+    {
+      "name": "sslpassword query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner@db:5432/app?sslpassword=x\"}]}"
+    },
+    {
+      "name": "secret query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"s3\",\"location\":\"s3://bucket/x?secret=x\"}]}"
+    },
+    {
+      "name": "sig query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"s3\",\"location\":\"s3://bucket/x?sig=x\"}]}"
+    },
+    {
+      "name": "password in a tls location",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"tls\",\"location\":\"https://user:pass@api.example.com\"}]}",
+      "reason": "password"
+    },
+    {
+      "name": "ssh location without the scheme",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"ssh\",\"location\":\"bastion:22\"}]}"
+    }
+  ]
+}

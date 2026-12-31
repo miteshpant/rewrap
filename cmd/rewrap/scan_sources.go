@@ -176,6 +176,7 @@ func merge(dst, src *scan.Result, s sources.Source, secret string) {
 	for k, v := range o.ByRisk {
 		d.ByRisk[k] += v
 	}
+	d.AddTest(o.TestCode)
 	for k, v := range o.ByFormat {
 		d.ByFormat[k] += v
 	}

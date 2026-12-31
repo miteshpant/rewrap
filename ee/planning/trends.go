@@ -152,7 +152,7 @@ func (x *Extension) buildTrends(days int, m *plan.ScopeMatcher) (*Trends, error)
 			}
 			sum.add(tl)
 		}
-		p := TrendPoint{Date: day, Score: scan.Score(scan.Summary{ByRisk: sum.byRisk}), Progress: percent(sum.ready, sum.ready+sum.atRisk+sum.excepted),
+		p := TrendPoint{Date: day, Score: scan.Score(scan.Summary{ByRisk: sum.byRisk, TestCode: sum.testCode}), Progress: percent(sum.ready, sum.ready+sum.atRisk+sum.excepted),
 			AtRisk: sum.atRisk, Critical: sum.byRisk[algo.RiskCritical.String()], QuantumVulnerable: sum.qv, Owned: sum.owned, Sources: len(latest)}
 		if m != nil {
 			p = x.scopedPoint(day, latest, cfg, exKey, m)
@@ -251,6 +251,7 @@ func safeCell(s string) string {
 type tally struct {
 	atRisk, ready, excepted, owned, qv int
 	byRisk                             map[string]int
+	testCode                           map[string]int // in byRisk too; not scored
 	sys                                map[string]*sysTally
 }
 
@@ -258,6 +259,7 @@ type sysTally struct {
 	findings, atRisk, critical int
 	ready, excepted, owned, qv int
 	byRisk                     map[string]int
+	testCode                   map[string]int
 	sharedSeen                 bool
 }
 
@@ -269,6 +271,12 @@ func (t *tally) add(o *tally) {
 	t.qv += o.qv
 	for k, v := range o.byRisk {
 		t.byRisk[k] += v
+	}
+	for k, v := range o.testCode {
+		if t.testCode == nil {
+			t.testCode = map[string]int{}
+		}
+		t.testCode[k] += v
 	}
 	for id, s := range o.sys {
 		d := t.sys[id]
@@ -288,6 +296,12 @@ func (t *tally) add(o *tally) {
 		}
 		for k, v := range s.byRisk {
 			d.byRisk[k] += v
+		}
+		for k, v := range s.testCode {
+			if d.testCode == nil {
+				d.testCode = map[string]int{}
+			}
+			d.testCode[k] += v
 		}
 		d.sharedSeen = d.sharedSeen || s.sharedSeen
 	}
@@ -312,6 +326,7 @@ func (x *Extension) tally(key, scanID string, c *plan.Config, active []plan.Exce
 	for k, v := range r.Summary.ByRisk {
 		tl.byRisk[k] = v
 	}
+	tl.testCode = r.Summary.TestCode
 	for _, st := range pl.Systems {
 		if st.Findings > 0 || !st.NoEvidence {
 			owned := 0
@@ -319,7 +334,7 @@ func (x *Extension) tally(key, scanID string, c *plan.Config, active []plan.Exce
 				owned = st.AtRisk
 			}
 			tl.sys[st.System.ID] = &sysTally{findings: st.Findings, atRisk: st.AtRisk, critical: st.Critical, sharedSeen: !st.NoEvidence && st.Findings == 0,
-				ready: st.Ready, excepted: st.Excepted, owned: owned, qv: st.QuantumVulnerable, byRisk: st.ByRisk}
+				ready: st.Ready, excepted: st.Excepted, owned: owned, qv: st.QuantumVulnerable, byRisk: st.ByRisk, testCode: st.TestCode}
 		}
 	}
 	x.tallyMu.Lock()
@@ -373,7 +388,7 @@ func percent(n, d int) int {
 // scopedPoint is a day of the trend counted over the systems in scope.
 func (x *Extension) scopedPoint(day string, latest map[string]string, cfg, exKey string, m *plan.ScopeMatcher) TrendPoint {
 	p := TrendPoint{Date: day}
-	byRisk := map[string]int{}
+	byRisk, testCode := map[string]int{}, map[string]int{}
 	ready, excepted := 0, 0
 	for _, id := range latest {
 		x.tallyMu.Lock()
@@ -397,12 +412,15 @@ func (x *Extension) scopedPoint(day string, latest map[string]string, cfg, exKey
 			for k, v := range st.byRisk {
 				byRisk[k] += v
 			}
+			for k, v := range st.testCode {
+				testCode[k] += v
+			}
 		}
 		if counted {
 			p.Sources++
 		}
 	}
-	p.Score = scan.Score(scan.Summary{ByRisk: byRisk})
+	p.Score = scan.Score(scan.Summary{ByRisk: byRisk, TestCode: testCode})
 	p.Progress = percent(ready, ready+p.AtRisk+excepted)
 	return p
 }

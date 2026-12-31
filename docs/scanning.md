@@ -132,6 +132,28 @@ harmless files cannot make real problems look small. Every report prints the
 reason next to the score, for example "Held below 40 by 10 critical
 findings".
 
+**Which line a code finding names.** A source file with several calls is
+one finding; its line is the riskiest call (a quantum-vulnerable one
+first), and every call is listed in the detail. A file that only names an
+algorithm (a constant such as `EVP_PKEY_RSA`, or a type) with no call using
+it is labelled `operation: none` and says so: weaker evidence, still
+reported.
+
+**Test code is listed, not scored.** A source code finding in a test file
+(a `test` or `tests` folder, `*_test.go`, `*Test.java` and the like) is
+labelled `test_code` and reported, but it does not lower the score. Only
+the path below the scanned folder counts: code checked out under
+`/srv/ab-testing/` or a CI folder named `payments-e2e` is not test code.
+`--fail-on` still counts findings in test code: it gates on findings, not
+on the score, and a CI gate should fail on a quantum-vulnerable key in a
+test too. Scans stored before this change have no test-code counts, so a
+source's score can rise once, on its first rescan after the upgrade. Keys,
+certificates and encrypted files still count wherever they are: test keys
+leak and get copied, and a folder named `test` may hold production data. JSON summaries count them in
+`test_code_by_risk`. The control plane honours the label only on a path
+that is a test path, so an uploaded scan cannot exempt a real finding by
+labelling it.
+
 Every result also says how complete its evidence is (`assessment`):
 
 | Assessment | Meaning |

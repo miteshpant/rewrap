@@ -1620,3 +1620,126 @@ func TestTrafficAgentRenamed(t *testing.T) {
 		t.Fatalf("old name after rename: %+v", tr.Reports)
 	}
 }
+
+// Review FND-7: an operator's import cannot make an agent's finding look
+// fixed: an imported finding rating a file as less at risk than the agent's
+// newest scan of it is left out (and said so); one rating it as more at
+// risk, or a file the agent does not report, is kept.
+func TestImportCannotMarkAgentFindingFixed(t *testing.T) {
+	h := newHarness(t)
+	id, _ := h.agent("edge", []string{"/srv/a"}, false)
+	rsa := []algo.Info{{Name: "RSA", Kind: "asymmetric", QuantumVulnerable: true, Risk: algo.RiskHigh}}
+	mlkem := []algo.Info{{Name: "ML-KEM-768", Kind: "kem", Risk: algo.RiskNone}}
+	h.s.storeScan(api.Job{AgentID: id, Location: "/srv/a"}, &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 2}, Findings: []scan.Finding{
+		{Location: "/srv/a/x.gpg", Format: "OpenPGP message", Risk: algo.RiskHigh, QuantumVulnerable: true, Algorithms: rsa},
+		{Location: "/srv/a/y.gpg", Format: "OpenPGP message", Risk: algo.RiskMedium, QuantumVulnerable: true, Algorithms: rsa},
+	}})
+	var before api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &before, 200)
+	res := &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 3}, Findings: []scan.Finding{
+		{Location: "/srv/a/x.gpg", Format: "OpenPGP message", Risk: algo.RiskNone, Algorithms: mlkem},                            // "fixed": left out
+		{Location: "/srv/a/y.gpg", Format: "OpenPGP message", Risk: algo.RiskCritical, QuantumVulnerable: true, Algorithms: rsa}, // worse: kept
+		{Location: "/srv/a/new.gpg", Format: "OpenPGP message", Risk: algo.RiskNone, Algorithms: mlkem},                          // not the agent's: kept
+	}}
+	if _, err := h.s.ImportScan("op", res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 2 || len(res.Skipped) == 0 || !strings.Contains(res.Skipped[len(res.Skipped)-1], "1 imported finding(s) left out") {
+		t.Fatalf("findings %+v skipped %v", res.Findings, res.Skipped)
+	}
+	var inv []map[string]any
+	h.json("GET", "/api/v1/inventory", admin, nil, &inv, 200)
+	for _, x := range inv {
+		if x["location"] == "/srv/a/x.gpg" && x["risk"] == "none" {
+			t.Fatalf("the import's safe copy of an agent's finding is in the inventory: %v", inv)
+		}
+	}
+}
+
+// Review SCF-16: findings in test code are not scored, but a label alone
+// cannot exempt a finding: one outside a test path still counts.
+func TestImportedTestCodeLabel(t *testing.T) {
+	h := newHarness(t)
+	label := map[string]string{"test_code": "yes"}
+	res := &scan.Result{Source: "/repo", Summary: scan.Summary{Objects: 2}, Findings: []scan.Finding{
+		{Location: "/repo/src/test/java/KeyTest.java", Format: "Source code", Risk: algo.RiskCritical, QuantumVulnerable: true, Labels: label},
+	}}
+	h.s.ImportScan("ci", res)
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Score != 100 || ov.Findings != 1 {
+		t.Fatalf("test code only: score %d findings %d", ov.Score, ov.Findings)
+	}
+	h.s.ImportScan("ci", &scan.Result{Source: "/repo2", Summary: scan.Summary{Objects: 1}, Findings: []scan.Finding{
+		{Location: "/repo2/src/main/Crypto.java", Format: "Source code", Risk: algo.RiskCritical, QuantumVulnerable: true, Labels: map[string]string{"test_code": "yes"}},
+	}})
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Score >= 40 {
+		t.Fatalf("a forged test_code label lifted the score: %d", ov.Score)
+	}
+}
+
+// Review PF-1: a dropped finding cannot come back through the import's own
+// claimed summary.
+func TestImportClaimedSummaryCannotMarkFixed(t *testing.T) {
+	h := newHarness(t)
+	id, _ := h.agent("edge", []string{"/srv/a"}, false)
+	rsa := []algo.Info{{Name: "RSA", Kind: "asymmetric", QuantumVulnerable: true, Risk: algo.RiskHigh}}
+	h.s.storeScan(api.Job{AgentID: id, Location: "/srv/a"}, &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 1}, Findings: []scan.Finding{
+		{Location: "/srv/a/x.gpg", Format: "OpenPGP message", Risk: algo.RiskHigh, QuantumVulnerable: true, Algorithms: rsa}}})
+	res := &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 1, Findings: 1, ByRisk: map[string]int{"none": 1}}, Findings: []scan.Finding{
+		{Location: "/srv/a/x.gpg", Format: "OpenPGP message", Risk: algo.RiskNone}}}
+	if _, err := h.s.ImportScan("op", res); err != nil {
+		t.Fatal(err)
+	}
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Progress != 0 || ov.Findings != 1 {
+		t.Fatalf("claimed summary counted the dropped finding: progress %d findings %d", ov.Progress, ov.Findings)
+	}
+	for _, s := range ov.Latest {
+		if s.AgentID == ImportAgent && s.Findings != 0 {
+			t.Fatalf("import still lists %d findings", s.Findings)
+		}
+	}
+}
+
+// Review PF-2: another spelling of the same file is the same file.
+func TestImportPathSpellingsCannotMarkFixed(t *testing.T) {
+	h := newHarness(t)
+	id, _ := h.agent("edge", []string{"/srv/a"}, false)
+	rsa := []algo.Info{{Name: "RSA", Kind: "asymmetric", QuantumVulnerable: true, Risk: algo.RiskHigh}}
+	h.s.storeScan(api.Job{AgentID: id, Location: "/srv/a"}, &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 1}, Findings: []scan.Finding{
+		{Location: "/srv/a/x.gpg", Format: "OpenPGP message", Risk: algo.RiskHigh, QuantumVulnerable: true, Algorithms: rsa}}})
+	for _, loc := range []string{"/srv/a//x.gpg", "/srv/a/./x.gpg", "/srv/a/b/../x.gpg", "/SRV/A/X.GPG"} {
+		res := &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 1}, Findings: []scan.Finding{{Location: loc, Format: "OpenPGP message", Risk: algo.RiskNone}}}
+		h.s.ImportScan("op", res)
+		if len(res.Findings) != 0 {
+			t.Errorf("%s kept: %+v", loc, res.Findings)
+		}
+	}
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Progress != 0 {
+		t.Fatalf("progress %d", ov.Progress)
+	}
+}
+
+// Review PF-3: pinned limits of the FND-7 rule (docs/control-plane.md):
+// an older agent scan of a wider source that still lists a file keeps it at
+// risk, and a lower-risk extra finding for a file an agent reports is not
+// accepted from an import.
+func TestImportAgentEvidenceLimits(t *testing.T) {
+	h := newHarness(t)
+	id, _ := h.agent("edge", []string{"/srv", "/srv/a"}, false)
+	rsa := []algo.Info{{Name: "RSA", Kind: "asymmetric", QuantumVulnerable: true, Risk: algo.RiskHigh}}
+	high := scan.Finding{Location: "/srv/a/x.gpg", Format: "OpenPGP message", Risk: algo.RiskHigh, QuantumVulnerable: true, Algorithms: rsa}
+	h.s.storeScan(api.Job{AgentID: id, Location: "/srv"}, &scan.Result{Source: "/srv", Summary: scan.Summary{Objects: 1}, Findings: []scan.Finding{high}})
+	h.s.storeScan(api.Job{AgentID: id, Location: "/srv/a"}, &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 1}})
+	res := &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 1}, Findings: []scan.Finding{
+		{Location: "/srv/a/x.gpg", Format: "Source code", Risk: algo.RiskMedium, Algorithms: []algo.Info{{Name: "SHA-1", Kind: "hash", Risk: algo.RiskMedium}}}}}
+	h.s.ImportScan("op", res)
+	if len(res.Findings) != 0 {
+		t.Fatalf("limits changed: %+v", res.Findings)
+	}
+}

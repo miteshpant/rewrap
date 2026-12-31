@@ -666,6 +666,7 @@ type SystemStatus struct {
 	// ByRisk and QuantumVulnerable count all its findings, as a scan's
 	// summary does.
 	ByRisk            map[string]int `json:"by_risk,omitempty"`
+	TestCode          map[string]int `json:"test_code_by_risk,omitempty"` // in ByRisk too; not scored (SCF-16)
 	QuantumVulnerable int            `json:"quantum_vulnerable"`
 	// UnscannedCount counts the system's patterns (its hosts, buckets
 	// and folders) that no complete scan covers: never scanned, not in
@@ -1079,6 +1080,12 @@ func BuildSeq(results iter.Seq[*scan.Result], systems []System, exceptions []Exc
 					st.ByRisk = map[string]int{}
 				}
 				st.ByRisk[f.Risk.String()]++
+				if scan.IsTestCode(f, r.Source) {
+					if st.TestCode == nil {
+						st.TestCode = map[string]int{}
+					}
+					st.TestCode[f.Risk.String()]++
+				}
 				if f.QuantumVulnerable {
 					st.QuantumVulnerable++
 				}

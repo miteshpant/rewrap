@@ -2,10 +2,31 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.9.6
+
+How much real traffic is post-quantum, and evidence that cannot be gamed.
+`rewrap traffic --coverage` reads Zeek, firewall and proxy access logs and
+reports the share of connections that used a post-quantum key exchange, per
+service, client network and day, with the network paths that may drop the
+larger handshake; the web UI's Traffic page, the board report and tickets
+show it, and `--min-share` gates CI on it. `rewrap demo` writes sample logs
+to try it in a minute. Three adversarial reviews hardened the merge of
+uploaded traffic reports so one source cannot raise another's figures.
+Also: an operator's import can no longer make an agent's finding look
+fixed; source code in tests is listed but not scored; a CI test proves the
+finder and scanner write nothing outside their output, with a one-page note
+for security reviewers; source lists get published test vectors; and the
+web UI pages large inventories and audit logs.
 
 ### Added
 
+- **Test vectors for source lists** (`spec/vectors/sources-v1.json`):
+  documents a reader must accept or reject, so another tool can check its
+  source lists against the spec. The reference reader passes them all. [D12]
+- The source-list reader matches member names exactly and rejects a member
+  given twice: `LOCATION` no longer overrides `location`, so the list a
+  reviewer reads is the list scanned. The spec says so and states every
+  limit the reader enforces; the vectors grow to 49. [PF-7]
 - **A catalog in the README.** "What Rewrap does" lists every capability
   with the program that has it, its command and its guide; a test fails
   when a command is missing from it.
@@ -182,6 +203,45 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- A source code finding's line is now its riskiest call (a quantum-vulnerable
+  one first), not the first line naming any algorithm; a file that only
+  names an algorithm, with no call using it, is labelled `operation: none`
+  (a method reached through it, a constant passed to a call or set as a
+  key attribute is a use; a compared or assigned constant is a name). [PF-5]
+- Source code findings in test code no longer lower the score (keys and
+  certificates still count wherever they are): they are still listed
+  (labelled `test_code`) and counted in `test_code_by_risk`, in reports,
+  the overview, the plan and trends. The label counts only on a test path,
+  so an uploaded scan cannot exempt a real finding, and only the path below
+  the scanned folder is judged (code checked out under `/srv/ab-testing` is
+  not test code). [SCF-16, PF-4]
+  Upgrade note: scans stored before this change have no test-code counts,
+  so a source's score (and its trend) can rise once, on its first rescan.
+  `--fail-on` still counts test code: it gates on findings, not the score.
+  [PF-9]
+- An operator's scan import can no longer make an agent's finding look
+  fixed: an imported finding that rates a file as less at risk than an
+  agent's newest scan of it is left out, and the import says so; the
+  import's own summary is then set aside, so the dropped finding cannot
+  come back through its claimed counts; another spelling of the same path
+  (`//`, `./`, `../`, case) is the same file. [FND-7, PF-1, PF-2]
+  The guide states what this rule does not do: an older agent scan of a
+  wider source still holds a file at risk, and a lower-risk extra finding
+  for an agent's file must come from the agent's scan. [PF-3]
+- New test: `rewrap-finder` and `rewrap-scanner` write nothing outside their
+  output file. A CI job traces both with `strace` on a planted folder and
+  checks the scanned data, `HOME` and `TMPDIR` are unchanged; a one-page
+  note for security reviewers (docs/security-review.md) lists what each
+  reads, connects to, sends and writes. [D15]
+- The write test checks every path a traced call names (resolved, so
+  `out/../x` is outside), calls on descriptors, extended attributes and
+  network connections, and plants six kinds of write to prove it sees each;
+  CI fails if `strace` is missing. [PF-6]
+- The upgrade test no longer fails on release day: it tests against the
+  newest release whose archive and checksums are published, not "latest",
+  whose files may still be uploading. If the two newest releases both lack
+  the archive, it fails (the file names may have changed) instead of
+  quietly testing an ever older release. [PF-8]
 - Web UI: the Overview lists sources worst first (lowest score, then most
   critical findings) and 25 at a time, instead of every source
   alphabetically on one long page. [UI-1]

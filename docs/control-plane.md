@@ -292,3 +292,19 @@ All endpoints take `Authorization: Bearer <token>`.
 | `POST /api/v1/jobs`, `POST /api/v1/jobs/{id}/cancel`, `POST /api/v1/scans/import` (scans made outside an agent, such as `rewrap libs` in CI) | operator |
 | `POST /api/v1/agents`, `DELETE /api/v1/agents/{id}`, `PUT /api/v1/policies`, `GET /api/v1/audit`, `GET /api/v1/audit/verify` | admin |
 | `POST /api/v1/agent/heartbeat`, `POST /api/v1/agent/jobs/claim`, `POST /api/v1/agent/jobs/{id}/complete`, `GET /api/v1/agent/policies` | agent token |
+
+**An import cannot make an agent's finding look fixed.** An imported
+finding that rates a file as less at risk than an agent's newest scan of
+that file is left out, and the import says so under `skipped`. An import
+can still add findings and raise a file's risk; only the agent's own
+rescan shows its finding fixed.
+
+Two consequences, kept on purpose. The comparison is with the highest risk
+any agent's newest scan of any source gives the file: a scan of `/srv`
+that still lists it holds the file at risk even after a scan of `/srv/a`
+no longer does, until `/srv` is rescanned. And an import cannot add a
+second, lower-risk finding to a file an agent reports (say SHA-1 at medium
+in a file an agent rates high for RSA): run that check in the agent's own
+scan. Letting lower copies through would let an import mark the file as
+nearly fixed. An import can still report files no agent reports, so the
+progress figure counts what operators send as well as what agents see.

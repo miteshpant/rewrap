@@ -212,6 +212,7 @@ json plan.SystemStatus.quantum_vulnerable
 json plan.SystemStatus.ready
 json plan.SystemStatus.shared_at_risk
 json plan.SystemStatus.system
+json plan.SystemStatus.test_code_by_risk
 json plan.SystemStatus.top_score
 json plan.SystemStatus.unscanned
 json plan.SystemStatus.unscanned_count
@@ -287,6 +288,7 @@ json scan.Summary.findings
 json scan.Summary.incomplete
 json scan.Summary.objects
 json scan.Summary.quantum_vulnerable
+json scan.Summary.test_code_by_risk
 route DELETE /api/v1/agents/{id}
 route DELETE /api/v1/ee/agentwatch/reports/{id}
 route DELETE /api/v1/ee/tickets/settings
