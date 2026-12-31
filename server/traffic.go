@@ -346,15 +346,45 @@ const (
 	ActionTrafficPathBroken   = "traffic.path_broken"
 )
 
-// pathCheckEvents writes an audit entry for each endpoint an agent found,
-// with its path check (path_check in the agent config), to drop the
-// larger post-quantum handshake from its network: a confirmed lead.
-func (s *Server) pathCheckEvents(res *scan.Result) {
+// pathBroken reports whether a scan of loc carries an agent's path check
+// verdict "broken" for loc itself.
+func pathBroken(res *scan.Result, loc string) bool {
 	for _, f := range res.Findings {
-		if f.Labels["path_check"] == "broken" {
-			s.Audit("rewrap-server", ActionTrafficPathBroken, f.Location, fmt.Sprintf("from %s, a post-quantum handshake fails where a classical one succeeds: a firewall, proxy or ISP on that path drops the larger handshake", f.Labels["path_check_from"]))
+		if f.Location == loc && f.Labels["path_check"] == "broken" {
+			return true
 		}
 	}
+	return false
+}
+
+// pathCheckEvents writes one audit entry when an agent's path check
+// (path_check in its own config) newly finds that the network path from
+// it to one of its tls:// sources drops the larger post-quantum handshake.
+// Only an agent's scan of the source it was asked to scan counts: labels
+// in an import, or on any other location, are not trusted, and the same
+// verdict on the next scan is not repeated (review HR-2). The entry names
+// the agent, and its text is cleaned of control characters.
+func (s *Server) pathCheckEvents(j api.Job, res *scan.Result, wasBroken bool) {
+	if j.AgentID == ImportAgent || !strings.HasPrefix(j.Location, "tls://") || wasBroken || !pathBroken(res, j.Location) {
+		return
+	}
+	var name string
+	s.db.QueryRow(`SELECT name FROM agents WHERE id = ?`, j.AgentID).Scan(&name)
+	if name == "" {
+		name = j.AgentID
+	}
+	s.Audit("agent "+cleanText(name), ActionTrafficPathBroken, cleanText(j.Location), fmt.Sprintf("from the agent's network (host %s), a post-quantum handshake fails where a classical one succeeds: a firewall, proxy or ISP on that path drops the larger handshake", cleanText(res.Host)))
+}
+
+// cleanText replaces control characters, so text from a client cannot
+// forge lines in the audit log or a SIEM.
+func cleanText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return ' '
+		}
+		return r
+	}, Clip(s, 256))
 }
 
 func failRate(c scan.CoverageCounts) (float64, bool) {

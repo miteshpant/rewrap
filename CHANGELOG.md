@@ -77,6 +77,11 @@ All notable changes to Rewrap. Dates are release dates.
   report is checked (no overflow, no rows that do not add up, suspect
   paths only between a network and a service of that report). The
   Traffic page lists each source's own figures. [HR-1]
+- `traffic.path_broken` audit entries come only from an agent's own path
+  check of its own `tls://` source, once when the verdict changes,
+  attributed to the agent and cleaned of control characters. A
+  `path_check` label in an imported scan, or on another location, no
+  longer writes anything. [HR-2]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and

@@ -1344,3 +1344,23 @@ func TestTrafficCoverageCannotBeForged(t *testing.T) {
 		t.Errorf("rejected reports counted: %d sources", tr.Sources)
 	}
 }
+
+// Review HR-2: path check labels in an imported scan are not trusted: no
+// audit entry, however many findings carry them.
+func TestImportedPathCheckIsIgnored(t *testing.T) {
+	h := newHarness(t)
+	var fs []scan.Finding
+	for i := 0; i < 3; i++ {
+		fs = append(fs, scan.Finding{Location: "tls://bank.example.com:443", Format: "TLS endpoint", Labels: map[string]string{"path_check": "broken", "path_check_from": "ops\nFAKE: AAAAA"}})
+	}
+	if _, err := h.s.ImportScan("test", &scan.Result{Source: "tls://bank.example.com:443", Findings: fs}); err != nil {
+		t.Fatal(err)
+	}
+	var entries []api.AuditEntry
+	h.json("GET", "/api/v1/audit", admin, nil, &entries, 200)
+	for _, e := range entries {
+		if e.Action == ActionTrafficPathBroken {
+			t.Fatalf("imported label wrote %s: %s", e.Action, e.Details)
+		}
+	}
+}

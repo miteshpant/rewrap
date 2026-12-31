@@ -202,7 +202,7 @@ the server writes an audit entry, which the SIEM forwarding sends on
 | `traffic.share_dropped` | the post-quantum share fell by 5 points or more since the previous scan of the same source |
 | `traffic.failures_rose` | failed handshakes rose by 2 points or more of all attempts, and in number |
 | `traffic.suspect_path` | a network path newly looks like it drops the larger handshake (one entry per path, at most 20 a scan) |
-| `traffic.path_broken` | an agent with `path_check` on confirmed it from its network ([Control plane](control-plane.md#the-agent-is-the-security-boundary)) |
+| `traffic.path_broken` | an agent with `path_check` on newly found the path from its network to one of its own `tls://` sources broken ([Control plane](control-plane.md#the-agent-is-the-security-boundary)): once per change, attributed to the agent; labels in imported scans are not trusted |
 
 **Targets.** In the plan, `"traffic_min_share": 80` sets the post-quantum
 share every application should reach, and an application's own

@@ -536,13 +536,21 @@ func TestAgentPathCheck(t *testing.T) {
 	if f.Labels["path_check"] != "broken" || f.Labels["path_check_from"] == "" || f.Risk < algo.RiskHigh || !strings.Contains(f.Advice, "drops the larger post-quantum handshake") {
 		t.Fatalf("finding: risk %s, labels %v, advice %q", f.Risk, f.Labels, f.Advice)
 	}
+	// Review HR-2: the same verdict on the next scan is not repeated, and
+	// the entry names the agent.
+	run()
 	var entries []api.AuditEntry
-	e.call("GET", "/api/v1/audit?limit=20", admin, nil, &entries, 200)
-	found := false
+	e.call("GET", "/api/v1/audit?limit=50", admin, nil, &entries, 200)
+	n := 0
 	for _, a := range entries {
-		found = found || a.Action == "traffic.path_broken" && a.Target == target
+		if a.Action == "traffic.path_broken" && a.Target == target {
+			n++
+			if !strings.HasPrefix(a.Actor, "agent ") {
+				t.Errorf("actor %q", a.Actor)
+			}
+		}
 	}
-	if !found {
-		t.Error("no traffic.path_broken audit entry")
+	if n != 1 {
+		t.Errorf("%d traffic.path_broken entries for two scans with the same verdict, want 1", n)
 	}
 }
