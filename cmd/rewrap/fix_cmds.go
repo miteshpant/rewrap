@@ -241,6 +241,14 @@ func cmdEncrypt(e *env, args []string) error {
 	if cerr := commit(err == nil); err == nil {
 		err = cerr
 	}
+	if err == nil && *out != "" && *out != "-" {
+		// TR-14: say what was written (only to a file: stdout is the data).
+		src := "standard input"
+		if len(pos) > 0 && pos[0] != "-" {
+			src = pos[0]
+		}
+		fmt.Fprintf(e.stderr, "Encrypted %s to %s with policy %q.\n", src, *out, name)
+	}
 	return err
 }
 

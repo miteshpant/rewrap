@@ -65,7 +65,9 @@ func TestKeygenEncryptDecrypt(t *testing.T) {
 	in := filepath.Join(dir, "plain.txt")
 	os.WriteFile(in, []byte("top secret"), 0o644)
 	enc := filepath.Join(dir, "plain.txt.rwp")
-	if r := cli(t, "", "encrypt", "--keyring", kr, "-p", "pq-hybrid-25y", "-o", enc, in); r.code != 0 {
+	// TR-14: a file written says so; data on stdout stays clean.
+	if r := cli(t, "", "encrypt", "--keyring", kr, "-p", "pq-hybrid-25y", "-o", enc, in); r.code != 0 ||
+		!strings.Contains(r.stderr, "Encrypted "+in+" to "+enc+` with policy "pq-hybrid-25y".`) {
 		t.Fatalf("encrypt: %+v", r)
 	}
 	r := cli(t, "", "inspect", enc)
@@ -79,7 +81,7 @@ func TestKeygenEncryptDecrypt(t *testing.T) {
 	}
 	// stdin -> stdout pipeline
 	r = cli(t, "piped", "encrypt", "--keyring", kr)
-	if r.code != 0 || !strings.HasPrefix(r.stdout, "RWP\x01") {
+	if r.code != 0 || !strings.HasPrefix(r.stdout, "RWP\x01") || strings.Contains(r.stderr, "Encrypted") {
 		t.Fatalf("encrypt stdin: code=%d", r.code)
 	}
 	r2 := cli(t, r.stdout, "decrypt", "--keyring", kr)

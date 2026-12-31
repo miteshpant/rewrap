@@ -44,6 +44,8 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - The migration guide explains in one place which migrations keep the
   originals (OpenPGP to RWP) and which replace them (an upgrade in the
   same format), and why.
+- `encrypt -o file` says what it wrote and with which policy (nothing is
+  added when the encrypted data goes to standard output).
 
 ## v0.9.6
 
