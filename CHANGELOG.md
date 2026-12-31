@@ -182,6 +182,11 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- Source code findings in test code no longer lower the score (keys and
+  certificates still count wherever they are): they are still listed
+  (labelled `test_code`) and counted in `test_code_by_risk`, in reports,
+  the overview, the plan and trends. The label counts only on a test path,
+  so an uploaded scan cannot exempt a real finding. [SCF-16]
 - An operator's scan import can no longer make an agent's finding look
   fixed: an imported finding that rates a file as less at risk than an
   agent's newest scan of it is left out, and the import says so. [FND-7]

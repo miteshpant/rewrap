@@ -1655,3 +1655,26 @@ func TestImportCannotMarkAgentFindingFixed(t *testing.T) {
 		}
 	}
 }
+
+// Review SCF-16: findings in test code are not scored, but a label alone
+// cannot exempt a finding: one outside a test path still counts.
+func TestImportedTestCodeLabel(t *testing.T) {
+	h := newHarness(t)
+	label := map[string]string{"test_code": "yes"}
+	res := &scan.Result{Source: "/repo", Summary: scan.Summary{Objects: 2}, Findings: []scan.Finding{
+		{Location: "/repo/src/test/java/KeyTest.java", Format: "Source code", Risk: algo.RiskCritical, QuantumVulnerable: true, Labels: label},
+	}}
+	h.s.ImportScan("ci", res)
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Score != 100 || ov.Findings != 1 {
+		t.Fatalf("test code only: score %d findings %d", ov.Score, ov.Findings)
+	}
+	h.s.ImportScan("ci", &scan.Result{Source: "/repo2", Summary: scan.Summary{Objects: 1}, Findings: []scan.Finding{
+		{Location: "/repo2/src/main/Crypto.java", Format: "Source code", Risk: algo.RiskCritical, QuantumVulnerable: true, Labels: map[string]string{"test_code": "yes"}},
+	}})
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Score >= 40 {
+		t.Fatalf("a forged test_code label lifted the score: %d", ov.Score)
+	}
+}

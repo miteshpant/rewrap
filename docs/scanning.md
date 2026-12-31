@@ -132,6 +132,15 @@ harmless files cannot make real problems look small. Every report prints the
 reason next to the score, for example "Held below 40 by 10 critical
 findings".
 
+**Test code is listed, not scored.** A source code finding in a test file
+(a `test` or `tests` folder, `*_test.go`, `*Test.java` and the like) is
+labelled `test_code` and reported, but it does not lower the score. Keys,
+certificates and encrypted files still count wherever they are: test keys
+leak and get copied, and a folder named `test` may hold production data. JSON summaries count them in
+`test_code_by_risk`. The control plane honours the label only on a path
+that is a test path, so an uploaded scan cannot exempt a real finding by
+labelling it.
+
 Every result also says how complete its evidence is (`assessment`):
 
 | Assessment | Meaning |

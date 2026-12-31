@@ -903,6 +903,7 @@ func normalize(res *scan.Result) {
 	for _, f := range res.Findings {
 		sm.Findings++
 		sm.ByRisk[f.Risk.String()]++
+		sm.CountTest(f)
 		sm.ByFormat[f.Format]++
 		sm.ByMigrate[f.Migrate]++
 		if f.QuantumVulnerable {
@@ -1369,6 +1370,7 @@ func (s *Server) Overview() (api.Overview, error) {
 		for k, v := range sm.ByRisk {
 			ov.ByRisk[k] += v
 		}
+		total.AddTest(sm.TestCode)
 		for k, v := range sm.ByFormat {
 			ov.ByFormat[k] += v
 		}

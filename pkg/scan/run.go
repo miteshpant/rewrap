@@ -38,7 +38,45 @@ type Summary struct {
 	// Incomplete counts objects read only in part: a file or archive past
 	// a size or depth limit (Result.Skipped says which, and why).
 	Incomplete int `json:"incomplete,omitempty"`
+	// TestCode counts, by risk, the findings in test code (also counted in
+	// ByRisk). They are listed, since test keys leak and get copied, but
+	// left out of the score (review SCF-16).
+	TestCode map[string]int `json:"test_code_by_risk,omitempty"`
 }
+
+// IsTestCode reports whether a finding is source code in a test: labelled so
+// by the scanner, a source code finding, at a path that is a test path. The
+// label alone, which an uploaded scan could set on any finding to lift its
+// score, is not enough; and a key or certificate in a folder named "test"
+// (which may be a production folder, /data/test-env) still counts.
+func IsTestCode(f Finding) bool {
+	return f.Labels["test_code"] == "yes" && f.Format == FormatCode && IsTestPath(f.Location)
+}
+
+// CountTest adds a finding in test code to s.TestCode.
+func (s *Summary) CountTest(f Finding) {
+	if !IsTestCode(f) {
+		return
+	}
+	if s.TestCode == nil {
+		s.TestCode = map[string]int{}
+	}
+	s.TestCode[f.Risk.String()]++
+}
+
+// AddTest adds another summary's test-code counts to s.
+func (s *Summary) AddTest(o map[string]int) {
+	for k, v := range o {
+		if s.TestCode == nil {
+			s.TestCode = map[string]int{}
+		}
+		s.TestCode[k] += v
+	}
+}
+
+// scored is the count of findings of a risk that enter the score: those
+// not in test code.
+func (s Summary) scored(risk string) int { return max(0, s.ByRisk[risk]-s.TestCode[risk]) }
 
 // Result is the output of a scan.
 type Result struct {
@@ -94,6 +132,7 @@ func (r *Result) Add(f Finding, minRisk algo.Risk) {
 	s := &r.Summary
 	s.Findings++
 	s.ByRisk[f.Risk.String()]++
+	s.CountTest(f)
 	s.ByFormat[f.Format]++
 	s.ByMigrate[f.Migrate]++
 	if f.QuantumVulnerable {
@@ -496,7 +535,8 @@ func Assess(s Summary, truncated bool) string {
 // any critical finding keeps it below 40, any high below 70, any medium
 // below 90. ScoreReason says which.
 func Score(s Summary) int {
-	c, h, m, l := s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"], s.ByRisk["low"]
+	// Findings in test code are listed but never scored (review SCF-16).
+	c, h, m, l := s.scored("critical"), s.scored("high"), s.scored("medium"), s.scored("low")
 	// The worst finding sets a ceiling, so no number of harmless files can
 	// make a critical key look fine; below it, the score decays smoothly
 	// with the weighted count of findings, so it keeps separating estates
@@ -531,14 +571,16 @@ func ScoreReason(s Summary) string {
 		return fmt.Sprintf("%d %s findings", n, what)
 	}
 	switch {
-	case s.ByRisk["critical"] > 0:
-		return "Held below 40 by " + plural(s.ByRisk["critical"], "critical") + "; it rises as they are fixed."
-	case s.ByRisk["high"] > 0:
-		return "Held below 70 by " + plural(s.ByRisk["high"], "high") + "; it rises as they are fixed."
-	case s.ByRisk["medium"] > 0:
-		return "Held below 90 by " + plural(s.ByRisk["medium"], "medium") + "; it rises as they are fixed."
-	case s.ByRisk["low"] > 0:
-		return "Only low-risk findings remain (" + plural(s.ByRisk["low"], "low") + ")."
+	case s.scored("critical") > 0:
+		return "Held below 40 by " + plural(s.scored("critical"), "critical") + "; it rises as they are fixed."
+	case s.scored("high") > 0:
+		return "Held below 70 by " + plural(s.scored("high"), "high") + "; it rises as they are fixed."
+	case s.scored("medium") > 0:
+		return "Held below 90 by " + plural(s.scored("medium"), "medium") + "; it rises as they are fixed."
+	case s.scored("low") > 0:
+		return "Only low-risk findings remain (" + plural(s.scored("low"), "low") + ")."
+	case s.Findings > 0 && len(s.TestCode) > 0:
+		return "Only findings in test code remain: they are listed, not scored."
 	case s.Findings > 0:
 		return "No quantum-vulnerable or weak cryptography found."
 	}
