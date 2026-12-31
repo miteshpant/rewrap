@@ -2,9 +2,17 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.9.7
 
-Fixes from testing 0.9.6 on a Mac, one command at a time.
+Fixes from testing 0.9.6 on a Mac, one command at a time. The lab restarts
+what an upgrade changed; `migrate` says when it kept OpenPGP originals;
+`rewrap board` shows real traffic; `rewrap-agent` counts the keys its own
+scans found in an AI agent's reach, so the AI agents page agrees with the
+command; work nobody owns no longer counts toward the agility score; and
+wolfSSL and Mbed TLS are rated from their release notes. Two outputs
+change for scripts: `inspect` writes `type` and `kid`, and a server
+setting that offers post-quantum key exchange is now a finding at risk
+none.
 
 - `scripts/local-lab.sh up` restarts a server, agent or test Jira whose
   program changed since it started, so after an upgrade the lab no longer
