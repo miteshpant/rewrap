@@ -830,6 +830,12 @@ func (s *Server) keepAgentEvidence(res *scan.Result) error {
 	}
 	res.Findings = kept
 	if dropped > 0 {
+		// The import's own summary may still count what was dropped (a
+		// claimed count above the listing is otherwise kept): it is set
+		// aside, and the stored counts come from the findings kept alone
+		// (review PF-1).
+		res.Summary.Findings, res.Summary.QuantumVulnerable = 0, 0
+		res.Summary.ByRisk, res.Summary.ByFormat, res.Summary.ByMigrate, res.Summary.TestCode = nil, nil, nil, nil
 		res.Skipped = append(res.Skipped, fmt.Sprintf("%d imported finding(s) left out: they rate a file as less at risk than an agent's newest scan of it, and an import cannot mark an agent's finding fixed", dropped))
 	}
 	return nil

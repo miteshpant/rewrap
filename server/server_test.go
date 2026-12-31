@@ -1678,3 +1678,28 @@ func TestImportedTestCodeLabel(t *testing.T) {
 		t.Fatalf("a forged test_code label lifted the score: %d", ov.Score)
 	}
 }
+
+// Review PF-1: a dropped finding cannot come back through the import's own
+// claimed summary.
+func TestImportClaimedSummaryCannotMarkFixed(t *testing.T) {
+	h := newHarness(t)
+	id, _ := h.agent("edge", []string{"/srv/a"}, false)
+	rsa := []algo.Info{{Name: "RSA", Kind: "asymmetric", QuantumVulnerable: true, Risk: algo.RiskHigh}}
+	h.s.storeScan(api.Job{AgentID: id, Location: "/srv/a"}, &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 1}, Findings: []scan.Finding{
+		{Location: "/srv/a/x.gpg", Format: "OpenPGP message", Risk: algo.RiskHigh, QuantumVulnerable: true, Algorithms: rsa}}})
+	res := &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 1, Findings: 1, ByRisk: map[string]int{"none": 1}}, Findings: []scan.Finding{
+		{Location: "/srv/a/x.gpg", Format: "OpenPGP message", Risk: algo.RiskNone}}}
+	if _, err := h.s.ImportScan("op", res); err != nil {
+		t.Fatal(err)
+	}
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Progress != 0 || ov.Findings != 1 {
+		t.Fatalf("claimed summary counted the dropped finding: progress %d findings %d", ov.Progress, ov.Findings)
+	}
+	for _, s := range ov.Latest {
+		if s.AgentID == ImportAgent && s.Findings != 0 {
+			t.Fatalf("import still lists %d findings", s.Findings)
+		}
+	}
+}
