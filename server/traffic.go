@@ -186,9 +186,9 @@ func addCounts(to *scan.CoverageCounts, c scan.CoverageCounts) {
 
 // trafficSource is one log source's newest stored coverage.
 type trafficSource struct {
-	cov                            *scan.TrafficCoverage
-	host, location, agentID, agent string
-	fingerprint                    string // of the coverage: the same logs read twice match
+	cov                     *scan.TrafficCoverage
+	host, location, agentID string
+	fingerprint             string // of the coverage: the same logs read twice match
 }
 
 // StaleTraffic is how long before the newest source's logs end a source's
@@ -202,7 +202,7 @@ const StaleTraffic = 30 * 24 * time.Hour
 // stored scan result on each request (review HR-8).
 func (s *Server) trafficSources() ([]trafficSource, error) {
 	v, _, _, err := s.Analyze("traffic-sources", "", func(*Latest) (any, error) {
-		rows, err := s.db.Query(`SELECT s.result, COALESCE(s.host,''), s.location, s.agent_id, COALESCE(a.name,'') FROM scans s LEFT JOIN agents a ON a.id = s.agent_id WHERE ` + latestCond + ` AND s.result LIKE '%"traffic_coverage"%' ORDER BY s.location`)
+		rows, err := s.db.Query(`SELECT s.result, COALESCE(s.host,''), s.location, s.agent_id FROM scans s WHERE ` + latestCond + ` AND s.result LIKE '%"traffic_coverage"%' ORDER BY s.location`)
 		if err != nil {
 			return nil, err
 		}
@@ -211,7 +211,7 @@ func (s *Server) trafficSources() ([]trafficSource, error) {
 		for rows.Next() {
 			var raw string
 			var t trafficSource
-			if err := rows.Scan(&raw, &t.host, &t.location, &t.agentID, &t.agent); err != nil {
+			if err := rows.Scan(&raw, &t.host, &t.location, &t.agentID); err != nil {
 				return nil, err
 			}
 			var res struct {
@@ -250,6 +250,18 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 	if err != nil {
 		return out, err
 	}
+	// Agent names are read now, not from the cache, so a renamed agent
+	// shows its new name (review HR-27).
+	names := map[string]string{}
+	if rows, err := s.db.Query(`SELECT id, name FROM agents`); err == nil {
+		for rows.Next() {
+			var id, name string
+			if rows.Scan(&id, &name) == nil {
+				names[id] = name
+			}
+		}
+		rows.Close()
+	}
 	// The newest end of any source's logs: a source that ended long before
 	// it has stopped reporting and is left out (review HR-9).
 	// Never past the server's clock (review HR-18).
@@ -277,7 +289,7 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 	days := map[string]*scan.CoverageCounts{}
 	paths := map[[2]string]*scan.SuspectPath{}
 	for _, src := range sources {
-		c, host, location, agentID, agent := src.cov, src.host, src.location, src.agentID, src.agent
+		c, host, location, agentID, agent := src.cov, src.host, src.location, src.agentID, names[src.agentID]
 		rep := api.TrafficReport{Source: location, Agent: agent, From: c.From, To: c.To}
 		if agentID == ImportAgent {
 			rep.Agent = ""

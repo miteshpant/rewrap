@@ -1601,3 +1601,22 @@ func TestTrafficPerRequestBounded(t *testing.T) {
 		t.Fatalf("per request %d of %d", tr.Coverage.PerRequest, tr.Coverage.Total.Connections)
 	}
 }
+
+// Review HR-27: the per-source list shows an agent's current name, not the
+// one cached with its traffic coverage.
+func TestTrafficAgentRenamed(t *testing.T) {
+	h := newHarness(t)
+	id, _ := h.agent("edge-old", []string{"/logs/a"}, false)
+	c := scan.CoverageCounts{Connections: 2, PQ: 1, Classical: 1}
+	res := &scan.Result{Source: "/logs/a", TrafficCoverage: &scan.TrafficCoverage{Total: c, Services: []scan.ServiceCoverage{{Location: "tls://a.example.com:443", CoverageCounts: c}}}}
+	if _, err := h.s.storeScan(api.Job{AgentID: id, Location: "/logs/a"}, res); err != nil {
+		t.Fatal(err)
+	}
+	if tr, _ := h.s.Traffic(nil); len(tr.Reports) != 1 || tr.Reports[0].Agent != "edge-old" {
+		t.Fatalf("reports %+v", tr.Reports)
+	}
+	h.s.db.Exec(`UPDATE agents SET name = 'edge-new' WHERE id = ?`, id)
+	if tr, _ := h.s.Traffic(nil); tr.Reports[0].Agent != "edge-new" {
+		t.Fatalf("old name after rename: %+v", tr.Reports)
+	}
+}
