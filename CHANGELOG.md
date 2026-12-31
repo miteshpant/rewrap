@@ -35,6 +35,8 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - Hints name the program you ran: the coverage report's `pqcheck` command
   and `remediate`'s Verify lines say `rewrap-scanner pqcheck` from
   `rewrap-scanner`, and `rewrap-scanner scan` from a program without `scan`.
+- `report` says "Converted the scan of" and `import-cbom` says "Imported",
+  not "Scanned": neither scans anything.
 
 ## v0.9.6
 

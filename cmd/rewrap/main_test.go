@@ -1432,3 +1432,26 @@ func TestHintNamesTheProgram(t *testing.T) {
 		t.Fatalf("rewrote a name that is not a hint: %q", got)
 	}
 }
+
+// TR-10: report converts and import-cbom imports; neither says it scanned.
+func TestReportAndImportDoNotSayScanned(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "demo")
+	if r := cli(t, "", "demo", data); r.code != 0 {
+		t.Fatalf("demo: %+v", r)
+	}
+	scanFile := filepath.Join(dir, "scan.json")
+	if r := cli(t, "", "scan", filepath.Join(data, "data"), "--format", "json", "-o", scanFile); r.code != 0 && r.code != 3 {
+		t.Fatalf("scan: %+v", r)
+	}
+	r := cli(t, "", "report", scanFile, "-o", filepath.Join(dir, "r.html"))
+	if r.code != 0 || !strings.HasPrefix(r.stderr, "Converted the scan of ") || strings.Contains(r.stderr, "Scanned ") {
+		t.Fatalf("report: %+v", r)
+	}
+	cbom := filepath.Join(dir, "c.json")
+	os.WriteFile(cbom, []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"type":"cryptographic-asset","name":"RSA-2048","cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"pke","parameterSetIdentifier":"2048"}}}]}`), 0o600)
+	r = cli(t, "", "import-cbom", "--vendor", "acme", cbom)
+	if r.code != 0 || !strings.HasPrefix(r.stdout, "Imported ") || strings.Contains(r.stdout, "Scanned ") {
+		t.Fatalf("import-cbom: %+v", r)
+	}
+}

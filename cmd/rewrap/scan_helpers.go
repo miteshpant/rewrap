@@ -43,11 +43,18 @@ func (c common) policySet() (*policy.Set, error) {
 }
 
 func emit(e *env, res *scan.Result, format, out string) error {
+	return emitAs(e, res, format, out, "Scanned")
+}
+
+// emitAs is emit for a command that does not scan: verb says what it did
+// ("Converted the scan of", "Imported"), so its summary does not claim a
+// scan (TR-10).
+func emitAs(e *env, res *scan.Result, format, out, verb string) error {
 	if format == "" && out != "" {
 		format = report.FormatForPath(out)
 	}
 	if format == "" {
-		summary(e.stdout, res)
+		summaryAs(e.stdout, res, verb)
 		return nil
 	}
 	w, commit, err := openOut(e, out)
@@ -59,13 +66,15 @@ func emit(e *env, res *scan.Result, format, out string) error {
 		err = cerr
 	}
 	if err == nil && out != "" {
-		fmt.Fprintf(e.stderr, "Scanned %s, %d quantum-vulnerable, score %d/100. Report: %s\n",
-			counted(res), res.Summary.QuantumVulnerable, res.Score, out)
+		fmt.Fprintf(e.stderr, "%s %s, %d quantum-vulnerable, score %d/100. Report: %s\n",
+			verb, counted(res), res.Summary.QuantumVulnerable, res.Score, out)
 	}
 	return err
 }
 
-func summary(w io.Writer, res *scan.Result) {
+func summary(w io.Writer, res *scan.Result) { summaryAs(w, res, "Scanned") }
+
+func summaryAs(w io.Writer, res *scan.Result, verb string) {
 	s := res.Summary
 	if len(res.Findings) > 0 && s.ByFormat[misuse.FormatMisuse]+s.ByFormat[misuse.FormatMisusePython]+s.ByFormat[misuse.FormatMisuseJava] == len(res.Findings) || (len(res.Findings) == 0 && strings.HasSuffix(res.Tool, "misuse")) {
 		fmt.Fprintf(w, "Checked %s: %s (Go, Python, Java), %s (critical %d, high %d, medium %d)\n\n", res.Source, plural(s.Objects, "source file"), plural(s.Findings, "finding"),
@@ -73,7 +82,7 @@ func summary(w io.Writer, res *scan.Result) {
 		summaryTable(w, res)
 		return
 	}
-	fmt.Fprintf(w, "Scanned %s: %s, %d quantum-vulnerable\n", printable(res.Source), counted(res), s.QuantumVulnerable)
+	fmt.Fprintf(w, "%s %s: %s, %d quantum-vulnerable\n", verb, printable(res.Source), counted(res), s.QuantumVulnerable)
 	switch res.Assessment {
 	case scan.AssessmentNone:
 		fmt.Fprintf(w, "Not assessed: nothing could be read (%d errors). This is not a clean result.\n\n", s.Errors)
