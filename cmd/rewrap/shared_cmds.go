@@ -68,9 +68,12 @@ func cmdInspect(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Lower-case keys, like the rest of the output and the RWP header
+	// itself (TR-15).
 	type rcpt struct {
-		Type, KID         string
-		QuantumVulnerable bool `json:"quantum_vulnerable"`
+		Type              string `json:"type"`
+		KID               string `json:"kid"`
+		QuantumVulnerable bool   `json:"quantum_vulnerable"`
 	}
 	view := struct {
 		Version    int               `json:"version"`

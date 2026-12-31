@@ -71,7 +71,8 @@ func TestKeygenEncryptDecrypt(t *testing.T) {
 		t.Fatalf("encrypt: %+v", r)
 	}
 	r := cli(t, "", "inspect", enc)
-	if r.code != 0 || !strings.Contains(r.stdout, "pq-hybrid-25y") || !strings.Contains(r.stdout, "X25519MLKEM768") {
+	if r.code != 0 || !strings.Contains(r.stdout, "pq-hybrid-25y") || !strings.Contains(r.stdout, `"type": "X25519MLKEM768"`) ||
+		!strings.Contains(r.stdout, `"kid": "rk_`) || strings.Contains(r.stdout, `"KID"`) {
 		t.Fatalf("inspect: %+v", r)
 	}
 	// decrypt to stdout, flags after the positional argument

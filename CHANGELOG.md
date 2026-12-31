@@ -46,6 +46,9 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
   same format), and why.
 - `encrypt -o file` says what it wrote and with which policy (nothing is
   added when the encrypted data goes to standard output).
+- `inspect` writes each recipient's `type` and `kid` in lower case, like
+  its other keys and the RWP header (they were `Type` and `KID`; a script
+  that read those names needs the new ones).
 
 ## v0.9.6
 
