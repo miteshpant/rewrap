@@ -199,6 +199,9 @@ All notable changes to Rewrap. Dates are release dates.
   import's own summary is then set aside, so the dropped finding cannot
   come back through its claimed counts; another spelling of the same path
   (`//`, `./`, `../`, case) is the same file. [FND-7, PF-1, PF-2]
+  The guide states what this rule does not do: an older agent scan of a
+  wider source still holds a file at risk, and a lower-risk extra finding
+  for an agent's file must come from the agent's scan. [PF-3]
 - New test: `rewrap-finder` and `rewrap-scanner` write nothing outside their
   output file. A CI job traces both with `strace` on a planted folder and
   checks the scanned data, `HOME` and `TMPDIR` are unchanged; a one-page

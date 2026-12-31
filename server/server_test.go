@@ -1724,3 +1724,22 @@ func TestImportPathSpellingsCannotMarkFixed(t *testing.T) {
 		t.Fatalf("progress %d", ov.Progress)
 	}
 }
+
+// Review PF-3: pinned limits of the FND-7 rule (docs/control-plane.md):
+// an older agent scan of a wider source that still lists a file keeps it at
+// risk, and a lower-risk extra finding for a file an agent reports is not
+// accepted from an import.
+func TestImportAgentEvidenceLimits(t *testing.T) {
+	h := newHarness(t)
+	id, _ := h.agent("edge", []string{"/srv", "/srv/a"}, false)
+	rsa := []algo.Info{{Name: "RSA", Kind: "asymmetric", QuantumVulnerable: true, Risk: algo.RiskHigh}}
+	high := scan.Finding{Location: "/srv/a/x.gpg", Format: "OpenPGP message", Risk: algo.RiskHigh, QuantumVulnerable: true, Algorithms: rsa}
+	h.s.storeScan(api.Job{AgentID: id, Location: "/srv"}, &scan.Result{Source: "/srv", Summary: scan.Summary{Objects: 1}, Findings: []scan.Finding{high}})
+	h.s.storeScan(api.Job{AgentID: id, Location: "/srv/a"}, &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 1}})
+	res := &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 1}, Findings: []scan.Finding{
+		{Location: "/srv/a/x.gpg", Format: "Source code", Risk: algo.RiskMedium, Algorithms: []algo.Info{{Name: "SHA-1", Kind: "hash", Risk: algo.RiskMedium}}}}}
+	h.s.ImportScan("op", res)
+	if len(res.Findings) != 0 {
+		t.Fatalf("limits changed: %+v", res.Findings)
+	}
+}

@@ -298,3 +298,13 @@ finding that rates a file as less at risk than an agent's newest scan of
 that file is left out, and the import says so under `skipped`. An import
 can still add findings and raise a file's risk; only the agent's own
 rescan shows its finding fixed.
+
+Two consequences, kept on purpose. The comparison is with the highest risk
+any agent's newest scan of any source gives the file: a scan of `/srv`
+that still lists it holds the file at risk even after a scan of `/srv/a`
+no longer does, until `/srv` is rescanned. And an import cannot add a
+second, lower-risk finding to a file an agent reports (say SHA-1 at medium
+in a file an agent rates high for RSA): run that check in the agent's own
+scan. Letting lower copies through would let an import mark the file as
+nearly fixed. An import can still report files no agent reports, so the
+progress figure counts what operators send as well as what agents see.
