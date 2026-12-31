@@ -24,6 +24,10 @@ const (
 // rest are counted under "other".
 const maxGroups = 5000
 
+// OtherGroup names the row that counts every service or client network
+// past the first 5,000.
+const OtherGroup = "other"
+
 type coverage struct {
 	total    scan.CoverageCounts
 	services map[string]*scan.CoverageCounts
@@ -68,7 +72,7 @@ func bucket(m map[string]*scan.CoverageCounts, key string) *scan.CoverageCounts 
 		return c
 	}
 	if len(m) >= maxGroups {
-		key = "other"
+		key = OtherGroup
 		if c := m[key]; c != nil {
 			return c
 		}
@@ -159,7 +163,7 @@ func (c *coverage) result() *scan.TrafficCoverage {
 func (c *coverage) suspects() []scan.SuspectPath {
 	var out []scan.SuspectPath
 	for k, p := range c.paths {
-		if p.Failed == 0 || p.PQ > 0 || k.client == "other" {
+		if p.Failed == 0 || p.PQ > 0 || k.client == OtherGroup || k.service == OtherGroup {
 			continue
 		}
 		svc := c.services[k.service]
@@ -194,6 +198,9 @@ func (c *coverage) suspects() []scan.SuspectPath {
 		}
 		return out[i].Service < out[j].Service
 	})
+	if len(out) > maxGroups {
+		out = out[:maxGroups] // the strongest leads, as a stored report allows (review HR-14)
+	}
 	return out
 }
 

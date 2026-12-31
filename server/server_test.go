@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/server/servertest"
 	"io"
 	"math"
@@ -1420,5 +1421,37 @@ func TestTrafficDuplicateAndStaleSources(t *testing.T) {
 	}
 	if !tr.Coverage.From.Equal(now.Add(-time.Hour)) {
 		t.Errorf("a stale source widened the dates: %v", tr.Coverage.From)
+	}
+}
+
+// Review HR-14: a report past 5,000 services (the reader's limit, the rest
+// counted as "other") is stored whole, and the report says so.
+func TestTrafficCoverageOverflowRow(t *testing.T) {
+	h := newHarness(t)
+	o := netscan.NewObserver()
+	var b strings.Builder
+	b.WriteString("#separator \\x09\n#path\tssl\n#fields\tts\tid.orig_h\tid.resp_h\tid.resp_p\tversion\tcurve\tserver_name\testablished\n")
+	for i := 0; i < 5003; i++ {
+		fmt.Fprintf(&b, "1798725600\t10.0.0.1\t192.0.2.1\t443\tTLSv13\tx25519\th%d.example.com\tT\n", i)
+	}
+	p := filepath.Join(t.TempDir(), "ssl.log")
+	os.WriteFile(p, []byte(b.String()), 0o644)
+	if err := o.ReadPath(p); err != nil {
+		t.Fatal(err)
+	}
+	res := o.Result("traffic", scan.Options{})
+	if n := len(res.TrafficCoverage.Services); n != 5001 {
+		t.Fatalf("%d services", n)
+	}
+	if _, err := h.s.ImportScan("test", res); err != nil {
+		t.Fatal(err)
+	}
+	if res.TrafficCoverage == nil {
+		t.Fatalf("overflow row rejected: %v", res.Skipped)
+	}
+	var out strings.Builder
+	netscan.WriteCoverage(&out, netscan.NewCoverageReport(res.TrafficCoverage, nil), "text", 0)
+	if !strings.Contains(out.String(), `More than 5,000 services: the rest are counted together as "other"`) {
+		t.Errorf("report:\n%.400s", out.String())
 	}
 }

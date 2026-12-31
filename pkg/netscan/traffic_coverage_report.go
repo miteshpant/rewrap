@@ -120,6 +120,14 @@ func writeCoverageText(w io.Writer, r CoverageReport, top int) error {
 		period = r.From.Format("2006-01-02") + " to " + r.To.Format("2006-01-02") + " · "
 	}
 	fmt.Fprintf(w, "%s%d connections · %d resumed · %d with an unknown key exchange · %d failed handshakes\n", period, t.Connections, t.Resumed, t.Unknown, t.Failed)
+	for _, what := range []struct {
+		name string
+		has  bool
+	}{{"services", hasOther(r.Services, func(s scan.ServiceCoverage) string { return s.Location })}, {"client networks", hasOther(r.Clients, func(c scan.ClientCoverage) string { return c.Group })}} {
+		if what.has {
+			fmt.Fprintf(w, "More than 5,000 %s: the rest are counted together as %q.\n", what.name, OtherGroup)
+		}
+	}
 	if r.PerRequest > 0 {
 		fmt.Fprintf(w, "%d of them are requests from access logs without a connection number, so each keep-alive request counted as a handshake: log nginx's $connection and $connection_requests (or your proxy's connection ID) to count connections.\n", r.PerRequest)
 	}
@@ -227,4 +235,14 @@ func writeCoverageCSV(w io.Writer, r CoverageReport) error {
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+// hasOther reports whether a list has the row that counts the rest.
+func hasOther[T any](rows []T, name func(T) string) bool {
+	for _, r := range rows {
+		if name(r) == OtherGroup {
+			return true
+		}
+	}
+	return false
 }

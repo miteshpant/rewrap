@@ -106,6 +106,9 @@ func coverageProblem(c *scan.TrafficCoverage) string {
 // coverageService reports whether a location is a tls:// or ssh://
 // endpoint written in printable text, as the traffic reader writes them.
 func coverageService(loc string) bool {
+	if loc == netscan.OtherGroup {
+		return true // the services past the first 5,000, counted together (review HR-14)
+	}
 	return (strings.HasPrefix(loc, "tls://") || strings.HasPrefix(loc, "ssh://")) && coverageText(loc)
 }
 
