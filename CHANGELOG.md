@@ -201,6 +201,10 @@ All notable changes to Rewrap. Dates are release dates.
   so an uploaded scan cannot exempt a real finding, and only the path below
   the scanned folder is judged (code checked out under `/srv/ab-testing` is
   not test code). [SCF-16, PF-4]
+  Upgrade note: scans stored before this change have no test-code counts,
+  so a source's score (and its trend) can rise once, on its first rescan.
+  `--fail-on` still counts test code: it gates on findings, not the score.
+  [PF-9]
 - An operator's scan import can no longer make an agent's finding look
   fixed: an imported finding that rates a file as less at risk than an
   agent's newest scan of it is left out, and the import says so; the
