@@ -335,9 +335,6 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 			continue
 		}
 		out.Sources++
-		if sc == nil {
-			cov.PerRequest += c.PerRequest
-		}
 		if !c.From.IsZero() && (cov.From.IsZero() || c.From.Before(cov.From)) {
 			cov.From = c.From
 		}
@@ -379,6 +376,7 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 		if sc != nil || !used[src.cov] {
 			continue
 		}
+		cov.PerRequest += src.cov.PerRequest
 		for _, x := range src.cov.Clients {
 			q := clients[x.Group]
 			if q == nil {
@@ -401,6 +399,9 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 			addCounts(&cov.Total, v)
 		}
 	}
+	// Never more requests than connections: a used source may also report
+	// hosts another source's figures were taken for (review HR-25).
+	cov.PerRequest = min(cov.PerRequest, cov.Total.Connections)
 	sort.Slice(cov.Services, func(i, j int) bool {
 		return worseCounts(cov.Services[i].CoverageCounts, cov.Services[j].CoverageCounts, cov.Services[i].Location, cov.Services[j].Location)
 	})

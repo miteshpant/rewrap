@@ -1585,3 +1585,19 @@ func TestTrafficUnknownReportFailsSafe(t *testing.T) {
 		t.Fatalf("a forged known share replaced an unknown one: %v", *tr.Share)
 	}
 }
+
+// Review HR-25: the per-request count comes only from sources whose figures
+// are used, and never exceeds the merged connections.
+func TestTrafficPerRequestBounded(t *testing.T) {
+	h := newHarness(t)
+	mk := func(svc string, pq, classical, perReq int) *scan.TrafficCoverage {
+		c := scan.CoverageCounts{Connections: pq + classical, PQ: pq, Classical: classical}
+		return &scan.TrafficCoverage{Total: c, PerRequest: perReq, Services: []scan.ServiceCoverage{{Location: svc, CoverageCounts: c}}}
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/a", TrafficCoverage: mk("tls://a.example.com:443", 0, 10, 0)})
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/b", TrafficCoverage: mk("tls://a.example.com:443", 900, 100, 1000)}) // not used: a is more cautious
+	tr, _ := h.s.Traffic(nil)
+	if tr.Coverage.PerRequest != 0 || tr.Coverage.Total.Connections != 10 {
+		t.Fatalf("per request %d of %d", tr.Coverage.PerRequest, tr.Coverage.Total.Connections)
+	}
+}

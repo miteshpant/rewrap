@@ -155,6 +155,8 @@ All notable changes to Rewrap. Dates are release dates.
 - A forwarded-for list groups by its last entry, the address the proxy
   itself saw, not the first, which the client can write; client names with
   a port and IPv6 zones are grouped too. [HR-24]
+- The merged count of connections counted per request comes only from the
+  sources whose figures are used and never exceeds the connections. [HR-25]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and
