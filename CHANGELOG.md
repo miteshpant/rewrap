@@ -97,6 +97,8 @@ All notable changes to Rewrap. Dates are release dates.
 - Client addresses with a port (Envoy's `ip:port`, `[v6]:port`) or a
   forwarded-for list are grouped by network (/24 or /64) like plain ones,
   so clients are not listed one by one and suspect paths are found. [HR-6]
+- Log times outside 1990 to 2200 (`NaN`, `Inf`, `1e30`) are treated as
+  missing instead of giving impossible dates. [HR-7]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and

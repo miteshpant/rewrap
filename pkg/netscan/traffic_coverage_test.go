@@ -303,3 +303,17 @@ func TestSuspectPathCommandFromClientNames(t *testing.T) {
 		t.Errorf("unsafe names should fall back to the server address: %v", o.tls)
 	}
 }
+
+// Review HR-7: NaN, Inf, huge numbers and far-off dates are not log times.
+func TestImpossibleLogTimes(t *testing.T) {
+	for _, s := range []string{"NaN", "Inf", "-Inf", "1e30", "-5", "99999999999", "1800-01-01T00:00:00Z", "9999-12-31T00:00:00Z"} {
+		if got := zeekTime(s); !got.IsZero() {
+			t.Errorf("zeekTime(%q) = %v, want none", s, got)
+		}
+	}
+	for _, s := range []string{"1798725600.5", "2026-12-30T10:00:00Z"} {
+		if zeekTime(s).Year() != 2026 {
+			t.Errorf("zeekTime(%q) = %v", s, zeekTime(s))
+		}
+	}
+}

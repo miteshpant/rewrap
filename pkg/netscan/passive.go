@@ -412,10 +412,30 @@ func zeekTime(s string) time.Time {
 		return time.Time{}
 	}
 	if f, err := strconv.ParseFloat(s, 64); err == nil {
+		// Only times between 1990 and 2200 are real log times: NaN, Inf
+		// and huge numbers gave impossible dates (review HR-7).
+		if !(f >= minLogTime && f <= maxLogTime) {
+			return time.Time{}
+		}
 		sec := int64(f)
 		return time.Unix(sec, int64((f-float64(sec))*1e9)).UTC()
 	}
-	return parseTime(s)
+	return sane(parseTime(s))
+}
+
+// Bounds for a log time, in Unix seconds: 1990 to 2200.
+const (
+	minLogTime = 631152000
+	maxLogTime = 7258118400
+)
+
+// sane returns t, or the zero time when t is outside the bounds of a real
+// log time.
+func sane(t time.Time) time.Time {
+	if t.IsZero() || t.Unix() < minLogTime || t.Unix() > maxLogTime {
+		return time.Time{}
+	}
+	return t
 }
 
 func parseTime(s string) time.Time {
