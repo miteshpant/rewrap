@@ -54,6 +54,20 @@ func coverageProblem(c *scan.TrafficCoverage) string {
 	if !c.From.IsZero() && c.To.Before(c.From) {
 		return "it ends before it starts"
 	}
+	// Dates are those of real logs: from 1990 to a day past the server's
+	// clock. A report dated in the future would otherwise make every
+	// other source look stale (review HR-18).
+	latest := time.Now().Add(24 * time.Hour)
+	for _, t := range []time.Time{c.From, c.To} {
+		if !t.IsZero() && (t.Before(earliestLog) || t.After(latest)) {
+			return "a date is outside 1990 to tomorrow: " + t.UTC().Format("2006-01-02")
+		}
+	}
+	for _, d := range c.Days {
+		if day, err := time.Parse("2006-01-02", d.Date); err == nil && (day.Before(earliestLog) || day.After(latest)) {
+			return "a day is outside 1990 to tomorrow: " + d.Date
+		}
+	}
 	var sum scan.CoverageCounts
 	services := map[string]scan.CoverageCounts{}
 	for _, x := range c.Services {
@@ -102,6 +116,8 @@ func coverageProblem(c *scan.TrafficCoverage) string {
 	}
 	return ""
 }
+
+var earliestLog = time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // coverageService reports whether a location is a tls:// or ssh://
 // endpoint written in printable text, as the traffic reader writes them.
@@ -222,11 +238,15 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 	}
 	// The newest end of any source's logs: a source that ended long before
 	// it has stopped reporting and is left out (review HR-9).
+	// Never past the server's clock (review HR-18).
 	var newest time.Time
 	for _, src := range sources {
 		if src.cov.To.After(newest) {
 			newest = src.cov.To
 		}
+	}
+	if limit := time.Now().Add(24 * time.Hour); newest.After(limit) {
+		newest = limit
 	}
 	seen := map[string]bool{}
 	cov := &scan.TrafficCoverage{}

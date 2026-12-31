@@ -1474,3 +1474,30 @@ func TestImportUnknownAlgorithmNames(t *testing.T) {
 		t.Errorf("RSA not classified: %+v", a)
 	}
 }
+
+// Review HR-18: a report dated in the future (or before 1990) is refused,
+// so it cannot make every real source look stale.
+func TestTrafficFutureReportRefused(t *testing.T) {
+	h := newHarness(t)
+	now := time.Now().UTC().Truncate(time.Hour)
+	mk := func(svc string, pq, classical int, from, to time.Time) *scan.TrafficCoverage {
+		c := scan.CoverageCounts{Connections: pq + classical, PQ: pq, Classical: classical}
+		return &scan.TrafficCoverage{From: from, To: to, Total: c, Services: []scan.ServiceCoverage{{Location: svc, CoverageCounts: c}}}
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/real", TrafficCoverage: mk("tls://pay.example.com:443", 0, 1000, now.Add(-2*time.Hour), now.Add(-time.Hour))})
+	for name, c := range map[string]*scan.TrafficCoverage{
+		"future":    mk("tls://pay.example.com:443", 1_000_000, 0, now, time.Date(2199, 1, 1, 0, 0, 0, 0, time.UTC)),
+		"ancient":   mk("tls://pay.example.com:443", 1_000_000, 0, time.Date(1, 1, 2, 0, 0, 0, 0, time.UTC), now),
+		"next week": mk("tls://pay.example.com:443", 1_000_000, 0, now, now.AddDate(0, 0, 7)),
+	} {
+		r := &scan.Result{Source: "/logs/" + strings.ReplaceAll(name, " ", "-"), TrafficCoverage: c}
+		h.s.ImportScan("test", r)
+		if r.TrafficCoverage != nil {
+			t.Errorf("%s: report kept", name)
+		}
+	}
+	tr, _ := h.s.Traffic(nil)
+	if tr.Sources != 1 || *tr.Share != 0 || tr.Reports[0].Stale {
+		t.Fatalf("sources %d share %v reports %+v", tr.Sources, *tr.Share, tr.Reports)
+	}
+}
