@@ -335,3 +335,13 @@ func TestUnifiedDiff(t *testing.T) {
 		t.Error("equal files or line count")
 	}
 }
+
+// TR-24: "fixed (by rules)", not "fixed rules".
+func TestProgressLine(t *testing.T) {
+	if got := progressLine("web/nginx.conf", Result{Status: Fixed, By: "rules"}); got != "web/nginx.conf: fixed (by rules)" {
+		t.Fatalf("%q", got)
+	}
+	if got := progressLine("a.go", Result{Status: Failed}); got != "a.go: failed" {
+		t.Fatalf("%q", got)
+	}
+}

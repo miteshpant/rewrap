@@ -60,6 +60,7 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - The traffic summary says "traffic logs in 4 locations: 4 log files" instead of "4 log locations: 4 log files".
 - `misuse` says "for misuse in Go, Python and Java: 1 source file", not "1 source file (Go, Python, Java)".
 - ZIP migration notes say "(was ZipCrypto)" for one entry and "(before: ...)" for several.
+- `fix` says "fixed (by rules)" for each file, not "fixed rules".
 
 ## v0.9.6
 

@@ -150,7 +150,7 @@ func Run(ctx context.Context, root string, tasks []Task, o Options) []Result {
 		start := time.Now()
 		r := runTask(ctx, root, t, o)
 		r.Seconds = time.Since(start).Seconds()
-		o.Log("%s: %s %s", t.Path, r.Status, r.By)
+		o.Log("%s", progressLine(t.Path, r))
 		out = append(out, r)
 	}
 	return out
@@ -451,4 +451,13 @@ func prerequisite(t Task, checks []Check) string {
 		return "Before deploying: the server needs OpenSSH 9.9 or later for mlkem768x25519-sha256; this was not checked here."
 	}
 	return "Before deploying: the server must be built with OpenSSL 3.5 or later (or BoringSSL or AWS-LC with ML-KEM), or it will refuse the setting; this was not checked here."
+}
+
+// progressLine is one task's progress line: "bastion/sshd_config: fixed
+// (by rules)", not "fixed rules" (TR-24).
+func progressLine(path string, r Result) string {
+	if r.By == "" {
+		return path + ": " + r.Status
+	}
+	return path + ": " + r.Status + " (by " + r.By + ")"
 }
