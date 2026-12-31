@@ -5,6 +5,7 @@ package netscan
 import (
 	"net"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -111,6 +112,7 @@ func clientGroup(client string) string {
 	if client == "" {
 		return "unknown"
 	}
+	client = clientAddr(client)
 	ip := net.ParseIP(client)
 	if ip == nil {
 		return client
@@ -211,4 +213,21 @@ func worse(a, b scan.CoverageCounts, an, bn string) bool {
 		return a.Connections > b.Connections
 	}
 	return an < bn
+}
+
+// clientAddr reduces a client field to its address: the first entry of an
+// X-Forwarded-For list, without a port (Envoy writes ip:port, and IPv6
+// [addr]:port), so clients are grouped by network (review HR-6).
+func clientAddr(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, ','); i >= 0 {
+		s = strings.TrimSpace(s[:i])
+	}
+	if net.ParseIP(s) != nil {
+		return s
+	}
+	if h, _, err := net.SplitHostPort(s); err == nil && net.ParseIP(h) != nil {
+		return h
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(s, "["), "]")
 }

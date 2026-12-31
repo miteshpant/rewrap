@@ -464,9 +464,9 @@ var csvColumns = map[string][]string{
 	// ($ssl_curve, $ssl_protocol, $ssl_server_name, $server_port,
 	// $remote_addr, $time_iso8601, $ssl_session_reused) and common
 	// spellings in other proxies' JSON logs.
-	"server":  {"destinationaddress", "destinationip", "dst", "dstip", "dstaddr", "destination", "serverip", "serveraddress", "idresph", "serveraddr", "localaddr"},
-	"port":    {"destinationport", "dport", "dstport", "serverport", "port", "idrespp", "localport"},
-	"client":  {"sourceaddress", "sourceip", "src", "srcip", "srcaddr", "source", "clientip", "clientaddress", "idorigh", "remoteaddr", "clientaddr", "downstreamremoteaddress"},
+	"server": {"destinationaddress", "destinationip", "dst", "dstip", "dstaddr", "destination", "serverip", "serveraddress", "idresph", "serveraddr", "localaddr"},
+	"port":   {"destinationport", "dport", "dstport", "serverport", "port", "idrespp", "localport"},
+	"client": {"sourceaddress", "sourceip", "src", "srcip", "srcaddr", "source", "clientip", "clientaddress", "idorigh", "remoteaddr", "clientaddr", "downstreamremoteaddress"},
 	// The TLS server name before a plain "server_name": nginx logs both,
 	// and its server_name is the configured one, often "_" (review HR-5).
 	"sni":     {"servernameindication", "sni", "sslservername", "requestedservername", "tlsservername", "tlssni", "servername"},
