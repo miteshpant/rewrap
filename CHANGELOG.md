@@ -57,6 +57,7 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
   computer are one machine.
 - `discover --range` says "tried 1 address", not "1 addresses".
 - `assign` says clearly why a source is unassigned and what to do with it.
+- The traffic summary says "traffic logs in 4 locations: 4 log files" instead of "4 log locations: 4 log files".
 
 ## v0.9.6
 

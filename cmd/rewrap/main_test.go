@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"github.com/miteshpant/rewrap"
 	"github.com/miteshpant/rewrap/pkg/keyring"
+	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/sig"
 	"net/http"
 	"net/http/httptest"
@@ -1456,5 +1457,15 @@ func TestReportAndImportDoNotSayScanned(t *testing.T) {
 	r = cli(t, "", "import-cbom", "--vendor", "acme", cbom)
 	if r.code != 0 || !strings.HasPrefix(r.stdout, "Imported ") || strings.Contains(r.stdout, "Scanned ") {
 		t.Fatalf("import-cbom: %+v", r)
+	}
+}
+
+// TR-21: traffic from several log locations does not say "log locations:
+// N log files".
+func TestTrafficSummaryLocations(t *testing.T) {
+	var b strings.Builder
+	summary(&b, &scan.Result{Source: "traffic logs: 4 log locations", Summary: scan.Summary{Objects: 4, Findings: 11}})
+	if got := strings.SplitN(b.String(), "\n", 2)[0]; got != "Scanned traffic logs in 4 locations: 4 log files, 11 findings, 0 quantum-vulnerable" {
+		t.Fatalf("summary: %q", got)
 	}
 }

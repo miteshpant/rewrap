@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"text/tabwriter"
 	"unicode/utf8"
@@ -72,6 +73,8 @@ func emitAs(e *env, res *scan.Result, format, out, verb string) error {
 	return err
 }
 
+var reLogLocations = regexp.MustCompile(`^traffic logs: (\d+) log locations$`)
+
 func summary(w io.Writer, res *scan.Result) { summaryAs(w, res, "Scanned") }
 
 func summaryAs(w io.Writer, res *scan.Result, verb string) {
@@ -82,7 +85,13 @@ func summaryAs(w io.Writer, res *scan.Result, verb string) {
 		summaryTable(w, res)
 		return
 	}
-	fmt.Fprintf(w, "%s %s: %s, %d quantum-vulnerable\n", verb, printable(res.Source), counted(res), s.QuantumVulnerable)
+	src := printable(res.Source)
+	if m := reLogLocations.FindStringSubmatch(src); m != nil {
+		// TR-21: not "traffic logs: 4 log locations: 4 log files". The
+		// source name itself is kept: the server knows the source by it.
+		src = "traffic logs in " + m[1] + " locations"
+	}
+	fmt.Fprintf(w, "%s %s: %s, %d quantum-vulnerable\n", verb, src, counted(res), s.QuantumVulnerable)
 	switch res.Assessment {
 	case scan.AssessmentNone:
 		fmt.Fprintf(w, "Not assessed: nothing could be read (%d errors). This is not a clean result.\n\n", s.Errors)
