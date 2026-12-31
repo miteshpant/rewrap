@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/miteshpant/rewrap/pkg/cloudauth"
@@ -91,7 +92,17 @@ func (f *Finder) Azure(ctx context.Context, o AzureOptions) error {
 		// endpoints clients reach, so the scanner and pqcheck test what
 		// they negotiate rather than only the configured TLS policy.
 		err = azurePages(get, base+"Microsoft.Network/applicationGateways?api-version=2023-09-01", func(r azureResource) {
+			// A listener names its frontend port by ID; the gateway's
+			// frontendPorts give the number (review HR-16).
+			ports := map[string]int{}
+			for _, fp := range r.Properties.FrontendPorts {
+				ports[strings.ToLower(fp.ID)] = fp.Properties.Port
+			}
 			for _, li := range r.Properties.HTTPListeners {
+				port := ports[strings.ToLower(li.Properties.FrontendPort.ID)]
+				if port < 1 || port > 65535 {
+					port = 443
+				}
 				if !strings.EqualFold(li.Properties.Protocol, "Https") {
 					continue
 				}
@@ -106,7 +117,7 @@ func (f *Finder) Azure(ctx context.Context, o AzureOptions) error {
 					l := labels()
 					l["azure-resource"] = r.Name
 					l["listener"] = li.Name
-					f.Add(sources.Source{Type: sources.TypeTLS, Location: "tls://" + net.JoinHostPort(strings.ToLower(h), "443"), FoundBy: "azure", Labels: l})
+					f.Add(sources.Source{Type: sources.TypeTLS, Location: "tls://" + net.JoinHostPort(strings.ToLower(h), strconv.Itoa(port)), FoundBy: "azure", Labels: l})
 				}
 			}
 		})
@@ -136,12 +147,20 @@ type azureResource struct {
 		HTTPListeners []struct {
 			Name       string `json:"name"`
 			Properties struct {
-				Protocol  string   `json:"protocol"`
-				HostName  string   `json:"hostName"`
-				HostNames []string `json:"hostNames"`
-				Port      int      `json:"frontendPortNumber"`
+				Protocol     string   `json:"protocol"`
+				HostName     string   `json:"hostName"`
+				HostNames    []string `json:"hostNames"`
+				FrontendPort struct {
+					ID string `json:"id"`
+				} `json:"frontendPort"`
 			} `json:"properties"`
 		} `json:"httpListeners"`
+		FrontendPorts []struct {
+			ID         string `json:"id"`
+			Properties struct {
+				Port int `json:"port"`
+			} `json:"properties"`
+		} `json:"frontendPorts"`
 	} `json:"properties"`
 }
 

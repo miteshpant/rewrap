@@ -48,10 +48,14 @@ func TestAzure(t *testing.T) {
 		}},
 		"/subscriptions/sub-a/providers/Microsoft.Storage/storageAccounts": map[string]any{"value": []any{map[string]any{"name": "s1"}, map[string]any{"name": "s2"}}},
 		"/subscriptions/sub-a/providers/Microsoft.Network/applicationGateways": map[string]any{"value": []any{
-			map[string]any{"name": "edge-gw", "properties": map[string]any{"httpListeners": []any{
+			map[string]any{"name": "edge-gw", "properties": map[string]any{"frontendPorts": []any{
+				map[string]any{"id": "/gw/edge-gw/frontendPorts/p8443", "properties": map[string]any{"port": 8443}},
+			}, "httpListeners": []any{
 				map[string]any{"name": "shop-https", "properties": map[string]any{"protocol": "Https", "hostName": "Shop.Example.com"}},
 				map[string]any{"name": "multi", "properties": map[string]any{"protocol": "Https", "hostNames": []string{"a.example.com", "*.wild.example.com"}}},
 				map[string]any{"name": "plain", "properties": map[string]any{"protocol": "Http", "hostName": "insecure.example.com"}},
+				// Review HR-16: the listener's frontend port, by ID (case aside).
+				map[string]any{"name": "alt", "properties": map[string]any{"protocol": "Https", "hostName": "alt.example.com", "frontendPort": map[string]any{"id": "/GW/edge-gw/frontendPorts/p8443"}}},
 			}}},
 		}},
 	})
@@ -65,7 +69,7 @@ func TestAzure(t *testing.T) {
 	}
 	got := byLocation(l)
 	for _, want := range []string{"azure://sub-a", "postgres://paydb.postgres.database.azure.com:5432/", "tls://portal.azurewebsites.net:443", "tls://portal.example.com:443",
-		"tls://shop.example.com:443", "tls://a.example.com:443"} {
+		"tls://shop.example.com:443", "tls://a.example.com:443", "tls://alt.example.com:8443"} {
 		if _, ok := got[want]; !ok {
 			t.Errorf("missing %s in %v", want, got)
 		}
