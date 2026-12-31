@@ -141,6 +141,9 @@ All notable changes to Rewrap. Dates are release dates.
 - A ticket opened for low post-quantum traffic also stays open when that
   application's own traffic disappears from the data (its log source went
   stale or was removed). [HR-20]
+- `traffic.path_broken` fires whatever way the agent's job names the
+  endpoint (`tls://host`, `https://host`, `host:port`), not only
+  `tls://host:port`. [HR-21]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and

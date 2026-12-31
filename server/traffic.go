@@ -514,6 +514,7 @@ const (
 // pathBroken reports whether a scan of loc carries an agent's path check
 // verdict "broken" for loc itself.
 func pathBroken(res *scan.Result, loc string) bool {
+	loc = canonTarget(loc)
 	for _, f := range res.Findings {
 		if f.Location == loc && f.Labels["path_check"] == "broken" {
 			return true
@@ -530,7 +531,7 @@ func pathBroken(res *scan.Result, loc string) bool {
 // verdict on the next scan is not repeated (review HR-2). The entry names
 // the agent, and its text is cleaned of control characters.
 func (s *Server) pathCheckEvents(j api.Job, res *scan.Result, wasBroken bool) {
-	if j.AgentID == ImportAgent || !strings.HasPrefix(j.Location, "tls://") || wasBroken || !pathBroken(res, j.Location) {
+	if j.AgentID == ImportAgent || !strings.HasPrefix(canonTarget(j.Location), "tls://") || wasBroken || !pathBroken(res, j.Location) {
 		return
 	}
 	var name string
@@ -538,7 +539,17 @@ func (s *Server) pathCheckEvents(j api.Job, res *scan.Result, wasBroken bool) {
 	if name == "" {
 		name = j.AgentID
 	}
-	s.Audit("agent "+cleanText(name), ActionTrafficPathBroken, cleanText(j.Location), fmt.Sprintf("from the agent's network (host %s), a post-quantum handshake fails where a classical one succeeds: a firewall, proxy or ISP on that path drops the larger handshake", cleanText(res.Host)))
+	s.Audit("agent "+cleanText(name), ActionTrafficPathBroken, cleanText(canonTarget(j.Location)), fmt.Sprintf("from the agent's network (host %s), a post-quantum handshake fails where a classical one succeeds: a firewall, proxy or ISP on that path drops the larger handshake", cleanText(res.Host)))
+}
+
+// canonTarget writes a job location as the agent's findings do
+// (tls://host:port): a job may name tls://host, https://host or host:port
+// (review HR-21).
+func canonTarget(loc string) string {
+	if t, err := netscan.ParseTarget(loc); err == nil {
+		return t.String()
+	}
+	return loc
 }
 
 // cleanText replaces control characters, so text from a client cannot

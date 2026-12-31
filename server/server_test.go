@@ -1537,3 +1537,24 @@ func TestTrafficPerHostFromOneSource(t *testing.T) {
 		t.Fatalf("a report whose figures are not used changed client networks: %+v", g)
 	}
 }
+
+// Review HR-21: an agent's path check counts whatever way its job names the
+// endpoint (tls://host, https://host, host:port), as its findings write it.
+func TestPathCheckJobLocationForms(t *testing.T) {
+	for _, loc := range []string{"tls://pay.example.com", "https://pay.example.com", "pay.example.com:443", "tls://pay.example.com:443"} {
+		h := newHarness(t)
+		res := &scan.Result{Findings: []scan.Finding{{Location: "tls://pay.example.com:443", Labels: map[string]string{"path_check": "broken"}}}}
+		h.s.pathCheckEvents(api.Job{AgentID: "agent-1", Location: loc}, res, false)
+		var entries []api.AuditEntry
+		h.json("GET", "/api/v1/audit", admin, nil, &entries, 200)
+		n := 0
+		for _, e := range entries {
+			if e.Action == ActionTrafficPathBroken && e.Target == "tls://pay.example.com:443" {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("job %q: %d entries", loc, n)
+		}
+	}
+}
