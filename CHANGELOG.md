@@ -2,7 +2,21 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.9.6
+
+How much real traffic is post-quantum, and evidence that cannot be gamed.
+`rewrap traffic --coverage` reads Zeek, firewall and proxy access logs and
+reports the share of connections that used a post-quantum key exchange, per
+service, client network and day, with the network paths that may drop the
+larger handshake; the web UI's Traffic page, the board report and tickets
+show it, and `--min-share` gates CI on it. `rewrap demo` writes sample logs
+to try it in a minute. Three adversarial reviews hardened the merge of
+uploaded traffic reports so one source cannot raise another's figures.
+Also: an operator's import can no longer make an agent's finding look
+fixed; source code in tests is listed but not scored; a CI test proves the
+finder and scanner write nothing outside their output, with a one-page note
+for security reviewers; source lists get published test vectors; and the
+web UI pages large inventories and audit logs.
 
 ### Added
 
