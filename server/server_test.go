@@ -1703,3 +1703,24 @@ func TestImportClaimedSummaryCannotMarkFixed(t *testing.T) {
 		}
 	}
 }
+
+// Review PF-2: another spelling of the same file is the same file.
+func TestImportPathSpellingsCannotMarkFixed(t *testing.T) {
+	h := newHarness(t)
+	id, _ := h.agent("edge", []string{"/srv/a"}, false)
+	rsa := []algo.Info{{Name: "RSA", Kind: "asymmetric", QuantumVulnerable: true, Risk: algo.RiskHigh}}
+	h.s.storeScan(api.Job{AgentID: id, Location: "/srv/a"}, &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 1}, Findings: []scan.Finding{
+		{Location: "/srv/a/x.gpg", Format: "OpenPGP message", Risk: algo.RiskHigh, QuantumVulnerable: true, Algorithms: rsa}}})
+	for _, loc := range []string{"/srv/a//x.gpg", "/srv/a/./x.gpg", "/srv/a/b/../x.gpg", "/SRV/A/X.GPG"} {
+		res := &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 1}, Findings: []scan.Finding{{Location: loc, Format: "OpenPGP message", Risk: algo.RiskNone}}}
+		h.s.ImportScan("op", res)
+		if len(res.Findings) != 0 {
+			t.Errorf("%s kept: %+v", loc, res.Findings)
+		}
+	}
+	var ov api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &ov, 200)
+	if ov.Progress != 0 {
+		t.Fatalf("progress %d", ov.Progress)
+	}
+}

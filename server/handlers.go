@@ -782,12 +782,18 @@ func (s *Server) keepAgentEvidence(res *scan.Result) error {
 	if len(res.Findings) == 0 {
 		return nil
 	}
+	// Paths are compared as written by the scanner, whatever the importer's
+	// spelling: /srv/a//x.gpg and /srv/a/./x.gpg are /srv/a/x.gpg, and case
+	// is ignored, so a different spelling of the same file is not a different
+	// file (review PF-2). The imported finding keeps the clean spelling.
 	locs := make([]string, 0, len(res.Findings))
 	seen := map[string]bool{}
-	for _, f := range res.Findings {
-		if !seen[f.Location] {
-			seen[f.Location] = true
-			locs = append(locs, f.Location)
+	for i := range res.Findings {
+		res.Findings[i].Location = normalSource(res.Findings[i].Location)
+		k := strings.ToLower(res.Findings[i].Location)
+		if !seen[k] {
+			seen[k] = true
+			locs = append(locs, k)
 		}
 	}
 	agent := map[string]algo.Risk{}
@@ -797,8 +803,8 @@ func (s *Server) keepAgentEvidence(res *scan.Result) error {
 		for _, l := range chunk {
 			args = append(args, l)
 		}
-		rows, err := s.db.Query(`SELECT f.location, MAX(f.risk) FROM findings f JOIN scans s ON s.id = f.scan_id
-			WHERE s.agent_id != ? AND f.location IN (`+strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")+`) GROUP BY f.location`, args...)
+		rows, err := s.db.Query(`SELECT LOWER(f.location), MAX(f.risk) FROM findings f JOIN scans s ON s.id = f.scan_id
+			WHERE s.agent_id != ? AND LOWER(f.location) IN (`+strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")+`) GROUP BY LOWER(f.location)`, args...)
 		if err != nil {
 			return err
 		}
@@ -822,7 +828,7 @@ func (s *Server) keepAgentEvidence(res *scan.Result) error {
 	kept := res.Findings[:0]
 	dropped := 0
 	for _, f := range res.Findings {
-		if r, ok := agent[f.Location]; ok && f.Risk < r {
+		if r, ok := agent[strings.ToLower(f.Location)]; ok && f.Risk < r {
 			dropped++
 			continue
 		}
