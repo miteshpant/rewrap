@@ -51,6 +51,8 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
   that read those names needs the new ones).
 - `tickets sync --apply` ends with what it did ("jira: 4 created."), as the
   dry run ends with what it would do.
+- The web UI wraps long locations after a `/` instead of in the middle of
+  a word (Inventory, Overview, Jobs, Agents, Plan, Audit log).
 
 ## v0.9.6
 

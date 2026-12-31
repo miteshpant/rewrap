@@ -10,6 +10,15 @@ let timer = null;
 
 // ---------------------------------------------------------------- helpers
 
+// pathKids lets a long location wrap only after a "/" or "!" (TR-17): each
+// part is its own text, with a line-break opportunity between them.
+function pathKids(s) {
+  const out = [];
+  String(s ?? '').split(/(?<=[/!])/).forEach((part, i) => { if (i) out.push(document.createElement('wbr')); out.push(part); });
+  return out;
+}
+const pathCode = s => h('code', { class: 'path' }, pathKids(s));
+
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -200,7 +209,7 @@ const views = {
     const worst = ov.latest.slice().sort((a, b) => rank(a) - rank(b) || a.score - b.score || b.critical - a.critical || b.quantum_vulnerable - a.quantum_vulnerable || a.location.localeCompare(b.location));
     v.append(h('h2', {}, 'Sources'), h('p', { class: 'muted' }, 'Sources with findings at risk first, lowest score first; then sources not assessed yet; then clean ones.'), paged([
       { label: 'Score', render: s => s.assessment === 'none' ? h('strong', { class: 'c-critical', title: 'Not assessed: nothing could be read' }, '?') : h('strong', { class: 'c-' + scoreClass(s.score) }, s.score) },
-      { label: 'Location', cls: 'wrap', render: s => h('code', {}, s.location) },
+      { label: 'Location', cls: 'wrap', render: s => pathCode(s.location) },
       { label: 'Agent', render: s => s.agent_name },
       { label: 'Findings', num: true, render: s => s.findings },
       { label: 'Quantum-vulnerable', num: true, render: s => s.quantum_vulnerable },
@@ -221,7 +230,7 @@ const views = {
       const count = rows.length < limit ? plural(rows.length, 'finding') : `The ${limit} highest-risk findings; search or filter to narrow them down, or download a source's report for all of them.`;
       results.replaceChildren(h('p', { class: 'muted' }, count), paged([
         { label: 'Risk', render: f => [pill(f.risk, 'c-' + f.risk), f.quantum_vulnerable ? h('div', { class: 'muted', style: 'font-size:12px' }, 'quantum-vulnerable') : null] },
-        { label: 'Location', cls: 'wrap', render: f => [h('code', {}, f.location), f.detail ? h('div', { class: 'muted', style: 'font-size:12px' }, f.detail) : null] },
+        { label: 'Location', cls: 'wrap', render: f => [pathCode(f.location), f.detail ? h('div', { class: 'muted', style: 'font-size:12px' }, f.detail) : null] },
         { label: 'Format', render: f => f.format },
         { label: 'Algorithms', render: f => algos(f) },
         { label: 'Fix', render: f => [f.migrate, f.advice ? h('div', { class: 'muted', style: 'font-size:12px' }, f.advice) : null] },
@@ -287,7 +296,7 @@ const views = {
     v.append(h('h2', {}, 'Recent jobs'), table([
       { label: 'Status', render: j => [pill(j.status, 'st-' + j.status), j.error ? h('div', { class: 'error', style: 'font-size:12px' }, j.error) : null] },
       { label: 'Kind', render: j => j.kind + (j.policy ? ` → ${j.policy}` : '') },
-      { label: 'Location', cls: 'wrap', render: j => h('code', {}, j.location) },
+      { label: 'Location', cls: 'wrap', render: j => pathCode(j.location) },
       { label: 'Agent', render: j => j.agent_name },
       { label: 'Outcome', render: j => j.counts ? Object.entries(j.counts).map(([k, n]) => `${n} ${k}`).join(', ') : '' },
       { label: 'By', render: j => j.created_by },
@@ -340,7 +349,7 @@ const views = {
     v.append(h('h2', {}, 'Registered agents'), table([
       { label: 'Status', render: a => pill(a.online ? 'online' : 'offline', a.online ? 'st-done' : 'st-queued') },
       { label: 'Name', render: a => [h('strong', {}, a.name), a.hostname ? h('div', { class: 'muted' }, a.hostname) : null] },
-      { label: 'Sources', cls: 'wrap', render: a => a.sources.map(s => h('div', {}, h('code', {}, s))) },
+      { label: 'Sources', cls: 'wrap', render: a => a.sources.map(s => h('div', {}, pathCode(s))) },
       { label: 'Migrations', render: a => a.can_migrate ? 'allowed' : 'scan only' },
       { label: 'Version', render: a => a.version || '' },
       { label: 'Last seen', render: a => ago(a.last_seen) },
@@ -390,7 +399,7 @@ const views = {
         { label: 'Time', render: e => new Date(e.time).toLocaleString() },
         { label: 'Actor', render: e => e.actor },
         { label: 'Action', render: e => h('code', {}, e.action) },
-        { label: 'Target', cls: 'wrap', render: e => e.target },
+        { label: 'Target', cls: 'wrap', render: e => pathKids(e.target) },
         { label: 'Details', cls: 'wrap', render: e => e.details },
         { label: 'Hash', render: e => h('code', { title: e.hash }, e.hash.slice(0, 12) + '…') },
       ], shown, 'No entries.'),
@@ -589,7 +598,7 @@ const views = {
         table([
           { label: 'Where', render: g => h('code', {}, g.where) },
           { label: 'At risk', num: true, render: g => g.findings },
-          { label: 'Example', cls: 'wrap', render: g => h('code', {}, g.example) },
+          { label: 'Example', cls: 'wrap', render: g => pathCode(g.example) },
         ], p.unowned));
     }
     v.append(h('h2', {}, 'Systems'), table([
@@ -604,7 +613,7 @@ const views = {
     ], p.systems, 'No systems yet. Define them below to assign owners and target dates.'));
     v.append(h('h2', {}, 'Top risks'), table([
       { label: 'Score', num: true, render: i => h('strong', {}, String(i.priority.score)) },
-      { label: 'Location', cls: 'wrap', render: i => h('code', {}, i.finding.location) },
+      { label: 'Location', cls: 'wrap', render: i => pathCode(i.finding.location) },
       { label: 'Owner', render: i => i.owner ? [i.owner, h('div', { class: 'muted' }, i.system)] : i.system || h('span', { class: 'muted' }, 'unassigned') },
       { label: 'Why', cls: 'wrap', render: i => i.priority.factors.map(f => `${f.why} (+${f.points})`).join('; ') },
     ], p.top_risks, 'Nothing at risk.'));
