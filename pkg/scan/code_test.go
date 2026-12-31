@@ -375,3 +375,36 @@ func TestCodeNamedOnly(t *testing.T) {
 		t.Fatalf("a call marked name-only: %+v", called)
 	}
 }
+
+// Review PF-5: real uses are operations whatever the pattern captures; a
+// compared or assigned constant is only a name.
+func TestCodeOperationsAcrossLanguages(t *testing.T) {
+	ops := map[string]string{
+		"keys.rb":    "key = OpenSSL::PKey::RSA.new(2048)\n",
+		"gen.rb":     "key = OpenSSL::PKey::RSA.generate(2048)\n",
+		"digest.rb":  "h = Digest::MD5.hexdigest(data)\n",
+		"keygen.c":   "EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);\nEVP_PKEY_keygen(ctx, &pkey);\n",
+		"Crypto.cs":  "var rsa = new RSACryptoServiceProvider(2048);\n",
+		"Keys.swift": "let attrs: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeRSA]\nlet key = SecKeyCreateRandomKey(attrs as CFDictionary, nil)\n",
+		"Sign.swift": "let k = P256.Signing.PrivateKey()\n",
+	}
+	for name, src := range ops {
+		f := Detect(name, []byte(src), Options{})
+		if f == nil {
+			t.Errorf("%s: no finding", name)
+			continue
+		}
+		if f.Labels["operation"] == "none" {
+			t.Errorf("%s: a real use marked as a name only: %s", name, f.Detail)
+		}
+	}
+	names := map[string]string{
+		"cmp.c":    "int is_rsa(int t) { return (t == EVP_PKEY_RSA); }\n",
+		"assign.c": "int kind = EVP_PKEY_RSA;\n",
+	}
+	for name, src := range names {
+		if f := Detect(name, []byte(src), Options{}); f == nil || f.Labels["operation"] != "none" {
+			t.Errorf("%s: a constant not marked as a name only: %+v", name, f)
+		}
+	}
+}

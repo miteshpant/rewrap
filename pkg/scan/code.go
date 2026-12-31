@@ -346,7 +346,7 @@ func detectCode(name string, data []byte, o Options) *Finding {
 				}
 			}
 			match := strings.TrimSpace(m[0])
-			hits = append(hits, hit{line: 1 + strings.Count(src[:idx[0]], "\n"), names: r.algo(m), match: match, op: strings.Contains(match, "(")})
+			hits = append(hits, hit{line: 1 + strings.Count(src[:idx[0]], "\n"), names: r.algo(m), match: match, op: isOperation(code, idx[0], idx[1])})
 		}
 	}
 	// Go: an explicit tls.Config CurvePreferences without the hybrid group
@@ -488,4 +488,50 @@ func detectCode(name string, data []byte, o Options) *Finding {
 		f.Advice = "Private key embedded in source code: remove it, rotate it, and load keys from a KMS or secret store."
 	}
 	return f
+}
+
+// isOperation reports whether the pattern match code[start:end] uses an
+// algorithm rather than only naming it (review PF-5): a call
+// (RSA_generate_key(...), new RSACryptoServiceProvider(2048)), a method or
+// member reached through it (OpenSSL::PKey::RSA.new, Digest::MD5.hexdigest,
+// P256.Signing.PrivateKey(), SigningKey::random), or a constant passed to a
+// call or set as a value in a key's attributes (EVP_PKEY_CTX_new_id(
+// EVP_PKEY_RSA, NULL), kSecAttrKeyType: kSecAttrKeyTypeRSA). A constant
+// that is compared (t == EVP_PKEY_RSA) or only assigned to a variable is a
+// name.
+func isOperation(code string, start, end int) bool {
+	match := code[start:end]
+	after := strings.TrimLeft(code[end:], " \t")
+	before := strings.TrimRight(code[:start], " \t")
+	if strings.HasPrefix(after, "==") || strings.HasPrefix(after, "!=") || strings.HasSuffix(before, "==") || strings.HasSuffix(before, "!=") {
+		return false
+	}
+	if strings.Contains(match, "(") {
+		return true
+	}
+	if strings.HasPrefix(after, "(") || strings.HasPrefix(after, ".") || strings.HasPrefix(after, "::") || strings.HasPrefix(after, "{") {
+		return true
+	}
+	if strings.HasSuffix(before, "new") || strings.HasSuffix(before, ",") || (strings.HasSuffix(before, ":") && !strings.HasSuffix(before, "::")) {
+		return true
+	}
+	if strings.HasSuffix(before, "(") {
+		// An argument of a call, not a parenthesised expression after a
+		// keyword (return (x), if (x)).
+		b := strings.TrimRight(before[:len(before)-1], " \t")
+		i := len(b)
+		for i > 0 && (isIdent(b[i-1])) {
+			i--
+		}
+		switch b[i:] {
+		case "", "return", "if", "while", "switch", "case", "sizeof", "assert":
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+func isIdent(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
