@@ -98,6 +98,19 @@ json api.Setup.agents_online
 json api.Setup.completed
 json api.Setup.org_name
 json api.Setup.scans
+json api.Traffic.coverage
+json api.Traffic.reports
+json api.Traffic.scoped
+json api.Traffic.share
+json api.Traffic.sources
+json api.TrafficReport.agent
+json api.TrafficReport.duplicate
+json api.TrafficReport.from
+json api.TrafficReport.services
+json api.TrafficReport.share
+json api.TrafficReport.source
+json api.TrafficReport.stale
+json api.TrafficReport.to
 json api.TrendPoint.location
 json api.TrendPoint.score
 json api.TrendPoint.time
@@ -122,6 +135,7 @@ json migrate.Report.warnings
 json plan.Config.exceptions
 json plan.Config.organization
 json plan.Config.systems
+json plan.Config.traffic_min_share
 json plan.Config.vendors
 json plan.Exception.approver
 json plan.Exception.expires
@@ -153,6 +167,7 @@ json plan.Plan.shared
 json plan.Plan.systems
 json plan.Plan.top_risks
 json plan.Plan.totals
+json plan.Plan.traffic
 json plan.Plan.trend
 json plan.Plan.unowned
 json plan.Plan.vendors
@@ -173,6 +188,7 @@ json plan.System.fisma_id
 json plan.System.hosting
 json plan.System.hva
 json plan.System.id
+json plan.System.min_pq_share
 json plan.System.name
 json plan.System.notes
 json plan.System.os
@@ -258,6 +274,7 @@ json scan.Result.source
 json scan.Result.started
 json scan.Result.summary
 json scan.Result.tool
+json scan.Result.traffic_coverage
 json scan.Result.truncated
 json scan.Result.version
 json scan.Summary.by_format
@@ -301,6 +318,7 @@ route GET /api/v1/ee/plan/config
 route GET /api/v1/ee/tickets
 route GET /api/v1/ee/tickets/settings
 route GET /api/v1/ee/tokens
+route GET /api/v1/ee/traffic/applications
 route GET /api/v1/ee/trends
 route GET /api/v1/ee/users
 route GET /api/v1/inventory
@@ -312,6 +330,7 @@ route GET /api/v1/scans
 route GET /api/v1/scans/{id}
 route GET /api/v1/scans/{id}/report
 route GET /api/v1/setup
+route GET /api/v1/traffic
 route GET /scim/v2/Groups
 route GET /scim/v2/Groups/{id}
 route GET /scim/v2/ResourceTypes

@@ -65,6 +65,7 @@ The board report:
 | `secrecy_years` | How long the data must stay confidential; overrides the classification default. |
 | `exposure` | `internet`, `third-party`, `backup` or `internal`. |
 | `target_date` | The system's migration milestone. A system with work left after this date is **overdue**, and so is one with no evidence it is done (never scanned, or a place not rescanned completely). |
+| `min_pq_share` | The post-quantum share of real connections, in percent, this system's services should reach, from traffic logs; overrides the plan's top-level `traffic_min_share`. Below it, the system gets a ticket even with no findings ([Network logs](traffic.md#in-the-web-ui)). |
 | Exceptions | Documented risk acceptances. An approver and an expiry date at most one year away are required, and the pattern must name a specific location (`*`, `/`, a bare `s3://` or `tls:`, `host:*`, and a wildcard in a top folder such as `/tmp*` are refused). Patterns work as system patterns do, so `host:NAME` and `bucket:NAME` exceptions match. Expired exceptions are listed and their findings return to the plan. |
 
 Suppliers go in a `vendors` list; see
@@ -305,6 +306,7 @@ source nor findings, such as `{}`) is refused.
 | Route | Role | |
 | --- | --- | --- |
 | `GET /api/v1/ee/plan` | viewer | The plan as JSON; `?format=html` for the board report, `?format=csv` for the work list |
+| `GET /api/v1/ee/traffic/applications` | viewer | The post-quantum share of real connections per application, from traffic logs ([Network logs](traffic.md#in-the-web-ui)); the plan's JSON and board report carry it as `traffic` |
 | `GET /api/v1/ee/plan/config` | viewer | The planning file |
 | `PUT /api/v1/ee/plan/config` | admin | Replace the planning file (validated; audited as `plan.config.update`) |
 | `POST /api/v1/ee/plan/cbom?vendor=<id>` | operator | Import a supplier's CycloneDX CBOM (audited as `scan.import`) |

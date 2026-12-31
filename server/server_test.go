@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/server/servertest"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1161,5 +1163,460 @@ func TestSearchToken(t *testing.T) {
 		if got := searchToken(term); got != want {
 			t.Errorf("searchToken(%q) = %q, want %q", term, got, want)
 		}
+	}
+}
+
+// Review UI-3: the audit log pages newest first, so the web UI never loads
+// a long chain whole.
+func TestAuditPaging(t *testing.T) {
+	h := newHarness(t)
+	for i := 0; i < 30; i++ {
+		h.s.Audit("tester", "test.entry", fmt.Sprintf("t%d", i), "")
+	}
+	var all, page1, page2 []api.AuditEntry
+	h.json("GET", "/api/v1/audit", admin, nil, &all, 200)
+	if len(all) < 30 {
+		t.Fatalf("listed %d entries", len(all))
+	}
+	h.json("GET", "/api/v1/audit?limit=10", admin, nil, &page1, 200)
+	if len(page1) != 10 || page1[0].Seq != all[0].Seq {
+		t.Fatalf("first page: %d entries from #%d, want 10 from #%d", len(page1), page1[0].Seq, all[0].Seq)
+	}
+	h.json("GET", fmt.Sprintf("/api/v1/audit?limit=10&before=%d", page1[9].Seq), admin, nil, &page2, 200)
+	if len(page2) != 10 || page2[0].Seq != page1[9].Seq-1 {
+		t.Fatalf("second page starts at #%d, want #%d", page2[0].Seq, page1[9].Seq-1)
+	}
+	for i := 1; i < len(page2); i++ {
+		if page2[i].Seq >= page2[i-1].Seq {
+			t.Fatalf("not newest first: %d after %d", page2[i].Seq, page2[i-1].Seq)
+		}
+	}
+	var last []api.AuditEntry
+	h.json("GET", "/api/v1/audit?before=1", admin, nil, &last, 200)
+	if len(last) != 0 {
+		t.Fatalf("entries before #1: %d", len(last))
+	}
+	for _, bad := range []string{"limit=0", "limit=x", "before=0", "before=-3"} {
+		h.json("GET", "/api/v1/audit?"+bad, admin, nil, nil, 400)
+	}
+}
+
+// Phase H6: GET /api/v1/traffic merges the coverage of the newest scan of
+// each log source; a coverage that does not add up is not stored.
+func TestTrafficCoverageAPI(t *testing.T) {
+	h := newHarness(t)
+	cov := func(svc string, pq, classical, failed int, day string) *scan.TrafficCoverage {
+		c := scan.CoverageCounts{Connections: pq + classical, PQ: pq, Classical: classical, Failed: failed}
+		return &scan.TrafficCoverage{Total: c,
+			Services: []scan.ServiceCoverage{{Location: svc, CoverageCounts: c}},
+			Clients:  []scan.ClientCoverage{{Group: "10.0.0.0/24", CoverageCounts: c, NeverPQ: pq == 0 && classical > 0}},
+			Days:     []scan.DayCoverage{{Date: day, CoverageCounts: c}}}
+	}
+	imp := func(src string, c *scan.TrafficCoverage) {
+		res := &scan.Result{Source: src, TrafficCoverage: c}
+		if _, err := h.s.ImportScan("test", res); err != nil {
+			t.Fatal(err)
+		}
+	}
+	imp("/logs/zeek", cov("tls://a.example.com:443", 3, 1, 0, "2026-12-01"))
+	imp("/logs/nginx", cov("tls://b.example.com:443", 0, 4, 2, "2026-12-02"))
+	imp("/logs/old", cov("tls://c.example.com:443", 9, 0, 0, "2026-11-01"))
+	imp("/logs/old", cov("tls://c.example.com:443", 1, 1, 0, "2026-12-03")) // newer scan replaces the older
+	// Forged: a total its services do not add up to.
+	bad := cov("tls://d.example.com:443", 0, 5, 0, "2026-12-04")
+	bad.Total.PQ, bad.Total.Classical = 5, 0
+	imp("/logs/forged", bad)
+
+	var tr api.Traffic
+	h.json("GET", "/api/v1/traffic", admin, nil, &tr, 200)
+	if tr.Sources != 3 || tr.Coverage.Total != (scan.CoverageCounts{Connections: 10, PQ: 4, Classical: 6, Failed: 2}) {
+		t.Fatalf("merged: %d sources, %+v", tr.Sources, tr.Coverage.Total)
+	}
+	if tr.Share == nil || int(*tr.Share) != 40 {
+		t.Fatalf("share %v", tr.Share)
+	}
+	if tr.Coverage.Services[0].Location != "tls://b.example.com:443" || len(tr.Coverage.Services) != 3 {
+		t.Errorf("services: %+v", tr.Coverage.Services)
+	}
+	if len(tr.Coverage.Days) != 3 || tr.Coverage.Days[0].Date != "2026-12-01" {
+		t.Errorf("days: %+v", tr.Coverage.Days)
+	}
+	if g := tr.Coverage.Clients; len(g) != 1 || g[0].PQ != 4 || g[0].NeverPQ {
+		t.Errorf("clients: %+v", g)
+	}
+}
+
+// Phase H6c: a newer scan of a log source that shows a lower post-quantum
+// share, more failed handshakes or a new suspect path writes audit
+// entries (the SIEM's events); the same again writes none.
+func TestTrafficEvents(t *testing.T) {
+	h := newHarness(t)
+	mk := func(pq, classical, failed int, suspect bool) *scan.Result {
+		c := scan.CoverageCounts{Connections: pq + classical, PQ: pq, Classical: classical, Failed: failed}
+		cov := &scan.TrafficCoverage{Total: c, Services: []scan.ServiceCoverage{{Location: "tls://app.example.com:443", CoverageCounts: c}},
+			Clients: []scan.ClientCoverage{{Group: "10.20.4.0/24", CoverageCounts: c}}}
+		if suspect {
+			cov.SuspectPaths = []scan.SuspectPath{{Client: "10.20.4.0/24", Service: "tls://app.example.com:443", Confidence: "high", CoverageCounts: scan.CoverageCounts{Failed: failed}, Check: "rewrap pqcheck tls://app.example.com:443"}}
+		}
+		return &scan.Result{Source: "/var/log/zeek", TrafficCoverage: cov}
+	}
+	count := func(action string) int {
+		var entries []api.AuditEntry
+		h.json("GET", "/api/v1/audit", admin, nil, &entries, 200)
+		n := 0
+		for _, e := range entries {
+			if e.Action == action {
+				n++
+			}
+		}
+		return n
+	}
+	for _, r := range []*scan.Result{mk(80, 20, 0, false), mk(60, 40, 12, true), mk(60, 40, 12, true), mk(62, 38, 12, true)} {
+		if _, err := h.s.ImportScan("test", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count(ActionTrafficShareDropped) != 1 || count(ActionTrafficFailuresRose) != 1 || count(ActionTrafficSuspectPath) != 1 {
+		t.Fatalf("events: dropped %d, failures %d, suspect %d; want 1 each", count(ActionTrafficShareDropped), count(ActionTrafficFailuresRose), count(ActionTrafficSuspectPath))
+	}
+	var entries []api.AuditEntry
+	h.json("GET", "/api/v1/audit?limit=20", admin, nil, &entries, 200)
+	for _, e := range entries {
+		if e.Action == ActionTrafficShareDropped && !strings.Contains(e.Details, "from 80.0% to 60.0%") {
+			t.Errorf("details: %s", e.Details)
+		}
+	}
+}
+
+// Review HR-1: one report cannot raise another's figures for a service;
+// reports that do not add up, overflow, or carry invalid rows or paths
+// lose their coverage, and the scan says why.
+func TestTrafficCoverageCannotBeForged(t *testing.T) {
+	h := newHarness(t)
+	one := func(svc string, pq, classical int) *scan.TrafficCoverage {
+		c := scan.CoverageCounts{Connections: pq + classical, PQ: pq, Classical: classical}
+		return &scan.TrafficCoverage{Total: c, Services: []scan.ServiceCoverage{{Location: svc, CoverageCounts: c}},
+			Clients: []scan.ClientCoverage{{Group: "10.0.0.0/24", CoverageCounts: c}}}
+	}
+	imp := func(src string, c *scan.TrafficCoverage) *scan.Result {
+		r := &scan.Result{Source: src, TrafficCoverage: c}
+		if _, err := h.s.ImportScan("test", r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	imp("/logs/real", one("tls://pay.example.com:443", 0, 1000))
+	imp("/logs/fake", one("tls://pay.example.com:443", 1_000_000, 0))
+	var tr api.Traffic
+	h.json("GET", "/api/v1/traffic", admin, nil, &tr, 200)
+	if len(tr.Coverage.Services) != 1 || tr.Coverage.Services[0].PQ != 0 || tr.Coverage.Total.Connections != 1000 || *tr.Share != 0 {
+		t.Fatalf("a second report raised the service: %+v share %v", tr.Coverage.Services, *tr.Share)
+	}
+	if len(tr.Reports) != 2 {
+		t.Fatalf("reports: %+v", tr.Reports)
+	}
+
+	bad := map[string]func(c *scan.TrafficCoverage){
+		"overflow": func(c *scan.TrafficCoverage) {
+			x := scan.CoverageCounts{Connections: 0, PQ: math.MaxInt, Unknown: math.MaxInt, Resumed: 2}
+			c.Total, c.Services[0].CoverageCounts, c.Clients[0].CoverageCounts = x, x, x
+		},
+		"negative path": func(c *scan.TrafficCoverage) {
+			c.SuspectPaths = []scan.SuspectPath{{Client: "10.0.0.0/24", Service: "tls://pay.example.com:443", Confidence: "high", CoverageCounts: scan.CoverageCounts{Failed: -5}}}
+		},
+		"path to a service not reported": func(c *scan.TrafficCoverage) {
+			c.SuspectPaths = []scan.SuspectPath{{Client: "10.0.0.0/24", Service: "tls://bank.example.com:443", Confidence: "high", CoverageCounts: scan.CoverageCounts{Failed: 1}}}
+		},
+		"newline in a network":  func(c *scan.TrafficCoverage) { c.Clients[0].Group = "10.0.0.0/24\nFAKE" },
+		"clients do not add up": func(c *scan.TrafficCoverage) { c.Clients[0].PQ++; c.Clients[0].Connections++ },
+		"not an endpoint":       func(c *scan.TrafficCoverage) { c.Services[0].Location = "/etc/passwd" },
+		"ends before it starts": func(c *scan.TrafficCoverage) { c.From = time.Now(); c.To = c.From.Add(-time.Hour) },
+	}
+	for name, spoil := range bad {
+		c := one("tls://pay.example.com:443", 1, 1)
+		spoil(c)
+		r := imp("/logs/"+strings.ReplaceAll(name, " ", "-"), c)
+		if r.TrafficCoverage != nil || len(r.Skipped) == 0 || !strings.Contains(r.Skipped[len(r.Skipped)-1], "traffic coverage left out") {
+			t.Errorf("%s: kept (%v)", name, r.Skipped)
+		}
+	}
+	h.json("GET", "/api/v1/traffic", admin, nil, &tr, 200)
+	if tr.Sources != 2 {
+		t.Errorf("rejected reports counted: %d sources", tr.Sources)
+	}
+}
+
+// Review HR-2: path check labels in an imported scan are not trusted: no
+// audit entry, however many findings carry them.
+func TestImportedPathCheckIsIgnored(t *testing.T) {
+	h := newHarness(t)
+	var fs []scan.Finding
+	for i := 0; i < 3; i++ {
+		fs = append(fs, scan.Finding{Location: "tls://bank.example.com:443", Format: "TLS endpoint", Labels: map[string]string{"path_check": "broken", "path_check_from": "ops\nFAKE: AAAAA"}})
+	}
+	if _, err := h.s.ImportScan("test", &scan.Result{Source: "tls://bank.example.com:443", Findings: fs}); err != nil {
+		t.Fatal(err)
+	}
+	var entries []api.AuditEntry
+	h.json("GET", "/api/v1/audit", admin, nil, &entries, 200)
+	for _, e := range entries {
+		if e.Action == ActionTrafficPathBroken {
+			t.Fatalf("imported label wrote %s: %s", e.Action, e.Details)
+		}
+	}
+}
+
+// Review HR-8: stored coverage is read once per change to the inventory,
+// and a new upload is still seen at once.
+func TestTrafficSourcesCached(t *testing.T) {
+	h := newHarness(t)
+	c := scan.CoverageCounts{Connections: 2, PQ: 1, Classical: 1}
+	cov := func(svc string) *scan.TrafficCoverage {
+		return &scan.TrafficCoverage{Total: c, Services: []scan.ServiceCoverage{{Location: svc, CoverageCounts: c}}}
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/a", TrafficCoverage: cov("tls://a.example.com:443")})
+	a, _ := h.s.trafficSources()
+	b, _ := h.s.trafficSources()
+	if len(a) != 1 || &a[0] != &b[0] {
+		t.Fatal("not served from the cache")
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/b", TrafficCoverage: cov("tls://b.example.com:443")})
+	if tr, _ := h.s.Traffic(nil); tr.Sources != 2 {
+		t.Fatalf("new upload not seen: %d sources", tr.Sources)
+	}
+}
+
+// Review HR-9: the same logs read twice (an agent and an import) count
+// once, clients included, and a source that stopped reporting is left out.
+func TestTrafficDuplicateAndStaleSources(t *testing.T) {
+	h := newHarness(t)
+	now := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+	cov := func(svc string, to time.Time) *scan.TrafficCoverage {
+		c := scan.CoverageCounts{Connections: 10, PQ: 5, Classical: 5}
+		return &scan.TrafficCoverage{From: to.Add(-time.Hour), To: to, Total: c,
+			Services: []scan.ServiceCoverage{{Location: svc, CoverageCounts: c}},
+			Clients:  []scan.ClientCoverage{{Group: "10.0.0.0/24", CoverageCounts: c}}}
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/a", TrafficCoverage: cov("tls://a.example.com:443", now)})
+	h.s.ImportScan("test", &scan.Result{Source: "/copy/of/a", TrafficCoverage: cov("tls://a.example.com:443", now)})
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/old", TrafficCoverage: cov("tls://old.example.com:443", now.AddDate(0, 0, -60))})
+	tr, err := h.s.Traffic(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.Sources != 1 || tr.Coverage.Total.Connections != 10 || len(tr.Coverage.Clients) != 1 || tr.Coverage.Clients[0].Connections != 10 || len(tr.Coverage.Services) != 1 {
+		t.Fatalf("sources %d total %+v clients %+v services %+v", tr.Sources, tr.Coverage.Total, tr.Coverage.Clients, tr.Coverage.Services)
+	}
+	var dup, stale int
+	for _, r := range tr.Reports {
+		if r.Duplicate {
+			dup++
+		}
+		if r.Stale {
+			stale++
+		}
+	}
+	if dup != 1 || stale != 1 || len(tr.Reports) != 3 {
+		t.Fatalf("reports: %+v", tr.Reports)
+	}
+	if !tr.Coverage.From.Equal(now.Add(-time.Hour)) {
+		t.Errorf("a stale source widened the dates: %v", tr.Coverage.From)
+	}
+}
+
+// Review HR-14: a report past 5,000 services (the reader's limit, the rest
+// counted as "other") is stored whole, and the report says so.
+func TestTrafficCoverageOverflowRow(t *testing.T) {
+	h := newHarness(t)
+	o := netscan.NewObserver()
+	var b strings.Builder
+	b.WriteString("#separator \\x09\n#path\tssl\n#fields\tts\tid.orig_h\tid.resp_h\tid.resp_p\tversion\tcurve\tserver_name\testablished\n")
+	for i := 0; i < 5003; i++ {
+		fmt.Fprintf(&b, "1798725600\t10.0.0.1\t192.0.2.1\t443\tTLSv13\tx25519\th%d.example.com\tT\n", i)
+	}
+	p := filepath.Join(t.TempDir(), "ssl.log")
+	os.WriteFile(p, []byte(b.String()), 0o644)
+	if err := o.ReadPath(p); err != nil {
+		t.Fatal(err)
+	}
+	res := o.Result("traffic", scan.Options{})
+	if n := len(res.TrafficCoverage.Services); n != 5001 {
+		t.Fatalf("%d services", n)
+	}
+	if _, err := h.s.ImportScan("test", res); err != nil {
+		t.Fatal(err)
+	}
+	if res.TrafficCoverage == nil {
+		t.Fatalf("overflow row rejected: %v", res.Skipped)
+	}
+	var out strings.Builder
+	netscan.WriteCoverage(&out, netscan.NewCoverageReport(res.TrafficCoverage, nil), "text", 0)
+	if !strings.Contains(out.String(), `More than 5,000 services: the rest are counted together as "other"`) {
+		t.Errorf("report:\n%.400s", out.String())
+	}
+}
+
+// Review HR-15: an imported algorithm name the classifier does not know
+// keeps the importer's own fields instead of becoming "unknown" at medium
+// risk; a known name is still classified.
+func TestImportUnknownAlgorithmNames(t *testing.T) {
+	h := newHarness(t)
+	res := &scan.Result{Source: "/cbom", Findings: []scan.Finding{{Location: "/cbom/app", Format: "CBOM",
+		Algorithms: []algo.Info{{Name: "ACME-Internal-Cipher-9"}, {Name: "RSA-2048"}}}}}
+	if _, err := h.s.ImportScan("test", res); err != nil {
+		t.Fatal(err)
+	}
+	f := res.Findings[0]
+	if a := f.Algorithms[0]; a.Kind != "" || a.Risk != algo.RiskNone {
+		t.Errorf("unknown name changed: %+v", a)
+	}
+	if a := f.Algorithms[1]; a.Kind == "" || !a.QuantumVulnerable {
+		t.Errorf("RSA not classified: %+v", a)
+	}
+}
+
+// Review HR-18: a report dated in the future (or before 1990) is refused,
+// so it cannot make every real source look stale.
+func TestTrafficFutureReportRefused(t *testing.T) {
+	h := newHarness(t)
+	now := time.Now().UTC().Truncate(time.Hour)
+	mk := func(svc string, pq, classical int, from, to time.Time) *scan.TrafficCoverage {
+		c := scan.CoverageCounts{Connections: pq + classical, PQ: pq, Classical: classical}
+		return &scan.TrafficCoverage{From: from, To: to, Total: c, Services: []scan.ServiceCoverage{{Location: svc, CoverageCounts: c}}}
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/real", TrafficCoverage: mk("tls://pay.example.com:443", 0, 1000, now.Add(-2*time.Hour), now.Add(-time.Hour))})
+	for name, c := range map[string]*scan.TrafficCoverage{
+		"future":    mk("tls://pay.example.com:443", 1_000_000, 0, now, time.Date(2199, 1, 1, 0, 0, 0, 0, time.UTC)),
+		"ancient":   mk("tls://pay.example.com:443", 1_000_000, 0, time.Date(1, 1, 2, 0, 0, 0, 0, time.UTC), now),
+		"next week": mk("tls://pay.example.com:443", 1_000_000, 0, now, now.AddDate(0, 0, 7)),
+	} {
+		r := &scan.Result{Source: "/logs/" + strings.ReplaceAll(name, " ", "-"), TrafficCoverage: c}
+		h.s.ImportScan("test", r)
+		if r.TrafficCoverage != nil {
+			t.Errorf("%s: report kept", name)
+		}
+	}
+	tr, _ := h.s.Traffic(nil)
+	if tr.Sources != 1 || *tr.Share != 0 || tr.Reports[0].Stale {
+		t.Fatalf("sources %d share %v reports %+v", tr.Sources, *tr.Share, tr.Reports)
+	}
+}
+
+// Review HR-19: a second upload cannot add to a host another source
+// reports (another spelling, another port), and adds no client networks or
+// days unless its own figures are used.
+func TestTrafficPerHostFromOneSource(t *testing.T) {
+	h := newHarness(t)
+	mk := func(group string, svcs map[string][2]int) *scan.TrafficCoverage {
+		cov := &scan.TrafficCoverage{}
+		for loc, n := range svcs {
+			c := scan.CoverageCounts{Connections: n[0] + n[1], PQ: n[0], Classical: n[1]}
+			cov.Services = append(cov.Services, scan.ServiceCoverage{Location: loc, CoverageCounts: c})
+			addCounts(&cov.Total, c)
+		}
+		cov.Clients = []scan.ClientCoverage{{Group: group, CoverageCounts: cov.Total}}
+		return cov
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/real", TrafficCoverage: mk("10.0.0.0/24", map[string][2]int{"tls://pay.example.com:443": {0, 1000}})})
+	spelled := &scan.Result{Source: "/logs/spelled", TrafficCoverage: mk("10.0.0.0/24", map[string][2]int{"tls://PAY.example.com:443": {1_000_000, 0}})}
+	h.s.ImportScan("test", spelled)
+	if spelled.TrafficCoverage != nil {
+		t.Error("an upper-case address was stored")
+	}
+	for _, bad := range []string{"tls://pay.example.com:443 x", "tls://pay.example.com:0443", "tls://pay.example.com", "https://pay.example.com:443"} {
+		if coverageService(bad) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/port", TrafficCoverage: mk("10.0.0.0/24", map[string][2]int{"tls://pay.example.com:8443": {1_000_000, 0}})})
+	tr, _ := h.s.Traffic(nil)
+	if tr.Coverage.Total.PQ != 0 || len(tr.Coverage.Services) != 1 || tr.Coverage.Services[0].Location != "tls://pay.example.com:443" {
+		t.Fatalf("another port added to the host: %+v", tr.Coverage.Services)
+	}
+	if g := tr.Coverage.Clients; len(g) != 1 || !g[0].NeverPQ || g[0].PQ != 0 {
+		t.Fatalf("a report whose figures are not used changed client networks: %+v", g)
+	}
+}
+
+// Review HR-21: an agent's path check counts whatever way its job names the
+// endpoint (tls://host, https://host, host:port), as its findings write it.
+func TestPathCheckJobLocationForms(t *testing.T) {
+	for _, loc := range []string{"tls://pay.example.com", "https://pay.example.com", "pay.example.com:443", "tls://pay.example.com:443"} {
+		h := newHarness(t)
+		res := &scan.Result{Findings: []scan.Finding{{Location: "tls://pay.example.com:443", Labels: map[string]string{"path_check": "broken"}}}}
+		h.s.pathCheckEvents(api.Job{AgentID: "agent-1", Location: loc}, res, false)
+		var entries []api.AuditEntry
+		h.json("GET", "/api/v1/audit", admin, nil, &entries, 200)
+		n := 0
+		for _, e := range entries {
+			if e.Action == ActionTrafficPathBroken && e.Target == "tls://pay.example.com:443" {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("job %q: %d entries", loc, n)
+		}
+	}
+}
+
+// Review HR-22: a report whose key exchange is not known hides a host's
+// measured share. This is kept on purpose: preferring a known share would
+// let a forged report raise a host whose real logs do not record the key
+// exchange. It fails safe (a share not known is below any target), and the
+// per-source list shows both reports. Pinned here; stated in docs/traffic.md.
+func TestTrafficUnknownReportFailsSafe(t *testing.T) {
+	h := newHarness(t)
+	mk := func(pq, classical, unknown int) *scan.TrafficCoverage {
+		c := scan.CoverageCounts{Connections: pq + classical + unknown, PQ: pq, Classical: classical, Unknown: unknown}
+		return &scan.TrafficCoverage{Total: c, Services: []scan.ServiceCoverage{{Location: "tls://pay.example.com:443", CoverageCounts: c}}}
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/real", TrafficCoverage: mk(900, 100, 0)})
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/blank", TrafficCoverage: mk(0, 0, 1)})
+	tr, _ := h.s.Traffic(nil)
+	if tr.Share != nil || len(tr.Reports) != 2 {
+		t.Fatalf("share %v reports %d", tr.Share, len(tr.Reports))
+	}
+	// And the other way round: a forged known share does not replace a
+	// real report whose key exchange is not known.
+	h = newHarness(t)
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/real", TrafficCoverage: mk(0, 0, 50)})
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/forged", TrafficCoverage: mk(1000, 0, 0)})
+	if tr, _ = h.s.Traffic(nil); tr.Share != nil {
+		t.Fatalf("a forged known share replaced an unknown one: %v", *tr.Share)
+	}
+}
+
+// Review HR-25: the per-request count comes only from sources whose figures
+// are used, and never exceeds the merged connections.
+func TestTrafficPerRequestBounded(t *testing.T) {
+	h := newHarness(t)
+	mk := func(svc string, pq, classical, perReq int) *scan.TrafficCoverage {
+		c := scan.CoverageCounts{Connections: pq + classical, PQ: pq, Classical: classical}
+		return &scan.TrafficCoverage{Total: c, PerRequest: perReq, Services: []scan.ServiceCoverage{{Location: svc, CoverageCounts: c}}}
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/a", TrafficCoverage: mk("tls://a.example.com:443", 0, 10, 0)})
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/b", TrafficCoverage: mk("tls://a.example.com:443", 900, 100, 1000)}) // not used: a is more cautious
+	tr, _ := h.s.Traffic(nil)
+	if tr.Coverage.PerRequest != 0 || tr.Coverage.Total.Connections != 10 {
+		t.Fatalf("per request %d of %d", tr.Coverage.PerRequest, tr.Coverage.Total.Connections)
+	}
+}
+
+// Review HR-27: the per-source list shows an agent's current name, not the
+// one cached with its traffic coverage.
+func TestTrafficAgentRenamed(t *testing.T) {
+	h := newHarness(t)
+	id, _ := h.agent("edge-old", []string{"/logs/a"}, false)
+	c := scan.CoverageCounts{Connections: 2, PQ: 1, Classical: 1}
+	res := &scan.Result{Source: "/logs/a", TrafficCoverage: &scan.TrafficCoverage{Total: c, Services: []scan.ServiceCoverage{{Location: "tls://a.example.com:443", CoverageCounts: c}}}}
+	if _, err := h.s.storeScan(api.Job{AgentID: id, Location: "/logs/a"}, res); err != nil {
+		t.Fatal(err)
+	}
+	if tr, _ := h.s.Traffic(nil); len(tr.Reports) != 1 || tr.Reports[0].Agent != "edge-old" {
+		t.Fatalf("reports %+v", tr.Reports)
+	}
+	h.s.db.Exec(`UPDATE agents SET name = 'edge-new' WHERE id = ?`, id)
+	if tr, _ := h.s.Traffic(nil); tr.Reports[0].Agent != "edge-new" {
+		t.Fatalf("old name after rename: %+v", tr.Reports)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/pkg/rwp"
 	"github.com/miteshpant/rewrap/pkg/sig"
+	"github.com/miteshpant/rewrap/pkg/sources"
 )
 
 func init() {
@@ -93,12 +94,33 @@ func cmdPQCheck(e *env, args []string) error {
 	jsonOut := fs.Bool("json", false, "print results as JSON")
 	timeout := fs.Duration("timeout", netscan.DefaultTimeout, "per-connection timeout")
 	sni := fs.String("sni", "", "server name to send (for testing a virtual host by IP address); a target's own ?sni= wins")
+	sourceList := fs.String("sources", "", "also test every TLS endpoint in a source list (from rewrap-finder discover), such as the load balancers, gateways and Ingress hosts found in cloud inventory")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
+	if *sourceList != "" {
+		l, err := sources.ReadFile(*sourceList)
+		if err != nil {
+			return err
+		}
+		other := 0
+		for _, s := range l.Sources {
+			if s.Type == sources.TypeTLS {
+				pos = append(pos, s.Location)
+			} else {
+				other++
+			}
+		}
+		if other > 0 {
+			fmt.Fprintf(e.stderr, "rewrap: %s: %d non-TLS source(s) left out (pqcheck tests TLS endpoints)\n", *sourceList, other)
+		}
+		if len(pos) == 0 {
+			return exitError{exitUsage, *sourceList + ": no TLS endpoints in this source list"}
+		}
+	}
 	if len(pos) == 0 {
-		return exitError{exitUsage, "pqcheck needs one or more tls://host[:port] targets"}
+		return exitError{exitUsage, "pqcheck needs one or more tls://host[:port] targets, or --sources with a source list"}
 	}
 	if *timeout <= 0 {
 		return exitError{exitUsage, "--timeout must be positive"}

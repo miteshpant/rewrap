@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
@@ -318,19 +319,98 @@ func cmdTraffic(e *env, args []string) error {
 	format := fs.String("format", "", "html, json, sarif, csv or cyclonedx (default: summary, or from -o extension)")
 	out := fs.String("o", "", "output file (default stdout)")
 	failOn := fs.String("fail-on", "", "exit with code 3 if any finding is at or above this risk (for CI)")
+	coverage := fs.Bool("coverage", false, "report the post-quantum share of the connections instead of findings: overall, per service, per client network and per day (--format text, json or csv)")
+	since := fs.String("since", "", "with --coverage: an earlier JSON report (rewrap traffic --format json, or --coverage --format json) to show the change in share since")
+	top := fs.Int("top", 10, "with --coverage: services and client networks listed in text (0: all)")
+	minShare := fs.Float64("min-share", -1, "exit with code 3 if under this percent of connections used a post-quantum key exchange, or if no connection says which key exchange it used (for CI)")
+	fieldsFile := fs.String("fields", "", "JSON file naming the fields a log calls something else, for example {\"group\": [\"tls_grp\"], \"sni\": [\"vhost\"]} (fields: server, port, client, sni, version, group, kex, cipher, enc, error, time, resumed)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) == 0 {
-		return exitError{exitUsage, "traffic needs log files or folders: Zeek ssl.log, ssh.log and x509.log (TSV or JSON, .gz too), or a firewall TLS/decryption log exported as CSV with a header row"}
+		return exitError{exitUsage, "traffic needs log files or folders: Zeek ssl.log, ssh.log and x509.log (TSV or JSON, .gz too), a firewall TLS/decryption log exported as CSV with a header row, or a proxy access log (JSON or key=value lines, such as nginx with $ssl_curve)"}
+	}
+	var fields map[string][]string
+	if *fieldsFile != "" {
+		if fields, err = readFieldFile(*fieldsFile); err != nil {
+			return exitError{exitUsage, err.Error()}
+		}
 	}
 	scan.ToolVersion = rewrap.Version
-	res, err := netscan.ImportLogs(pos, scan.Options{SecrecyYears: *secrecy})
+	if *minShare != -1 && !(*minShare >= 0 && *minShare <= 100) { // NaN fails too (review HR-12)
+		return exitError{exitUsage, "--min-share is a percent from 0 to 100"}
+	}
+	res, err := netscan.ImportLogsWith(pos, scan.Options{SecrecyYears: *secrecy}, fields)
 	if err != nil {
 		return err
 	}
-	return emitCloud(e, res, *format, *out, *failOn)
+	// gate applies --min-share after the report is written: missing
+	// evidence fails it, as with --fail-on.
+	gate := func(err error) error {
+		if err != nil || *minShare < 0 {
+			return err
+		}
+		var c scan.CoverageCounts
+		if res.TrafficCoverage != nil {
+			c = res.TrafficCoverage.Total
+		}
+		share, ok := c.Share()
+		switch {
+		case !ok:
+			return exitError{exitGate, fmt.Sprintf("--min-share %g: no connection in the logs says which key exchange it used, so the share is not known (exit %d)", *minShare, exitGate)}
+		case share < *minShare:
+			return exitError{exitGate, fmt.Sprintf("--min-share %g: %.1f%% of connections used a post-quantum key exchange (%d of %d) (exit %d)", *minShare, share, c.PQ, c.PQ+c.Classical, exitGate)}
+		}
+		return nil
+	}
+	if !*coverage {
+		if *since != "" {
+			return exitError{exitUsage, "--since goes with --coverage"}
+		}
+		return gate(emitCloud(e, res, *format, *out, *failOn))
+	}
+	if *failOn != "" {
+		return exitError{exitUsage, "--fail-on rates findings; it does not go with --coverage"}
+	}
+	f := *format
+	if f == "" && *out != "" {
+		switch strings.ToLower(filepath.Ext(*out)) {
+		case ".json":
+			f = "json"
+		case ".csv":
+			f = "csv"
+		}
+	}
+	if f != "" && f != "text" && f != "json" && f != "csv" {
+		return exitError{exitUsage, "--coverage writes text, json or csv"}
+	}
+	var prev *scan.TrafficCoverage
+	if *since != "" {
+		pf, err := os.Open(*since)
+		if err != nil {
+			return err
+		}
+		prev, err = netscan.ReadCoverage(pf)
+		pf.Close()
+		if err != nil {
+			return fmt.Errorf("%s: %w", *since, err)
+		}
+	}
+	cov := res.TrafficCoverage
+	if cov == nil {
+		cov = &scan.TrafficCoverage{}
+	}
+	w := e.stdout
+	if *out != "" {
+		of, err := os.Create(*out)
+		if err != nil {
+			return err
+		}
+		defer of.Close()
+		w = of
+	}
+	return gate(netscan.WriteCoverage(w, netscan.NewCoverageReport(cov, prev), f, *top))
 }
 
 // cmdWindows inventories Windows certificate stores (on Windows) and AD CS
@@ -501,4 +581,34 @@ func cmdLibs(e *env, args []string) error {
 		return err
 	}
 	return nil
+}
+
+// readFieldFile reads a traffic field file: per field, one name or a list
+// of names the logs use for it.
+func readFieldFile(path string) (map[string][]string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, fmt.Errorf("%s: %v", path, err)
+	}
+	out := map[string][]string{}
+	for k, v := range raw {
+		if !netscan.LogField(k) {
+			return nil, fmt.Errorf("%s: unknown field %q (fields: %s)", path, k, strings.Join(netscan.LogFields(), ", "))
+		}
+		var one string
+		if json.Unmarshal(v, &one) == nil {
+			out[k] = []string{one}
+			continue
+		}
+		var list []string
+		if err := json.Unmarshal(v, &list); err != nil {
+			return nil, fmt.Errorf("%s: %q must be a name or a list of names", path, k)
+		}
+		out[k] = list
+	}
+	return out, nil
 }

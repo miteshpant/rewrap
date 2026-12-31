@@ -173,6 +173,33 @@ rewrap scan demo/data                  # score after
 Scan again. Fixed findings drop out and the score goes up. To keep it that
 way, run the scanner in CI.
 
+### Is your real traffic post-quantum?
+
+Turning on X25519MLKEM768 on a server does not mean clients use it. The logs
+you already keep (Zeek, firewall decryption logs, or an nginx access log
+with `$ssl_curve`) say what each connection negotiated:
+
+```bash
+rewrap traffic --coverage /var/log/zeek/
+rewrap traffic --coverage --since last-week.json /var/log/nginx/access.json
+rewrap traffic --coverage --min-share 80 /var/log/zeek/   # exit 3 below 80%, for CI
+rewrap demo && rewrap traffic --coverage rewrap-demo/logs # try it on sample logs
+```
+
+It reports the post-quantum share of connections, the services with the
+lowest share, client networks that never use it, and **network paths that
+may drop the larger handshake**: a client network whose handshakes to a
+service fail while other networks reach it post-quantum. Confirm each with
+`rewrap pqcheck`, run from a machine in that network.
+[Network logs](docs/traffic.md#how-much-traffic-is-post-quantum).
+With the control plane, agents read the logs where they are, the
+**Traffic** page shows the share by application, a drop or a new suspect
+path reaches your SIEM as an audit event, and an agent with
+`"path_check": true` confirms a path from its own network
+([in the web UI](docs/traffic.md#in-the-web-ui)).
+
+![rewrap traffic --coverage output](docs/assets/cli-traffic-coverage.png)
+
 ### In GitHub Actions
 
 Add this file to any repository as `.github/workflows/rewrap.yml`. On every
@@ -230,7 +257,8 @@ their part ([why separate programs](docs/binaries.md)).
 | TLS, SSH, STARTTLS and database endpoints: post-quantum key exchange | `rewrap-scanner scan tls://… ssh://…` | [Scanning](docs/scanning.md) |
 | AWS, Azure and Google Cloud keys, certificates and TLS policies | `rewrap-scanner aws`, `azure`, `gcp` | [Scanning](docs/scanning.md) |
 | Kubernetes Secrets, Ingress TLS, cert-manager, mesh mTLS | `rewrap-scanner k8s` | [Kubernetes](docs/kubernetes.md) |
-| What real traffic negotiates, from Zeek and firewall logs | `rewrap-scanner traffic` | [Network logs](docs/traffic.md) |
+| What real traffic negotiates, from Zeek, firewall and proxy access logs | `rewrap-scanner traffic` | [Network logs](docs/traffic.md) |
+| How much real traffic is post-quantum, per service and client network | `rewrap-scanner traffic --coverage` | [Network logs](docs/traffic.md#how-much-traffic-is-post-quantum) |
 | Windows certificate stores and AD CS templates | `rewrap-scanner windows` | [Windows and AD CS](docs/windows.md) |
 | Cryptographic libraries in binaries and container images | `rewrap-scanner libs` | [Supply chain](docs/supply-chain.md) |
 | A supplier's CycloneDX CBOM, as a scan | `rewrap-scanner import-cbom` | [Supply chain](docs/supply-chain.md) |
@@ -366,6 +394,7 @@ data is not in it at all.
 
 ```bash
 rewrap-scanner scan --sources sources.json -o report.html
+rewrap-scanner pqcheck --sources found.json   # will each endpoint found carry a post-quantum handshake?
 ```
 
 ![Step 2: rewrap-scanner scans the source list, and has no migrate command](docs/assets/step-2-scanner.png)
@@ -532,6 +561,9 @@ is one page from install to the first tickets. From there:
 <tr>
 <td><b>Crypto-agility drill</b><br><img src="docs/assets/drill-page.png" alt="Agility drill page: score 94/100, time to switch, critical path through a supplier's committed date, work by owner"></td>
 <td><b>Drill board report</b> (<a href="https://miteshpant.github.io/rewrap/drill-report.html">sample</a>)<br><img src="docs/assets/drill-report.png" alt="Drill board report: score, critical path, systems with a late one, work by owner"></td>
+</tr>
+<tr>
+<td colspan="2"><b>Traffic</b>: the post-quantum share of real connections, from Zeek, firewall and proxy logs, by application, with the network paths that may drop the larger handshake (<a href="docs/traffic.md#in-the-web-ui">how</a>)<br><img src="docs/assets/traffic.png" alt="Traffic page: 56.7% of connections post-quantum, rising by day; one branch network whose post-quantum handshakes fail, with the pqcheck command to confirm it; services worst first"></td>
 </tr>
 </table>
 

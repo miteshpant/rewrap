@@ -32,9 +32,176 @@ All notable changes to Rewrap. Dates are release dates.
   fixed in one repository, with no server, before the team features.
 - **The Quantum Readiness Index adds every U.S. federal `.gov` domain**,
   from CISA's list, as its own sector.
+- **`rewrap traffic` reads proxy access logs.** JSON or `key=value` lines,
+  such as nginx logging `$ssl_curve` (docs/traffic.md has the log format),
+  give the same per-endpoint post-quantum counts as Zeek and firewall logs.
+  A new `--fields` file names fields a log calls something else.
+- **Traffic coverage.** `rewrap traffic`'s JSON report has a new
+  `traffic_coverage` section: post-quantum, classical, unknown, resumed and
+  failed connections overall, per service, per client network (IPv4 /24,
+  IPv6 /64, so no single address is kept) and per day.
+- **`rewrap traffic --coverage`** reports the post-quantum share of real
+  connections: overall, the services with the lowest share, the client
+  networks that never used a post-quantum key exchange, and per day, as text,
+  JSON or CSV. `--since` shows the change in points since an earlier JSON
+  report.
+- **Paths that may drop the post-quantum handshake.** `rewrap traffic`
+  flags client networks whose handshakes to a service fail while other
+  networks reach it with a post-quantum key exchange (high confidence when
+  classical handshakes from there work), with the `rewrap pqcheck` command
+  to confirm it from that network: in the coverage report, the JSON
+  (`suspect_paths`) and a `suspect_paths` label on the endpoint's finding.
+- **`pqcheck --sources found.json`** tests every TLS endpoint in a source
+  list, such as the load balancers, gateways and Ingress hosts discovery
+  found in cloud inventory, whose real handshake the cloud scans did not try.
+- `rewrap-finder discover --azure` also lists the host names Azure
+  Application Gateways serve over HTTPS, and `--from-scan` adds the hosts
+  each Kubernetes Ingress serves over TLS (from a `rewrap k8s` scan).
+- **Traffic page** in the web UI and `GET /api/v1/traffic`: the post-quantum
+  share of real connections across every log source, by day, with suspect
+  paths and their `pqcheck` command, services lowest share first and client
+  networks that never used it. Uploaded coverage is kept only when its
+  totals add up.
+- **Traffic by application.** With a migration plan, the Traffic page lists
+  the post-quantum share per application, with its owner and paths to check
+  (`GET /api/v1/ee/traffic/applications`), and the board report has a **Real
+  traffic** section.
+- **Traffic events for the SIEM.** A newer scan of a log source writes
+  `traffic.share_dropped` (share down 5 points or more), `traffic.failures_rose`
+  and `traffic.suspect_path` audit entries, which reach Splunk or Sentinel
+  with the rest of the audit log. Application tickets also show the
+  application's real-traffic share and paths to check.
+- Traffic coverage from different log sources is merged per service from
+  the most cautious report, so one upload cannot raise another source's
+  figures or count the same logs twice, and every part of an uploaded
+  report is checked (no overflow, no rows that do not add up, suspect
+  paths only between a network and a service of that report). The
+  Traffic page lists each source's own figures. [HR-1]
+- `traffic.path_broken` audit entries come only from an agent's own path
+  check of its own `tls://` source, once when the verdict changes,
+  attributed to the agent and cleaned of control characters. A
+  `path_check` label in an imported scan, or on another location, no
+  longer writes anything. [HR-2]
+- A server name in traffic logs (chosen by the client) is used in a location
+  only when it is a real host name, else the server address is; the
+  suggested `rewrap pqcheck` command is built only for a plain
+  `tls://host:port` and is rebuilt by the server, never taken from an
+  upload, and text in audit entries and the terminal is cleaned of control
+  characters. [HR-3]
+- Key=value access logs whose lines run past 512 bytes (with a user agent,
+  for example) are read as key=value instead of being refused as a CSV.
+  [HR-4]
+- Access logs: the TLS server name (`ssl_server_name`) wins over nginx's
+  configured `server_name` (often `_`), and Logstash's `@version` is no
+  longer read as the TLS version (`@timestamp` is read as the time). [HR-5]
+- Client addresses with a port (Envoy's `ip:port`, `[v6]:port`) or a
+  forwarded-for list are grouped by network (/24 or /64) like plain ones,
+  so clients are not listed one by one and suspect paths are found. [HR-6]
+- Log times outside 1990 to 2200 (`NaN`, `Inf`, `1e30`) are treated as
+  missing instead of giving impossible dates. [HR-7]
+- The server reads stored traffic coverage once per change to the inventory
+  instead of on every Plan page, board report and Traffic page request.
+  [HR-8]
+- The same traffic report sent from two sources counts once (client
+  networks and days included), and a source whose logs end more than 30
+  days before the newest source's no longer counts; the Traffic page lists
+  both as not counted. [HR-9]
+- Access logs count connections, not requests, when they carry the
+  connection number (nginx `$connection` or `$connection_requests`, a
+  connection ID); otherwise the report, the JSON (`per_request`) and the
+  Traffic page say how many requests were counted as handshakes. [HR-10]
+- A ticket opened because real traffic was below target stays open while
+  traffic data is missing (it no longer closes as "no findings at risk"),
+  closes when traffic meets the target even for an application without
+  scan evidence, and a reopen says traffic is still below target instead
+  of "0 finding(s) are still at risk". [HR-11]
+- `--min-share NaN`, and a NaN `traffic_min_share` or `min_pq_share` in the
+  plan, are refused instead of silently passing. [HR-12]
+- A person limited to some applications sees the count and dates of only
+  the log sources that report their services. [HR-13]
+- Past 5,000 services or client networks, the report says the rest are
+  counted together as "other", the server accepts that row, and at most
+  5,000 suspect paths are kept (the strongest leads); a report over the
+  limits is refused with its reason instead of being cut silently. [HR-14]
+- Imported algorithm names the classifier does not recognise keep the
+  importer's own fields instead of becoming "unknown" at medium risk. [HR-15]
+- Azure Application Gateway listeners are listed on their own frontend port
+  (8443, for example), not always on 443. [HR-16]
+- Overview: sources not assessed (nothing read, shown as "?") sort after
+  the sources with findings at risk, not ahead of critical ones. [HR-17]
+- The server refuses traffic coverage dated before 1990 or after tomorrow,
+  and never measures staleness past its own clock, so a report dated in the
+  future (or a log with a wrong clock) cannot make every other source look
+  stale. [HR-18]
+- Traffic coverage is merged per host from a single source, the most
+  cautious, so another upload cannot add a port or a differently written
+  address to a host someone else reports; services must be written as
+  `tls://host:port` in lower case; client networks and days are added only
+  from sources whose figures are used. [HR-19]
+- A ticket opened for low post-quantum traffic also stays open when that
+  application's own traffic disappears from the data (its log source went
+  stale or was removed). [HR-20]
+- `traffic.path_broken` fires whatever way the agent's job names the
+  endpoint (`tls://host`, `https://host`, `host:port`), not only
+  `tls://host:port`. [HR-21]
+- Documented and pinned in a test: a report whose key exchange is not known
+  hides another source's measured share for that host (it fails safe, below
+  any target), because preferring a known share would let a forged report
+  raise a host whose real logs do not record it. [HR-22]
+- Server names in traffic logs count as host names only when they are real
+  DNS names (labels of 1 to 63 characters, at least one letter) or IP
+  addresses: `_`, `a..b`, `foo-` and all-digit names fall back to the
+  server address. [HR-23]
+- A forwarded-for list groups by its last entry, the address the proxy
+  itself saw, not the first, which the client can write; client names with
+  a port and IPv6 zones are grouped too. [HR-24]
+- The merged count of connections counted per request comes only from the
+  sources whose figures are used and never exceeds the connections. [HR-25]
+- Overview: any assessed source scoring below 100 sorts with the sources at
+  risk, ahead of not-assessed ones, whether or not its findings are
+  quantum-vulnerable. [HR-26]
+- The traffic source list shows an agent's current name after a rename
+  (names are no longer cached with the coverage), and the guide says that
+  on a large inventory new figures can take a few seconds to show. [HR-27]
+- **Try traffic coverage in a minute.** `rewrap demo` also writes three days
+  of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
+  branch network behind a middlebox. The test corpus has the same logs, and
+  `corpus serve` runs a middlebox that drops large ClientHellos, so
+  `rewrap pqcheck` shows a broken path for real (testing every command,
+  steps 2.4 and 2.6).
+- **Post-quantum share targets.** `rewrap traffic --min-share 80` exits 3 when
+  under 80% of real connections used a post-quantum key exchange, or when
+  the share is not known. In the plan, `traffic_min_share` (and an
+  application's `min_pq_share`) set targets: the Traffic page and board
+  report show them, and an application below its target gets a ticket even
+  with no findings, closed once it reaches it.
+- **Agent path check** (`"path_check": true`, off by default): an agent
+  scanning a `tls://` source also runs the `pqcheck` path test from its own
+  network; a broken path is on the finding (at least high) and in the audit
+  log as `traffic.path_broken`.
 
 ### Fixed
 
+- Web UI: the Overview lists sources worst first (lowest score, then most
+  critical findings) and 25 at a time, instead of every source
+  alphabetically on one long page. [UI-1]
+- Web UI: the Inventory shows its findings 50 at a time (highest risk
+  first, as before); changing a filter starts again at the first page. [UI-2]
+- Web UI: the Audit log shows 100 entries a page, newest first, with
+  Newer and Older, instead of up to 1,000 at once. `GET /api/v1/audit`
+  takes `limit` and `before` (an entry number) to page; without them it
+  answers as before. [UI-3]
+- A scan imported through the API that names its algorithms only
+  (`{"name": "RSA-2048"}`) is now classified by the server on import: the
+  kind, quantum-vulnerable verdict, risk and advice are filled in as the
+  scanner would write them. Before, such findings counted on the Plan page
+  but dropped out of the agility drill. What the importer did say is kept,
+  and a finding is only ever marked more at risk, never less. Scans from
+  `rewrap-scanner` were not affected. [UI-4]
+- The agility drill and its board report now name the organization the
+  way the Plan page does: the planning file's `organization`, or the name
+  given in the setup guide when the planning file has none. Before, the
+  drill read the planning file only, so the two pages could disagree. [UI-5]
 - **The Quantum Readiness Index's results now reach its page.** Its weekly
   runs worked, but their data branch had been deleted, so the page still
   said no scan had been published. A missing data branch is now rebuilt

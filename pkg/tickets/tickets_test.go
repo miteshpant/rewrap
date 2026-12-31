@@ -436,3 +436,112 @@ func TestLegacyDigestRefreshedOnce(t *testing.T) {
 		t.Fatalf("refreshed twice: %s", kinds(acts))
 	}
 }
+
+// Phase H6c: a ticket says what traffic logs show for its application,
+// without the traffic changing its digest (so traffic alone does not
+// update the ticket).
+func TestRenderTraffic(t *testing.T) {
+	share := 62.5
+	g := Group{Key: "rewrap:web", System: plan.System{ID: "web", Name: "Web shop"}}
+	plain := Render(g, Options{})
+	g.Traffic = &plan.AppTraffic{System: "web", CoverageCounts: scan.CoverageCounts{Connections: 8, PQ: 5, Classical: 3}, Share: &share, SuspectPaths: 2}
+	c := Render(g, Options{})
+	if !strings.Contains(c.Body, "Real traffic: 62.5% of connections") || !strings.Contains(c.Body, "(5 of 8 with a known key exchange)") || !strings.Contains(c.Body, "2 network path(s) may drop") {
+		t.Errorf("body:\n%s", c.Body)
+	}
+	if c.Digest != plain.Digest {
+		t.Error("traffic changed the ticket's digest")
+	}
+}
+
+// Phase H7: an application with no findings but real traffic below its
+// post-quantum target gets a ticket; an unchanged sync leaves it; reaching
+// the target closes it.
+func TestTrafficBelowTargetTicket(t *testing.T) {
+	ctx := context.Background()
+	f := &trackertest.Jira{Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	j := &Jira{BaseURL: srv.URL, Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	target, low, high := 80.0, 55.0, 90.0
+	group := func(share *float64, below bool) []Group {
+		return []Group{{Key: "rewrap:shop", System: plan.System{ID: "shop", Name: "Shop"}, Evidence: true,
+			Traffic: &plan.AppTraffic{System: "shop", CoverageCounts: scan.CoverageCounts{Connections: 20, PQ: 11, Classical: 9}, Share: share, Target: &target, BelowTarget: below}}}
+	}
+	st := State{}
+	as, err := SyncGroups(ctx, j, group(&low, true), st, Options{})
+	if err != nil || kinds(as) != "create:Shop" || as[0].Reason != "real traffic below its post-quantum target" {
+		t.Fatalf("below target: %v %+v", err, as)
+	}
+	issue := f.Snapshot()[0]
+	if !strings.Contains(issue.Summary, "real traffic below target") || !strings.Contains(fmt.Sprint(issue.Description), "Target: 80% of connections post-quantum") {
+		t.Fatalf("issue: %s\n%s", issue.Summary, issue.Description)
+	}
+	if as, _ = SyncGroups(ctx, j, group(&low, true), st, Options{}); kinds(as) != "" {
+		t.Fatalf("unchanged sync: %s", kinds(as))
+	}
+	if as, _ = SyncGroups(ctx, j, group(&high, false), st, Options{}); kinds(as) != "close:Shop" {
+		t.Fatalf("target reached: %s", kinds(as))
+	}
+}
+
+// Review HR-11: a ticket opened for traffic alone stays open while traffic
+// data is missing, closes once traffic meets its target even when the
+// application has no scan evidence, and a reopen says traffic, not
+// "0 finding(s)".
+func TestTrafficTicketEdges(t *testing.T) {
+	ctx := context.Background()
+	f := &trackertest.Jira{Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	j := &Jira{BaseURL: srv.URL, Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	target, low, high := 80.0, 55.0, 90.0
+	group := func(share *float64, below bool, traffic bool) []Group {
+		g := Group{Key: "rewrap:shop", System: plan.System{ID: "shop", Name: "Shop"}} // no scan evidence
+		if traffic {
+			g.Traffic = &plan.AppTraffic{System: "shop", CoverageCounts: scan.CoverageCounts{Connections: 20, PQ: 11, Classical: 9}, Share: share, Target: &target, BelowTarget: below}
+		}
+		return []Group{g}
+	}
+	st := State{}
+	if as, _ := SyncGroups(ctx, j, group(&low, true, true), st, Options{}); kinds(as) != "create:Shop" {
+		t.Fatalf("create: %s", kinds(as))
+	}
+	// Traffic data missing: stays open.
+	as, _ := SyncGroups(ctx, j, group(nil, false, false), st, Options{TrafficUnknown: true, KeepUnchanged: true})
+	if len(as) != 1 || as[0].Kind != "unchanged" || !strings.Contains(as[0].Reason, "traffic data is not available") {
+		t.Fatalf("missing data: %+v", as)
+	}
+	// Traffic meets the target, no scan evidence: closes.
+	if as, _ = SyncGroups(ctx, j, group(&high, false, true), st, Options{}); kinds(as) != "close:Shop" {
+		t.Fatalf("target met without evidence: %+v", as)
+	}
+	// Below again: reopened, worded for traffic.
+	as, _ = SyncGroups(ctx, j, group(&low, true, true), st, Options{})
+	if len(as) != 1 || as[0].Kind != "reopen" || strings.Contains(as[0].Reason, "finding") || !strings.Contains(as[0].Reason, "traffic is still below") {
+		t.Fatalf("reopen: %+v", as)
+	}
+}
+
+// Review HR-20: when an application's own traffic disappears (a stale or
+// removed source) while other traffic is known, its traffic ticket stays
+// open instead of closing as "no findings at risk".
+func TestTrafficTicketTrafficVanishes(t *testing.T) {
+	ctx := context.Background()
+	f := &trackertest.Jira{Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	j := &Jira{BaseURL: srv.URL, Email: "bot@example.com", Token: "tok", Project: "SEC"}
+	target, low := 80.0, 10.0
+	g := Group{Key: "rewrap:shop", System: plan.System{ID: "shop", Name: "Shop"}, Evidence: true,
+		Traffic: &plan.AppTraffic{System: "shop", CoverageCounts: scan.CoverageCounts{Connections: 10, PQ: 1, Classical: 9}, Share: &low, Target: &target, BelowTarget: true}}
+	st := State{}
+	if as, _ := SyncGroups(ctx, j, []Group{g}, st, Options{}); kinds(as) != "create:Shop" {
+		t.Fatalf("create: %s", kinds(as))
+	}
+	g.Traffic = nil
+	as, _ := SyncGroups(ctx, j, []Group{g}, st, Options{KeepUnchanged: true})
+	if len(as) != 1 || as[0].Kind != "unchanged" || !strings.Contains(as[0].Reason, "no traffic data for this application") {
+		t.Fatalf("vanished traffic: %+v", as)
+	}
+}

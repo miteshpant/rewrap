@@ -211,7 +211,9 @@ rewrap-finder discover --azure-management-group corp --gcp-parent organizations/
 `--azure` adds every subscription the identity can read (or those under
 `--azure-management-group`, or `--azure-subscription`), each as an `azure`
 source the scanner reads for Key Vaults and Application Gateways, plus every
-PostgreSQL and MySQL flexible server and every web app host name. It needs
+PostgreSQL and MySQL flexible server, every web app host name and every
+host name an Application Gateway serves over HTTPS (wildcard listeners name
+no host and are left out). It needs
 Reader on the subscriptions or the management group; the token comes from
 `AZURE_MANAGEMENT_TOKEN` or the machine's managed identity.
 
@@ -258,9 +260,10 @@ to hide from and grows outward:
   contacted.
 - **Traffic:** `--traffic` adds every server that clients actually use.
 - **Leads from scans:** `--from-scan scan.json` adds the host names the
-  certificates an earlier scan found were issued for. Run discovery, scan,
-  and discover again from the scan, and the estate is uncovered step by
-  step.
+  certificates an earlier scan found were issued for, and, from a
+  `rewrap k8s` scan, the hosts each Kubernetes Ingress serves over TLS. Run
+  discovery, scan, and discover again from the scan, and the estate is
+  uncovered step by step.
 - **IP ranges**, when asked (`--range`).
 
 Then compare the result with the CMDB:

@@ -16,7 +16,9 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -73,10 +75,14 @@ type Action struct {
 
 // Options control a sync.
 type Options struct {
-	DryRun     bool
-	MaxNew     int    // most tickets to open in one sync (default 25): a misconfigured plan cannot flood a queue
-	Unassigned bool   // also open tickets for places no application claims (one per host or bucket)
-	ReportURL  string // link to the Rewrap plan, if the server is reachable by ticket readers
+	DryRun bool
+	// TrafficUnknown is set when traffic data could not be read this time
+	// (or there is none): a ticket opened for traffic below target then
+	// stays as it is instead of closing as fixed (review HR-11).
+	TrafficUnknown bool
+	MaxNew         int    // most tickets to open in one sync (default 25): a misconfigured plan cannot flood a queue
+	Unassigned     bool   // also open tickets for places no application claims (one per host or bucket)
+	ReportURL      string // link to the Rewrap plan, if the server is reachable by ticket readers
 	// PlaceRescanned reports whether an unowned place (host:NAME,
 	// bucket:NAME or a folder) was covered by complete scans: a ticket
 	// for an unowned place that no longer appears is closed only then.
@@ -107,6 +113,11 @@ type Group struct {
 	// Names maps system IDs to names, for findings shared with others.
 	Names map[string]string
 
+	// Traffic is what traffic logs say about the application's services,
+	// when any were seen: shown on the ticket, not part of its digest, so
+	// changing traffic alone does not update the ticket.
+	Traffic *plan.AppTraffic
+
 	Own, Shared           []plan.Item // highest priority first, at most the listing limit
 	OwnCount, SharedCount int
 	Counts                map[algo.Risk]int
@@ -117,6 +128,14 @@ type Group struct {
 
 // Total is the number of findings at risk on the ticket.
 func (g *Group) Total() int { return g.OwnCount + g.SharedCount }
+
+// belowTarget reports whether real traffic to the application is below
+// its target post-quantum share: a reason for a ticket on its own.
+func (g *Group) belowTarget() bool { return g.Traffic != nil && g.Traffic.BelowTarget }
+
+// needed reports whether the application needs an open ticket: findings
+// at risk, or real traffic below its target share.
+func (g *Group) needed() bool { return g.Total() > 0 || g.belowTarget() }
 
 // Digest identifies the group's findings, so unchanged tickets are left alone.
 func (g *Group) Digest() string { return g.digest.String() }
@@ -270,6 +289,12 @@ func (d digestSum) String() string {
 	return "v2-" + hex.EncodeToString(h[:8])
 }
 
+// trafficBelow marks a digest written while real traffic was below
+// target; emptyDigest is the digest of no findings.
+const trafficBelow = "-traffic-below"
+
+var emptyDigest = digestSum{}.String()
+
 // Digest identifies a set of findings as a group's digest does.
 func Digest(items []plan.Item) string {
 	var d digestSum
@@ -300,11 +325,15 @@ func Render(g Group, o Options) Content {
 		prio = 3
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Rewrap found %d place(s) in %s protected by cryptography that is broken today or that a quantum computer will break", total, g.System.Name)
-	if n := counts[algo.RiskCritical]; n > 0 {
-		fmt.Fprintf(&b, " (%d critical)", n)
+	if total > 0 {
+		fmt.Fprintf(&b, "Rewrap found %d place(s) in %s protected by cryptography that is broken today or that a quantum computer will break", total, g.System.Name)
+		if n := counts[algo.RiskCritical]; n > 0 {
+			fmt.Fprintf(&b, " (%d critical)", n)
+		}
+		b.WriteString(".\n\n")
+	} else if g.belowTarget() {
+		fmt.Fprintf(&b, "Real traffic to %s uses a post-quantum key exchange less often than its target. No stored data or configuration finding is open; the work is enabling X25519MLKEM768 on its servers and updating the clients that do not offer it.\n\n", g.System.Name)
 	}
-	b.WriteString(".\n\n")
 	if g.System.Owner != "" {
 		fmt.Fprintf(&b, "Owner: %s\n", g.System.Owner)
 	}
@@ -369,18 +398,46 @@ func Render(g Group, o Options) Content {
 			fmt.Fprintf(&b, "- … and %d more (see the full plan)\n", g.SharedCount-len(shared))
 		}
 	}
+	if t := g.Traffic; t != nil {
+		if t.Target != nil {
+			fmt.Fprintf(&b, "\nTarget: %s of connections post-quantum.", strconv.FormatFloat(*t.Target, 'f', -1, 64)+"%")
+		}
+		if t.Share != nil {
+			fmt.Fprintf(&b, "\nReal traffic: %s of connections to this application's services used a post-quantum key exchange (%d of %d with a known key exchange)", strconv.FormatFloat(math.Round(*t.Share*10)/10, 'f', -1, 64)+"%", t.PQ, t.PQ+t.Classical)
+		} else {
+			fmt.Fprintf(&b, "\nReal traffic: %d connections, none saying which key exchange it used", t.Connections)
+		}
+		if t.SuspectPaths > 0 {
+			fmt.Fprintf(&b, "; %d network path(s) may drop the larger post-quantum handshake: test each with rewrap pqcheck from that network before enabling it more widely (Traffic page)", t.SuspectPaths)
+		}
+		b.WriteString(".\n")
+	}
 	if o.ReportURL != "" {
 		fmt.Fprintf(&b, "\nFull plan: %s\n", o.ReportURL)
 	}
 	fmt.Fprintf(&b, "\nThis ticket is managed by Rewrap (%s). It is updated when the findings change and resolved automatically when a rescan shows them fixed.\n", g.Key)
 	sum := fmt.Sprintf("Quantum-vulnerable cryptography in %s: %d finding(s)", g.System.Name, total)
+	if total == 0 && g.belowTarget() {
+		sum = fmt.Sprintf("Post-quantum key exchange in %s: real traffic below target", g.System.Name)
+	} else if g.belowTarget() {
+		sum += ", real traffic below the post-quantum target"
+	}
+	if g.belowTarget() {
+		prio = min(prio, 3)
+	}
 	if g.SharedCount > 0 {
 		sum += fmt.Sprintf(" (%d shared)", g.SharedCount)
 	}
 	if n := counts[algo.RiskCritical]; n > 0 {
 		sum += fmt.Sprintf(", %d critical", n)
 	}
-	return Content{Key: g.Key, Summary: sum, Body: b.String(), Owner: g.System.Owner, Team: g.System.Team, Priority: prio, Digest: g.Digest()}
+	digest := g.Digest()
+	if g.belowTarget() {
+		// Crossing the target changes the ticket; moving traffic numbers
+		// alone do not.
+		digest += trafficBelow
+	}
+	return Content{Key: g.Key, Summary: sum, Body: b.String(), Owner: g.System.Owner, Team: g.System.Team, Priority: prio, Digest: digest}
 }
 
 // legacyDigest reports a digest written before "v2-" digests.
@@ -432,14 +489,33 @@ func SyncGroups(ctx context.Context, tr Tracker, groups []Group, st State, o Opt
 			a.Ticket, a.URL = t.Ref, t.URL
 		}
 		last := st[g.Key]
+		// The ticket was last written for traffic below target, and for
+		// that alone when no finding was at risk.
+		forTraffic := strings.HasSuffix(last.Digest, trafficBelow) || (t != nil && strings.HasSuffix(t.Digest, trafficBelow))
+		trafficOnly := last.Digest == emptyDigest+trafficBelow || (t != nil && t.Digest == emptyDigest+trafficBelow)
+		trafficMet := g.Traffic != nil && !g.Traffic.BelowTarget
 		switch {
-		case g.Total() == 0 && (t == nil || !t.Open):
+		case !g.needed() && (t == nil || !t.Open):
 			continue // nothing to do, nothing open
-		case g.Total() == 0 && !g.Evidence:
+		case !g.needed() && forTraffic && o.TrafficUnknown:
+			a.Kind, a.Reason = "unchanged", "traffic data is not available right now, so the ticket opened for low post-quantum traffic stays open"
+		case !g.needed() && forTraffic && g.Traffic == nil:
+			// Its own traffic is gone from the data (its log source went
+			// stale or was removed): that is no evidence it was fixed
+			// (review HR-20).
+			a.Kind, a.Reason = "unchanged", "no traffic data for this application now, so the ticket opened for low post-quantum traffic stays open"
+		case !g.needed() && trafficOnly && trafficMet && g.Total() == 0:
+			// Opened for traffic alone: traffic meeting the target is what
+			// closes it, scanned or not.
+			a.Kind, a.Reason = "close", "real traffic now meets its post-quantum target"
+			if !o.DryRun {
+				err = tr.Close(ctx, t, fmt.Sprintf("Rewrap: resolved automatically. Real traffic to %s now meets its post-quantum target (%s).", g.System.Name, o.Now.UTC().Format("2006-01-02 15:04 UTC")))
+			}
+		case !g.needed() && !g.Evidence:
 			a.Kind, a.Reason = "unchanged", "no scan covers this application yet, so the ticket stays open"
-		case g.Total() == 0 && g.Unscanned > 0:
+		case !g.needed() && g.Unscanned > 0:
 			a.Kind, a.Reason = "unchanged", fmt.Sprintf("%d place(s) of this application were not rescanned completely (%s), so the ticket stays open", g.Unscanned, strings.Join(g.UnscannedList[:min(3, len(g.UnscannedList))], ", "))
-		case g.Total() == 0:
+		case !g.needed():
 			a.Kind, a.Reason = "close", "the latest scans show no findings at risk"
 			if !o.DryRun {
 				err = tr.Close(ctx, t, fmt.Sprintf("Rewrap: resolved automatically. The latest scans (%s) show no findings at risk in %s.", o.Now.UTC().Format("2006-01-02 15:04 UTC"), g.System.Name))
@@ -451,9 +527,16 @@ func SyncGroups(ctx context.Context, tr Tracker, groups []Group, st State, o Opt
 			}
 			created++
 			a.Kind, a.Reason = "create", fmt.Sprintf("%d finding(s) at risk", g.Total())
+			if g.Total() == 0 {
+				a.Reason = "real traffic below its post-quantum target"
+			}
 			if t != nil {
 				a.Kind, a.Reason = "reopen", fmt.Sprintf("%s was closed, but %d finding(s) are still at risk", t.Ref, g.Total())
 				c.Body = fmt.Sprintf("Follows %s, which was closed while findings remained.\n\n", t.Ref) + c.Body
+				if g.Total() == 0 {
+					a.Reason = fmt.Sprintf("%s was closed, but real traffic is still below its post-quantum target", t.Ref)
+					c.Body = fmt.Sprintf("Follows %s, which was closed while real traffic was still below its post-quantum target.\n\n", t.Ref) + strings.TrimPrefix(c.Body, fmt.Sprintf("Follows %s, which was closed while findings remained.\n\n", t.Ref))
+				}
 			}
 			if !o.DryRun {
 				var nt *Ticket

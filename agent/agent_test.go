@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"github.com/miteshpant/rewrap/server/servertest"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/demo"
 	"github.com/miteshpant/rewrap/pkg/pgp"
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -453,5 +455,102 @@ func TestZipMigrateJob(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(e.layout.Data, "export.zip"))
 	if !bytes.Contains(b, []byte{0x01, 0x99, 7, 0, 2, 0, 'A', 'E', 3}) {
 		t.Fatal("archive not re-encrypted with AES-256")
+	}
+}
+
+// dropLargeHello forwards to backend but drops a connection whose first
+// client flight is over limit bytes, like a middlebox that mishandles a
+// ClientHello split across TCP segments.
+func dropLargeHello(t *testing.T, backend string, limit int) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				c.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+				buf := make([]byte, 64<<10)
+				n := 0
+				for {
+					m, err := c.Read(buf[n:])
+					n += m
+					if n > limit {
+						return // drop it
+					}
+					if err != nil {
+						break // the whole first flight is in
+					}
+				}
+				c.SetReadDeadline(time.Time{})
+				b, err := net.Dial("tcp", backend)
+				if err != nil {
+					return
+				}
+				defer b.Close()
+				b.Write(buf[:n])
+				go io.Copy(c, b)
+				io.Copy(b, c)
+			}(c)
+		}
+	}()
+	return ln.Addr().String()
+}
+
+// Phase H6c: with path_check on, an agent scanning a TLS endpoint also
+// tests whether the path from its network carries the larger post-quantum
+// handshake; a broken path is on the finding (at least high) and in the
+// audit log. Off by default.
+func TestAgentPathCheck(t *testing.T) {
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer tlsSrv.Close()
+	target := "tls://" + dropLargeHello(t, strings.TrimPrefix(tlsSrv.URL, "https://"), 1000)
+	e := setup(t, false)
+	e.agent.cfg.Sources = append(e.agent.cfg.Sources, target)
+	e.agent.RunOnce(context.Background())
+	run := func() scan.Result {
+		var job api.Job
+		e.call("POST", "/api/v1/jobs", admin, api.JobRequest{Kind: api.JobScan, AgentID: e.id, Location: target}, &job, 201)
+		e.agent.RunOnce(context.Background())
+		j := e.job(job.ID)
+		if j.Status != api.StatusDone {
+			t.Fatalf("job %+v", j)
+		}
+		var res scan.Result
+		e.call("GET", "/api/v1/scans/"+j.ScanID, admin, nil, &res, 200)
+		return res
+	}
+	if res := run(); len(res.Findings) == 0 || res.Findings[0].Labels["path_check"] != "" {
+		t.Fatalf("path check ran while off: %+v", res.Findings)
+	}
+	e.agent.cfg.PathCheck = true
+	res := run()
+	f := res.Findings[0]
+	if f.Labels["path_check"] != "broken" || f.Labels["path_check_from"] == "" || f.Risk < algo.RiskHigh || !strings.Contains(f.Advice, "drops the larger post-quantum handshake") {
+		t.Fatalf("finding: risk %s, labels %v, advice %q", f.Risk, f.Labels, f.Advice)
+	}
+	// Review HR-2: the same verdict on the next scan is not repeated, and
+	// the entry names the agent.
+	run()
+	var entries []api.AuditEntry
+	e.call("GET", "/api/v1/audit?limit=50", admin, nil, &entries, 200)
+	n := 0
+	for _, a := range entries {
+		if a.Action == "traffic.path_broken" && a.Target == target {
+			n++
+			if !strings.HasPrefix(a.Actor, "agent ") {
+				t.Errorf("actor %q", a.Actor)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d traffic.path_broken entries for two scans with the same verdict, want 1", n)
 	}
 }

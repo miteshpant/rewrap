@@ -41,7 +41,7 @@ func (x *Extension) scopeFor(p *api.Principal, c *plan.Config) (*plan.ScopeMatch
 		return nil, c
 	}
 	m := plan.NewScopeMatcher(p.Scope.Systems, p.Scope.BusinessUnits, c.Systems)
-	n := &plan.Config{Organization: c.Organization, Systems: m.Systems()}
+	n := &plan.Config{Organization: c.Organization, Systems: m.Systems(), TrafficMinShare: c.TrafficMinShare}
 	if n.Systems == nil {
 		n.Systems = []plan.System{}
 	}

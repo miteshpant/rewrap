@@ -84,3 +84,25 @@ func TestPQCheckBadTargetHidesPassword(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// Phase H5: pqcheck --sources tests every TLS endpoint of a finder's
+// source list (the load balancers, gateways and Ingress hosts found in
+// cloud inventory) and leaves other sources out with a note.
+func TestPQCheckSources(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(srv.Close)
+	addr := strings.TrimPrefix(srv.URL, "https://")
+	list := filepath.Join(t.TempDir(), "found.json")
+	os.WriteFile(list, []byte(`{"version":1,"sources":[
+		{"type":"tls","location":"tls://`+addr+`","found_by":"azure"},
+		{"type":"s3","location":"s3://bucket","found_by":"aws"}]}`), 0o644)
+	r := cli(t, "", "pqcheck", "--timeout", "2s", "--json", "--sources", list)
+	if r.code != 0 || !strings.Contains(r.stdout, `"target": "tls://`+addr) || !strings.Contains(r.stderr, "1 non-TLS source(s) left out") {
+		t.Fatalf("pqcheck --sources: %+v", r)
+	}
+	empty := filepath.Join(t.TempDir(), "none.json")
+	os.WriteFile(empty, []byte(`{"version":1,"sources":[{"type":"s3","location":"s3://bucket","found_by":"aws"}]}`), 0o644)
+	if r := cli(t, "", "pqcheck", "--sources", empty); r.code != 2 || !strings.Contains(r.stderr, "no TLS endpoints") {
+		t.Fatalf("no TLS sources: %+v", r)
+	}
+}

@@ -14,13 +14,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/miteshpant/rewrap/pkg/k8sscan"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/pkg/sources"
 )
 
-// FromScan adds leads from earlier scan results (JSON from rewrap scan):
-// the host names a certificate was issued for are servers that exist, so
-// each becomes a TLS endpoint on port 443. A scan that finds more feeds the
+// FromScan adds leads from earlier scan results (JSON from rewrap scan or
+// rewrap k8s): the host names a certificate was issued for, and the hosts
+// a Kubernetes Ingress serves over TLS, are servers that exist, so each
+// becomes a TLS endpoint on port 443. A scan that finds more feeds the
 // next discovery, and the estate is uncovered step by step.
 func (f *Finder) FromScan(path string) error {
 	b, err := os.ReadFile(path)
@@ -33,7 +35,14 @@ func (f *Finder) FromScan(path string) error {
 	}
 	wild := 0
 	for _, fi := range res.Findings {
-		for _, n := range strings.Split(fi.Labels["dns_names"], ",") {
+		// A certificate's names, and the hosts a Kubernetes Ingress serves
+		// over TLS (from rewrap k8s): endpoints clients reach, which the
+		// cluster scan reads only as configuration.
+		names := fi.Labels["dns_names"]
+		if fi.Format == k8sscan.FormatIngressTLS {
+			names += "," + fi.Labels["hosts"]
+		}
+		for _, n := range strings.Split(names, ",") {
 			n = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(n)), ".")
 			switch {
 			case n == "":

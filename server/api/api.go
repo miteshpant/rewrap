@@ -193,6 +193,37 @@ type Setup struct {
 }
 
 // Overview aggregates the latest scan of every source.
+// Traffic is GET /api/v1/traffic: the post-quantum share of the
+// connections seen in traffic logs, merged from the newest scan of every
+// log source.
+type Traffic struct {
+	Sources  int                   `json:"sources"` // log sources with coverage
+	Share    *float64              `json:"share,omitempty"`
+	Coverage *scan.TrafficCoverage `json:"coverage"`
+	// Scoped is set for a person limited to some applications: only their
+	// services, and no client networks or days, which span services.
+	Scoped bool `json:"scoped,omitempty"`
+	// Reports lists each log source's own figures, so one that claims an
+	// odd share stands out.
+	Reports []TrafficReport `json:"reports"`
+}
+
+// TrafficReport is one log source's newest report.
+type TrafficReport struct {
+	Source string `json:"source"`
+	Agent  string `json:"agent,omitempty"` // the agent that read the logs; empty for an import
+	scan.CoverageCounts
+	Share    *float64  `json:"share,omitempty"`
+	Services int       `json:"services"`
+	From     time.Time `json:"from,omitempty"`
+	To       time.Time `json:"to,omitempty"`
+	// Left out of the merged figures: Stale when its logs end more than
+	// 30 days before the newest source's; Duplicate when it is the same
+	// report as another source's (the same logs read twice).
+	Stale     bool `json:"stale,omitempty"`
+	Duplicate bool `json:"duplicate,omitempty"`
+}
+
 type Overview struct {
 	Score       int    `json:"score"`
 	ScoreReason string `json:"score_reason,omitempty"` // what holds the score down`

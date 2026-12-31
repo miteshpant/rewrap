@@ -122,6 +122,9 @@ func (x *Extension) runDrill(r *http.Request, p *api.Principal) (*agility.Report
 		return nil, 500, err
 	}
 	m, c := x.scopeFor(p, c)
+	named := *c // a copy: the organization is the one every page uses
+	named.Organization = x.orgName(c)
+	c = &named
 	settings, err := x.storedDrillSettings()
 	if err != nil {
 		return nil, 500, err

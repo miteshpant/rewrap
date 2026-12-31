@@ -55,6 +55,7 @@ func (x *Extension) Register(s *server.Server) error {
 	s.Route("POST /api/v1/ee/plan/cbom", api.RoleOperator, x.importCBOM)
 	s.Route("POST /api/v1/ee/plan/owners", api.RoleAdmin, x.importOwners)
 	s.RouteScoped("GET /api/v1/ee/trends", api.RoleViewer, x.trends)
+	s.RouteScoped("GET /api/v1/ee/traffic/applications", api.RoleViewer, x.trafficApps)
 	s.Route("GET /api/v1/ee/tickets", api.RoleViewer, x.ticketsStatus)
 	s.Route("POST /api/v1/ee/tickets/sync", api.RoleOperator, x.ticketsSync)
 	s.Route("GET /api/v1/ee/tickets/settings", api.RoleAdmin, x.ticketsSettings)
@@ -80,6 +81,19 @@ func (x *Extension) config() (*plan.Config, error) {
 	// out rather than failing every planning page.
 	c, _, err := plan.LoadConfig([]byte(v))
 	return c, err
+}
+
+// orgName is the organization's name on every page and report: the
+// planning file's "organization", or, when it names none, the one given in
+// the setup guide. The Plan page already chose it this way; the drill read
+// the planning file only, so with no name there the two pages disagreed
+// (review UI-5).
+func (x *Extension) orgName(c *plan.Config) string {
+	if strings.TrimSpace(c.Organization) != "" {
+		return c.Organization
+	}
+	v, _ := x.s.Setting("org_name") // named in the setup guide
+	return v
 }
 
 func (x *Extension) getConfig(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
@@ -316,16 +330,14 @@ func (x *Extension) plan(w http.ResponseWriter, r *http.Request, p *api.Principa
 		return
 	}
 	pl := *v.(*plan.Plan) // a copy: the cached plan is shared
-	pl.Organization = c.Organization
-	if pl.Organization == "" {
-		pl.Organization, _ = x.s.Setting("org_name") // named in the setup guide
-	}
+	pl.Organization = x.orgName(c)
 	if m != nil {
 		pl.Trend = nil // the organization's trend: see /api/v1/ee/trends for theirs
 	} else if pl.Trend, err = x.trend(); err != nil {
 		server.WriteError(w, 500, err.Error())
 		return
 	}
+	pl.Traffic = x.trafficSummary(p, c)
 	asOf(w, at, stale)
 	if format == "html" {
 		x.s.AuditRead(p, "plan.board", "")
@@ -425,4 +437,34 @@ func (x *Extension) trend() ([]plan.TrendPoint, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Date < out[j].Date })
 	return out, nil
+}
+
+// trafficSummary is what traffic logs say about the principal's services,
+// grouped by application; nil when no traffic log has been read.
+func (x *Extension) trafficSummary(p *api.Principal, c *plan.Config) *plan.TrafficSummary {
+	sc, err := x.s.ScoperFor(p)
+	if err != nil {
+		return nil
+	}
+	t, err := x.s.Traffic(sc)
+	if err != nil || t.Sources == 0 {
+		return nil
+	}
+	return plan.TrafficByApplication(t.Coverage, c.Systems, c.TrafficMinShare)
+}
+
+// trafficApps is GET /api/v1/ee/traffic/applications: the post-quantum
+// share of real connections per application, lowest first.
+func (x *Extension) trafficApps(w http.ResponseWriter, _ *http.Request, p *api.Principal) {
+	c, err := x.config()
+	if err != nil {
+		server.WriteError(w, 500, err.Error())
+		return
+	}
+	_, c = x.scopeFor(p, c)
+	sum := x.trafficSummary(p, c)
+	if sum == nil {
+		sum = &plan.TrafficSummary{Applications: []plan.AppTraffic{}}
+	}
+	server.WriteJSON(w, 200, sum)
 }

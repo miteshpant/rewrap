@@ -949,3 +949,107 @@ func TestBrowserSettingsReachOnlyPublicAddressesForTenants(t *testing.T) {
 		}
 	}
 }
+
+// Review UI-4: a scan imported through the API with algorithm names only
+// counted on the Plan page but dropped out of the drill. The server now
+// classifies the names on import, so both agree.
+func TestDrillCountsImportedNames(t *testing.T) {
+	_, hs := setup(t, Config{})
+	send := func(method, path, body string) (int, string) {
+		req, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+admin)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if code, body := send("POST", "/api/v1/scans/import", `{"source":"/srv/app","findings":[
+		{"location":"/srv/app/server.key","format":"Private key","algorithms":[{"name":"RSA-2048"}]},
+		{"location":"/srv/app/ca.pem","format":"X.509 certificate","algorithms":[{"name":"ECDSA-P256"}]},
+		{"location":"/srv/app/data.enc","format":"Ciphertext","algorithms":[{"name":"AES-256-GCM"}]}]}`); code != 201 {
+		t.Fatalf("import: %d %s", code, body)
+	}
+	if code, _ := send("PUT", "/api/v1/ee/plan/config", `{"organization":"Example Corp","systems":[{"id":"app","name":"App",
+		"owner":"sec@example.com","classification":"confidential","patterns":["/srv/app/"]}]}`); code != 200 {
+		t.Fatalf("plan config: %d", code)
+	}
+	code, body := get(t, hs.URL+"/api/v1/inventory")
+	var inv []struct {
+		Location          string `json:"location"`
+		QuantumVulnerable bool   `json:"quantum_vulnerable"`
+		Algorithms        []struct {
+			Kind              string `json:"kind"`
+			QuantumVulnerable bool   `json:"quantum_vulnerable"`
+		} `json:"algorithms"`
+	}
+	if code != 200 || json.Unmarshal([]byte(body), &inv) != nil || len(inv) != 3 {
+		t.Fatalf("inventory: %d %s", code, body)
+	}
+	qv := 0
+	for _, f := range inv {
+		if f.Algorithms[0].Kind == "" {
+			t.Fatalf("%s: algorithm left unclassified", f.Location)
+		}
+		if f.QuantumVulnerable != f.Algorithms[0].QuantumVulnerable {
+			t.Fatalf("%s: finding and algorithm disagree", f.Location)
+		}
+		if f.QuantumVulnerable {
+			qv++
+		}
+	}
+	if qv != 2 {
+		t.Fatalf("%d quantum-vulnerable findings, want 2 (RSA and ECDSA, not AES)", qv)
+	}
+	code, body = get(t, hs.URL+"/api/v1/ee/drill?scenario=quantum")
+	var rep struct {
+		Affected int `json:"affected"`
+	}
+	if code != 200 || json.Unmarshal([]byte(body), &rep) != nil || rep.Affected == 0 {
+		t.Fatalf("drill leaves out the imported findings: %d %s", code, body)
+	}
+}
+
+// Review UI-5: the drill named the organization from the planning file
+// only, the Plan page from the planning file or else the setup guide, so
+// with no name in the planning file they disagreed. Both now use one name.
+func TestOneOrganizationName(t *testing.T) {
+	_, hs := setup(t, Config{})
+	seedScan(t, hs)
+	send := func(method, path, body string) {
+		req, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+admin)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s %s: %d", method, path, resp.StatusCode)
+		}
+	}
+	names := func() (planName, drillName string) {
+		var pl, dr struct {
+			Organization string `json:"organization"`
+		}
+		_, b := get(t, hs.URL+"/api/v1/ee/plan")
+		json.Unmarshal([]byte(b), &pl)
+		_, b = get(t, hs.URL+"/api/v1/ee/drill?scenario=quantum")
+		json.Unmarshal([]byte(b), &dr)
+		return pl.Organization, dr.Organization
+	}
+	send("PUT", "/api/v1/setup", `{"org_name":"Setup Co"}`)
+	send("PUT", "/api/v1/ee/plan/config", `{"systems":[{"id":"archive","name":"Archive","owner":"sec@example.com","patterns":["/data/"]}]}`)
+	if p, d := names(); p != "Setup Co" || d != "Setup Co" {
+		t.Fatalf("no name in the planning file: plan %q, drill %q, want the setup guide's on both", p, d)
+	}
+	if _, b := get(t, hs.URL+"/api/v1/ee/drill?scenario=quantum&format=html"); !strings.Contains(b, "Setup Co") {
+		t.Fatal("drill report lacks the setup guide's name")
+	}
+	send("PUT", "/api/v1/ee/plan/config", `{"organization":"File Co","systems":[{"id":"archive","name":"Archive","owner":"sec@example.com","patterns":["/data/"]}]}`)
+	if p, d := names(); p != "File Co" || d != "File Co" {
+		t.Fatalf("named in the planning file: plan %q, drill %q, want %q on both", p, d, "File Co")
+	}
+}

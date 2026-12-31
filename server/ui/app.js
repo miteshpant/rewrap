@@ -71,6 +71,29 @@ function table(cols, rows, empty) {
     h('tbody', {}, rows.map(r => h('tr', {}, cols.map(c => h('td', { class: [c.num ? 'num' : '', c.cls || ''].join(' ').trim() || null }, c.render(r)))))));
 }
 
+// paged shows rows a page at a time under one table, with Previous and
+// Next and a "1–25 of 160" count. A list that fits on one page is shown
+// as a plain table.
+function paged(cols, rows, empty, size = 25) {
+  const box = h('div');
+  let page = 0;
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const draw = () => {
+    const from = page * size, to = Math.min(rows.length, from + size);
+    const kids = [table(cols, rows.slice(from, to), empty)];
+    if (pages > 1) {
+      const go = d => { page += d; draw(); box.scrollIntoView({ block: 'nearest' }); };
+      kids.push(h('div', { class: 'pager' },
+        h('span', { class: 'muted' }, `${(from + 1).toLocaleString()}–${to.toLocaleString()} of ${rows.length.toLocaleString()}`),
+        h('button', { class: 'btn small', disabled: page === 0, onclick: () => go(-1) }, 'Previous'),
+        h('button', { class: 'btn small', disabled: page === pages - 1, onclick: () => go(1) }, 'Next')));
+    }
+    box.replaceChildren(...kids);
+  };
+  draw();
+  return box;
+}
+
 function riskBar(byRisk) {
   const total = RISKS.reduce((n, r) => n + (byRisk[r] || 0), 0);
   return h('div', {},
@@ -169,8 +192,14 @@ const views = {
         h('div', { style: 'margin-top:12px' }, h('strong', {}, 'How to fix'),
           ...Object.entries(ov.by_migrate).map(([k, n]) => h('div', { class: 'legend', style: 'justify-content:space-between;margin-top:4px' },
             h('span', {}, { rewrap: 'Header-only rewrap', 'decrypt-reencrypt': 'Decrypt & re-encrypt (needs key)', manual: 'Manual (rotate / reissue)' }[k] || k), h('span', {}, n)))))));
-    v.append(h('h2', {}, 'Sources'), table([
-      { label: 'Score', render: s => h('strong', { class: 'c-' + scoreClass(s.score) }, s.score) },
+    // Worst first: assessed sources below 100 (anything at risk, quantum-
+    // vulnerable or not), lowest score first; then those not assessed (score
+    // 0 means nothing was read, not the worst result); then the clean ones
+    // (reviews HR-17, HR-26).
+    const rank = s => s.assessment === 'none' ? 1 : s.score < 100 ? 0 : 2;
+    const worst = ov.latest.slice().sort((a, b) => rank(a) - rank(b) || a.score - b.score || b.critical - a.critical || b.quantum_vulnerable - a.quantum_vulnerable || a.location.localeCompare(b.location));
+    v.append(h('h2', {}, 'Sources'), h('p', { class: 'muted' }, 'Sources with findings at risk first, lowest score first; then sources not assessed yet; then clean ones.'), paged([
+      { label: 'Score', render: s => s.assessment === 'none' ? h('strong', { class: 'c-critical', title: 'Not assessed: nothing could be read' }, '?') : h('strong', { class: 'c-' + scoreClass(s.score) }, s.score) },
       { label: 'Location', cls: 'wrap', render: s => h('code', {}, s.location) },
       { label: 'Agent', render: s => s.agent_name },
       { label: 'Findings', num: true, render: s => s.findings },
@@ -178,7 +207,7 @@ const views = {
       { label: 'Critical', num: true, render: s => s.critical },
       { label: 'Scanned', render: s => ago(s.finished) },
       { label: '', render: s => h('button', { class: 'btn small', onclick: () => openReport(s.id) }, 'Report') },
-    ], ov.latest));
+    ], worst));
   },
 
   async inventory(v) {
@@ -189,14 +218,14 @@ const views = {
       const qs = new URLSearchParams({ risk: state.risk, q: state.q, limit });
       if (state.qv) qs.set('quantum_vulnerable', 'true');
       const rows = await api('GET', '/api/v1/inventory?' + qs);
-      const count = rows.length < limit ? `${rows.length} findings` : `The ${limit} highest-risk findings shown; search or filter to narrow them down, or download a source's report for all of them.`;
-      results.replaceChildren(h('p', { class: 'muted' }, count), table([
+      const count = rows.length < limit ? plural(rows.length, 'finding') : `The ${limit} highest-risk findings; search or filter to narrow them down, or download a source's report for all of them.`;
+      results.replaceChildren(h('p', { class: 'muted' }, count), paged([
         { label: 'Risk', render: f => [pill(f.risk, 'c-' + f.risk), f.quantum_vulnerable ? h('div', { class: 'muted', style: 'font-size:12px' }, 'quantum-vulnerable') : null] },
         { label: 'Location', cls: 'wrap', render: f => [h('code', {}, f.location), f.detail ? h('div', { class: 'muted', style: 'font-size:12px' }, f.detail) : null] },
         { label: 'Format', render: f => f.format },
         { label: 'Algorithms', render: f => algos(f) },
         { label: 'Fix', render: f => [f.migrate, f.advice ? h('div', { class: 'muted', style: 'font-size:12px' }, f.advice) : null] },
-      ], rows, 'No findings match.'));
+      ], rows, 'No findings match.', 50));
     };
     const q = h('input', { type: 'search', placeholder: 'Search location, algorithm…', 'aria-label': 'Search', oninput: e => { state.q = e.target.value; clearTimeout(q._t); q._t = setTimeout(load, 250); } });
     v.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Inventory'), h('div', { class: 'muted' }, 'Findings from the latest scan of every source.'))),
@@ -346,12 +375,17 @@ const views = {
   },
 
   async audit(v) {
-    const [entries, verify] = await Promise.all([api('GET', '/api/v1/audit'), api('GET', '/api/v1/audit/verify')]);
-    v.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Audit log'),
-      h('div', { class: 'muted' }, 'Hash-chained: editing or deleting any entry breaks every later hash.')),
-      verify.valid ? (verify.resealed ? pill(`re-sealed ${new Date(verify.resealed_at).toLocaleString()}: earlier entries may have been erased`, 'c-high')
-        : pill('chain verified', 'c-none')) : pill(`chain broken at #${verify.first_invalid_seq}`, 'c-critical')),
-      table([
+    // A page of 100 entries, newest first, fetched from the server a page at
+    // a time: a long chain is never loaded whole. One extra entry tells
+    // whether an older page exists.
+    const size = 100, cursors = [];
+    const verify = await api('GET', '/api/v1/audit/verify');
+    const list = h('div');
+    const load = async before => {
+      const rows = await api('GET', `/api/v1/audit?limit=${size + 1}` + (before ? `&before=${before}` : ''));
+      const more = rows.length > size, shown = rows.slice(0, size);
+      const go = async b => { await load(b); list.scrollIntoView({ block: 'nearest' }); };
+      list.replaceChildren(table([
         { label: '#', num: true, render: e => e.seq },
         { label: 'Time', render: e => new Date(e.time).toLocaleString() },
         { label: 'Actor', render: e => e.actor },
@@ -359,7 +393,18 @@ const views = {
         { label: 'Target', cls: 'wrap', render: e => e.target },
         { label: 'Details', cls: 'wrap', render: e => e.details },
         { label: 'Hash', render: e => h('code', { title: e.hash }, e.hash.slice(0, 12) + '…') },
-      ], entries, 'No entries.'),
+      ], shown, 'No entries.'),
+      cursors.length || more ? h('div', { class: 'pager' },
+        h('span', { class: 'muted' }, shown.length ? `Entries #${shown[0].seq.toLocaleString()} to #${shown.at(-1).seq.toLocaleString()}, newest first` : ''),
+        h('button', { class: 'btn small', disabled: !cursors.length, onclick: () => { cursors.pop(); go(cursors.at(-1)); } }, 'Newer'),
+        h('button', { class: 'btn small', disabled: !more, onclick: () => { cursors.push(shown.at(-1).seq); go(shown.at(-1).seq); } }, 'Older')) : null);
+    };
+    await load();
+    v.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Audit log'),
+      h('div', { class: 'muted' }, 'Hash-chained: editing or deleting any entry breaks every later hash.')),
+      verify.valid ? (verify.resealed ? pill(`re-sealed ${new Date(verify.resealed_at).toLocaleString()}: earlier entries may have been erased`, 'c-high')
+        : pill('chain verified', 'c-none')) : pill(`chain broken at #${verify.first_invalid_seq}`, 'c-critical')),
+      list,
       hasExt('audit-export') ? h('div', { class: 'actions', style: 'margin-top:12px' },
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/audit/export?format=jsonl', 'rewrap-audit.jsonl') }, 'Export JSON lines'),
         h('button', { class: 'btn', onclick: () => download('/api/v1/ee/audit/export?format=cef', 'rewrap-audit.cef') }, 'Export CEF')) : null);
@@ -723,6 +768,94 @@ function sparkline(values) {
   }
   return svg;
 }
+
+// The post-quantum share of real traffic, from Zeek, firewall and proxy
+// access logs (rewrap traffic, or an agent with a logs source).
+views.traffic = async function traffic(v) {
+  const t = await api('GET', '/api/v1/traffic');
+  const c = t.coverage, tot = c.total;
+  const pct = x => { const n = x.post_quantum + x.classical; return n ? Math.round(1000 * x.post_quantum / n) / 10 + '%' : 'n/a'; };
+  v.append(h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Traffic'),
+    h('div', { class: 'muted' }, 'What real connections negotiated, from network sensor, firewall and proxy logs' + (t.sources ? ` (${plural(t.sources, 'log source')}` + (c.from && !c.from.startsWith('0001') ? `, ${c.from.slice(0, 10)} to ${c.to.slice(0, 10)}` : '') + ')' : '') + (t.scoped ? ': your applications only.' : '.')))));
+  if (!t.sources) {
+    v.append(h('div', { class: 'card empty' },
+      h('p', {}, 'No traffic logs read yet.'),
+      h('p', {}, 'Add a logs source to an agent (a folder of Zeek, firewall or proxy access logs), or import a report from ', h('code', {}, 'rewrap traffic --format json'), ' on the Jobs page.')));
+    return;
+  }
+  const failedPart = tot.failed_handshakes ? `, ${tot.failed_handshakes.toLocaleString()} failed handshakes` : '';
+  v.append(h('div', { class: 'grid' },
+    h('div', { class: 'card kpi score headline', style: 'grid-column:span 2' },
+      t.share === undefined ? h('div', { class: 'v c-critical' }, '?') : h('div', { class: 'v' }, pct(tot)),
+      h('div', { class: 'l' }, t.share === undefined ? 'Not known: no connection says which key exchange it used. This is not a clean result.'
+        : `of connections used a post-quantum key exchange (${tot.post_quantum.toLocaleString()} of ${(tot.post_quantum + tot.classical).toLocaleString()} with a known key exchange)`)),
+    h('div', { class: 'card kpi' }, h('div', { class: 'v' }, tot.connections.toLocaleString()), h('div', { class: 'l' }, `connections${failedPart}`)),
+    h('div', { class: 'card kpi' }, h('div', { class: 'v' }, c.services.length.toLocaleString()), h('div', { class: 'l' }, 'services seen')),
+    h('div', { class: 'card kpi' }, h('div', { class: 'v' + (c.suspect_paths && c.suspect_paths.length ? ' c-high' : '') }, (c.suspect_paths || []).length), h('div', { class: 'l' }, 'paths that may drop the handshake'))));
+  const days = c.days.filter(d => d.post_quantum + d.classical > 0).map(d => ({ date: d.date, share: Math.round(1000 * d.post_quantum / (d.post_quantum + d.classical)) / 10 }));
+  if (days.length > 1) {
+    v.append(h('div', { class: 'card', style: 'margin-top:12px' }, h('strong', {}, 'Post-quantum share by day'),
+      h('div', { class: 'legend' }, h('span', {}, 'share of connections with a known key exchange, %')),
+      seriesChart(days, [{ key: 'share', kind: 'line', cls: 'line' }], { label: 'Post-quantum share of connections per day', max: 100 })));
+  }
+  if (hasExt('planning')) {
+    const apps = await api('GET', '/api/v1/ee/traffic/applications').catch(() => null);
+    if (apps && apps.applications.length) {
+      const unowned = apps.unowned.connections ? ` Connections to services no application claims: ${apps.unowned.connections.toLocaleString()} (${pct(apps.unowned)} post-quantum); add them to the plan to see their owner.` : '';
+      const tgt = apps.below_target ? ` ${plural(apps.below_target, 'application')} below the target share get a ticket when Jira or ServiceNow is connected.` : '';
+      v.append(h('h2', {}, 'By application'), h('p', { class: 'muted' }, 'Services are matched to applications as findings are, lowest post-quantum share first. Targets come from the plan (traffic_min_share, or an application\'s min_pq_share).' + tgt + unowned), paged([
+        { label: 'Share', render: a => h('strong', { class: a.below_target ? 'c-high' : null }, pct(a)) },
+        { label: 'Target', render: a => a.target === undefined ? h('span', { class: 'muted' }, 'none') : a.below_target ? pill(`below ${a.target}%`, 'c-high') : pill(`${a.target}% met`, 'c-none') },
+        { label: 'Application', render: a => a.name },
+        { label: 'Owner', render: a => a.owner || h('span', { class: 'muted' }, 'none') },
+        { label: 'Services', num: true, render: a => a.services },
+        { label: 'Connections', num: true, render: a => a.connections },
+        { label: 'Paths to check', num: true, render: a => a.suspect_paths ? h('span', { class: 'c-high' }, a.suspect_paths) : '' },
+      ], apps.applications, 'No application has traffic yet.'));
+    }
+  }
+  if (c.suspect_paths && c.suspect_paths.length) {
+    v.append(h('h2', {}, 'Paths that may drop the post-quantum handshake'),
+      h('p', { class: 'muted' }, 'Handshakes from these client networks fail while other networks reach the same service with a post-quantum key exchange: a firewall, proxy or ISP may drop the larger handshake. Confirm each from a machine in that network.'),
+      paged([
+        { label: 'Confidence', render: p => pill(p.confidence, p.confidence === 'high' ? 'c-high' : 'c-medium') },
+        { label: 'Client network', render: p => h('code', {}, p.client_network) },
+        { label: 'Service', cls: 'wrap', render: p => h('code', {}, p.service) },
+        { label: 'Failed', num: true, render: p => p.failed_handshakes },
+        { label: 'Classical', num: true, render: p => p.classical },
+        { label: 'Check', cls: 'wrap', render: p => p.check ? h('code', {}, p.check) : 'test by hand (SSH)' },
+      ], c.suspect_paths, 'None.'));
+  }
+  v.append(h('h2', {}, 'Services'), h('p', { class: 'muted' }, 'Lowest post-quantum share first.'), paged([
+    { label: 'Share', render: x => h('strong', {}, pct(x)) },
+    { label: 'Service', cls: 'wrap', render: x => h('code', {}, x.location) },
+    { label: 'Post-quantum', num: true, render: x => x.post_quantum },
+    { label: 'Classical', num: true, render: x => x.classical },
+    { label: 'Unknown', num: true, render: x => x.unknown },
+    { label: 'Failed', num: true, render: x => x.failed_handshakes },
+  ], c.services, 'No services.'));
+  if (c.per_request) v.append(h('p', { class: 'muted' }, `${c.per_request} of these connections are requests from access logs without a connection number, so each keep-alive request counted as a handshake. Log the connection number (nginx: $connection and $connection_requests) to count connections.`));
+  if (t.reports && (t.reports.length > 1 || t.reports.some(r => r.stale || r.duplicate))) {
+    v.append(h('h2', {}, 'Log sources'), h('p', { class: 'muted' }, 'Each source\'s own figures. A service several sources report is counted once, from the most cautious report, so one source cannot raise another\'s figures; a source whose share looks out of line is worth a look.'), paged([
+      { label: 'Share', render: r => h('strong', {}, pct(r)) },
+      { label: 'Source', cls: 'wrap', render: r => h('code', {}, r.source) },
+      { label: 'From', render: r => r.agent || h('span', { class: 'muted' }, 'imported') },
+      { label: 'Services', num: true, render: r => r.services },
+      { label: 'Connections', num: true, render: r => r.connections },
+      { label: 'Counted', render: r => r.stale ? h('span', { class: 'muted' }, 'no: its logs end over 30 days before the newest') : r.duplicate ? h('span', { class: 'muted' }, 'no: the same report as another source') : 'yes' },
+    ], t.reports, 'None.'));
+  }
+  const never = c.clients.filter(x => x.never_post_quantum);
+  if (!t.scoped) {
+    v.append(h('h2', {}, 'Client networks that never used a post-quantum key exchange'),
+      h('p', { class: 'muted' }, 'Clients to update. Addresses are grouped by network (IPv4 /24, IPv6 /64).'),
+      paged([
+        { label: 'Network', render: x => h('code', {}, x.group) },
+        { label: 'Classical', num: true, render: x => x.classical },
+        { label: 'Failed', num: true, render: x => x.failed_handshakes },
+      ], never, 'Every client network used a post-quantum key exchange at least once.'));
+  }
+};
 
 views.trends = async function trends(v) {
   const days = +(new URLSearchParams(location.hash.split('?')[1] || '').get('days') || 90);

@@ -51,6 +51,7 @@ func (s *Server) routes() {
 	// Users.
 	s.RouteScoped("GET /api/v1/me", api.RoleViewer, func(w http.ResponseWriter, _ *http.Request, p *api.Principal) { writeJSON(w, 200, p) })
 	s.RouteScoped("GET /api/v1/overview", api.RoleViewer, s.overview)
+	s.RouteScoped("GET /api/v1/traffic", api.RoleViewer, s.traffic)
 	s.RouteScoped("GET /api/v1/setup", api.RoleViewer, s.getSetup)
 	s.Route("PUT /api/v1/setup", api.RoleAdmin, s.putSetup)
 	s.RouteScoped("GET /api/v1/agents", api.RoleViewer, s.listAgents)
@@ -760,11 +761,50 @@ func (s *Server) ImportScan(actor string, res *scan.Result) (string, error) {
 	// text: /srv/./x and /srv/x must be one source, or every other spelling
 	// would add a source and escape the limit on scans kept (review SRV-5).
 	res.Source = normalSource(res.Source)
+	classifyNames(res)
 	id, err := s.storeScan(api.Job{AgentID: ImportAgent, Location: res.Source}, res)
 	if err == nil {
 		s.Audit(actor, "scan.import", res.Source, fmt.Sprintf("%d findings", len(res.Findings)))
 	}
 	return id, err
+}
+
+// classifyNames fills in what an imported scan left out when it names an
+// algorithm only ({"name": "RSA-2048"}): its kind, whether it is
+// quantum-vulnerable, its risk and advice, as the scanner would have
+// written them. Without this the Plan page (which reclassifies names) and
+// the agility drill (which reads the stored verdict) disagreed about the
+// same finding (review UI-4). What the importer did say is kept; a finding
+// is only ever marked more at risk, never less.
+func classifyNames(res *scan.Result) {
+	for i := range res.Findings {
+		f := &res.Findings[i]
+		for j, a := range f.Algorithms {
+			if a.Kind != "" || a.Name == "" {
+				continue
+			}
+			c := algo.Classify(a.Name)
+			if c.Kind == algo.Unknown {
+				// A name the classifier does not know says nothing new: the
+				// importer's own fields stand, rather than becoming
+				// "unknown" at medium risk (review HR-15).
+				continue
+			}
+			c.Name = a.Name
+			if a.QuantumVulnerable {
+				c.QuantumVulnerable = true
+			}
+			c.Risk = max(c.Risk, a.Risk)
+			if a.Advice != "" {
+				c.Advice = a.Advice
+			}
+			f.Algorithms[j] = c
+			if c.QuantumVulnerable {
+				f.QuantumVulnerable = true
+			}
+			f.Risk = max(f.Risk, c.Risk)
+		}
+	}
 }
 
 func (s *Server) importScan(w http.ResponseWriter, r *http.Request, p *api.Principal) {
@@ -861,6 +901,7 @@ func nextFinished(now time.Time, newest string) time.Time {
 
 func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	normalize(res)
+	checkCoverage(res)
 	id := newID("scan_")
 	sm := res.Summary
 	sumJSON, _ := json.Marshal(sm)
@@ -872,6 +913,31 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	var newest sql.NullString
 	if err := tx.QueryRow(`SELECT MAX(finished) FROM scans WHERE agent_id = ? AND location = ?`, j.AgentID, j.Location).Scan(&newest); err != nil {
 		return "", err
+	}
+	// Whether an agent's previous scan of this source already found its
+	// path broken, so the event is written once, when it changes.
+	prevBroken := false
+	if j.AgentID != ImportAgent && pathBroken(res, j.Location) && newest.Valid {
+		var raw string
+		if tx.QueryRow(`SELECT result FROM scans WHERE agent_id = ? AND location = ? AND finished = ?`, j.AgentID, j.Location, newest.String).Scan(&raw) == nil {
+			var prev scan.Result
+			if json.Unmarshal([]byte(raw), &prev) == nil {
+				prevBroken = pathBroken(&prev, j.Location)
+			}
+		}
+	}
+	// The previous scan's traffic coverage, to say what changed (events).
+	var prevCov *scan.TrafficCoverage
+	if res.TrafficCoverage != nil && newest.Valid {
+		var raw string
+		if tx.QueryRow(`SELECT result FROM scans WHERE agent_id = ? AND location = ? AND finished = ?`, j.AgentID, j.Location, newest.String).Scan(&raw) == nil {
+			var prev struct {
+				TrafficCoverage *scan.TrafficCoverage `json:"traffic_coverage"`
+			}
+			if json.Unmarshal([]byte(raw), &prev) == nil {
+				prevCov = prev.TrafficCoverage
+			}
+		}
 	}
 	fin := nextFinished(res.Finished, newest.String)
 	res.Finished = fin
@@ -891,6 +957,8 @@ func (s *Server) storeScan(j api.Job, res *scan.Result) (string, error) {
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
+	s.trafficEvents(j.Location, prevCov, res.TrafficCoverage)
+	s.pathCheckEvents(j, res, prevBroken)
 	// The findings index holds the newest scan of each source only: the
 	// inventory is built from those, and older scans keep their full result.
 	// "Newest" is what the inventory reads as newest, so that scan's rows
@@ -1433,8 +1501,30 @@ func (s *Server) putPolicies(w http.ResponseWriter, r *http.Request, p *api.Prin
 	writeJSON(w, 200, ps)
 }
 
-func (s *Server) listAudit(w http.ResponseWriter, _ *http.Request, _ *api.Principal) {
-	rows, err := s.db.Query(`SELECT seq, ts, actor, action, COALESCE(target,''), COALESCE(details,''), hash FROM audit ORDER BY seq DESC LIMIT 1000`)
+// listAudit returns audit entries newest first. limit (1 to 1000, default
+// 1000) caps the page; before=SEQ returns only entries older than SEQ, so a
+// client pages back through the chain without loading it whole.
+func (s *Server) listAudit(w http.ResponseWriter, r *http.Request, _ *api.Principal) {
+	q := r.URL.Query()
+	limit := 1000
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			writeErr(w, 400, "limit must be a positive number")
+			return
+		}
+		limit = min(n, 1000)
+	}
+	where, args := "", []any{}
+	if v := q.Get("before"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 {
+			writeErr(w, 400, "before must be an entry number (seq)")
+			return
+		}
+		where, args = ` WHERE seq < ?`, append(args, n)
+	}
+	rows, err := s.db.Query(`SELECT seq, ts, actor, action, COALESCE(target,''), COALESCE(details,''), hash FROM audit`+where+` ORDER BY seq DESC LIMIT `+strconv.Itoa(limit), args...)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return

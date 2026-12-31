@@ -387,6 +387,10 @@ func (c *w) traffic() {
 	for _, f := range []string{"ssl.log", "ssl.json", "ssh.log", "x509.log", "decryption.csv", "siem.csv"} {
 		c.copy("pkg/netscan/testdata/traffic/"+f, "traffic/"+f)
 	}
+	// Three days of a sensor's log with known numbers, for --coverage:
+	// 182 of 321 connections post-quantum, one branch network behind a
+	// middlebox (the same as rewrap demo's).
+	c.file("traffic/coverage/ssl.log", demo.TrafficLog(time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)), 0o644)
 }
 
 // windows: AD CS certificate templates as ldifde exports them (the
@@ -620,6 +624,18 @@ func serve(dir string) error {
 		targets.WriteString(e.Target + "\n")
 		fmt.Fprintf(&notes, "%-28s %s\n", e.Target, e.Note)
 	}
+	// A branch office path: the second TLS endpoint (X25519 and
+	// X25519MLKEM768) behind a middlebox that drops ClientHellos over
+	// 1,200 bytes. pqcheck through it says broken; direct, ok.
+	mb, stopMB, err := startMiddlebox(strings.TrimPrefix(eps[1].Target, "tls://"), 1200)
+	if err != nil {
+		return err
+	}
+	defer stopMB()
+	fmt.Fprintf(&notes, "%-28s %s\n", "tls://"+mb, "the endpoint above it, through a middlebox that drops large ClientHellos (branch-path.txt)")
+	os.MkdirAll(filepath.Join(dir, "endpoints"), 0o755)
+	os.WriteFile(filepath.Join(dir, "endpoints", "branch-path.txt"), []byte("tls://"+mb+"\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "endpoints", "direct-path.txt"), []byte(eps[1].Target+"\n"), 0o644)
 	os.MkdirAll(filepath.Join(dir, "endpoints"), 0o755)
 	os.WriteFile(filepath.Join(dir, "endpoints", "targets.txt"), []byte(targets.String()), 0o644)
 	os.WriteFile(filepath.Join(dir, "endpoints", "README.txt"), []byte("What each local endpoint is (while `corpus serve` runs):\n\n"+notes.String()), 0o644)
