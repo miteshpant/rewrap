@@ -73,6 +73,22 @@ per file.
 | Staging file left by an interrupted run (`.rewrap-<digits>`) | Listed as skipped: check it and delete it |
 | Everything else | Reported with advice (rotate keys, reissue certificates, re-encrypt manually) |
 
+### Kept or replaced: the originals
+
+Two defaults, for two different reasons:
+
+| Migration | Default | Why | To change it |
+| --- | --- | --- | --- |
+| OpenPGP to RWP (`pq-hybrid` and other RWP policies) | The original `.gpg` is **kept**; the RWP copy is written next to it as `name.gpg.rwp` | The data moves to a new format that only Rewrap reads, so the original is the way back | `--replace-original` deletes each original once its copy is verified |
+| OpenPGP, age, CMS or ZIP upgraded in its own format (`openpgp-pq`, `age-pq`, `cms-pq`, `zip-aes256`) | The file is **replaced** in place by the upgraded one | The format stays the same, so the file keeps its name and readers find it where they always did | `--keep-original` writes the upgraded copy next to it (`name.pq.gpg`, `name.pq.age`, ...) |
+| RWP to a stronger RWP policy | Replaced in place | Only Rewrap reads RWP, and the copy is verified first | Copy the folder first to keep the originals |
+
+A kept original is still quantum-vulnerable, and the next scan still counts
+it: `migrate` says how many it kept. Delete them once every reader can open
+the new files, or migrate again with `--replace-original`. A replaced file
+needs post-quantum-capable readers, which `migrate` warns about: check that
+one opens before migrating the rest.
+
 ## Old copies and "harvest now, decrypt later"
 
 Upgrading a file protects the copies made *after* the upgrade. Any copy made

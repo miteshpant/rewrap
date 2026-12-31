@@ -52,3 +52,26 @@ func TestReadmeCatalogListsEveryCommand(t *testing.T) {
 		}
 	}
 }
+
+// TR-13: the migration guide explains, in one place, which migrations keep
+// the originals and which replace them, and the flags that change each.
+func TestMigratingExplainsKeptAndReplaced(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "migrating.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	i := strings.Index(s, "### Kept or replaced: the originals")
+	if i < 0 {
+		t.Fatal("docs/migrating.md has no section on kept and replaced originals")
+	}
+	sec := s[i:]
+	if j := strings.Index(sec[4:], "\n## "); j >= 0 {
+		sec = sec[:j+4]
+	}
+	for _, want := range []string{"--replace-original", "--keep-original", "age", "CMS", "ZIP", "OpenPGP", "still quantum-vulnerable"} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("the section does not mention %q", want)
+		}
+	}
+}

@@ -41,6 +41,9 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - The in-place migration warning no longer says Rewrap "does not decrypt"
   a format it has just decrypted to migrate: it opens such files only to
   migrate them and has no command to decrypt them for you.
+- The migration guide explains in one place which migrations keep the
+  originals (OpenPGP to RWP) and which replace them (an upgrade in the
+  same format), and why.
 
 ## v0.9.6
 
