@@ -117,6 +117,8 @@ All notable changes to Rewrap. Dates are release dates.
   of "0 finding(s) are still at risk". [HR-11]
 - `--min-share NaN`, and a NaN `traffic_min_share` or `min_pq_share` in the
   plan, are refused instead of silently passing. [HR-12]
+- A person limited to some applications sees the count and dates of only
+  the log sources that report their services. [HR-13]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and

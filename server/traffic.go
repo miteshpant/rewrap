@@ -259,16 +259,6 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 			}
 			continue
 		}
-		out.Sources++
-		if sc == nil {
-			cov.PerRequest += c.PerRequest
-		}
-		if !c.From.IsZero() && (cov.From.IsZero() || c.From.Before(cov.From)) {
-			cov.From = c.From
-		}
-		if c.To.After(cov.To) {
-			cov.To = c.To
-		}
 		for _, x := range c.Services {
 			if sc != nil && !sc.Finding(x.Location, host) {
 				continue
@@ -285,6 +275,21 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 		}
 		if rep.Services > 0 {
 			out.Reports = append(out.Reports, rep)
+		}
+		// A person limited to some applications sees only the sources that
+		// report their services, and only their dates (review HR-13).
+		if sc != nil && rep.Services == 0 {
+			continue
+		}
+		out.Sources++
+		if sc == nil {
+			cov.PerRequest += c.PerRequest
+		}
+		if !c.From.IsZero() && (cov.From.IsZero() || c.From.Before(cov.From)) {
+			cov.From = c.From
+		}
+		if c.To.After(cov.To) {
+			cov.To = c.To
 		}
 		for _, p := range c.SuspectPaths {
 			if sc != nil && !sc.Finding(p.Service, host) {

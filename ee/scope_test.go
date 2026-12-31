@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/miteshpant/rewrap/ee/access"
 	"github.com/miteshpant/rewrap/ee/scim"
@@ -522,5 +523,18 @@ func TestScopedTraffic(t *testing.T) {
 	if !mine.Scoped || len(mine.Coverage.Services) != 1 || mine.Coverage.Services[0].Location != "tls://www.example.com:443" ||
 		mine.Coverage.Total != c(4, 1) || len(mine.Coverage.Clients) != 0 || len(mine.Coverage.Days) != 0 || len(mine.Coverage.SuspectPaths) != 0 {
 		t.Fatalf("scoped: %+v", mine.Coverage)
+	}
+
+	// Review HR-13: a source reporting only payroll, with earlier dates,
+	// is neither counted nor dated for sam.
+	day := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	e.call("POST", "/api/v1/scans/import", admin, &scan.Result{Tool: "rewrap", Source: "/var/log/payroll", TrafficCoverage: &scan.TrafficCoverage{
+		From: day, To: day.Add(time.Hour), Total: c(0, 3),
+		Services: []scan.ServiceCoverage{{Location: "tls://pay.example.com:443", CoverageCounts: c(0, 3)}},
+	}}, nil, 201)
+	e.call("GET", "/api/v1/traffic", admin, nil, &all, 200)
+	e.call("GET", "/api/v1/traffic", sam, nil, &mine, 200)
+	if all.Sources != 2 || mine.Sources != 1 || !mine.Coverage.From.IsZero() || len(mine.Reports) != 1 {
+		t.Fatalf("scoped sources: admin %d, sam %d from %v reports %+v", all.Sources, mine.Sources, mine.Coverage.From, mine.Reports)
 	}
 }
