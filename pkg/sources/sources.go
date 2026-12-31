@@ -101,6 +101,12 @@ func Read(r io.Reader) (*List, error) {
 	if len(b) > MaxBytes {
 		return nil, fmt.Errorf("source list is over %d MiB", MaxBytes>>20)
 	}
+	// Member names are matched exactly and once: Go's decoder would take
+	// "LOCATION" for "location", or the last of two "location"s, so the
+	// list a reviewer reads could differ from the one scanned (review PF-7).
+	if err := checkMembers(b); err != nil {
+		return nil, fmt.Errorf("source list: %w", err)
+	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	var l List
@@ -409,4 +415,101 @@ func Open(s Source) (loc, secret string, err error) {
 	}
 	u.User = url.UserPassword(u.User.Username(), secret)
 	return u.String(), secret, nil
+}
+
+var (
+	listMembers   = map[string]bool{"version": true, "generator": true, "generated": true, "sources": true}
+	sourceMembers = map[string]bool{"id": true, "type": true, "location": true, "system": true, "owner": true, "labels": true, "credential": true, "found_by": true}
+)
+
+// checkMembers walks a document's JSON and rejects a member name that is
+// not one of the spec's, exactly as written (case included), and any
+// object with the same name twice.
+func checkMembers(b []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var walk func(allowed map[string]bool, where string) error
+	// value reads one value; members of the list and its sources are
+	// checked, other objects (labels) only for repeated names.
+	value := func(allowed map[string]bool, where string) error {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		switch t {
+		case json.Delim('{'):
+			return walk(allowed, where)
+		case json.Delim('['):
+			for dec.More() {
+				if err := walkValue(dec, where, &walk); err != nil {
+					return err
+				}
+			}
+			_, err := dec.Token()
+			return err
+		}
+		return nil
+	}
+	walk = func(allowed map[string]bool, where string) error {
+		seen := map[string]bool{}
+		for dec.More() {
+			t, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			k := t.(string)
+			if seen[k] {
+				return fmt.Errorf("%s: member %q appears twice", where, k)
+			}
+			seen[k] = true
+			if allowed != nil && !allowed[k] {
+				return fmt.Errorf("%s: unknown member %q (member names are matched exactly)", where, k)
+			}
+			var next map[string]bool
+			nextWhere := where + "." + k
+			if allowed != nil && where == "document" && k == "sources" {
+				next = sourceMembers
+				nextWhere = "source"
+			}
+			if err := value(next, nextWhere); err != nil {
+				return err
+			}
+		}
+		_, err := dec.Token() // }
+		return err
+	}
+	t, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if t != json.Delim('{') {
+		return errors.New("the document is not a JSON object")
+	}
+	return walk(listMembers, "document")
+}
+
+// walkValue reads one array element: a source object (checked against
+// the source members) when the array is the list's sources, else any value.
+func walkValue(dec *json.Decoder, where string, walk *func(map[string]bool, string) error) error {
+	t, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	switch t {
+	case json.Delim('{'):
+		var allowed map[string]bool
+		if where == "source" {
+			allowed = sourceMembers
+		}
+		return (*walk)(allowed, where)
+	case json.Delim('['):
+		for dec.More() {
+			if err := walkValue(dec, where, walk); err != nil {
+				return err
+			}
+		}
+		_, err := dec.Token()
+		return err
+	}
+	return nil
 }

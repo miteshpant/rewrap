@@ -6,9 +6,13 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Added
 
-- **Test vectors for source lists** (`spec/vectors/sources-v1.json`): 31
+- **Test vectors for source lists** (`spec/vectors/sources-v1.json`):
   documents a reader must accept or reject, so another tool can check its
   source lists against the spec. The reference reader passes them all. [D12]
+- The source-list reader matches member names exactly and rejects a member
+  given twice: `LOCATION` no longer overrides `location`, so the list a
+  reviewer reads is the list scanned. The spec says so and states every
+  limit the reader enforces; the vectors grow to 49. [PF-7]
 - **A catalog in the README.** "What Rewrap does" lists every capability
   with the program that has it, its command and its guide; a test fails
   when a command is missing from it.

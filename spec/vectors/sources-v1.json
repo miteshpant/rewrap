@@ -18,6 +18,11 @@
       "sources": 15
     },
     {
+      "name": "no sources member (an empty list)",
+      "document": "{\"version\": 1}",
+      "sources": 0
+    },
+    {
       "name": "credential file reference",
       "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner@db:5432/app\",\"credential\":\"file:/run/secrets/db\"}]}",
       "sources": 1
@@ -146,6 +151,85 @@
     {
       "name": "sources not an array",
       "document": "{\"version\": 1, \"sources\": {}}"
+    },
+    {
+      "name": "member name in another case",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"LOCATION\":\"/etc\"}]}",
+      "reason": "member"
+    },
+    {
+      "name": "type in another case",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"Type\":\"s3\",\"location\":\"/x\"}]}",
+      "reason": "member"
+    },
+    {
+      "name": "top-level member in another case",
+      "document": "{\"VERSION\":1,\"sources\":[]}",
+      "reason": "member"
+    },
+    {
+      "name": "member twice",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"location\":\"/etc\"}]}",
+      "reason": "twice"
+    },
+    {
+      "name": "label twice",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"labels\":{\"zone\":\"a\",\"zone\":\"b\"}}]}",
+      "reason": "twice"
+    },
+    {
+      "name": "id over 128 characters",
+      "document": "{\"version\":1,\"sources\":[{\"id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"type\":\"path\",\"location\":\"/x\"}]}",
+      "reason": "id"
+    },
+    {
+      "name": "label key over 63 characters",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"labels\":{\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\":\"v\"}}]}",
+      "reason": "label"
+    },
+    {
+      "name": "label value over 256 characters",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"path\",\"location\":\"/x\",\"labels\":{\"zone\":\"vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\"}}]}",
+      "reason": "label"
+    },
+    {
+      "name": "generator over 256 characters",
+      "document": "{\"version\": 1, \"generator\": \"ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg\", \"sources\": []}",
+      "reason": "generator"
+    },
+    {
+      "name": "environment name over 128 characters",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner@db:5432/app\",\"credential\":\"env:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}]}",
+      "reason": "credential"
+    },
+    {
+      "name": "password query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner@db:5432/app?password=x\"}]}"
+    },
+    {
+      "name": "pass query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner@db:5432/app?pass=x\"}]}"
+    },
+    {
+      "name": "pwd query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"mysql\",\"location\":\"mysql://scanner@db:3306/app?pwd=x\"}]}"
+    },
+    {
+      "name": "sslpassword query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"postgres\",\"location\":\"postgres://scanner@db:5432/app?sslpassword=x\"}]}"
+    },
+    {
+      "name": "secret query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"s3\",\"location\":\"s3://bucket/x?secret=x\"}]}"
+    },
+    {
+      "name": "sig query parameter",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"s3\",\"location\":\"s3://bucket/x?sig=x\"}]}"
+    },
+    {
+      "name": "password in a tls location",
+      "document": "{\"version\":1,\"sources\":[{\"type\":\"tls\",\"location\":\"https://user:pass@api.example.com\"}]}",
+      "reason": "password"
     },
     {
       "name": "ssh location without the scheme",
