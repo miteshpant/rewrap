@@ -309,3 +309,25 @@ func TestAccessLogsMatchZeekAndFirewall(t *testing.T) {
 		t.Errorf("unnamed key=value fields: %v", err)
 	}
 }
+
+// Review HR-4: key=value access log lines longer than 512 bytes (a user
+// agent) are still read as key=value, not refused as a CSV.
+func TestLongKeyValueLines(t *testing.T) {
+	ua := strings.Repeat("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 ", 12)
+	var b strings.Builder
+	for i := 0; i < 3; i++ {
+		fmt.Fprintf(&b, `remote_addr=10.0.0.%d ssl_server_name=shop.example.com server_port=443 ssl_protocol=TLSv1.3 ssl_curve=X25519MLKEM768 http_user_agent="%s"`+"\n", i+1, ua)
+	}
+	if len(strings.SplitN(b.String(), "\n", 2)[0]) < 600 {
+		t.Fatal("test line too short")
+	}
+	p := filepath.Join(t.TempDir(), "access.log")
+	os.WriteFile(p, []byte(b.String()), 0o644)
+	res, err := ImportLogs([]string{p}, scan.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.TrafficCoverage == nil || res.TrafficCoverage.Total.PQ != 3 {
+		t.Fatalf("coverage: %+v", res.TrafficCoverage)
+	}
+}

@@ -88,6 +88,9 @@ All notable changes to Rewrap. Dates are release dates.
   `tls://host:port` and is rebuilt by the server, never taken from an
   upload, and text in audit entries and the terminal is cleaned of control
   characters. [HR-3]
+- Key=value access logs whose lines run past 512 bytes (with a user agent,
+  for example) are read as key=value instead of being refused as a CSV.
+  [HR-4]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and

@@ -243,7 +243,11 @@ func (o *Observer) Read(name string, r io.Reader) error {
 		return o.readZeekJSON(br, name)
 	case trimmed == "":
 		return nil
-	case kvLine(trimmed):
+	}
+	// key=value lines are told apart by their whole first line: with a user
+	// agent, an access log's lines often run past 512 bytes (review HR-4).
+	whole, _ := br.Peek(br.Size())
+	if kvLine(strings.TrimLeft(string(whole), " \t\r\n\ufeff")) {
 		return o.readKV(br, name)
 	}
 	return o.readCSV(br)
