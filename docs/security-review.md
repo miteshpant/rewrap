@@ -30,10 +30,12 @@ it sends and what it writes. The program that changes things,
 - **No writes outside the output.** `scripts/test-writes-nothing.sh` runs in
   CI: both programs scan a planted folder (keys, an archive, a compressed
   file, a symlink out of the folder, a named pipe, unreadable and read-only
-  files) under `strace`, with `HOME` and `TMPDIR` in a sandbox. No file is
-  opened for writing, created, renamed, removed or re-moded outside the
-  output folder, and nothing else in the sandbox changes. A planted writer
-  proves the test can see a write.
+  files) under `strace -y`, with `HOME` and `TMPDIR` in a sandbox. No file
+  is opened for writing, created, renamed, linked, removed, truncated or
+  given a new mode, owner, time or extended attribute outside the output
+  folder (every path a call names, resolved: `out/../x` is outside), no
+  network connection is made, and nothing else in the sandbox changes.
+  Six planted writers, one per kind of write, prove the test sees each.
 - **No change code in the scanner.** `make split` (`scripts/check-split.sh`)
   fails CI if the scanner links code that changes data, manages keys or
   files tickets.

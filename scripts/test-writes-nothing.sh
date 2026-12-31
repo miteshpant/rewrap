@@ -17,6 +17,7 @@
 #   scripts/test-writes-nothing.sh <bin dir with rewrap-finder and rewrap-scanner>
 set -euo pipefail
 bin=$(cd "$1" && pwd)
+here=$(cd "$(dirname "$0")" && pwd)
 for b in rewrap-finder rewrap-scanner; do [ -x "$bin/$b" ] || { echo "FAIL: no $bin/$b"; exit 1; }; done
 sand=$(mktemp -d) snaps=$(mktemp -d)
 trap 'chmod -R u+rwX "$sand" 2>/dev/null; rm -rf "$sand" "$snaps"' EXIT
@@ -43,20 +44,25 @@ snapshot() {
 }
 snapshot "$snaps/before"
 
-# Run a program in the sandbox, under strace when it is installed.
+# Run a program in the sandbox, under strace when it is installed. -y
+# names the file behind every descriptor, so calls on descriptors and
+# paths relative to a directory descriptor can be checked.
 traced=0
+calls=open,openat,openat2,creat,mkdir,mkdirat,rmdir,unlink,unlinkat,rename,renameat,renameat2,link,linkat,symlink,symlinkat,truncate,ftruncate,fallocate,chmod,fchmod,fchmodat,chown,fchown,fchownat,lchown,utime,utimes,futimesat,utimensat,mknod,mknodat,setxattr,lsetxattr,fsetxattr,removexattr,lremovexattr,fremovexattr,connect,sendto,sendmsg,sendmmsg,io_uring_setup,open_by_handle_at,name_to_handle_at
+if [ "${REWRAP_REQUIRE_STRACE:-}" = 1 ] && ! command -v strace >/dev/null; then
+  fail "strace is required (REWRAP_REQUIRE_STRACE=1) but not installed"
+fi
 run() { # run <trace name> <program> <args...>
   local name=$1; shift
   local env=(env -i PATH=/usr/bin:/bin HOME="$sand/home" TMPDIR="$sand/tmp" XDG_CONFIG_HOME="$sand/home/.config" XDG_CACHE_HOME="$sand/home/.cache" XDG_DATA_HOME="$sand/home/.local/share" XDG_STATE_HOME="$sand/home/.local/state")
   if command -v strace >/dev/null; then
     traced=1
-    (cd "$sand/cwd" && "${env[@]}" strace -f -qq -o "$snaps/$name.trace" \
-      -e trace=open,openat,openat2,creat,mkdir,mkdirat,rename,renameat,renameat2,unlink,unlinkat,rmdir,link,linkat,symlink,symlinkat,truncate,ftruncate,chmod,fchmod,fchmodat,chown,fchown,fchownat,lchown,utimensat,mknod,mknodat \
-      "$@")
+    (cd "$sand/cwd" && "${env[@]}" strace -f -y -qq -o "$snaps/$name.trace" -e trace="$calls" "$@")
   else
     (cd "$sand/cwd" && "${env[@]}" "$@")
   fi
 }
+writes() { python3 "$here/lib/strace_writes.py" "$out" "$sand/cwd" "$@"; }
 
 run discover "$bin/rewrap-finder" discover --path "$data" -o "$out/sources.json" >/dev/null
 [ -s "$out/sources.json" ] || fail "the finder wrote no source list"
@@ -64,8 +70,10 @@ set +e
 run scan-list "$bin/rewrap-scanner" scan --sources "$out/sources.json" --format json -o "$out/scan.json" >/dev/null 2>&1
 code=$?
 run scan-path "$bin/rewrap-scanner" scan --format cbom -o "$out/cbom.json" "$data" >/dev/null 2>&1
+code2=$?
 set -e
-[ "$code" -le 3 ] || fail "the scanner exited $code"
+[ "$code" -le 3 ] || fail "the scanner exited $code (source list)"
+[ "$code2" -le 3 ] || fail "the scanner exited $code2 (folder)"
 [ -s "$out/scan.json" ] && [ -s "$out/cbom.json" ] || fail "the scanner wrote no report"
 grep -q 'server.key' "$out/scan.json" || fail "the scan found nothing: the test would prove nothing"
 
@@ -75,30 +83,35 @@ if ! diff -u "$snaps/before" "$snaps/after" >"$snaps/diff"; then
 fi
 [ "$(cat "$sand/outside/target.txt")" = secret ] || fail "the file behind the symlink changed"
 
-# The calls in a trace that wrote outside the output folder: an open with
-# O_WRONLY, O_RDWR, O_CREAT or O_TRUNC, or any other call traced, unless it
-# failed (= -1). A call strace shows as unfinished counts as made.
-writes() {
-  cat "$@" | grep -v ' = -1 ' | awk -v out="$out/" '
-    /open/ && !/O_WRONLY|O_RDWR|O_CREAT|O_TRUNC/ { next }
-    {
-      if (match($0, /"[^"]*"/)) { p = substr($0, RSTART + 1, RLENGTH - 2) } else { next }
-      if (index(p, out) == 1 || p == "/dev/null" || p == "/dev/tty") next
-      print
-    }'
-}
 if [ "$traced" = 1 ]; then
   bad=$(writes "$snaps"/discover.trace "$snaps"/scan-*.trace)
   [ -z "$bad" ] || { echo "$bad" | head -20; fail "a program wrote outside the output folder"; }
-  echo "traced: no write outside the output folder"
+  echo "traced: no write or network connection outside the output folder"
+else
+  echo "strace is not installed: checked the sandbox snapshot only"
 fi
 
-# Self-check: a program that does write outside the output folder must be
-# caught by both checks, or the test proves nothing.
-run leak /bin/sh -c 'echo x >"$HOME/.leak"; mkdir "$TMPDIR/cache"'
+# Self-check: each kind of write must be caught, or the test proves
+# nothing. The snapshot must see a planted file; the trace, each of these
+# (review PF-6): a write under a folder whose name contains "open", the
+# second path of a rename, an out/../ escape, a call on a descriptor, a
+# relative path, and a network connection.
+run leak /bin/sh -c 'echo x >"$HOME/.leak"'
 snapshot "$snaps/leaked"
 diff -q "$snaps/before" "$snaps/leaked" >/dev/null && fail "self-check: the snapshot did not see a planted write"
-if [ "$traced" = 1 ] && [ -z "$(writes "$snaps/leak.trace")" ]; then
-  fail "self-check: the trace did not see a planted write"
+if [ "$traced" = 1 ]; then
+  echo keep >"$out/to-move"; echo ro >"$sand/outside/ro"
+  for planted in \
+    'import os; os.makedirs(os.environ["HOME"]+"/.cache/openssl/x")' \
+    'import os,sys; os.rename(sys.argv[1]+"/to-move", sys.argv[2]+"/moved")' \
+    'import sys; open(sys.argv[1]+"/../outside/trav","w").write("x")' \
+    'import os,sys; fd=os.open(sys.argv[2]+"/ro", os.O_RDONLY); os.fchmod(fd, 0o600)' \
+    'import os; open("relative-leak","w").write("x")' \
+    'import socket; s=socket.socket(); s.settimeout(1)
+try: s.connect(("127.0.0.1", 9))
+except OSError: pass'; do
+    run planted /usr/bin/python3 -c "$planted" "$out" "$sand/outside" 2>/dev/null || true
+    [ -n "$(writes "$snaps/planted.trace")" ] || fail "self-check: the trace missed: $planted"
+  done
 fi
 echo "finder and scanner wrote nothing outside their output: ok"

@@ -211,6 +211,10 @@ All notable changes to Rewrap. Dates are release dates.
   checks the scanned data, `HOME` and `TMPDIR` are unchanged; a one-page
   note for security reviewers (docs/security-review.md) lists what each
   reads, connects to, sends and writes. [D15]
+- The write test checks every path a traced call names (resolved, so
+  `out/../x` is outside), calls on descriptors, extended attributes and
+  network connections, and plants six kinds of write to prove it sees each;
+  CI fails if `strace` is missing. [PF-6]
 - The upgrade test no longer fails on release day: it tests against the
   newest release whose archive and checksums are published, not "latest",
   whose files may still be uploading.
