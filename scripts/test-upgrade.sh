@@ -30,13 +30,19 @@ if [ -z "$prev" ]; then
     feed=$(curl -fsSL https://github.com/miteshpant/rewrap/releases.atom 2>/dev/null | grep -o 'releases/tag/v[0-9][0-9.]*' | sed 's#.*/v##' || true)
     candidates="${latest##*/tag/v} $feed"
   fi
+  skipped=0
   for v in $candidates; do
     [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    # One release still uploading is release day; two in a row means the
+    # archives are named differently now, and the test would quietly keep
+    # testing an ever older release (review PF-8).
+    [ "$skipped" -lt 2 ] || fail "the two newest releases have no $os/$arch archive: have the release file names changed? (tried: $candidates)"
     b=https://github.com/miteshpant/rewrap/releases/download/v$v
     if curl -fsSL -r 0-0 -o /dev/null "$b/rewrap_${v}_${os}_${arch}.tar.gz" 2>/dev/null && curl -fsSL -r 0-0 -o /dev/null "$b/SHA256SUMS" 2>/dev/null; then
       prev=$v; break
     fi
     echo "v$v has no published $os/$arch archive yet: trying an older release"
+    skipped=$((skipped+1))
   done
   [ -n "$prev" ] || fail "no release with published files among: $candidates"
 fi

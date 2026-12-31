@@ -221,7 +221,9 @@ All notable changes to Rewrap. Dates are release dates.
   CI fails if `strace` is missing. [PF-6]
 - The upgrade test no longer fails on release day: it tests against the
   newest release whose archive and checksums are published, not "latest",
-  whose files may still be uploading.
+  whose files may still be uploading. If the two newest releases both lack
+  the archive, it fails (the file names may have changed) instead of
+  quietly testing an ever older release. [PF-8]
 - Web UI: the Overview lists sources worst first (lowest score, then most
   critical findings) and 25 at a time, instead of every source
   alphabetically on one long page. [UI-1]
