@@ -1371,7 +1371,15 @@ func (r *runner) upgradeZip(ctx context.Context, it Item) Item {
 	if res.Upgraded == 1 {
 		entries = "entry"
 	}
-	it.Reason = fmt.Sprintf("%d %s re-encrypted with AES-256 (were %s)", res.Upgraded, entries, strings.Join(was, ", "))
+	// TR-23: "(was ZipCrypto)" for one entry, "(before: 2 ZipCrypto,
+	// 1 AES-128)" for several, not "(were 1 ZipCrypto)".
+	before := "before: " + strings.Join(was, ", ")
+	if len(res.Before) == 1 {
+		for _, k := range res.Before {
+			before = "was " + k
+		}
+	}
+	it.Reason = fmt.Sprintf("%d %s re-encrypted with AES-256 (%s)", res.Upgraded, entries, before)
 	if kinds[zipx.KindZipCrypto] > 0 && bytes.Equal(newPass, r.o.ZipPassword) {
 		it.Reason += "; " + zipSamePasswordNote
 		r.noteZipSamePassword()

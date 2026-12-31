@@ -971,7 +971,7 @@ func TestMigrateZip(t *testing.T) {
 	pw := filepath.Join(dir, "pw.txt")
 	os.WriteFile(pw, []byte("hunter2\n"), 0o600)
 	r = cli(t, "", "migrate", data, "--policy", "zip-aes256", "--zip-password-file", pw, "--yes")
-	if r.code != 0 || !strings.Contains(r.stdout, "1 done") || !strings.Contains(r.stdout, "1 entry re-encrypted with AES-256 (were 1 ZipCrypto)") {
+	if r.code != 0 || !strings.Contains(r.stdout, "1 done") || !strings.Contains(r.stdout, "1 entry re-encrypted with AES-256 (was ZipCrypto)") {
 		t.Fatalf("migrate zip: %+v", r)
 	}
 	// QA CRYPTO-8: a broken ZipCrypto copy can reveal the password, which
