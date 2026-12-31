@@ -2,6 +2,14 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+Fixes from testing 0.9.6 on a Mac, one command at a time.
+
+- `scripts/local-lab.sh up` restarts a server, agent or test Jira whose
+  program changed since it started, so after an upgrade the lab no longer
+  keeps serving the old version.
+
 ## v0.9.6
 
 How much real traffic is post-quantum, and evidence that cannot be gamed.

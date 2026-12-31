@@ -55,16 +55,26 @@ call() { curl -sS -f -H "Authorization: Bearer $(token)" -H 'Content-Type: appli
 
 running() { [ -f "$LAB/$1.pid" ] && kill -0 "$(cat "$LAB/$1.pid")" 2>/dev/null; }
 
-start() { # name, then the command; logs go to $LAB/<name>.log
-  local name=$1; shift
-  running "$name" && return 0
+start() { # name, the program, then the command; logs go to $LAB/<name>.log
+  # A part that is already running is kept only while its program is the
+  # one it was started from: after an upgrade (brew upgrade, a new
+  # REWRAP_BIN) it is restarted, so the lab never serves the old version.
+  local name=$1 prog=$2 sum; shift 2
+  sum=$(cksum <"$prog" | cut -d' ' -f1,2)
+  if running "$name"; then
+    [ "$(cat "$LAB/$name.prog" 2>/dev/null)" = "$sum" ] && return 0
+    say "Restarting the $name: $prog is not the program it was started from (an upgrade?)"
+    stop "$name"
+    local i; for i in $(seq 50); do running "$name" || break; sleep 0.1; done
+  fi
   nohup "$@" >>"$LAB/$name.log" 2>&1 &
   echo $! >"$LAB/$name.pid"
+  echo "$sum" >"$LAB/$name.prog"
 }
 
 stop() {
   if running "$1"; then kill "$(cat "$LAB/$1.pid")" 2>/dev/null || true; fi
-  rm -f "$LAB/$1.pid"
+  rm -f "$LAB/$1.pid" "$LAB/$1.prog"
 }
 
 wait_http() { # url, what
@@ -115,7 +125,7 @@ up() {
   fi
 
   say "Starting the server on $url"
-  start server env REWRAP_ADMIN_TOKEN="$(token)" REWRAP_EE_CONFIG="$LAB/server.json" \
+  start server "$server" env REWRAP_ADMIN_TOKEN="$(token)" REWRAP_EE_CONFIG="$LAB/server.json" \
     REWRAP_SCIM_TOKEN="$(sed -n 's/^REWRAP_SCIM_TOKEN=//p' "$LAB/lab.env")" \
     "$server" -addr "127.0.0.1:$LAB_PORT" -db "$LAB/rewrap.db" -audit-key "$LAB/audit.key"
   wait_http "$url/healthz" "the server"
@@ -124,7 +134,7 @@ up() {
   if [ ! -x "$LAB/faketracker" ] || [ "$src/internal/faketracker/main.go" -nt "$LAB/faketracker" ]; then
     (cd "$src" && go build -o "$LAB/faketracker" ./internal/faketracker)
   fi
-  start jira "$LAB/faketracker" -addr "127.0.0.1:$JIRA_PORT" -kind jira -project SEC \
+  start jira "$LAB/faketracker" "$LAB/faketracker" -addr "127.0.0.1:$JIRA_PORT" -kind jira -project SEC \
     -token "$(sed -n 's/^JIRA_TOKEN=//p' "$LAB/lab.env")"
   wait_http "$jira/board" "the test Jira"
 
@@ -153,7 +163,7 @@ J
       "$LAB/agent.json" >"$LAB/agent.json.new" && mv "$LAB/agent.json.new" "$LAB/agent.json"
   fi
   say "Starting the agent"
-  start agent env REWRAP_AGENT_TOKEN="$(cat "$LAB/agent.token")" "$agent" --config "$LAB/agent.json"
+  start agent "$agent" env REWRAP_AGENT_TOKEN="$(cat "$LAB/agent.token")" "$agent" --config "$LAB/agent.json"
   local i
   for i in $(seq 100); do
     [ "$(call "$api/agents" | jq -r --arg id "$(cat "$LAB/agent.id")" '.[] | select(.id == $id) | .online')" = true ] && break

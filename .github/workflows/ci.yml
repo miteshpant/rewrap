@@ -254,6 +254,12 @@ jobs:
           LAB_SCIM: "1"
         run: |
           scripts/local-lab.sh up
+          # An upgrade (here: a rebuilt server) must restart the running
+          # server, not leave the old version serving (TR-1).
+          mkdir -p "$RUNNER_TEMP/bin2" && cp "$RUNNER_TEMP"/bin/* "$RUNNER_TEMP/bin2/"
+          go build -ldflags=-s -o "$RUNNER_TEMP/bin2/rewrap-server" ./cmd/rewrap-server
+          REWRAP_BIN="$RUNNER_TEMP/bin2" scripts/local-lab.sh up | tee "$RUNNER_TEMP/up2.log"
+          grep -q "Restarting the server" "$RUNNER_TEMP/up2.log"
           scripts/local-lab.sh check
           scripts/local-lab.sh reset
       - name: Show the lab's logs
