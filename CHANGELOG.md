@@ -9,6 +9,10 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - `scripts/local-lab.sh up` restarts a server, agent or test Jira whose
   program changed since it started, so after an upgrade the lab no longer
   keeps serving the old version.
+- `migrate` says when OpenPGP files were imported next to their originals:
+  each such file's note reads "original kept", and a warning says the
+  originals are still quantum-vulnerable (the next scan counts them) and
+  names `--replace-original`.
 
 ## v0.9.6
 

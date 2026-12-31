@@ -9,10 +9,12 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -539,5 +541,42 @@ func TestLeftoverStagingFilesAreReported(t *testing.T) {
 	}
 	if user == nil || user.Status != StatusPlanned {
 		t.Fatalf("user file named .rewrap-… not migrated: %+v", user)
+	}
+}
+
+// TR-2: importing OpenPGP files keeps the originals, and the report says so
+// (they are still quantum-vulnerable); --replace-original says nothing.
+func TestKeptOriginalsAreReported(t *testing.T) {
+	f := setup(t)
+	rep, err := Run(context.Background(), f.st, f.client, Options{Target: "pq-hybrid", PGPKeys: openpgp.EntityList{f.pgp}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var imported int
+	for _, it := range rep.Items {
+		if it.Action == ActionImportPGP && it.Status == StatusDone {
+			imported++
+			if it.Reason != "original kept" {
+				t.Fatalf("import note = %q, want it to say the original was kept", it.Reason)
+			}
+		}
+	}
+	want := fmt.Sprintf(KeptOriginalsWarning, imported)
+	if imported == 0 || !slices.Contains(rep.Warnings, want) {
+		t.Fatalf("imported %d, warnings %q: want %q", imported, rep.Warnings, want)
+	}
+	if !strings.Contains(want, "--replace-original") {
+		t.Fatal("the warning must name --replace-original")
+	}
+
+	g := setup(t)
+	rep, err = Run(context.Background(), g.st, g.client, Options{Target: "pq-hybrid", PGPKeys: openpgp.EntityList{g.pgp}, ReplaceOriginal: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range rep.Warnings {
+		if strings.Contains(w, "kept next to") {
+			t.Fatalf("--replace-original still warns: %q", w)
+		}
 	}
 }
