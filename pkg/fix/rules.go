@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/miteshpant/rewrap/pkg/algo"
 	"github.com/miteshpant/rewrap/pkg/scan"
 )
 
@@ -150,7 +151,9 @@ func Rules(path string, data []byte) (*Edit, error) {
 	}
 	after := apply(src, reps)
 	e := &Edit{Path: path, Before: data, After: []byte(after), Rule: rule, Summary: strings.Join(notes, "; ")}
-	if f := scan.Detect(path, e.After, scan.Options{}); f != nil && (f.Format == scan.FormatTLSConfig || f.Format == scan.FormatSSHConfig || f.Format == scan.FormatManifest ||
+	// A setting that now offers post-quantum key exchange is still reported,
+	// at risk none (TR-8): only a finding still at risk means the rule failed.
+	if f := scan.Detect(path, e.After, scan.Options{}); f != nil && f.Risk > algo.RiskNone && (f.Format == scan.FormatTLSConfig || f.Format == scan.FormatSSHConfig || f.Format == scan.FormatManifest ||
 		strings.Contains(f.Detail, "CurvePreferences")) {
 		return nil, fmt.Errorf("rule %s left the finding in place: %s", rule, f.Detail)
 	}

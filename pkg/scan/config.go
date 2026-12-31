@@ -246,7 +246,7 @@ func detectServerConfig(name string, data []byte, _ Options) *Finding {
 		return nil // binary, or documentation that shows a configuration
 	}
 	src := string(data)
-	var bad []directive
+	var bad, good []directive
 	for _, d := range configDirectives(name, src) {
 		if len(d.groups) == 1 && strings.EqualFold(d.groups[0], "auto") {
 			continue // nginx "auto": the library's default list, like none
@@ -276,10 +276,16 @@ func detectServerConfig(name string, data []byte, _ Options) *Finding {
 		}
 		if len(pq) == 0 {
 			bad = append(bad, d)
+		} else {
+			d.groups = pq
+			good = append(good, d)
 		}
 	}
 	if len(bad) == 0 {
-		return nil
+		// TR-8: a setting that offers post-quantum key exchange is still
+		// cryptography in the inventory, at risk none, so a fixed file does
+		// not vanish from it.
+		return postQuantumConfig(good)
 	}
 	format := FormatTLSConfig
 	if bad[0].platform == "openssh" {
@@ -603,4 +609,36 @@ func OldVersions(name string, data []byte) []VersionPin {
 		}
 	}
 	return uniq
+}
+
+// postQuantumConfig is the finding for a file whose key exchange settings
+// all offer a post-quantum group: what they offer, at risk none.
+func postQuantumConfig(good []directive) *Finding {
+	if len(good) == 0 {
+		return nil
+	}
+	format := FormatTLSConfig
+	if good[0].platform == "openssh" {
+		format = FormatSSHConfig
+	}
+	f := &Finding{Format: format, Line: good[0].line}
+	seen := map[string]bool{}
+	var details []string
+	for i, d := range good {
+		if i < 10 {
+			details = append(details, fmt.Sprintf("line %d: offers %s", d.line, strings.Join(d.groups, ", ")))
+		}
+		for _, g := range d.groups {
+			if n := groupName(g); !seen[n] {
+				seen[n] = true
+				f.add(n)
+			}
+		}
+		if len(good) > 1 {
+			f.Lines = append(f.Lines, d.line)
+		}
+	}
+	f.Detail = strings.Join(details, "; ")
+	f.label("platform", good[0].platform)
+	return f
 }
