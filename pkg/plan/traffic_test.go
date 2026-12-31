@@ -4,6 +4,7 @@ package plan
 
 import (
 	"bytes"
+	"math"
 	"strings"
 	"testing"
 
@@ -93,7 +94,7 @@ func TestTrafficTargets(t *testing.T) {
 	if none := TrafficByApplication(cov, systems[1:], 0); none.BelowTarget != 0 || none.Applications[0].Target != nil {
 		t.Errorf("no target: %+v", none)
 	}
-	for _, bad := range []Config{{TrafficMinShare: 101}, {Systems: []System{{ID: "x", Name: "X", MinPQShare: -1, Patterns: []string{"/x/"}}}}} {
+	for _, bad := range []Config{{TrafficMinShare: 101}, {TrafficMinShare: math.NaN()}, {Systems: []System{{ID: "x", Name: "X", MinPQShare: math.NaN(), Patterns: []string{"/x/"}}}}, {Systems: []System{{ID: "x", Name: "X", MinPQShare: -1, Patterns: []string{"/x/"}}}}} {
 		if err := bad.Validate(); err == nil || !strings.Contains(err.Error(), "percent") {
 			t.Errorf("accepted %+v: %v", bad, err)
 		}

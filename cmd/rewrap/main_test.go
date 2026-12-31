@@ -1354,6 +1354,7 @@ func TestTrafficMinShare(t *testing.T) {
 		{[]string{"traffic", "--min-share", "80", mixed}, 3, "75.0% of connections"},
 		{[]string{"traffic", "--coverage", "--min-share", "0", unknown}, 3, "not known"},
 		{[]string{"traffic", "--min-share", "120", mixed}, 2, "0 to 100"},
+		{[]string{"traffic", "--min-share", "NaN", mixed}, 2, "0 to 100"}, // review HR-12
 	} {
 		r := cli(t, "", c.args...)
 		if r.code != c.code || !strings.Contains(r.stderr, c.msg) {

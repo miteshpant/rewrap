@@ -338,7 +338,7 @@ func cmdTraffic(e *env, args []string) error {
 		}
 	}
 	scan.ToolVersion = rewrap.Version
-	if *minShare != -1 && (*minShare < 0 || *minShare > 100) {
+	if *minShare != -1 && !(*minShare >= 0 && *minShare <= 100) { // NaN fails too (review HR-12)
 		return exitError{exitUsage, "--min-share is a percent from 0 to 100"}
 	}
 	res, err := netscan.ImportLogsWith(pos, scan.Options{SecrecyYears: *secrecy}, fields)

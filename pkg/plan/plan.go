@@ -140,13 +140,13 @@ func validDate(s string) bool {
 // Validate checks a configuration and reports every problem found.
 func (c *Config) Validate() error {
 	var errs []error
-	if c.TrafficMinShare < 0 || c.TrafficMinShare > 100 {
+	if !(c.TrafficMinShare >= 0 && c.TrafficMinShare <= 100) { // NaN fails too (review HR-12)
 		errs = append(errs, fmt.Errorf("traffic_min_share: %g is not a percent from 0 to 100", c.TrafficMinShare))
 	}
 	ids := map[string]bool{}
 	for i, s := range c.Systems {
 		where := fmt.Sprintf("systems[%d] (%s)", i, s.ID)
-		if s.MinPQShare < 0 || s.MinPQShare > 100 {
+		if !(s.MinPQShare >= 0 && s.MinPQShare <= 100) {
 			errs = append(errs, fmt.Errorf("%s: min_pq_share: %g is not a percent from 0 to 100", where, s.MinPQShare))
 		}
 		if s.ID == "" || s.Name == "" {
