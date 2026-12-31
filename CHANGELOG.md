@@ -63,6 +63,7 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - `fix` says "fixed (by rules)" for each file, not "fixed rules".
 - The audit log says "1 finding" for an import of one finding.
 - `corpus serve` names the endpoint behind the middlebox instead of "the endpoint above it".
+- The testing guide gives the counts the commands print and says `~/src/rewrap` stands for your clone.
 
 ## v0.9.6
 
