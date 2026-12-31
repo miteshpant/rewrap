@@ -62,6 +62,7 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - ZIP migration notes say "(was ZipCrypto)" for one entry and "(before: ...)" for several.
 - `fix` says "fixed (by rules)" for each file, not "fixed rules".
 - The audit log says "1 finding" for an import of one finding.
+- `corpus serve` names the endpoint behind the middlebox instead of "the endpoint above it".
 
 ## v0.9.6
 
