@@ -1080,7 +1080,7 @@ func BuildSeq(results iter.Seq[*scan.Result], systems []System, exceptions []Exc
 					st.ByRisk = map[string]int{}
 				}
 				st.ByRisk[f.Risk.String()]++
-				if scan.IsTestCode(f) {
+				if scan.IsTestCode(f, r.Source) {
 					if st.TestCode == nil {
 						st.TestCode = map[string]int{}
 					}

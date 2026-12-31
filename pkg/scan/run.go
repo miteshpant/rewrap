@@ -45,17 +45,34 @@ type Summary struct {
 }
 
 // IsTestCode reports whether a finding is source code in a test: labelled so
-// by the scanner, a source code finding, at a path that is a test path. The
-// label alone, which an uploaded scan could set on any finding to lift its
-// score, is not enough; and a key or certificate in a folder named "test"
-// (which may be a production folder, /data/test-env) still counts.
-func IsTestCode(f Finding) bool {
-	return f.Labels["test_code"] == "yes" && f.Format == FormatCode && IsTestPath(f.Location)
+// by the scanner, a source code finding, at a test path inside the scanned
+// root. The label alone, which an uploaded scan could set on any finding to
+// lift its score, is not enough; a key or certificate in a folder named
+// "test" (which may be a production folder, /data/test-env) still counts;
+// and only the path inside root is judged, so code checked out under
+// /srv/ab-testing or /home/runner/work/payments-e2e is not all test code
+// (review PF-4).
+func IsTestCode(f Finding, root string) bool {
+	return f.Labels["test_code"] == "yes" && f.Format == FormatCode && IsTestPath(insideRoot(f.Location, root))
 }
 
-// CountTest adds a finding in test code to s.TestCode.
-func (s *Summary) CountTest(f Finding) {
-	if !IsTestCode(f) {
+// insideRoot is a location's path below root; for a location not under
+// root (an archive member, a location in another form), its file name.
+func insideRoot(loc, root string) string {
+	l := strings.ReplaceAll(loc, `\`, "/")
+	r := strings.TrimRight(strings.ReplaceAll(root, `\`, "/"), "/")
+	if r != "" && strings.HasPrefix(strings.ToLower(l), strings.ToLower(r)+"/") {
+		return l[len(r)+1:]
+	}
+	if i := strings.LastIndexByte(l, '/'); i >= 0 {
+		return l[i+1:]
+	}
+	return l
+}
+
+// CountTest adds a finding in test code (below root) to s.TestCode.
+func (s *Summary) CountTest(f Finding, root string) {
+	if !IsTestCode(f, root) {
 		return
 	}
 	if s.TestCode == nil {
@@ -132,7 +149,7 @@ func (r *Result) Add(f Finding, minRisk algo.Risk) {
 	s := &r.Summary
 	s.Findings++
 	s.ByRisk[f.Risk.String()]++
-	s.CountTest(f)
+	s.CountTest(f, r.Source)
 	s.ByFormat[f.Format]++
 	s.ByMigrate[f.Migrate]++
 	if f.QuantumVulnerable {

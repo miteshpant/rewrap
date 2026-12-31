@@ -141,7 +141,9 @@ reported.
 
 **Test code is listed, not scored.** A source code finding in a test file
 (a `test` or `tests` folder, `*_test.go`, `*Test.java` and the like) is
-labelled `test_code` and reported, but it does not lower the score. Keys,
+labelled `test_code` and reported, but it does not lower the score. Only
+the path below the scanned folder counts: code checked out under
+`/srv/ab-testing/` or a CI folder named `payments-e2e` is not test code. Keys,
 certificates and encrypted files still count wherever they are: test keys
 leak and get copied, and a folder named `test` may hold production data. JSON summaries count them in
 `test_code_by_risk`. The control plane honours the label only on a path

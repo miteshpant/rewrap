@@ -192,7 +192,9 @@ All notable changes to Rewrap. Dates are release dates.
   certificates still count wherever they are): they are still listed
   (labelled `test_code`) and counted in `test_code_by_risk`, in reports,
   the overview, the plan and trends. The label counts only on a test path,
-  so an uploaded scan cannot exempt a real finding. [SCF-16]
+  so an uploaded scan cannot exempt a real finding, and only the path below
+  the scanned folder is judged (code checked out under `/srv/ab-testing` is
+  not test code). [SCF-16, PF-4]
 - An operator's scan import can no longer make an agent's finding look
   fixed: an imported finding that rates a file as less at risk than an
   agent's newest scan of it is left out, and the import says so; the

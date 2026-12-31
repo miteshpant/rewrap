@@ -203,8 +203,9 @@ var detectors = []detector{
 
 var testPath = regexp.MustCompile(`(?i)(^|[/._-])(tests?|specs?|fixtures?|mocks?|testdata|testfixtures|testing|benchmarks?|e2e|__tests__)([/._-]|$)|_test\.go$`)
 
-// Java and Kotlin name test classes TestFoo and FooTest.
-var testClass = regexp.MustCompile(`(^|/)Test[A-Z][^/]*$|[a-z]Tests?\.(java|kt)$`)
+// Java and Kotlin name test classes TestFoo and FooTest; only their files
+// (a Ruby TestHarness.rb is not a test by this rule: review PF-4).
+var testClass = regexp.MustCompile(`(^|/)Test[A-Z][^/]*\.(java|kt)$|[a-z]Tests?\.(java|kt)$`)
 
 // IsTestPath reports whether a path looks like test code or test data, by
 // the naming conventions of Go, Java, Python and JavaScript projects. It is

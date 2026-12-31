@@ -307,3 +307,32 @@ func TestTestCodeOnlySourceCode(t *testing.T) {
 		t.Errorf("a key in a test-named folder was exempt: score %d", s)
 	}
 }
+
+// Review PF-4: only the path below the scanned root decides test code, and
+// the Java test-class rule applies to Java and Kotlin only.
+func TestTestCodeRelativeToRoot(t *testing.T) {
+	code := func(loc string) Finding {
+		return Finding{Location: loc, Format: FormatCode, Risk: algo.RiskHigh, QuantumVulnerable: true, Labels: map[string]string{"test_code": "yes"}}
+	}
+	for root, loc := range map[string]string{
+		"/srv/ab-testing":                     "/srv/ab-testing/app/keys.rb",
+		"/home/runner/work/payments-e2e/repo": "/home/runner/work/payments-e2e/repo/lib/sign.rb",
+		"/srv/mock-bank-gateway":              "/srv/mock-bank-gateway/lib/sign.rb",
+		"/srv/app":                            "/srv/app/lib/TestHarness.rb",
+		`C:\Testing\App`:                      `C:\Testing\App\sign.rb`,
+	} {
+		if IsTestCode(code(loc), root) {
+			t.Errorf("%s under %s counted as test code", loc, root)
+		}
+	}
+	for root, loc := range map[string]string{
+		"/repo":      "/repo/src/test/java/KeyTest.java",
+		"/repo/":     "/repo/pkg/x/sign_test.go",
+		"/srv/app":   "/srv/app/spec/handlers_spec.rb",
+		"/srv/other": "/elsewhere/KeyTest.java", // not under root: its file name
+	} {
+		if !IsTestCode(code(loc), root) {
+			t.Errorf("%s under %s not counted as test code", loc, root)
+		}
+	}
+}
