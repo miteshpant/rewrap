@@ -1455,3 +1455,22 @@ func TestTrafficCoverageOverflowRow(t *testing.T) {
 		t.Errorf("report:\n%.400s", out.String())
 	}
 }
+
+// Review HR-15: an imported algorithm name the classifier does not know
+// keeps the importer's own fields instead of becoming "unknown" at medium
+// risk; a known name is still classified.
+func TestImportUnknownAlgorithmNames(t *testing.T) {
+	h := newHarness(t)
+	res := &scan.Result{Source: "/cbom", Findings: []scan.Finding{{Location: "/cbom/app", Format: "CBOM",
+		Algorithms: []algo.Info{{Name: "ACME-Internal-Cipher-9"}, {Name: "RSA-2048"}}}}}
+	if _, err := h.s.ImportScan("test", res); err != nil {
+		t.Fatal(err)
+	}
+	f := res.Findings[0]
+	if a := f.Algorithms[0]; a.Kind != "" || a.Risk != algo.RiskNone {
+		t.Errorf("unknown name changed: %+v", a)
+	}
+	if a := f.Algorithms[1]; a.Kind == "" || !a.QuantumVulnerable {
+		t.Errorf("RSA not classified: %+v", a)
+	}
+}

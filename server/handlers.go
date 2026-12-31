@@ -784,6 +784,12 @@ func classifyNames(res *scan.Result) {
 				continue
 			}
 			c := algo.Classify(a.Name)
+			if c.Kind == algo.Unknown {
+				// A name the classifier does not know says nothing new: the
+				// importer's own fields stand, rather than becoming
+				// "unknown" at medium risk (review HR-15).
+				continue
+			}
 			c.Name = a.Name
 			if a.QuantumVulnerable {
 				c.QuantumVulnerable = true
