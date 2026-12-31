@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/miteshpant/rewrap/server/servertest"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1251,7 +1252,8 @@ func TestTrafficEvents(t *testing.T) {
 	h := newHarness(t)
 	mk := func(pq, classical, failed int, suspect bool) *scan.Result {
 		c := scan.CoverageCounts{Connections: pq + classical, PQ: pq, Classical: classical, Failed: failed}
-		cov := &scan.TrafficCoverage{Total: c, Services: []scan.ServiceCoverage{{Location: "tls://app.example.com:443", CoverageCounts: c}}}
+		cov := &scan.TrafficCoverage{Total: c, Services: []scan.ServiceCoverage{{Location: "tls://app.example.com:443", CoverageCounts: c}},
+			Clients: []scan.ClientCoverage{{Group: "10.20.4.0/24", CoverageCounts: c}}}
 		if suspect {
 			cov.SuspectPaths = []scan.SuspectPath{{Client: "10.20.4.0/24", Service: "tls://app.example.com:443", Confidence: "high", CoverageCounts: scan.CoverageCounts{Failed: failed}, Check: "rewrap pqcheck tls://app.example.com:443"}}
 		}
@@ -1282,5 +1284,63 @@ func TestTrafficEvents(t *testing.T) {
 		if e.Action == ActionTrafficShareDropped && !strings.Contains(e.Details, "from 80.0% to 60.0%") {
 			t.Errorf("details: %s", e.Details)
 		}
+	}
+}
+
+// Review HR-1: one report cannot raise another's figures for a service;
+// reports that do not add up, overflow, or carry invalid rows or paths
+// lose their coverage, and the scan says why.
+func TestTrafficCoverageCannotBeForged(t *testing.T) {
+	h := newHarness(t)
+	one := func(svc string, pq, classical int) *scan.TrafficCoverage {
+		c := scan.CoverageCounts{Connections: pq + classical, PQ: pq, Classical: classical}
+		return &scan.TrafficCoverage{Total: c, Services: []scan.ServiceCoverage{{Location: svc, CoverageCounts: c}},
+			Clients: []scan.ClientCoverage{{Group: "10.0.0.0/24", CoverageCounts: c}}}
+	}
+	imp := func(src string, c *scan.TrafficCoverage) *scan.Result {
+		r := &scan.Result{Source: src, TrafficCoverage: c}
+		if _, err := h.s.ImportScan("test", r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	imp("/logs/real", one("tls://pay.example.com:443", 0, 1000))
+	imp("/logs/fake", one("tls://pay.example.com:443", 1_000_000, 0))
+	var tr api.Traffic
+	h.json("GET", "/api/v1/traffic", admin, nil, &tr, 200)
+	if len(tr.Coverage.Services) != 1 || tr.Coverage.Services[0].PQ != 0 || tr.Coverage.Total.Connections != 1000 || *tr.Share != 0 {
+		t.Fatalf("a second report raised the service: %+v share %v", tr.Coverage.Services, *tr.Share)
+	}
+	if len(tr.Reports) != 2 {
+		t.Fatalf("reports: %+v", tr.Reports)
+	}
+
+	bad := map[string]func(c *scan.TrafficCoverage){
+		"overflow": func(c *scan.TrafficCoverage) {
+			x := scan.CoverageCounts{Connections: 0, PQ: math.MaxInt, Unknown: math.MaxInt, Resumed: 2}
+			c.Total, c.Services[0].CoverageCounts, c.Clients[0].CoverageCounts = x, x, x
+		},
+		"negative path": func(c *scan.TrafficCoverage) {
+			c.SuspectPaths = []scan.SuspectPath{{Client: "10.0.0.0/24", Service: "tls://pay.example.com:443", Confidence: "high", CoverageCounts: scan.CoverageCounts{Failed: -5}}}
+		},
+		"path to a service not reported": func(c *scan.TrafficCoverage) {
+			c.SuspectPaths = []scan.SuspectPath{{Client: "10.0.0.0/24", Service: "tls://bank.example.com:443", Confidence: "high", CoverageCounts: scan.CoverageCounts{Failed: 1}}}
+		},
+		"newline in a network":  func(c *scan.TrafficCoverage) { c.Clients[0].Group = "10.0.0.0/24\nFAKE" },
+		"clients do not add up": func(c *scan.TrafficCoverage) { c.Clients[0].PQ++; c.Clients[0].Connections++ },
+		"not an endpoint":       func(c *scan.TrafficCoverage) { c.Services[0].Location = "/etc/passwd" },
+		"ends before it starts": func(c *scan.TrafficCoverage) { c.From = time.Now(); c.To = c.From.Add(-time.Hour) },
+	}
+	for name, spoil := range bad {
+		c := one("tls://pay.example.com:443", 1, 1)
+		spoil(c)
+		r := imp("/logs/"+strings.ReplaceAll(name, " ", "-"), c)
+		if r.TrafficCoverage != nil || len(r.Skipped) == 0 || !strings.Contains(r.Skipped[len(r.Skipped)-1], "traffic coverage left out") {
+			t.Errorf("%s: kept (%v)", name, r.Skipped)
+		}
+	}
+	h.json("GET", "/api/v1/traffic", admin, nil, &tr, 200)
+	if tr.Sources != 2 {
+		t.Errorf("rejected reports counted: %d sources", tr.Sources)
 	}
 }

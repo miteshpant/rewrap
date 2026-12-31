@@ -99,9 +99,16 @@ json api.Setup.completed
 json api.Setup.org_name
 json api.Setup.scans
 json api.Traffic.coverage
+json api.Traffic.reports
 json api.Traffic.scoped
 json api.Traffic.share
 json api.Traffic.sources
+json api.TrafficReport.agent
+json api.TrafficReport.from
+json api.TrafficReport.services
+json api.TrafficReport.share
+json api.TrafficReport.source
+json api.TrafficReport.to
 json api.TrendPoint.location
 json api.TrendPoint.score
 json api.TrendPoint.time

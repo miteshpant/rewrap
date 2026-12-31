@@ -178,9 +178,18 @@ first, with its owner and the paths to check
 **Real traffic** section with the overall share, the paths that may drop
 the handshake, and the same table. A person limited to some
 applications sees only their services; client networks and days span
-services, so they are left out for them. The server keeps a report's
-coverage only when its totals add up to its services, so an upload cannot
-raise the share on its own.
+services, so they are left out for them.
+
+**One report cannot raise another's figures.** A service that several log
+sources report is counted once, from the most cautious report (the lowest
+post-quantum share): the same logs read twice are not counted twice, and
+a second upload claiming more post-quantum connections for a service
+changes nothing. The page lists each source's own figures, so a source
+that claims an odd share stands out. A report is stored without its
+coverage, and says why, unless it is consistent with itself: counts that
+are not negative or huge and add up, services and client networks that
+add up to the total, dates in order, no repeated rows, and suspect paths
+that name a client network and a service of the same report.
 
 ![Traffic page](assets/traffic.png)
 

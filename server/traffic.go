@@ -7,51 +7,132 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
+	"time"
 
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/server/api"
 )
 
-// maxCoverageRows bounds each list in a stored traffic coverage; an
-// upload with more is cut, and a cut list is said so in its sources.
-const maxCoverageRows = 5000
+// maxCoverageRows bounds each list in a stored traffic coverage. The
+// command line keeps at most 5,000 groups and an "other" one.
+const maxCoverageRows = 5001
 
-// checkCoverage keeps a scan's traffic coverage only when it is consistent
-// with itself: no negative count, a total equal to the sum of its
-// services, and bounded lists. A client cannot raise the post-quantum
-// share by sending a total its own services do not add up to.
-func checkCoverage(res *scan.Result) {
-	c := res.TrafficCoverage
-	if c == nil {
-		return
-	}
+// maxCoverageCount bounds every count in a stored coverage, so sums over
+// thousands of rows cannot overflow (review HR-1).
+const maxCoverageCount = 1_000_000_000
+
+// coverageProblem says why a scan's traffic coverage cannot be stored, or
+// "" when it is consistent with itself: counts that are not negative,
+// bounded and add up (each row's outcomes to its connections, the
+// services and the client networks to the total, the days to at most the
+// total); dates in order; lists bounded and without repeats; and suspect
+// paths that name a client network and a service of this same report.
+// A report that fails is kept without its coverage, and the scan says so
+// (review HR-1).
+func coverageProblem(c *scan.TrafficCoverage) string {
 	bad := func(x scan.CoverageCounts) bool {
-		return x.Connections < 0 || x.PQ < 0 || x.Classical < 0 || x.Unknown < 0 || x.Resumed < 0 || x.Failed < 0 ||
-			x.PQ+x.Classical+x.Unknown+x.Resumed != x.Connections
+		for _, v := range []int{x.Connections, x.PQ, x.Classical, x.Unknown, x.Resumed, x.Failed} {
+			if v < 0 || v > maxCoverageCount {
+				return true
+			}
+		}
+		return x.PQ+x.Classical+x.Unknown+x.Resumed != x.Connections
+	}
+	if bad(c.Total) {
+		return "the total does not add up"
+	}
+	if len(c.Services) > maxCoverageRows || len(c.Clients) > maxCoverageRows || len(c.Days) > maxCoverageRows || len(c.SuspectPaths) > maxCoverageRows {
+		return fmt.Sprintf("more than %d rows in a list", maxCoverageRows)
+	}
+	if !c.From.IsZero() && c.To.Before(c.From) {
+		return "it ends before it starts"
 	}
 	var sum scan.CoverageCounts
-	for _, s := range c.Services {
-		if bad(s.CoverageCounts) {
-			res.TrafficCoverage = nil
-			return
+	services := map[string]scan.CoverageCounts{}
+	for _, x := range c.Services {
+		if bad(x.CoverageCounts) || !coverageService(x.Location) {
+			return "a service row is not valid: " + clipText(x.Location, 80)
 		}
-		addCounts(&sum, s.CoverageCounts)
+		if _, dup := services[x.Location]; dup {
+			return "a service is listed twice: " + clipText(x.Location, 80)
+		}
+		services[x.Location] = x.CoverageCounts
+		addCounts(&sum, x.CoverageCounts)
 	}
-	if bad(c.Total) || sum != c.Total {
-		res.TrafficCoverage = nil
+	if sum != c.Total {
+		return "the services do not add up to the total"
+	}
+	sum = scan.CoverageCounts{}
+	clients := map[string]bool{}
+	for _, x := range c.Clients {
+		if bad(x.CoverageCounts) || !coverageText(x.Group) || clients[x.Group] {
+			return "a client network row is not valid"
+		}
+		clients[x.Group] = true
+		addCounts(&sum, x.CoverageCounts)
+	}
+	if len(c.Clients) > 0 && sum != c.Total {
+		return "the client networks do not add up to the total"
+	}
+	sum = scan.CoverageCounts{}
+	days := map[string]bool{}
+	for _, d := range c.Days {
+		if _, err := time.Parse("2006-01-02", d.Date); err != nil || bad(d.CoverageCounts) || days[d.Date] {
+			return "a day row is not valid"
+		}
+		days[d.Date] = true
+		addCounts(&sum, d.CoverageCounts)
+	}
+	if sum.Connections > c.Total.Connections || sum.Failed > c.Total.Failed {
+		return "the days add up to more than the total"
+	}
+	for _, p := range c.SuspectPaths {
+		svc, ok := services[p.Service]
+		if !ok || !clients[p.Client] || bad(p.CoverageCounts) || p.Failed < 1 || p.PQ > 0 ||
+			p.ServicePQ < 0 || p.ServicePQ > svc.PQ || (p.Confidence != "high" && p.Confidence != "medium") {
+			return "a suspect path is not valid"
+		}
+	}
+	return ""
+}
+
+// coverageService reports whether a location is a tls:// or ssh://
+// endpoint written in printable text, as the traffic reader writes them.
+func coverageService(loc string) bool {
+	return (strings.HasPrefix(loc, "tls://") || strings.HasPrefix(loc, "ssh://")) && coverageText(loc)
+}
+
+// coverageText reports whether s is short printable text, with no control
+// characters.
+func coverageText(s string) bool {
+	if s == "" || len(s) > 512 {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return false
+		}
+	}
+	return true
+}
+
+func clipText(s string, n int) string {
+	if len(s) > n {
+		return s[:n] + "…"
+	}
+	return s
+}
+
+// checkCoverage drops a scan's traffic coverage that coverageProblem
+// rejects, and says so in the scan.
+func checkCoverage(res *scan.Result) {
+	if res.TrafficCoverage == nil {
 		return
 	}
-	if len(c.Services) > maxCoverageRows {
-		c.Services = c.Services[:maxCoverageRows]
-	}
-	if len(c.Clients) > maxCoverageRows {
-		c.Clients = c.Clients[:maxCoverageRows]
-	}
-	if len(c.Days) > maxCoverageRows {
-		c.Days = c.Days[:maxCoverageRows]
-	}
-	if len(c.SuspectPaths) > maxCoverageRows {
-		c.SuspectPaths = c.SuspectPaths[:maxCoverageRows]
+	if why := coverageProblem(res.TrafficCoverage); why != "" {
+		res.TrafficCoverage = nil
+		res.Skipped = append(res.Skipped, "traffic coverage left out: "+why)
 	}
 }
 
@@ -68,9 +149,15 @@ func addCounts(to *scan.CoverageCounts, c scan.CoverageCounts) {
 // source: what real connections negotiated, across the estate. sc, when
 // set, keeps only the services in scope (and the totals and suspect paths
 // of those); client networks and days span services, so they are left out.
+//
+// A service several sources report is counted once, from the report with
+// the lowest post-quantum share (then the most connections): the same
+// logs read twice are not counted twice, and one report can never raise
+// another's figures for a service (review HR-1). The total is the sum of
+// the services so chosen.
 func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
-	out := api.Traffic{Scoped: sc != nil}
-	rows, err := s.db.Query(`SELECT s.result, COALESCE(s.host,'') FROM scans s WHERE ` + latestCond + ` AND s.result LIKE '%"traffic_coverage"%' ORDER BY s.location`)
+	out := api.Traffic{Scoped: sc != nil, Reports: []api.TrafficReport{}}
+	rows, err := s.db.Query(`SELECT s.result, COALESCE(s.host,''), s.location, s.agent_id, COALESCE(a.name,'') FROM scans s LEFT JOIN agents a ON a.id = s.agent_id WHERE ` + latestCond + ` AND s.result LIKE '%"traffic_coverage"%' ORDER BY s.location`)
 	if err != nil {
 		return out, err
 	}
@@ -81,18 +168,22 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 	days := map[string]*scan.CoverageCounts{}
 	paths := map[[2]string]*scan.SuspectPath{}
 	for rows.Next() {
-		var raw, host string
-		if err := rows.Scan(&raw, &host); err != nil {
+		var raw, host, location, agentID, agent string
+		if err := rows.Scan(&raw, &host, &location, &agentID, &agent); err != nil {
 			return out, err
 		}
 		var res struct {
 			TrafficCoverage *scan.TrafficCoverage `json:"traffic_coverage"`
 		}
-		if json.Unmarshal([]byte(raw), &res) != nil || res.TrafficCoverage == nil {
-			continue
+		if json.Unmarshal([]byte(raw), &res) != nil || res.TrafficCoverage == nil || coverageProblem(res.TrafficCoverage) != "" {
+			continue // stored before reports were checked: left out
 		}
 		c := res.TrafficCoverage
 		out.Sources++
+		rep := api.TrafficReport{Source: location, Agent: agent, From: c.From, To: c.To}
+		if agentID == ImportAgent {
+			rep.Agent = ""
+		}
 		if !c.From.IsZero() && (cov.From.IsZero() || c.From.Before(cov.From)) {
 			cov.From = c.From
 		}
@@ -103,11 +194,18 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 			if sc != nil && !sc.Finding(x.Location, host) {
 				continue
 			}
-			if services[x.Location] == nil {
-				services[x.Location] = &scan.CoverageCounts{}
+			addCounts(&rep.CoverageCounts, x.CoverageCounts)
+			rep.Services++
+			if have := services[x.Location]; have == nil || cautious(x.CoverageCounts, *have) {
+				v := x.CoverageCounts
+				services[x.Location] = &v
 			}
-			addCounts(services[x.Location], x.CoverageCounts)
-			addCounts(&cov.Total, x.CoverageCounts)
+		}
+		if sh, ok := rep.CoverageCounts.Share(); ok {
+			rep.Share = &sh
+		}
+		if rep.Services > 0 {
+			out.Reports = append(out.Reports, rep)
 		}
 		for _, p := range c.SuspectPaths {
 			if sc != nil && !sc.Finding(p.Service, host) {
@@ -149,6 +247,7 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 	cov.Services, cov.Clients, cov.Days = []scan.ServiceCoverage{}, []scan.ClientCoverage{}, []scan.DayCoverage{}
 	for k, v := range services {
 		cov.Services = append(cov.Services, scan.ServiceCoverage{Location: k, CoverageCounts: *v})
+		addCounts(&cov.Total, *v)
 	}
 	sort.Slice(cov.Services, func(i, j int) bool {
 		return worseCounts(cov.Services[i].CoverageCounts, cov.Services[j].CoverageCounts, cov.Services[i].Location, cov.Services[j].Location)
@@ -182,6 +281,21 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 		out.Share = &sh
 	}
 	return out, nil
+}
+
+// cautious reports whether a's figures for a service are more cautious
+// than b's: a lower post-quantum share (a share not known counts as
+// lowest), then more connections.
+func cautious(a, b scan.CoverageCounts) bool {
+	sa, oka := a.Share()
+	sb, okb := b.Share()
+	switch {
+	case oka != okb:
+		return !oka
+	case oka && sa != sb:
+		return sa < sb
+	}
+	return a.Connections > b.Connections
 }
 
 // worseCounts orders lowest post-quantum share first, unknown shares last.

@@ -494,9 +494,9 @@ func TestScopedTraffic(t *testing.T) {
 			{Location: "tls://www.example.com:443", CoverageCounts: c(4, 1)},
 			{Location: "tls://pay.example.com:443", CoverageCounts: c(1, 4)},
 		},
-		Clients:      []scan.ClientCoverage{{Group: "10.0.0.0/24", CoverageCounts: c(5, 5)}},
+		Clients:      []scan.ClientCoverage{{Group: "10.0.0.0/24", CoverageCounts: c(5, 4)}, {Group: "10.9.0.0/24", CoverageCounts: c(0, 1)}},
 		Days:         []scan.DayCoverage{{Date: "2026-12-30", CoverageCounts: c(5, 5)}},
-		SuspectPaths: []scan.SuspectPath{{Client: "10.9.0.0/24", Service: "tls://pay.example.com:443", Confidence: "high", Check: "rewrap pqcheck tls://pay.example.com:443"}},
+		SuspectPaths: []scan.SuspectPath{{Client: "10.9.0.0/24", Service: "tls://pay.example.com:443", Confidence: "high", CoverageCounts: scan.CoverageCounts{Failed: 1}, Check: "rewrap pqcheck tls://pay.example.com:443"}},
 	}}, nil, 201)
 	sam := e.person("sam@example.com", "viewer", &api.Scope{Systems: []string{"web"}})
 	var all, mine api.Traffic

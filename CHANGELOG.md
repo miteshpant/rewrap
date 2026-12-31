@@ -71,6 +71,12 @@ All notable changes to Rewrap. Dates are release dates.
   and `traffic.suspect_path` audit entries, which reach Splunk or Sentinel
   with the rest of the audit log. Application tickets also show the
   application's real-traffic share and paths to check.
+- Traffic coverage from different log sources is merged per service from
+  the most cautious report, so one upload cannot raise another source's
+  figures or count the same logs twice, and every part of an uploaded
+  report is checked (no overflow, no rows that do not add up, suspect
+  paths only between a network and a service of that report). The
+  Traffic page lists each source's own figures. [HR-1]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and

@@ -830,6 +830,15 @@ views.traffic = async function traffic(v) {
     { label: 'Unknown', num: true, render: x => x.unknown },
     { label: 'Failed', num: true, render: x => x.failed_handshakes },
   ], c.services, 'No services.'));
+  if (t.reports && t.reports.length > 1) {
+    v.append(h('h2', {}, 'Log sources'), h('p', { class: 'muted' }, 'Each source\'s own figures. A service several sources report is counted once, from the most cautious report, so one source cannot raise another\'s figures; a source whose share looks out of line is worth a look.'), paged([
+      { label: 'Share', render: r => h('strong', {}, pct(r)) },
+      { label: 'Source', cls: 'wrap', render: r => h('code', {}, r.source) },
+      { label: 'From', render: r => r.agent || h('span', { class: 'muted' }, 'imported') },
+      { label: 'Services', num: true, render: r => r.services },
+      { label: 'Connections', num: true, render: r => r.connections },
+    ], t.reports, 'None.'));
+  }
   const never = c.clients.filter(x => x.never_post_quantum);
   if (!t.scoped) {
     v.append(h('h2', {}, 'Client networks that never used a post-quantum key exchange'),

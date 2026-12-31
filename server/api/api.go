@@ -203,6 +203,20 @@ type Traffic struct {
 	// Scoped is set for a person limited to some applications: only their
 	// services, and no client networks or days, which span services.
 	Scoped bool `json:"scoped,omitempty"`
+	// Reports lists each log source's own figures, so one that claims an
+	// odd share stands out.
+	Reports []TrafficReport `json:"reports"`
+}
+
+// TrafficReport is one log source's newest report.
+type TrafficReport struct {
+	Source string `json:"source"`
+	Agent  string `json:"agent,omitempty"` // the agent that read the logs; empty for an import
+	scan.CoverageCounts
+	Share    *float64  `json:"share,omitempty"`
+	Services int       `json:"services"`
+	From     time.Time `json:"from,omitempty"`
+	To       time.Time `json:"to,omitempty"`
 }
 
 type Overview struct {
