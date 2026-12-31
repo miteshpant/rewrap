@@ -80,7 +80,8 @@ func summary(w io.Writer, res *scan.Result) { summaryAs(w, res, "Scanned") }
 func summaryAs(w io.Writer, res *scan.Result, verb string) {
 	s := res.Summary
 	if len(res.Findings) > 0 && s.ByFormat[misuse.FormatMisuse]+s.ByFormat[misuse.FormatMisusePython]+s.ByFormat[misuse.FormatMisuseJava] == len(res.Findings) || (len(res.Findings) == 0 && strings.HasSuffix(res.Tool, "misuse")) {
-		fmt.Fprintf(w, "Checked %s: %s (Go, Python, Java), %s (critical %d, high %d, medium %d)\n\n", res.Source, plural(s.Objects, "source file"), plural(s.Findings, "finding"),
+		// TR-22: the languages are what was checked, not one file's.
+		fmt.Fprintf(w, "Checked %s for misuse in Go, Python and Java: %s, %s (critical %d, high %d, medium %d)\n\n", res.Source, plural(s.Objects, "source file"), plural(s.Findings, "finding"),
 			s.ByRisk["critical"], s.ByRisk["high"], s.ByRisk["medium"])
 		summaryTable(w, res)
 		return

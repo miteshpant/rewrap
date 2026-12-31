@@ -1245,7 +1245,7 @@ func TestSummaryWording(t *testing.T) {
 	}
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "ok.go"), []byte("package ok\n\nfunc F() int { return 1 }\n"), 0o644)
-	if r := cli(t, "", "misuse", dir); !strings.Contains(r.stdout, "1 source file (Go, Python, Java), 0 findings") {
+	if r := cli(t, "", "misuse", dir); !strings.Contains(r.stdout, "for misuse in Go, Python and Java: 1 source file, 0 findings") {
 		t.Errorf("misuse summary:\n%s", r.stdout)
 	}
 }
