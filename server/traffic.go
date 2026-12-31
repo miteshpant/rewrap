@@ -3,6 +3,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -150,7 +152,13 @@ func addCounts(to *scan.CoverageCounts, c scan.CoverageCounts) {
 type trafficSource struct {
 	cov                            *scan.TrafficCoverage
 	host, location, agentID, agent string
+	fingerprint                    string // of the coverage: the same logs read twice match
 }
+
+// StaleTraffic is how long before the newest source's logs end a source's
+// logs may end and still count: a source that stopped reporting no longer
+// counts.
+const StaleTraffic = 30 * 24 * time.Hour
 
 // trafficSources reads and decodes the newest coverage of every log source
 // once per change to the inventory; the Plan page, board report, tickets
@@ -177,6 +185,9 @@ func (s *Server) trafficSources() ([]trafficSource, error) {
 				continue // stored before reports were checked: left out
 			}
 			t.cov = res.TrafficCoverage
+			b, _ := json.Marshal(t.cov)
+			sum := sha256.Sum256(b)
+			t.fingerprint = hex.EncodeToString(sum[:])
 			out = append(out, t)
 		}
 		return out, rows.Err()
@@ -203,6 +214,15 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 	if err != nil {
 		return out, err
 	}
+	// The newest end of any source's logs: a source that ended long before
+	// it has stopped reporting and is left out (review HR-9).
+	var newest time.Time
+	for _, src := range sources {
+		if src.cov.To.After(newest) {
+			newest = src.cov.To
+		}
+	}
+	seen := map[string]bool{}
 	cov := &scan.TrafficCoverage{}
 	services := map[string]*scan.CoverageCounts{}
 	clients := map[string]*scan.ClientCoverage{}
@@ -210,11 +230,33 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 	paths := map[[2]string]*scan.SuspectPath{}
 	for _, src := range sources {
 		c, host, location, agentID, agent := src.cov, src.host, src.location, src.agentID, src.agent
-		out.Sources++
 		rep := api.TrafficReport{Source: location, Agent: agent, From: c.From, To: c.To}
 		if agentID == ImportAgent {
 			rep.Agent = ""
 		}
+		switch {
+		case !newest.IsZero() && !c.To.IsZero() && newest.Sub(c.To) > StaleTraffic:
+			rep.Stale = true
+		case seen[src.fingerprint]:
+			rep.Duplicate = true
+		}
+		seen[src.fingerprint] = true
+		if rep.Stale || rep.Duplicate {
+			for _, x := range c.Services {
+				if sc == nil || sc.Finding(x.Location, host) {
+					addCounts(&rep.CoverageCounts, x.CoverageCounts)
+					rep.Services++
+				}
+			}
+			if sh, ok := rep.CoverageCounts.Share(); ok {
+				rep.Share = &sh
+			}
+			if rep.Services > 0 {
+				out.Reports = append(out.Reports, rep)
+			}
+			continue
+		}
+		out.Sources++
 		if !c.From.IsZero() && (cov.From.IsZero() || c.From.Before(cov.From)) {
 			cov.From = c.From
 		}

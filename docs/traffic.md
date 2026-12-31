@@ -185,7 +185,11 @@ sources report is counted once, from the most cautious report (the lowest
 post-quantum share): the same logs read twice are not counted twice, and
 a second upload claiming more post-quantum connections for a service
 changes nothing. The page lists each source's own figures, so a source
-that claims an odd share stands out. A report is stored without its
+that claims an odd share stands out. The same report sent from two
+sources (the same logs read by an agent and also imported) counts once,
+and a source whose logs end more than 30 days before the newest source's
+has stopped reporting and no longer counts; both are still listed, marked
+as not counted. A report is stored without its
 coverage, and says why, unless it is consistent with itself: counts that
 are not negative or huge and add up, services and client networks that
 add up to the total, dates in order, no repeated rows, and suspect paths

@@ -217,6 +217,11 @@ type TrafficReport struct {
 	Services int       `json:"services"`
 	From     time.Time `json:"from,omitempty"`
 	To       time.Time `json:"to,omitempty"`
+	// Left out of the merged figures: Stale when its logs end more than
+	// 30 days before the newest source's; Duplicate when it is the same
+	// report as another source's (the same logs read twice).
+	Stale     bool `json:"stale,omitempty"`
+	Duplicate bool `json:"duplicate,omitempty"`
 }
 
 type Overview struct {

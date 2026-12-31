@@ -104,10 +104,12 @@ json api.Traffic.scoped
 json api.Traffic.share
 json api.Traffic.sources
 json api.TrafficReport.agent
+json api.TrafficReport.duplicate
 json api.TrafficReport.from
 json api.TrafficReport.services
 json api.TrafficReport.share
 json api.TrafficReport.source
+json api.TrafficReport.stale
 json api.TrafficReport.to
 json api.TrendPoint.location
 json api.TrendPoint.score

@@ -1384,3 +1384,41 @@ func TestTrafficSourcesCached(t *testing.T) {
 		t.Fatalf("new upload not seen: %d sources", tr.Sources)
 	}
 }
+
+// Review HR-9: the same logs read twice (an agent and an import) count
+// once, clients included, and a source that stopped reporting is left out.
+func TestTrafficDuplicateAndStaleSources(t *testing.T) {
+	h := newHarness(t)
+	now := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+	cov := func(svc string, to time.Time) *scan.TrafficCoverage {
+		c := scan.CoverageCounts{Connections: 10, PQ: 5, Classical: 5}
+		return &scan.TrafficCoverage{From: to.Add(-time.Hour), To: to, Total: c,
+			Services: []scan.ServiceCoverage{{Location: svc, CoverageCounts: c}},
+			Clients:  []scan.ClientCoverage{{Group: "10.0.0.0/24", CoverageCounts: c}}}
+	}
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/a", TrafficCoverage: cov("tls://a.example.com:443", now)})
+	h.s.ImportScan("test", &scan.Result{Source: "/copy/of/a", TrafficCoverage: cov("tls://a.example.com:443", now)})
+	h.s.ImportScan("test", &scan.Result{Source: "/logs/old", TrafficCoverage: cov("tls://old.example.com:443", now.AddDate(0, 0, -60))})
+	tr, err := h.s.Traffic(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.Sources != 1 || tr.Coverage.Total.Connections != 10 || len(tr.Coverage.Clients) != 1 || tr.Coverage.Clients[0].Connections != 10 || len(tr.Coverage.Services) != 1 {
+		t.Fatalf("sources %d total %+v clients %+v services %+v", tr.Sources, tr.Coverage.Total, tr.Coverage.Clients, tr.Coverage.Services)
+	}
+	var dup, stale int
+	for _, r := range tr.Reports {
+		if r.Duplicate {
+			dup++
+		}
+		if r.Stale {
+			stale++
+		}
+	}
+	if dup != 1 || stale != 1 || len(tr.Reports) != 3 {
+		t.Fatalf("reports: %+v", tr.Reports)
+	}
+	if !tr.Coverage.From.Equal(now.Add(-time.Hour)) {
+		t.Errorf("a stale source widened the dates: %v", tr.Coverage.From)
+	}
+}

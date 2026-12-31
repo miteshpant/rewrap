@@ -102,6 +102,10 @@ All notable changes to Rewrap. Dates are release dates.
 - The server reads stored traffic coverage once per change to the inventory
   instead of on every Plan page, board report and Traffic page request.
   [HR-8]
+- The same traffic report sent from two sources counts once (client
+  networks and days included), and a source whose logs end more than 30
+  days before the newest source's no longer counts; the Traffic page lists
+  both as not counted. [HR-9]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and
