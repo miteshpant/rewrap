@@ -224,19 +224,22 @@ func worse(a, b scan.CoverageCounts, an, bn string) bool {
 	return an < bn
 }
 
-// clientAddr reduces a client field to its address: the first entry of an
-// X-Forwarded-For list, without a port (Envoy writes ip:port, and IPv6
-// [addr]:port), so clients are grouped by network (review HR-6).
+// clientAddr reduces a client field to its address, so clients are
+// grouped by network (review HR-6). Of a forwarded-for list it takes the
+// last entry, the address the proxy itself saw: the entries before it are
+// whatever the client wrote (review HR-24). It drops a port ("ip:port",
+// "[v6]:port", "name:port"), brackets and an IPv6 zone.
 func clientAddr(s string) string {
 	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, ','); i >= 0 {
-		s = strings.TrimSpace(s[:i])
+	if i := strings.LastIndexByte(s, ','); i >= 0 {
+		s = strings.TrimSpace(s[i+1:])
 	}
-	if net.ParseIP(s) != nil {
-		return s
+	if h, _, err := net.SplitHostPort(s); err == nil {
+		s = h
 	}
-	if h, _, err := net.SplitHostPort(s); err == nil && net.ParseIP(h) != nil {
-		return h
+	s = strings.TrimSuffix(strings.TrimPrefix(s, "["), "]")
+	if i := strings.IndexByte(s, '%'); i >= 0 && strings.Contains(s, ":") {
+		s = s[:i]
 	}
-	return strings.TrimSuffix(strings.TrimPrefix(s, "["), "]")
+	return s
 }

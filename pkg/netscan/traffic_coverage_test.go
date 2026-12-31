@@ -101,7 +101,10 @@ func TestClientGroup(t *testing.T) {
 	for in, want := range map[string]string{"10.1.2.3": "10.1.2.0/24", "2001:db8:1:2:3::4": "2001:db8:1:2::/64", "": "unknown", "laptop-7": "laptop-7",
 		// Review HR-6: with a port, in brackets, or as a forwarded-for list.
 		"10.1.2.3:51234": "10.1.2.0/24", "[2001:db8:1:2:3::4]:443": "2001:db8:1:2::/64", "[2001:db8:1:2::9]": "2001:db8:1:2::/64",
-		"10.1.2.3, 172.16.0.1": "10.1.2.0/24"} {
+		// Review HR-24: the last forwarded-for entry (the proxy's own view),
+		// names with a port, and IPv6 zones.
+		"203.0.113.9, 10.1.2.3": "10.1.2.0/24", "10.9.9.9,10.1.2.3": "10.1.2.0/24",
+		"laptop-7:5555": "laptop-7", "fe80::1%eth0": "fe80::/64"} {
 		if got := clientGroup(in); got != want {
 			t.Errorf("clientGroup(%q) = %q, want %q", in, got, want)
 		}

@@ -152,6 +152,9 @@ All notable changes to Rewrap. Dates are release dates.
   DNS names (labels of 1 to 63 characters, at least one letter) or IP
   addresses: `_`, `a..b`, `foo-` and all-digit names fall back to the
   server address. [HR-23]
+- A forwarded-for list groups by its last entry, the address the proxy
+  itself saw, not the first, which the client can write; client names with
+  a port and IPv6 zones are grouped too. [HR-24]
 - **Try traffic coverage in a minute.** `rewrap demo` also writes three days
   of sample Zeek logs (`rewrap-demo/logs`) with known numbers, including a
   branch network behind a middlebox. The test corpus has the same logs, and
