@@ -182,6 +182,9 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Fixed
 
+- An operator's scan import can no longer make an agent's finding look
+  fixed: an imported finding that rates a file as less at risk than an
+  agent's newest scan of it is left out, and the import says so. [FND-7]
 - New test: `rewrap-finder` and `rewrap-scanner` write nothing outside their
   output file. A CI job traces both with `strace` on a planted folder and
   checks the scanned data, `HOME` and `TMPDIR` are unchanged; a one-page

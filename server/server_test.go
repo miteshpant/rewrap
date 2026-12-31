@@ -1620,3 +1620,38 @@ func TestTrafficAgentRenamed(t *testing.T) {
 		t.Fatalf("old name after rename: %+v", tr.Reports)
 	}
 }
+
+// Review FND-7: an operator's import cannot make an agent's finding look
+// fixed: an imported finding rating a file as less at risk than the agent's
+// newest scan of it is left out (and said so); one rating it as more at
+// risk, or a file the agent does not report, is kept.
+func TestImportCannotMarkAgentFindingFixed(t *testing.T) {
+	h := newHarness(t)
+	id, _ := h.agent("edge", []string{"/srv/a"}, false)
+	rsa := []algo.Info{{Name: "RSA", Kind: "asymmetric", QuantumVulnerable: true, Risk: algo.RiskHigh}}
+	mlkem := []algo.Info{{Name: "ML-KEM-768", Kind: "kem", Risk: algo.RiskNone}}
+	h.s.storeScan(api.Job{AgentID: id, Location: "/srv/a"}, &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 2}, Findings: []scan.Finding{
+		{Location: "/srv/a/x.gpg", Format: "OpenPGP message", Risk: algo.RiskHigh, QuantumVulnerable: true, Algorithms: rsa},
+		{Location: "/srv/a/y.gpg", Format: "OpenPGP message", Risk: algo.RiskMedium, QuantumVulnerable: true, Algorithms: rsa},
+	}})
+	var before api.Overview
+	h.json("GET", "/api/v1/overview", admin, nil, &before, 200)
+	res := &scan.Result{Source: "/srv/a", Summary: scan.Summary{Objects: 3}, Findings: []scan.Finding{
+		{Location: "/srv/a/x.gpg", Format: "OpenPGP message", Risk: algo.RiskNone, Algorithms: mlkem},                            // "fixed": left out
+		{Location: "/srv/a/y.gpg", Format: "OpenPGP message", Risk: algo.RiskCritical, QuantumVulnerable: true, Algorithms: rsa}, // worse: kept
+		{Location: "/srv/a/new.gpg", Format: "OpenPGP message", Risk: algo.RiskNone, Algorithms: mlkem},                          // not the agent's: kept
+	}}
+	if _, err := h.s.ImportScan("op", res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 2 || len(res.Skipped) == 0 || !strings.Contains(res.Skipped[len(res.Skipped)-1], "1 imported finding(s) left out") {
+		t.Fatalf("findings %+v skipped %v", res.Findings, res.Skipped)
+	}
+	var inv []map[string]any
+	h.json("GET", "/api/v1/inventory", admin, nil, &inv, 200)
+	for _, x := range inv {
+		if x["location"] == "/srv/a/x.gpg" && x["risk"] == "none" {
+			t.Fatalf("the import's safe copy of an agent's finding is in the inventory: %v", inv)
+		}
+	}
+}

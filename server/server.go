@@ -232,6 +232,7 @@ var migrations = []string{
   format TEXT NOT NULL, location TEXT NOT NULL, search TEXT NOT NULL, data TEXT NOT NULL)`,
 	`CREATE INDEX IF NOT EXISTS findings_scan ON findings(scan_id, risk)`,
 	`CREATE INDEX IF NOT EXISTS findings_order ON findings(risk DESC, location)`, // inventory order: stop after the limit
+	`CREATE INDEX IF NOT EXISTS findings_location ON findings(location)`,         // imports checked against agent evidence (FND-7)
 	`ALTER TABLE scans ADD COLUMN indexed INTEGER NOT NULL DEFAULT 0`,
 	`CREATE INDEX IF NOT EXISTS jobs_lease ON jobs(status, lease_until)`, // sweeping expired leases
 	`ALTER TABLE scans ADD COLUMN host TEXT`,                             // the machine that ran the scan, for access limited to some systems
