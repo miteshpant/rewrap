@@ -6,6 +6,9 @@ All notable changes to Rewrap. Dates are release dates.
 
 ### Added
 
+- **Test vectors for source lists** (`spec/vectors/sources-v1.json`): 31
+  documents a reader must accept or reject, so another tool can check its
+  source lists against the spec. The reference reader passes them all. [D12]
 - **A catalog in the README.** "What Rewrap does" lists every capability
   with the program that has it, its command and its guide; a test fails
   when a command is missing from it.

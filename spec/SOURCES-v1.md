@@ -96,6 +96,16 @@ result's `errors`, which makes the assessment partial.
 }
 ```
 
+## Test vectors
+
+[`vectors/sources-v1.json`](vectors/sources-v1.json) holds documents a
+reader must accept (with the number of sources each holds) and documents it
+must reject: wrong versions, unknown members, a second JSON value, unknown
+types, passwords and secret query parameters in locations, secrets pasted
+as credentials, bad IDs and labels, duplicate IDs, over-long locations and
+control characters. The reference reader passes all of them
+(`go test ./pkg/sources`).
+
 ## Writing
 
 Writers SHOULD sort sources by type, then location, so that two runs over
