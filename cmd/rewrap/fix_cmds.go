@@ -440,7 +440,7 @@ func migrateCmd(e *env, name string, args []string, forceDry bool) error {
 		}
 		if !*keep && (format == policy.FormatOpenPGP || format == policy.FormatAge || format == policy.FormatCMS) {
 			// REM-5: the new files need post-quantum-capable readers.
-			fmt.Fprintf(e.stderr, "Files are replaced in place: only software with post-quantum support for this format can open the new copies, and Rewrap does not decrypt it. Pass --keep-original to keep the originals.\n")
+			fmt.Fprintf(e.stderr, "Files are replaced in place: only software with post-quantum support for this format can open the new copies (Rewrap opens them only to migrate them, and has no command to decrypt them for you). Pass --keep-original to keep the originals.\n")
 		}
 		verb := "Upgrade"
 		if !pq {

@@ -580,3 +580,11 @@ func TestKeptOriginalsAreReported(t *testing.T) {
 		}
 	}
 }
+
+// TR-12: the in-place warning does not deny decrypting what the migration
+// itself just decrypted.
+func TestInPlaceWarningWording(t *testing.T) {
+	if strings.Contains(InPlaceWarning, "does not decrypt") || !strings.Contains(InPlaceWarning, "only to migrate them") {
+		t.Fatalf("warning: %q", InPlaceWarning)
+	}
+}

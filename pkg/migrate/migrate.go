@@ -225,7 +225,7 @@ const KeptOriginalsWarning = "%d OpenPGP original(s) kept next to the new .rwp c
 
 // InPlaceWarning is the report warning when OpenPGP, age or CMS files are
 // replaced by post-quantum copies (REM-5).
-const InPlaceWarning = "%d %s file(s) replaced in place by post-quantum copies: only software with post-quantum support for this format can open them (older versions cannot, and Rewrap does not decrypt this format itself). Check that every reader can open one before migrating the rest, or pass --keep-original to write the copies next to the originals"
+const InPlaceWarning = "%d %s file(s) replaced in place by post-quantum copies: only software with post-quantum support for this format can open them (older versions cannot; Rewrap opens these files only to migrate them and has no command to decrypt them for you). Check that every reader can open one before migrating the rest, or pass --keep-original to write the copies next to the originals"
 
 // NotPostQuantumWarning is the report warning for a target policy that is
 // not post-quantum.

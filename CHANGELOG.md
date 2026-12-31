@@ -38,6 +38,9 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - `report` says "Converted the scan of" and `import-cbom` says "Imported",
   not "Scanned": neither scans anything.
 - `k8s` lists findings riskiest first, as every other scan does.
+- The in-place migration warning no longer says Rewrap "does not decrypt"
+  a format it has just decrypted to migrate: it opens such files only to
+  migrate them and has no command to decrypt them for you.
 
 ## v0.9.6
 
