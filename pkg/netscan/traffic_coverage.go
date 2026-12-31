@@ -31,6 +31,8 @@ type coverage struct {
 	days     map[string]*scan.CoverageCounts
 	paths    map[pathKey]*pathAgg
 	from, to time.Time
+
+	perRequest int // connections counted from access log lines with no connection number
 }
 
 type pathKey struct{ client, service string }
@@ -127,7 +129,7 @@ func clientGroup(client string) string {
 // with the lowest post-quantum share first (then the most connections),
 // days in order.
 func (c *coverage) result() *scan.TrafficCoverage {
-	out := &scan.TrafficCoverage{From: c.from, To: c.to, Total: c.total, Services: []scan.ServiceCoverage{}, Clients: []scan.ClientCoverage{}, Days: []scan.DayCoverage{}}
+	out := &scan.TrafficCoverage{From: c.from, To: c.to, Total: c.total, Services: []scan.ServiceCoverage{}, Clients: []scan.ClientCoverage{}, Days: []scan.DayCoverage{}, PerRequest: c.perRequest}
 	for k, v := range c.services {
 		out.Services = append(out.Services, scan.ServiceCoverage{Location: k, CoverageCounts: *v})
 	}

@@ -120,6 +120,9 @@ func writeCoverageText(w io.Writer, r CoverageReport, top int) error {
 		period = r.From.Format("2006-01-02") + " to " + r.To.Format("2006-01-02") + " · "
 	}
 	fmt.Fprintf(w, "%s%d connections · %d resumed · %d with an unknown key exchange · %d failed handshakes\n", period, t.Connections, t.Resumed, t.Unknown, t.Failed)
+	if r.PerRequest > 0 {
+		fmt.Fprintf(w, "%d of them are requests from access logs without a connection number, so each keep-alive request counted as a handshake: log nginx's $connection and $connection_requests (or your proxy's connection ID) to count connections.\n", r.PerRequest)
+	}
 
 	list := func(title string, n int) int {
 		fmt.Fprintf(w, "\n%s\n", title)

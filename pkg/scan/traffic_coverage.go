@@ -22,6 +22,11 @@ type TrafficCoverage struct {
 	// firewall, proxy or ISP on that path may drop the larger handshake.
 	// Each is a lead to confirm with Check, not a verdict.
 	SuspectPaths []SuspectPath `json:"suspect_paths,omitempty"`
+	// PerRequest is how many of the connections were counted from access
+	// log lines that carry no connection number: each request on a
+	// keep-alive connection counted as a handshake, so those figures are
+	// shares of requests rather than of connections.
+	PerRequest int `json:"per_request,omitempty"`
 }
 
 // CoverageCounts counts connections by what their key exchange was.

@@ -353,3 +353,41 @@ func TestAccessLogFieldPrecedence(t *testing.T) {
 		t.Errorf("@timestamp not read: %v", c.From)
 	}
 }
+
+// Review HR-10: an access log line is a request. With a connection number
+// each connection's handshake counts once; without one, the report says
+// its figures count requests.
+func TestAccessLogConnections(t *testing.T) {
+	dir := t.TempDir()
+	line := func(conn, n int) string {
+		return fmt.Sprintf("remote_addr=10.0.0.1 ssl_server_name=shop.example.com server_port=443 ssl_protocol=TLSv1.3 ssl_curve=X25519MLKEM768 connection=%d connection_requests=%d\n", conn, n)
+	}
+	os.WriteFile(filepath.Join(dir, "with-access.log"), []byte(line(7, 1)+line(7, 2)+line(7, 3)+line(8, 1)), 0o644)
+	res, err := ImportLogs([]string{filepath.Join(dir, "with-access.log")}, scan.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := res.TrafficCoverage; c.Total.Connections != 2 || c.PerRequest != 0 {
+		t.Fatalf("with connection numbers: %+v per request %d", c.Total, c.PerRequest)
+	}
+	// The connection ID alone is enough.
+	only := strings.ReplaceAll(line(9, 1)+line(9, 2), " connection_requests=1", "")
+	only = strings.ReplaceAll(only, " connection_requests=2", "")
+	os.WriteFile(filepath.Join(dir, "id-access.log"), []byte(only), 0o644)
+	res, _ = ImportLogs([]string{filepath.Join(dir, "id-access.log")}, scan.Options{})
+	if c := res.TrafficCoverage; c.Total.Connections != 1 {
+		t.Fatalf("connection ID only: %+v", c.Total)
+	}
+	plain := "remote_addr=10.0.0.1 ssl_server_name=shop.example.com server_port=443 ssl_protocol=TLSv1.3 ssl_curve=X25519MLKEM768\n"
+	os.WriteFile(filepath.Join(dir, "plain-access.log"), []byte(plain+plain+plain), 0o644)
+	res, _ = ImportLogs([]string{filepath.Join(dir, "plain-access.log")}, scan.Options{})
+	c := res.TrafficCoverage
+	if c.Total.Connections != 3 || c.PerRequest != 3 {
+		t.Fatalf("without: %+v per request %d", c.Total, c.PerRequest)
+	}
+	var b strings.Builder
+	WriteCoverage(&b, NewCoverageReport(c, nil), "text", 0)
+	if !strings.Contains(b.String(), "3 of them are requests") {
+		t.Errorf("report does not say it counts requests:\n%s", b.String())
+	}
+}

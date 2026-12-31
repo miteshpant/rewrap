@@ -96,6 +96,16 @@ before the built-in ones, and also apply to CSV columns. A line needs a
 server name or address, and a TLS version, cipher or group. Without a port,
 443 is assumed.
 
+### Requests and connections
+
+An access log has a line per request, and a keep-alive connection carries
+many requests over one handshake. When the log has the connection number
+(nginx `$connection` or `$connection_requests`, a proxy's connection ID),
+each connection is counted once. Without it each request counts as a
+handshake: the report, the JSON (`per_request`) and the Traffic page say
+how many were counted that way. Add the field to your log format to count
+connections.
+
 ## How much traffic is post-quantum
 
 ![rewrap traffic --coverage output](assets/cli-traffic-coverage.png)

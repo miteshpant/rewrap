@@ -830,6 +830,7 @@ views.traffic = async function traffic(v) {
     { label: 'Unknown', num: true, render: x => x.unknown },
     { label: 'Failed', num: true, render: x => x.failed_handshakes },
   ], c.services, 'No services.'));
+  if (c.per_request) v.append(h('p', { class: 'muted' }, `${c.per_request} of these connections are requests from access logs without a connection number, so each keep-alive request counted as a handshake. Log the connection number (nginx: $connection and $connection_requests) to count connections.`));
   if (t.reports && (t.reports.length > 1 || t.reports.some(r => r.stale || r.duplicate))) {
     v.append(h('h2', {}, 'Log sources'), h('p', { class: 'muted' }, 'Each source\'s own figures. A service several sources report is counted once, from the most cautious report, so one source cannot raise another\'s figures; a source whose share looks out of line is worth a look.'), paged([
       { label: 'Share', render: r => h('strong', {}, pct(r)) },

@@ -48,6 +48,9 @@ func coverageProblem(c *scan.TrafficCoverage) string {
 	if len(c.Services) > maxCoverageRows || len(c.Clients) > maxCoverageRows || len(c.Days) > maxCoverageRows || len(c.SuspectPaths) > maxCoverageRows {
 		return fmt.Sprintf("more than %d rows in a list", maxCoverageRows)
 	}
+	if c.PerRequest < 0 || c.PerRequest > c.Total.Connections {
+		return "the count of requests is not valid"
+	}
 	if !c.From.IsZero() && c.To.Before(c.From) {
 		return "it ends before it starts"
 	}
@@ -257,6 +260,9 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 			continue
 		}
 		out.Sources++
+		if sc == nil {
+			cov.PerRequest += c.PerRequest
+		}
 		if !c.From.IsZero() && (cov.From.IsZero() || c.From.Before(cov.From)) {
 			cov.From = c.From
 		}

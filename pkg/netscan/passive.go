@@ -66,6 +66,10 @@ type Observer struct {
 	Fields map[string][]string
 
 	cov *coverage // post-quantum share per service, client group and day
+
+	// conns are the access log connections already counted, by log,
+	// client and connection number: one handshake each (review HR-10).
+	conns map[string]bool
 }
 
 type endpointKey struct{ host, port string }
@@ -498,6 +502,10 @@ var csvColumns = map[string][]string{
 	"error":   {"error", "errorcode", "errormessage", "tlserror"},
 	"time":    {"receivetime", "generatedtime", "timegenerated", "time", "timestamp", "ts", "timeiso8601", "msec", "starttime", "attimestamp"},
 	"resumed": {"sslsessionreused", "tlssessionreused", "resumed", "sessionreused"},
+	// An access log line is a request; these say which connection it came
+	// on, so a connection's handshake is counted once.
+	"connrequests": {"connectionrequests", "connrequests", "requestsonconnection", "requestcount"},
+	"connid":       {"connection", "connectionid", "connid", "downstreamconnectionid"},
 }
 
 // LogFields lists the fields a field file may name.
@@ -582,7 +590,29 @@ func (o *Observer) addMapped(get func(string) string, source string, defaultPort
 	if rec.port == "" {
 		rec.port = "443"
 	}
+	// A request after the first on its connection made no handshake of its
+	// own (review HR-10).
+	if n, err := strconv.Atoi(strings.TrimSpace(get("connrequests"))); err == nil && n > 1 {
+		return
+	}
+	perRequest := false
+	if id := strings.TrimSpace(get("connid")); id != "" {
+		key := rec.source + "\x00" + rec.client + "\x00" + id
+		if o.conns[key] {
+			return
+		}
+		if o.conns == nil || len(o.conns) >= 1_000_000 {
+			o.conns = map[string]bool{} // bounded: a very long log may count a connection twice
+		}
+		o.conns[key] = true
+	} else if get("connrequests") == "" {
+		perRequest = true
+	}
+	before := o.cov.total.Connections
 	o.addTLS(rec)
+	if perRequest && o.cov.total.Connections > before {
+		o.cov.perRequest++
+	}
 }
 
 // reused reads a session-resumption flag: nginx writes "r" (reused) or ".",
