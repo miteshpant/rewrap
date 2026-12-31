@@ -53,6 +53,8 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
   dry run ends with what it would do.
 - The web UI wraps long locations after a `/` instead of in the middle of
   a word (Inventory, Overview, Jobs, Agents, Plan, Audit log).
+- The AI agents page counts computers, not reports: two agents on one
+  computer are one machine.
 
 ## v0.9.6
 

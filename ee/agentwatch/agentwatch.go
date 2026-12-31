@@ -548,7 +548,13 @@ func (x *Extension) build() (*View, error) {
 			v.Agents = append(v.Agents, row)
 		}
 	}
-	v.Totals["machines"] = len(ms)
+	// Machines are hosts, not reports: two agents on one computer (the
+	// lab's agent and another watching other homes) are one machine (TR-18).
+	hosts := map[string]bool{}
+	for _, m := range ms {
+		hosts[strings.ToLower(m.Host)] = true
+	}
+	v.Totals["machines"] = len(hosts)
 	v.Alerts = x.recentAlerts()
 	sev := func(s string) int {
 		for i, x := range aw.Severities {

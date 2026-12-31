@@ -172,6 +172,18 @@ func TestAgentwatchControlPlane(t *testing.T) {
 	if code, _ := awCall(t, "DELETE", hs.URL+"/api/v1/ee/agentwatch/reports/upload:build-07", admin, ""); code != 404 {
 		t.Fatalf("delete again: %d", code)
 	}
+
+	// TR-18: a second report for the agent's own computer (uploaded from
+	// the command line, so another report) is not a second machine.
+	if code, body := awCall(t, "POST", hs.URL+"/api/v1/ee/agentwatch/reports", admin, string(awReport(t, "DEV-LAPTOP-12", "ben"))); code != 200 {
+		t.Fatalf("second report for the same host: %d %s", code, body)
+	}
+	_, body = get(t, hs.URL+"/api/v1/ee/agentwatch")
+	v.Totals = nil
+	json.Unmarshal([]byte(body), &v)
+	if v.Totals["machines"] != 1 || v.Totals["agents"] != 4 {
+		t.Fatalf("two reports from one computer: %+v", v.Totals)
+	}
 }
 
 func TestAgentwatchTickets(t *testing.T) {
