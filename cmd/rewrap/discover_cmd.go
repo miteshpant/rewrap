@@ -289,7 +289,15 @@ func cmdAssign(e *env, args []string) error {
 	if err := write(finder.Unassigned, unassigned); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.stderr, "unassigned: %s (no agent reaches them, or rewrap-scanner scans their type)\n", plural(len(unassigned.Sources), "source"))
+	// TR-20: one sentence that reads right for one source or several.
+	switch n := len(unassigned.Sources); n {
+	case 0:
+		fmt.Fprintln(e.stderr, "unassigned: none")
+	case 1:
+		fmt.Fprintln(e.stderr, "unassigned: 1 source that no agent reaches, or of a type agents do not scan: scan it with rewrap-scanner")
+	default:
+		fmt.Fprintf(e.stderr, "unassigned: %d sources that no agent reaches, or of types agents do not scan: scan them with rewrap-scanner\n", n)
+	}
 	fmt.Fprintf(e.stderr, "Install each list on its agent: \"source_lists\": [\"<agent>.json\"] in agent.json\n")
 	return nil
 }

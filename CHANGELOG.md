@@ -56,6 +56,7 @@ Fixes from testing 0.9.6 on a Mac, one command at a time.
 - The AI agents page counts computers, not reports: two agents on one
   computer are one machine.
 - `discover --range` says "tried 1 address", not "1 addresses".
+- `assign` says clearly why a source is unassigned and what to do with it.
 
 ## v0.9.6
 

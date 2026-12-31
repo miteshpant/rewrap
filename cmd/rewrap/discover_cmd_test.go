@@ -148,7 +148,7 @@ func TestAssignCommand(t *testing.T) {
 	os.WriteFile(list, []byte(`{"version":1,"sources":[{"type":"tls","location":"tls://a:443","labels":{"zone":"dc-east"}},{"type":"tls","location":"tls://b:443"}]}`), 0o644)
 	out := filepath.Join(dir, "out")
 	code, msg := runCLI("assign", "--agents", agents, "--dir", out, list)
-	if code != exitOK || !strings.Contains(msg, "east: 1 source") || !strings.Contains(msg, "unassigned: 1 source") {
+	if code != exitOK || !strings.Contains(msg, "east: 1 source") || !strings.Contains(msg, "unassigned: 1 source that no agent reaches") || strings.Contains(msg, " them") {
 		t.Fatalf("exit %d\n%s", code, msg)
 	}
 	l, err := sources.ReadFile(filepath.Join(out, "east.json"))
