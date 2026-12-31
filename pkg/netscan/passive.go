@@ -721,8 +721,15 @@ type tlsRecord struct {
 
 func (o *Observer) addTLS(r tlsRecord) {
 	host := strings.ToLower(strings.TrimSuffix(r.sni, "."))
-	if host == "" {
+	if !validHost(host) {
+		// The server name is whatever the client sent: only a real host
+		// name becomes part of a location (and of a suggested command);
+		// anything else falls back to the server address (review HR-3).
 		host = r.server
+	}
+	if host != "" && !validHost(host) && net.ParseIP(host) == nil {
+		o.Skipped++
+		return
 	}
 	if host == "" || r.port == "" || r.established && r.version == "" && r.cipher == "" && r.group == "" && r.kex == "" {
 		o.Skipped++
@@ -1277,3 +1284,39 @@ func (o *Observer) Endpoints() []Endpoint {
 
 // Errors lists the files that could not be read.
 func (o *Observer) Errors() []string { return o.errs }
+
+// validHost reports whether s is a DNS host name (letters, digits, hyphens,
+// underscores and dots, at most 253 characters) or an IP address: safe to
+// put in a location and in a command line.
+func validHost(s string) bool {
+	if s == "" || len(s) > 253 {
+		return false
+	}
+	if net.ParseIP(s) != nil {
+		return true
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == '_') {
+			return false
+		}
+	}
+	return !strings.HasPrefix(s, "-") && !strings.HasPrefix(s, ".")
+}
+
+// PQCheckCommand is the rewrap pqcheck command that tests a tls:// service,
+// or "" when the location is not a plain tls://host:port: commands are
+// only ever suggested for names that are safe to paste (review HR-3).
+func PQCheckCommand(service string) string {
+	rest, ok := strings.CutPrefix(service, "tls://")
+	if !ok {
+		return ""
+	}
+	host, port, err := net.SplitHostPort(rest)
+	if err != nil || !validHost(host) {
+		return ""
+	}
+	if p, err := strconv.Atoi(port); err != nil || p < 1 || p > 65535 {
+		return ""
+	}
+	return "rewrap pqcheck " + service
+}

@@ -269,3 +269,34 @@ func TestSuspectPathNeedsContrast(t *testing.T) {
 		t.Fatalf("%+v", sp)
 	}
 }
+
+// Review HR-3: a server name a client chose never becomes part of a
+// suggested command or a location unless it is a real host name; control
+// characters fall back to the server address.
+func TestSuspectPathCommandFromClientNames(t *testing.T) {
+	for in, want := range map[string]string{
+		"tls://app.example.com:443":        "rewrap pqcheck tls://app.example.com:443",
+		"tls://10.0.0.1:8443":              "rewrap pqcheck tls://10.0.0.1:8443",
+		"tls://[2001:db8::1]:443":          "rewrap pqcheck tls://[2001:db8::1]:443",
+		"tls://x.example.com$(id):443":     "",
+		"tls://x.example.com;rm -rf /:443": "",
+		"tls://-oProxyCommand=evil:443":    "",
+		"ssh://app.example.com:22":         "",
+		"tls://app.example.com:99999":      "",
+	} {
+		if got := PQCheckCommand(in); got != want {
+			t.Errorf("PQCheckCommand(%q) = %q, want %q", in, got, want)
+		}
+	}
+	o := NewObserver()
+	o.addTLS(tlsRecord{server: "192.0.2.7", port: "443", sni: "x.example.com$(id)", version: "TLSv13", group: "x25519", established: true})
+	o.addTLS(tlsRecord{server: "192.0.2.8", port: "443", sni: "a\x1b[31mb", version: "TLSv13", group: "x25519", established: true})
+	for _, s := range o.cov.result().Services {
+		if strings.ContainsAny(s.Location, "$(\x1b") {
+			t.Errorf("client-chosen name in a location: %q", s.Location)
+		}
+	}
+	if len(o.tls) != 2 || o.tls[endpointKey{"192.0.2.7", "443"}] == nil {
+		t.Errorf("unsafe names should fall back to the server address: %v", o.tls)
+	}
+}

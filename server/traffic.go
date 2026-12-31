@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/miteshpant/rewrap/pkg/netscan"
 	"github.com/miteshpant/rewrap/pkg/scan"
 	"github.com/miteshpant/rewrap/server/api"
 )
@@ -220,6 +221,9 @@ func (s *Server) Traffic(sc Scoper) (api.Traffic, error) {
 				}
 			} else {
 				p := p
+				// The command is rebuilt here from the service, never
+				// taken from the report (review HR-3).
+				p.Check = netscan.PQCheckCommand(p.Service)
 				paths[k] = &p
 			}
 		}
@@ -430,6 +434,10 @@ func (s *Server) trafficEvents(source string, prev, cur *scan.TrafficCoverage) {
 			s.Audit("rewrap-server", ActionTrafficSuspectPath, source, fmt.Sprintf("and %d more new suspect paths (see the Traffic page)", len(cur.SuspectPaths)-20))
 			break
 		}
-		s.Audit("rewrap-server", ActionTrafficSuspectPath, p.Service, fmt.Sprintf("handshakes from %s fail (%d) while other networks reach this service with a post-quantum key exchange; confidence %s; confirm with: %s", p.Client, p.Failed, p.Confidence, p.Check))
+		check := netscan.PQCheckCommand(p.Service)
+		if check == "" {
+			check = "a test by hand from that network"
+		}
+		s.Audit("rewrap-server", ActionTrafficSuspectPath, cleanText(p.Service), fmt.Sprintf("handshakes from %s fail (%d) while other networks reach this service with a post-quantum key exchange; confidence %s; confirm with: %s", cleanText(p.Client), p.Failed, p.Confidence, check))
 	}
 }

@@ -5,7 +5,6 @@ package netscan
 import (
 	"net"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/miteshpant/rewrap/pkg/scan"
@@ -175,10 +174,7 @@ func (c *coverage) suspects() []scan.SuspectPath {
 		if p.Classical > 0 {
 			conf = "high"
 		}
-		check := "rewrap pqcheck " + k.service
-		if strings.HasPrefix(k.service, "ssh://") {
-			check = "" // pqcheck tests TLS paths
-		}
+		check := PQCheckCommand(k.service) // "" for SSH and for names unsafe to paste
 		out = append(out, scan.SuspectPath{Client: k.client, Service: k.service, CoverageCounts: p.CoverageCounts,
 			ServicePQ: elsePQ, Confidence: conf, Errors: p.errors.sorted(), Check: check})
 	}

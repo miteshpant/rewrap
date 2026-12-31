@@ -165,9 +165,9 @@ func writeCoverageText(w io.Writer, r CoverageReport, top int) error {
 		tw = tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		fmt.Fprintln(tw, "CONFIDENCE\tNETWORK\tFAILED\tCLASSICAL\tSERVICE\tCHECK")
 		for _, p := range r.SuspectPaths[:n] {
-			check := p.Check
+			check := printable(p.Check, 200)
 			if check == "" {
-				check = "(SSH: test by hand)"
+				check = "(test by hand)"
 			}
 			fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%s\t%s\n", p.Confidence, printable(p.Client, 100), p.Failed, p.Classical, printable(p.Service, 200), check)
 		}
