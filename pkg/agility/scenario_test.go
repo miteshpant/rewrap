@@ -32,7 +32,7 @@ func TestBuiltinsAreValid(t *testing.T) {
 			t.Errorf("%s: needs a summary and what replaces it", s.ID)
 		}
 	}
-	for _, id := range []string{"quantum", "federal-2030", "lattice", "ca-compromise", "library-flaw", "legacy"} {
+	for _, id := range []string{"quantum", "federal-2030", "nist-2027", "lattice", "ca-compromise", "library-flaw", "legacy"} {
 		if _, ok := Builtin(id); !ok {
 			t.Errorf("missing built-in %s", id)
 		}
@@ -179,5 +179,33 @@ func TestParseScenario(t *testing.T) {
 		if _, err := ParseScenario([]byte(bad)); err == nil {
 			t.Errorf("%s accepted", name)
 		}
+	}
+}
+
+// nist-2027 retires only quantum-vulnerable algorithms on curves under 384
+// bits, by the end of 2027; hybrids such as X25519MLKEM768 contain "25519"
+// but NIST keeps them allowed, so they must not be retired.
+func TestNIST2027RetiresOnlySmallCurves(t *testing.T) {
+	m := bind(t, "nist-2027", nil)
+	for _, n := range []string{"ECDSA-P256", "ECDH-P256", "X25519", "Ed25519", "ssh-ed25519", "secp256r1", "prime256v1", "ECDSA-secp256k1", "ECDSA-brainpoolP256r1"} {
+		f := scan.Finding{Location: n, Algorithms: []algo.Info{algo.Classify(n)}}
+		got, ok := m.Affected(f)
+		if !ok || len(got) != 1 {
+			t.Errorf("%s not retired: %v %v", n, got, ok)
+		}
+		if d := m.Deadline(got); d != "2027-12-31" {
+			t.Errorf("%s deadline %q, want 2027-12-31", n, d)
+		}
+	}
+	for _, n := range []string{"X25519MLKEM768", "SecP256r1MLKEM768", "mlkem768x25519-sha256", "ECDSA-P384", "P-521", "Ed448", "X448", "RSA-2048", "ML-DSA-65", "AES-256-GCM"} {
+		f := scan.Finding{Location: n, Algorithms: []algo.Info{algo.Classify(n)}}
+		if got, ok := m.Affected(f); ok {
+			t.Errorf("%s retired (%v), but it is not a curve under 384 bits", n, got)
+		}
+	}
+	// A hybrid next to a retired algorithm: only the classical one is listed.
+	f := scan.Finding{Location: "tls://x:443", Algorithms: []algo.Info{algo.Classify("X25519MLKEM768"), algo.Classify("ECDSA-P256")}}
+	if got, _ := m.Affected(f); len(got) != 1 || got[0].Name != algo.Classify("ECDSA-P256").Name {
+		t.Fatalf("affected %v, want only the ECDSA-P256 certificate key", got)
 	}
 }

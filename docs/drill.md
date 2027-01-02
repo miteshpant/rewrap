@@ -123,6 +123,7 @@ run** to add the score to the trend.
 | --- | --- | --- |
 | `quantum` | A quantum computer breaks RSA and elliptic curves | Hybrid ML-KEM for key exchange and encryption; ML-DSA or SLH-DSA for signatures |
 | `federal-2030` | US Executive Order 14412: post-quantum key establishment by Dec 31, 2030 and signatures by Dec 31, 2031, for high-value systems (`hva: "yes"` or `fips199: "high"`) | ML-KEM (FIPS 203); ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) |
+| `nist-2027` | NIST's schedule of December 30, 2026: elliptic curves smaller than 384 bits (P-256, X25519, Ed25519) deprecated now and disallowed after Dec 31, 2027, except to verify old signatures and recompute keys for data already protected. Hybrids such as X25519MLKEM768 are not affected | Hybrid ML-KEM for key exchange; ML-DSA or SLH-DSA for signatures (P-384 only as a stopgap: deprecated after 2028) |
 | `lattice` | Lattice cryptography (ML-KEM, ML-DSA) is weakened | Keep the classical half of hybrids; a non-lattice KEM and SLH-DSA |
 | `ca-compromise` | A certificate authority is compromised (`--param issuer=...`, or every certificate) | Certificates under a new chain |
 | `library-flaw` | A flaw in one library (`--param library=openssl`) | The fixed version |

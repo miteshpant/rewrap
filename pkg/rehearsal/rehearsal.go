@@ -105,7 +105,7 @@ type Options struct {
 // or "" when the scenario does not say.
 func OfferFor(scenario string) string {
 	switch scenario {
-	case "quantum", "federal-2030":
+	case "quantum", "federal-2030", "nist-2027":
 		return netscan.OfferPostQuantumOnly
 	case "lattice":
 		return netscan.OfferClassicalOnly
