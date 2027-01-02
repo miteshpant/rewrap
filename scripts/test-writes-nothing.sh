@@ -71,11 +71,26 @@ run scan-list "$bin/rewrap-scanner" scan --sources "$out/sources.json" --format 
 code=$?
 run scan-path "$bin/rewrap-scanner" scan --format cbom -o "$out/cbom.json" "$data" >/dev/null 2>&1
 code2=$?
+# The MCP server for AI agents runs the same read-only commands: a whole
+# session (scan, libs, misuse, drill, explain) must write nothing either.
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"scan","arguments":{"target":"."}}}' \
+  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"libs","arguments":{"target":"."}}}' \
+  '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"misuse","arguments":{"target":"."}}}' \
+  '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"drill","arguments":{"target":".","scenario":"nist-2027"}}}' \
+  '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"explain","arguments":{"algorithm":"ECDSA-P256"}}}' \
+  >"$out/mcp-in.jsonl"
+run scan-mcp "$bin/rewrap-scanner" mcp --root "$data" <"$out/mcp-in.jsonl" >"$out/mcp-out.jsonl" 2>/dev/null
+code3=$?
 set -e
 [ "$code" -le 3 ] || fail "the scanner exited $code (source list)"
 [ "$code2" -le 3 ] || fail "the scanner exited $code2 (folder)"
 [ -s "$out/scan.json" ] && [ -s "$out/cbom.json" ] || fail "the scanner wrote no report"
 grep -q 'server.key' "$out/scan.json" || fail "the scan found nothing: the test would prove nothing"
+[ "$code3" -eq 0 ] || fail "the MCP server exited $code3"
+grep -q 'server.key' "$out/mcp-out.jsonl" || fail "the MCP session found nothing: the test would prove nothing"
 
 snapshot "$snaps/after"
 if ! diff -u "$snaps/before" "$snaps/after" >"$snaps/diff"; then

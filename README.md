@@ -241,6 +241,17 @@ Scanning something other than the repository (`path: s3://bucket`,
 `tls://host`, a database URL), the job summary, outputs such as `score`,
 and GitLab CI and pre-commit hooks: [CI integration](docs/ci.md).
 
+### From your AI coding agent
+
+`rewrap-scanner mcp` is an MCP server, so Claude Code, Cursor or Codex can
+ask Rewrap which cryptography in your code will break. It runs on your
+machine, reads only the folder it is given, and makes no network connection
+unless you allow it ([MCP server for AI agents](docs/mcp.md)):
+
+```bash
+claude mcp add rewrap -- rewrap-scanner mcp
+```
+
 ## What Rewrap does
 
 Every capability, the program that has it, and where to read more. The
@@ -272,6 +283,7 @@ their part ([why separate programs](docs/binaries.md)).
 | Reports: HTML, JSON, SARIF, CSV | `rewrap-scanner report` | [Scanning](docs/scanning.md) |
 | Will this network path carry a post-quantum handshake? | `rewrap-scanner pqcheck` | [Safe rollout](docs/rollout.md) |
 | What breaks if an algorithm falls: crypto-agility drill and score | `rewrap-scanner drill` | [Crypto-agility drill](docs/drill.md) |
+| Let an AI coding agent (Claude Code, Cursor, Codex) ask for these findings: an MCP server, read-only, confined to one folder | `rewrap-scanner mcp` | [MCP server for AI agents](docs/mcp.md) |
 | Read an RWP file's header; list policies; verify a signature | `rewrap-scanner inspect`, `policies`, `verify` | [Migrating](docs/migrating.md) |
 
 **Plan and track** (`rewrap`, and the web UI)
