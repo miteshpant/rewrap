@@ -69,8 +69,12 @@ Recorded against a local test Jira and sample data, not a real company.
 On December 2, 2026, ONCD, NSA and CISA issued a [joint statement](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities)
 calling on industry and government to "expeditiously upgrade our digital
 infrastructure", building on Executive Order 14412's push toward post-quantum
-readiness. NIST plans to deprecate RSA and elliptic-curve cryptography after
-2030. Rewrap covers the practical steps: inventory, prioritization, migration
+readiness. On December 30, 2026 NIST brought its schedule forward:
+elliptic curves smaller than 384 bits (P-256, X25519, Ed25519) are
+deprecated now and [disallowed after 2027](https://csrc.nist.gov/projects/crypto-transitions/timelines),
+RSA and larger curves are deprecated after 2028, and quantum-vulnerable
+public-key algorithms are planned to be disallowed after 2032. See what
+that means for you with `rewrap drill --scenario nist-2027`. Rewrap covers the practical steps: inventory, prioritization, migration
 and evidence of progress ([how it maps](docs/guidance.md)). Rewrap is
 independent and not affiliated with any government agency.
 

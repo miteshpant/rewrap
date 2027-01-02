@@ -30,7 +30,10 @@ rewrap scan tls://example.com
 Data encrypted today with RSA or elliptic-curve key exchange can be recorded
 now and decrypted once a large quantum computer exists ("harvest now, decrypt
 later"). NIST has published post-quantum standards (FIPS 203/204/205) and
-plans to deprecate RSA and ECC in the 2030s. Most organizations cannot yet
+on December 30, 2026 brought its schedule forward: elliptic curves smaller
+than 384 bits (P-256, X25519, Ed25519) are disallowed after 2027, RSA and
+larger curves are deprecated after 2028, and quantum-vulnerable public-key
+algorithms are planned to be disallowed after 2032. Most organizations cannot yet
 say where their vulnerable cryptography is. Rewrap starts there.
 
 ## What is actually at risk

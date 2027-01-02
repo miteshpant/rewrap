@@ -75,3 +75,33 @@ func TestMigratingExplainsKeptAndReplaced(t *testing.T) {
 		}
 	}
 }
+
+// NIST's schedule of December 30, 2026 superseded the 2030/2035 dates; the
+// pages people read first must not cite the old ones, and must point at
+// the drill for the 2027 cutoff. The README also says up front that Rewrap
+// is free for internal use with no sign-up.
+func TestDocsCiteNISTScheduleOfDecember2026(t *testing.T) {
+	for _, p := range []string{"README.md", filepath.Join("docs", "index.md")} {
+		b, err := os.ReadFile(filepath.Join("..", "..", p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := strings.Join(strings.Fields(string(b)), " ")
+		for _, old := range []string{"deprecate RSA and elliptic-curve cryptography after 2030", "deprecate RSA and ECC in the 2030s", "disallowed after 2035"} {
+			if strings.Contains(s, old) {
+				t.Errorf("%s still says %q", p, old)
+			}
+		}
+		if !strings.Contains(s, "December 30, 2026") || !strings.Contains(s, "after 2027") || !strings.Contains(s, "after 2032") {
+			t.Errorf("%s does not give NIST's December 30, 2026 dates", p)
+		}
+	}
+	b, _ := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	top := string(b[:min(len(b), 400)])
+	if !strings.Contains(top, "Free for internal use, no sign-up.") {
+		t.Error("README does not say near the top that Rewrap is free for internal use with no sign-up")
+	}
+	if !strings.Contains(string(b), "rewrap drill --scenario nist-2027") {
+		t.Error("README does not point at the nist-2027 drill")
+	}
+}
