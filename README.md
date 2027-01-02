@@ -227,9 +227,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: miteshpant/rewrap@d2ae765f8f066d292addca2dc73c76f6d9bd913a # v0.9.6
+      - uses: miteshpant/rewrap@5218f22ab2b49746d790825ea9a8d4439dc56fe0 # v0.9.7
         with:
-          version: v0.9.6      # the release that commit belongs to
+          version: v0.9.7      # the release that commit belongs to
           fail-on: critical    # or high, medium, low; leave out to never fail
           comment: true
 ```
