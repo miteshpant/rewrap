@@ -39,6 +39,7 @@ Reports
   import-cbom --vendor V [--config plan.json] <cbom.json> -o scan.json   Import a supplier's CycloneDX CBOM as a scan
   drill --scenario quantum <scan.json>...   Crypto-agility drill: what would have to change if an
                                    algorithm broke, who owns it, in what order, how long (--list)
+  mcp [--root DIR] [--network]     MCP server for AI agents: the read-only tools above, over stdio
   policies                         List policies
   version                          Print the version
 

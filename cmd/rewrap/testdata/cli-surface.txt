@@ -198,6 +198,10 @@ rewrap libs -fail-on
 rewrap libs -format
 rewrap libs -matrix
 rewrap libs -o
+rewrap mcp
+rewrap mcp -network
+rewrap mcp -root
+rewrap mcp -timeout
 rewrap migrate
 rewrap migrate -age-identity
 rewrap migrate -age-recipient

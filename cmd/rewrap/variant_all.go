@@ -36,6 +36,7 @@ Inventory
                                    (html, json or csv): systems, owners, target dates, exceptions
   drill --scenario quantum --config plan.json <scan.json>...   Crypto-agility drill: what would have
                                    to change if an algorithm broke, who owns it, in what order, how long
+  mcp [--root DIR] [--network]     MCP server for AI agents: read-only scan, libs, misuse, drill and explain, over stdio
   inspect <file>                   Show the header of an RWP file (no key needed)
   misuse <dir> [--fix]             Find crypto misuse in Go, Python and Java code (static nonces, math/rand keys, disabled
                                    TLS verification, hardcoded keys, weak KDFs, ECB); --fix the safe ones
