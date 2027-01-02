@@ -56,6 +56,7 @@ nav:
   - Reissuing certificates: certificates.md
   - Migration planning: planning.md
   - Crypto-agility drill: drill.md
+  - "MCP server for AI agents": mcp.md
   - The cryptography you don't own: supply-chain.md
   - Capability matrix: capabilities.md
   - Vendor questionnaire: vendor-questionnaire.md

@@ -25,6 +25,12 @@ it sends and what it writes. The program that changes things,
 | **Writes** | Its report (`-o`, or standard output), nothing else. |
 | **Holds** | No keys, and no command that changes data, reissues certificates, manages keys or files tickets: the scanner is built without that code. |
 
+**`rewrap-scanner mcp`**, the MCP server for AI agents, runs these same
+read-only commands. It reads only inside one folder (`--root`, symbolic links
+resolved), makes no network connection unless started with `--network`, and
+refuses flag-like targets and unknown arguments, so a call cannot make a
+command write a file ([MCP server](mcp.md)).
+
 ## How this is checked
 
 - **No writes outside the output.** `scripts/test-writes-nothing.sh` runs in
