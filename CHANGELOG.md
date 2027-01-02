@@ -2,6 +2,29 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## v0.9.9
+
+An MCP server, so AI coding agents can ask Rewrap where the
+quantum-vulnerable cryptography is. `rewrap-scanner mcp` runs on your
+machine over standard input and output: nothing to host, nothing
+uploaded. Its tools (scan, libs, misuse, drill and explain) run Rewrap's
+own read-only commands.
+
+### Added
+- **`rewrap-scanner mcp`** (also `rewrap mcp`, [docs](docs/mcp.md)): an
+  MCP server for Claude Code, Cursor, Codex and other agents. It reads only
+  inside `--root` (a path outside is refused before it is looked up, and
+  so is a symbolic link that leads out), makes no network connection
+  unless started with `--network`, and refuses flag-like targets and
+  unknown arguments, so no call can make a command write a file.
+- `explain` answers whether NIST's schedule of December 30, 2026
+  disallows an algorithm after 2027.
+
+### Testing
+- The `strace` write test now also runs a whole MCP session, so the
+  scanner's "writes nothing" claim covers the MCP server too. The MCP
+  Inspector lists and calls every tool.
+
 ## v0.9.8
 
 NIST's schedule of December 30, 2026. NIST brought its dates forward:
