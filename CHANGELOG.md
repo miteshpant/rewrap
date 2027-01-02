@@ -2,6 +2,29 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
+## Unreleased
+
+NIST's schedule of December 30, 2026. NIST brought its dates forward:
+elliptic curves smaller than 384 bits (P-256, X25519, Ed25519) are
+deprecated now and disallowed after 2027, RSA and larger curves are
+deprecated after 2028, and quantum-vulnerable public-key algorithms are
+planned to be disallowed after 2032.
+
+### Added
+- **`rewrap drill --scenario nist-2027`**: what must change before NIST's
+  2027 cutoff for curves under 384 bits, who owns it and how long it
+  takes. Hybrids such as X25519MLKEM768, which NIST keeps allowed, are
+  not retired.
+- **Compliance control PQC-6** in the `nist-pqc` pack: fails on
+  elliptic curves smaller than 384 bits, with the same exceptions.
+
+### Changed
+- The `nist-pqc` pack, the README and the docs cite NIST's new schedule
+  in place of NIST IR 8547's 2030 and 2035. A `nist-pqc` report on the
+  same data can now show one more failing control (PQC-6).
+- The README says up front that Rewrap is free for internal use, with no
+  sign-up.
+
 ## v0.9.7
 
 Fixes from testing 0.9.6 on a Mac, one command at a time. The lab restarts
