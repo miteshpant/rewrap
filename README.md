@@ -2,6 +2,8 @@
 
 **Find the encryption a quantum computer will break, and fix it. Free.**
 
+**Free for internal use, no sign-up.**
+
 [![CI](https://github.com/miteshpant/rewrap/actions/workflows/ci.yml/badge.svg)](https://github.com/miteshpant/rewrap/actions/workflows/ci.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/miteshpant/rewrap.svg)](https://pkg.go.dev/github.com/miteshpant/rewrap)
 [![License](https://img.shields.io/badge/license-FSL--1.1--ALv2-blue)](./LICENSING.md)
