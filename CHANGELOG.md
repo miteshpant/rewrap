@@ -2,7 +2,7 @@
 
 All notable changes to Rewrap. Dates are release dates.
 
-## Unreleased
+## v0.9.8
 
 NIST's schedule of December 30, 2026. NIST brought its dates forward:
 elliptic curves smaller than 384 bits (P-256, X25519, Ed25519) are
@@ -24,6 +24,11 @@ planned to be disallowed after 2032.
   same data can now show one more failing control (PQC-6).
 - The README says up front that Rewrap is free for internal use, with no
   sign-up.
+- Dependencies: 16 Go module updates (mostly the AWS SDK), the golang
+  base image of the containers, the TypeScript and Java SDKs'
+  dependencies, and CI's GitHub Actions (checkout 7, setup-go and
+  setup-python 7.1, upload-artifact 7, action-gh-release 3).
+  THIRD_PARTY_NOTICES.md lists the new versions.
 
 ## v0.9.7
 
