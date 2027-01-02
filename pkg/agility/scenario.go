@@ -91,6 +91,16 @@ var builtins = []Scenario{
 		HighValueOnly: true,
 	},
 	{
+		ID:      "nist-2027",
+		Name:    "NIST's 2027 cutoff for small elliptic curves",
+		Summary: "NIST's schedule of December 30, 2026 deprecates elliptic curves smaller than 384 bits (P-256, X25519, Ed25519) now and disallows them after December 31, 2027, except to verify old signatures and recompute keys for data already protected.",
+		Replace: "Hybrid ML-KEM (X25519MLKEM768) for key exchange; ML-DSA (FIPS 204) or SLH-DSA (FIPS 205), hybrid where supported, for signatures. P-384 is only a stopgap: NIST deprecates it after 2028.",
+		Retire: []Rule{{QuantumVulnerable: yes(), Kinds: []string{string(algo.Asymmetric), string(algo.Signature)},
+			Algorithms: []string{"P-192", "P-224", "P-256", "secp192", "secp224", "secp256", "prime192", "prime256",
+				"brainpoolP160", "brainpoolP192", "brainpoolP224", "brainpoolP256", "25519"}}},
+		Deadlines: map[string]string{string(algo.Asymmetric): "2027-12-31", string(algo.Signature): "2027-12-31"},
+	},
+	{
 		ID:      "lattice",
 		Name:    "Lattice cryptography is weakened",
 		Summary: "ML-KEM and ML-DSA (and the Kyber and Dilithium drafts) can no longer be trusted on their own.",

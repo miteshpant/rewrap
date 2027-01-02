@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"github.com/miteshpant/rewrap/pkg/netscan"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -148,5 +149,14 @@ func TestNoKeysMeansNotRehearsed(t *testing.T) {
 	got, _ := Run(context.Background(), rep, Options{Staging: []string{dir + "/"}})
 	if got.Results[0].Outcome != NotRehearsed || !strings.Contains(got.Results[0].Detail, "keys") {
 		t.Fatalf("%+v", got.Results[0])
+	}
+}
+
+// Rehearsing NIST's 2027 cutoff offers only post-quantum groups, as the
+// quantum scenario does: without the small curves, a classical-only
+// server has nothing left to agree on.
+func TestOfferForNIST2027(t *testing.T) {
+	if got := OfferFor("nist-2027"); got != netscan.OfferPostQuantumOnly {
+		t.Fatalf("OfferFor(nist-2027) = %q", got)
 	}
 }

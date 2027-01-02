@@ -260,3 +260,52 @@ func TestCountsMatchFindings(t *testing.T) {
 		}
 	}
 }
+
+// NIST's December 30, 2026 schedule deprecates elliptic curves smaller than
+// 384 bits now and disallows them after 2027; hybrids with ML-KEM stay
+// allowed. PQC-6 must catch each spelling of a small curve, and must not
+// count hybrids, larger curves or keys whose curve is unknown.
+func TestNISTSmallCurves(t *testing.T) {
+	small := []string{"ECDSA-P-256", "ECDSA-P256", "ECDH-P256", "P-256", "secp256r1", "prime256v1",
+		"X25519", "Ed25519", "ssh-ed25519", "curve25519-sha256", "ECDSA-secp256k1", "ECDSA-brainpoolP256r1"}
+	for _, n := range small {
+		a := algo.Classify(n)
+		if !a.QuantumVulnerable {
+			t.Errorf("%s: not classified as quantum-vulnerable (%+v); PQC-6 relies on it", n, a)
+			continue
+		}
+		r, _ := Evaluate("nist-pqc", input(finding("/data/"+n, scan.FormatCertificate, n)))
+		if c := control(t, r, "PQC-6"); c.Status != StatusFail || c.Count != 1 {
+			t.Errorf("%s: PQC-6 %+v, want a failure", n, c)
+		}
+	}
+	for _, n := range []string{"X25519MLKEM768", "SecP256r1MLKEM768", "mlkem768x25519-sha256", "sntrup761x25519-sha512",
+		"ECDSA-P384", "ECDH-P384", "P-521", "X448", "Ed448", "RSA-2048", "AES-256-GCM", "ML-DSA-65", "EC"} {
+		r, _ := Evaluate("nist-pqc", input(finding("/data/"+n, scan.FormatCertificate, n)))
+		if c := control(t, r, "PQC-6"); c.Status == StatusFail {
+			t.Errorf("%s: PQC-6 fails (%s); only curves under 384 bits count", n, c.Detail)
+		}
+	}
+	// The server evaluates from counts made in one pass; they must agree.
+	in := input(finding("/data/a.crt", scan.FormatCertificate, "ECDSA-P256"), finding("/data/b.crt", scan.FormatCertificate, "ECDSA-P384"))
+	counted := in
+	counted.Counts = Count(slices.Values(in.Findings))
+	counted.Findings = nil
+	r1, _ := Evaluate("nist-pqc", in)
+	r2, _ := Evaluate("nist-pqc", counted)
+	if a, b := control(t, r1, "PQC-6"), control(t, r2, "PQC-6"); a.Count != 1 || b.Count != 1 || a.Status != b.Status {
+		t.Fatalf("counted and direct disagree: %+v vs %+v", a, b)
+	}
+	// No old deadline is cited any more.
+	for _, p := range Packs() {
+		if p.ID == "nist-pqc" && (strings.Contains(p.Reference, "2035") || !strings.Contains(p.Reference, "2027") || !strings.Contains(p.Reference, "2032")) {
+			t.Fatalf("nist-pqc reference is not the December 30, 2026 schedule: %s", p.Reference)
+		}
+	}
+	r, _ := Evaluate("nist-pqc", input())
+	for _, c := range r.Controls {
+		if strings.Contains(c.Reference, "2035") || strings.Contains(c.Reference, "after 2030") {
+			t.Errorf("%s still cites the superseded dates: %s", c.ID, c.Reference)
+		}
+	}
+}

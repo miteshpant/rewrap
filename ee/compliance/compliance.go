@@ -114,7 +114,7 @@ func Count(findings iter.Seq[scan.Finding]) *Counts {
 }
 
 var packs = []Pack{
-	{"nist-pqc", "NIST post-quantum transition", "NIST IR 8547 (draft): quantum-vulnerable algorithms deprecated after 2030, disallowed after 2035; FIPS 203/204/205"},
+	{"nist-pqc", "NIST post-quantum transition", "NIST cryptographic algorithm transition schedule of December 30, 2026 (superseding SP 800-131A Rev. 2 and NIST IR 8547): elliptic curves smaller than 384 bits deprecated now and disallowed after 2027; RSA and larger curves deprecated after 2028; quantum-vulnerable public-key algorithms planned to be disallowed after 2032; FIPS 203/204/205"},
 	{"cnsa-2.0", "NSA CNSA 2.0", "Commercial National Security Algorithm Suite 2.0: ML-KEM-1024, ML-DSA-87, AES-256, SHA-384/512"},
 	{"pci-dss-4", "PCI DSS v4.0", "Requirements 3.5.1, 3.6, 4.2.1 and 12.3.3"},
 	{"dora", "EU DORA", "Regulation (EU) 2022/2554 and RTS on ICT risk management (Commission Delegated Regulation (EU) 2024/1774), Articles 6 and 7"},
@@ -171,6 +171,25 @@ var (
 		n := norm(a.Name)
 		return a.Kind == algo.Signature && !strings.Contains(n, "MLDSA87") && !strings.Contains(n, "LMS") && !strings.Contains(n, "XMSS")
 	})
+	// smallCurve matches quantum-vulnerable elliptic-curve algorithms on
+	// curves smaller than 384 bits (P-192, P-224, P-256, secp256k1,
+	// brainpool up to 256 bits, Curve25519 as X25519 and Ed25519), which
+	// NIST deprecated on December 30, 2026 and disallows after 2027.
+	// Hybrids such as X25519MLKEM768 are not quantum-vulnerable, so they
+	// are not matched: NIST keeps them allowed. Keys whose curve is not
+	// known ("EC") are not guessed at.
+	smallCurve = anyAlgo(func(a algo.Info) bool {
+		if !a.QuantumVulnerable || (a.Kind != algo.Asymmetric && a.Kind != algo.Signature) {
+			return false
+		}
+		n := norm(a.Name)
+		for _, c := range smallCurveNames {
+			if strings.Contains(n, c) {
+				return true
+			}
+		}
+		return false
+	})
 	weakHash       = anyAlgo(func(a algo.Info) bool { return a.Kind == algo.Hash && a.Risk >= algo.RiskHigh })
 	tlsWeak   pred = func(f scan.Finding) bool { return f.Format == "TLS endpoint" && f.Risk >= algo.RiskHigh }
 	isTLS     pred = func(f scan.Finding) bool { return f.Format == "TLS endpoint" }
@@ -181,6 +200,10 @@ var (
 	// KEM and the AEAD, so CNSA-4 counts these files here (QA CRYPTO-3).
 	rwpV1 pred = func(f scan.Finding) bool { return f.Format == scan.FormatRWP }
 )
+
+// smallCurveNames are the normalized names of curves smaller than 384 bits.
+var smallCurveNames = []string{"P192", "P224", "P256", "SECP192", "SECP224", "SECP256", "PRIME192", "PRIME256",
+	"BRAINPOOLP160", "BRAINPOOLP192", "BRAINPOOLP224", "BRAINPOOLP256", "25519"}
 
 // Checks are the predicates findings are counted by.
 var (
@@ -198,9 +221,10 @@ var (
 	cQuantumVulnerable  = check{"quantumVulnerable", quantumVulnerable}
 	cLifecycle          = check{"lifecycle", lifecycle}
 	cIsTLS              = check{"isTLS", isTLS}
+	cSmallCurve         = check{"smallCurve", smallCurve}
 )
 
-var checks = []check{cQvKeyEstablishment, cQvSignature, cBroken, cWeakHash, cRWPv1, cNonCNSAKem, cNonAES256, cNonCNSASig, cBrokenStorage, cUnencryptedKey, cTlsWeak, cQuantumVulnerable, cLifecycle, cIsTLS}
+var checks = []check{cQvKeyEstablishment, cQvSignature, cBroken, cWeakHash, cRWPv1, cNonCNSAKem, cNonAES256, cNonCNSASig, cBrokenStorage, cUnencryptedKey, cTlsWeak, cQuantumVulnerable, cLifecycle, cIsTLS, cSmallCurve}
 
 func norm(s string) string {
 	return strings.ToUpper(strings.NewReplacer("-", "", "_", "", " ", "").Replace(s))
@@ -364,16 +388,19 @@ func nistPQC(in Input) []Control {
 		in.Counts.Matched["deprecated"] = m
 	}
 	return []Control{
-		inventoryControl(in, "PQC-1", "NIST IR 8547 §4 (inventory as the first transition step)", 365*24*time.Hour),
-		failIf(in, "PQC-2", "No quantum-vulnerable key establishment protects stored data", "NIST IR 8547 §4.1: RSA, ECDH and finite-field DH deprecated after 2030, disallowed after 2035",
+		inventoryControl(in, "PQC-1", "NIST IR 8547 Rev. 1 §4 (inventory as the first transition step)", 365*24*time.Hour),
+		failIf(in, "PQC-2", "No quantum-vulnerable key establishment protects stored data", "NIST transition schedule (Dec 30, 2026): ECDH on curves under 384 bits disallowed after 2027; RSA and larger curves deprecated after 2028; planned to be disallowed after 2032. A hybrid with ML-KEM stays allowed",
 			cQvKeyEstablishment, "%d objects rely on quantum-vulnerable key establishment (RSA, ECDH, X25519, ElGamal). Migrate to ML-KEM (FIPS 203) or a hybrid.",
 			"No quantum-vulnerable key establishment found."),
-		failIf(in, "PQC-3", "No quantum-vulnerable signatures on long-lived artifacts", "NIST IR 8547 §4.2: RSA, ECDSA and EdDSA signatures deprecated after 2030, disallowed after 2035",
+		failIf(in, "PQC-3", "No quantum-vulnerable signatures on long-lived artifacts", "NIST transition schedule (Dec 30, 2026): ECDSA and EdDSA signing on curves under 384 bits disallowed after 2027; RSA and larger curves deprecated after 2028; planned to be disallowed after 2032",
 			cQvSignature, "%d certificates, keys or artifacts use quantum-vulnerable signatures. Plan ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).",
 			"No quantum-vulnerable signatures found."),
 		failIf(in, "PQC-4", "No algorithms that are already broken or disallowed", "NIST SP 800-131A Rev. 2 (3DES, SHA-1, RSA < 2048, DSA)",
 			cBroken, "%d objects use algorithms that are broken or disallowed today (for example 3DES, RC4, MD5, ZipCrypto, RSA below 2048 bits).",
 			"No broken or disallowed algorithms found."),
+		failIf(in, "PQC-6", "No elliptic curves smaller than 384 bits (P-256, X25519, Ed25519)", "NIST transition schedule (Dec 30, 2026): deprecated now, disallowed after December 31, 2027 except to verify signatures and recompute keys for data already protected",
+			cSmallCurve, "%d objects use elliptic curves smaller than 384 bits, which NIST deprecated on December 30, 2026 and disallows after 2027. Move key exchange to a hybrid such as X25519MLKEM768, and signatures to ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).",
+			"No elliptic curves smaller than 384 bits found."),
 		failIf(in, "PQC-5", "No data remains under deprecated policies", "Organizational policy (crypto agility)",
 			deprecated, "%d RWP objects are still under a deprecated policy. Run a migrate job to the current policy (re-encrypts with a fresh data key).",
 			"No RWP objects under deprecated policies."),

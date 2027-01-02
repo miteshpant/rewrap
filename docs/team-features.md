@@ -13,7 +13,7 @@ Rewrap ([LICENSING.md](https://github.com/miteshpant/rewrap/blob/main/LICENSING.
 | SCIM provisioning | Okta, Microsoft Entra ID and others create, update and remove accounts; groups decide access ([below](#provisioning-with-scim)) |
 | Tenants for service providers | One server, several organizations, each with its own database ([MSP guide](msp.md)) |
 | Personal API tokens | For scripts and CI, never more privileged than their owner, 90-day default and one-year maximum lifetime |
-| Compliance packs | NIST PQC transition (IR 8547), NSA CNSA 2.0, PCI DSS v4.0, EU DORA: evidence reports in HTML and JSON |
+| Compliance packs | NIST PQC transition (NIST's schedule of December 30, 2026, with a check for curves under 384 bits), NSA CNSA 2.0, PCI DSS v4.0, EU DORA: evidence reports in HTML and JSON |
 | Migration planning | Systems, owners, target dates and documented exceptions; prioritized plan, progress trend, board report and CSV work list ([details](planning.md)) |
 | Organization-wide CBOM | CycloneDX 1.6 across every source |
 | Audit export and SIEM forwarding | JSON lines or CEF, on demand or pushed continuously to a collector |
